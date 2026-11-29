@@ -1,7 +1,6 @@
 """Foulée en ligne : trois adresses sur le même relais (relais., app., le site), la connexion, l'espace de chaque
 compte, ce qui reste fermé, l'inscription avec un code (élève, coach, moins de 15 ans) et l'administration."""
 
-import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -37,6 +36,10 @@ OPEN = {
     "PUT /api/views/{view_id}",
     # l'historique avec la clé personnelle (une fois, puis la clé est oubliée) et la photo du compte Garmin
     "GET /api/cle", "PUT /api/cle", "DELETE /api/cle", "GET /api/sync", "POST /api/sync", "POST /api/profil/photo/garmin",
+    # Withings et le calendrier, comme dans la version installée (Strava reste réservé à la version installée)
+    "GET /api/withings", "GET /api/withings/resume", "PUT /api/withings/appli", "POST /api/withings/connexion",
+    "GET /withings/retour", "DELETE /api/withings", "PUT /api/calendrier", "POST /api/calendrier/actualiser",
+    "DELETE /api/calendrier",
 }
 
 
@@ -96,8 +99,8 @@ def test_login_bootstrap_and_closed_doors(server):
     assert boot["utilisateurs"] == [] and boot["dossier_donnees"] == "" and boot["en_ligne"]["appareil"] == "Garmin"
     assert jason.get("/api/views").status_code == 200
     assert espaces.exists(account_id("jason"))                  # son espace, créé à la première requête
-    for method, path in (("GET", "/api/maj"), ("GET", "/api/withings"), ("GET", "/api/utilisateurs"),
-                         ("GET", "/api/dossier"), ("PUT", "/api/calendrier"), ("GET", "/api/coach")):
+    for method, path in (("GET", "/api/maj"), ("GET", "/api/strava"), ("GET", "/api/utilisateurs"),
+                         ("GET", "/api/dossier"), ("GET", "/api/claude"), ("GET", "/api/coach")):
         assert jason.request(method, path, json={}).status_code == 403, path
     del jason.headers["X-Foulee"]
     assert jason.put("/api/settings", json={}).status_code == 403    # en-tête X-Foulee exigé
@@ -239,28 +242,84 @@ def test_club_settings_reach_every_account(server):
     assert jason.get("/api/bootstrap").json()["partenaire"]["actif"] is True
 
 
-def test_history_import_forgets_the_key(server, monkeypatch):
-    from foulee import sync as sync_module, vault
+def test_history_import_keeps_or_forgets_the_key(server, monkeypatch):
+    import time
+
+    from foulee import config, profile, vault
+    from foulee import sync as sync_module
 
     jason = login(server, "jason")
     with espaces.using(account_id("jason")):
         vault.set_key("GCDC_cle-de-test")
-        assert vault.has_key()
     seen = {}
 
     def fake_run(*, since=None, progress=None, **kw):
-        seen["profil"] = __import__("foulee").config.current_profile()["id"]
+        seen["profil"] = config.current_profile()["id"]
         return {"sources": {"garmin": {"seances_nouvelles": 3}}}
 
     monkeypatch.setattr(sync_module, "run", fake_run)
-    res = jason.post("/api/sync", json={"depuis": "2025-01-01"}).json()
-    assert res["lance"] is True
-    import time
-    for _ in range(50):
-        if not jason.get("/api/sync").json()["job"]["en_cours"]:
-            break
-        time.sleep(0.05)
-    assert seen["profil"] == f"compte-{account_id('jason')}"
+    monkeypatch.setattr(profile, "fetch_garmin_photo", lambda conn: seen.setdefault("photo", True))
+
+    def run(**body):
+        assert jason.post("/api/sync", json={"depuis": "2025-01-01", **body}).json()["lance"] is True
+        for _ in range(100):
+            if not jason.get("/api/sync").json()["job"]["en_cours"]:
+                return
+            time.sleep(0.05)
+
+    run()                                                             # comme la version installée : la clé reste
+    assert seen["profil"] == f"compte-{account_id('jason')}" and seen["photo"] is True
+    pills = {p["cle"]: p for p in jason.get("/api/sync").json()["connexions"]}
+    assert "garmin" in pills and pills["garmin"]["reglages"] == "en-ligne"
     with espaces.using(account_id("jason")):
-        assert not vault.has_key()                                     # clé oubliée après l'import
+        assert vault.has_key()
+    run(oublier_cle=True)                                             # effacée si le coureur le demande
+    with espaces.using(account_id("jason")):
+        assert not vault.has_key()
     assert login(server, ADMIN).get("/api/sync").json()["job"]["en_cours"] is False   # chacun sa synchro
+    res = jason.post("/api/sync", json={}).json()                     # sans clé ni Withings : le message en ligne
+    assert res["lance"] is False and "toutes seules" in res["message"]
+
+
+def test_online_pills(server):
+    jason = login(server, "jason")
+    (pill,) = jason.get("/api/bootstrap").json()["connexions"]
+    assert pill["cle"] == "garmin" and pill["etat"] == "ko" and "pas encore reliée" in pill["texte"]
+    jason_id = account_id("jason")
+    with store.session() as conn:
+        conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees) VALUES (?,?,?,?,1)",
+                     (jason_id, "u-1", "scelle", store.now()))
+    (pill,) = jason.get("/api/bootstrap").json()["connexions"]
+    assert pill["etat"] == "ok" and "envoie tes données" in pill["texte"]
+
+
+def test_withings_relay_page_accepts_the_online_app(server):
+    page = browser(server, "relais.foulee.test").get("/withings/").text
+    assert 'h === "app.foulee.test"' in page and "__APP_HOTE__" not in page
+
+
+def test_online_auto_sync_visits_each_space(server, monkeypatch):
+    from foulee import config, enligne
+    from foulee import sync as sync_module
+
+    login(server, "jason").get("/api/bootstrap")                      # l'espace de Jason existe, pas celui du club
+    jason_space = f"compte-{account_id('jason')}"
+    assert [p["id"] for p in enligne.sync_profiles()] == [jason_space]
+    calls = []
+
+    def due(conn, now=None):
+        if config.current_profile()["id"] == "en-panne":
+            raise RuntimeError("base illisible")
+        return ["calendrier"]
+
+    monkeypatch.setattr(sync_module, "due_sources", due)
+    broken = {"id": "en-panne", "nom": "en panne", "dossier": str(espaces.folder(999))}
+    auto = enligne.AutoSync(lambda sources: calls.append((config.current_profile()["id"], sources)) or True,
+                            lambda: {"resultat": {"statut": "ok"}}, lambda message: None,
+                            profiles=lambda: [broken, *enligne.sync_profiles()])
+    assert auto.tick() == {"resultat": {"statut": "ok"}}               # l'espace en panne ne bloque pas les autres
+    assert calls == [(jason_space, ["calendrier"])]
+    assert auto.watch() == []                                         # la montre envoie ses séances d'elle-même
+    with store.session() as conn:
+        conn.execute("UPDATE comptes SET actif = 0 WHERE identifiant = 'jason'")
+    assert enligne.sync_profiles() == []                              # un compte bloqué ne se synchronise plus

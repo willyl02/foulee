@@ -24,18 +24,19 @@ import contextvars
 import io
 import ipaddress
 import json
+import logging
 import mimetypes
 import os
 import re
 import secrets
 import sqlite3
 import sys
-import logging
 import threading
 import time
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import segno
 from fastapi import Body, FastAPI, HTTPException, Request
@@ -97,10 +98,11 @@ class SyncJob:
         self.state: dict[str, Any] = {"en_cours": False, "message": "", "progression": None, "resultat": None,
                                       "erreur": None}
 
-    def start(self, since: date | None = None, sources: list[str] | None = None) -> bool:
+    def start(self, since: date | None = None, sources: list[str] | None = None, forget: bool = False) -> bool:
         with self.lock:
             if self.state["en_cours"] or sync_module.is_running():
                 return False
+            self._forget = forget
             self.state = {"en_cours": True, "message": "Démarrage…", "progression": 0.0, "resultat": None,
                           "erreur": None, "debut": time.time(), "sources": sources}
         # La synchro vise le profil de celui qui la lance (requête, synchro automatique…)
@@ -132,7 +134,7 @@ class SyncJob:
         if self.after is None:
             return
         try:
-            self.after()
+            self.after(getattr(self, "_forget", False))
         except Exception:  # noqa: BLE001 — la synchro est faite ; on le note seulement
             logging.getLogger("foulee.web").exception("Après la synchro")
 
@@ -232,11 +234,9 @@ def update_dir() -> Path | None:
 # Version en ligne (enligne.py) : ce qui touche à la machine, aux clés et aux comptes des autres reste fermé ;
 # chaque nouvelle adresse de l'API doit être classée ici ou dans ONLINE_OPEN (un test le vérifie)
 ONLINE_CLOSED = ("/api/utilisateurs", "/api/connexion", "/api/deconnexion", "/api/acces-reseau",
-                 "/api/telephone", "/api/notifications", "/api/maj", "/api/github-jeton", "/api/withings",
-                 "/withings/", "/api/strava", "/strava/", "/api/coach", "/api/dossier", "/api/claude", "/api/app",
+                 "/api/telephone", "/api/notifications", "/api/maj", "/api/github-jeton", "/api/strava", "/strava/", "/api/coach", "/api/dossier", "/api/claude", "/api/app",
                  "/api/demo", "/api/atelier/seance/montre", "/api/renfo/seance/montre",
                  "/connexion", "/api/garmin/champs")
-ONLINE_READ_ONLY = ("/api/calendrier",)  # l'agenda (lien secret) se règle dans la version locale seulement
 
 
 def online_closed(method: str, path: str) -> bool:
@@ -244,24 +244,39 @@ def online_closed(method: str, path: str) -> bool:
         return True
     if path.startswith("/api/jour/ressenti/") and path.endswith("/coach"):  # par le relais du club : plus tard
         return True
-    return method not in ("GET", "HEAD") and path.startswith(ONLINE_READ_ONLY)
+    return False
 
 
 def create_app(online=None) -> FastAPI:
     """L'interface et l'API de Foulée. ``online`` (version en ligne, enligne.py) : une fonction qui donne le compte
     de la requête (ou None) ; chaque requête vise alors l'espace de ce compte sur le serveur."""
     app = FastAPI(title="Foulée", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
-    def forget_key_after_import() -> None:
-        """En ligne, la clé personnelle ne sert qu'à importer l'historique : la photo du compte Garmin, puis on
-        l'oublie ; la suite arrive par l'API officielle de Garmin (relais/garmin_recus.py)."""
+    def online_after_sync(forget: bool) -> None:
+        """En ligne, après une synchro avec la clé personnelle : la photo du compte Garmin (la première fois), et la
+        clé oubliée si le coureur l'a demandé (la suite arrive alors par l'API officielle, relais/garmin_recus.py)."""
+        if not vault.has_key():
+            return
         with db.session() as conn:
-            try:
-                profile.fetch_garmin_photo(conn)
-            except Exception:  # noqa: BLE001 — pas de photo : tant pis
-                pass
-        vault.delete_key()
+            if not profile.info().get("photo"):
+                try:
+                    profile.fetch_garmin_photo(conn)
+                except Exception:  # noqa: BLE001 — pas de photo : tant pis
+                    pass
+        if forget:
+            vault.delete_key()
 
-    jobs = SyncJobs(after=forget_key_after_import if online is not None else None)
+    jobs = SyncJobs(after=online_after_sync if online is not None else None)
+
+    def lookup_profile(profile_id: str) -> dict | None:
+        """Un profil d'après son identifiant : le registre local, ou en ligne l'espace d'un compte (« compte-N »)."""
+        if online is not None and str(profile_id).startswith("compte-") and str(profile_id)[7:].isdigit():
+            from .relais import espaces
+
+            return espaces.profile(int(str(profile_id)[7:]))
+        return utilisateurs.get(profile_id)
+
+    def pills(request: Request, items: list[dict]) -> list[dict]:
+        return request.state.compte["pastilles"](items) if online is not None else items
     app.state.sync_jobs = jobs  # l'application de bureau s'en sert pour la synchro automatique
     app.state.quit = None     # fourni par l'application de bureau : arrêt propre
     demo_build = {"en_cours": False, "erreur": None}
@@ -289,7 +304,7 @@ def create_app(online=None) -> FastAPI:
             return JSONResponse({"detail": "Pas dans la version en ligne : c'est un réglage de la version installée."},
                                 status_code=403)
         profile = account["profil"]
-        request.state.local = False
+        request.state.local = True  # en ligne : HTTPS et un compte connecté (les réglages de la machine restent fermés)
         request.state.profil = profile
         request.state.profil_requis = False
         request.state.compte = account
@@ -380,7 +395,7 @@ def create_app(online=None) -> FastAPI:
                 "profil": {**(settings.get("profil") or {}), "prenom_affiche": profile.first_name(conn, settings),
                            **profile.info(), "garmin": profile.garmin_identity(conn)["photo_url"] is not None},
                 "synchro": sync_module.last_sync_info(conn), "cle": vault.has_key() or config.is_demo(),
-                "connexions": sync_module.connections(conn),
+                "connexions": pills(request, sync_module.connections(conn)),
                 "dossier_donnees": str(config.data_dir()),
                 "machine": "pc" if config.is_desktop() else "serveur",
                 "acces": "local" if request.state.local else "reseau",
@@ -1093,6 +1108,10 @@ def create_app(online=None) -> FastAPI:
     def start_sync(payload: dict = Body(default={})) -> dict:
         if config.is_demo():
             return {"lance": False, "message": "Mode démo : les données sont fictives, pas de synchro."}
+        if online is not None and not sync_module.can_sync():
+            return {"lance": False, "message": "Tes données Garmin arrivent toutes seules à chaque synchro de ta montre. "
+                                               "La synchro manuelle sert à ta clé personnelle Garmin, à Withings et à ton "
+                                               "calendrier : branche-les dans Réglages → Connexions."}
         if not sync_module.can_sync():
             return {"lance": False, "message": "Aucune clé API : ajoute-la dans les Réglages (Clé API Garmin), ou "
                                                "connecte Strava (Réglages → Strava)."}
@@ -1110,14 +1129,14 @@ def create_app(online=None) -> FastAPI:
             sources = [s for s in sync_module.active_sources() if s in wanted]
             if not sources:
                 return {"lance": False, "message": "Cette source n'est pas branchée sur ton profil."}
-        started = jobs.get().start(since, sources)
+        started = jobs.get().start(since, sources, forget=online is not None and payload.get("oublier_cle") is True)
         return {"lance": started, "message": "Synchro lancée" if started else "Une synchro est déjà en cours"}
 
     @app.get("/api/sync")
-    def sync_status() -> dict:
+    def sync_status(request: Request) -> dict:
         with db.session(readonly=True) as conn:
             info = sync_module.last_sync_info(conn)
-            info["connexions"] = sync_module.connections(conn)
+            info["connexions"] = pills(request, sync_module.connections(conn))
         return {"job": jobs.get().snapshot(), **info}
 
     # ------------------------------------------------------------------ pages
@@ -1450,6 +1469,8 @@ def create_app(online=None) -> FastAPI:
             raise HTTPException(400, "Enregistre d'abord le ClientID et le Secret de ton appli Withings (étape 2).")
         origin = str(payload.get("origine") or "").rstrip("/")
         problem = withings_client.origin_problem(origin, request.headers.get("host"))
+        if online is not None and problem and urlsplit(origin).netloc.lower() == str(request.headers.get("host")).lower():
+            problem = None  # en ligne : l'appli elle-même (la page relais la connaît, relais/app.py)
         if problem:
             raise HTTPException(400, f"Connexion impossible depuis cette adresse : {problem}.")
         nonce = secrets.token_urlsafe(18)
@@ -1483,7 +1504,7 @@ def create_app(online=None) -> FastAPI:
             pending = withings_pending.pop(nonce, None)
         if not pending or time.time() - pending["le"] > pending_lifetime:
             return back("erreur", "Cette demande de connexion a expiré ou a déjà servi : relance la connexion.")
-        profile = utilisateurs.get(pending["profil"])
+        profile = lookup_profile(pending["profil"])
         if not profile:
             return back("erreur", "Le profil qui a lancé la connexion n'existe plus.")
         mine = profile["id"]
@@ -1623,7 +1644,7 @@ def create_app(online=None) -> FastAPI:
             pending = strava_pending.pop(state, None)
         if not pending or time.time() - pending["le"] > pending_lifetime:
             return back("erreur", "Cette demande de connexion a expiré ou a déjà servi : relance la connexion.")
-        profile = utilisateurs.get(pending["profil"])
+        profile = lookup_profile(pending["profil"])
         if not profile:
             return back("erreur", "Le profil qui a lancé la connexion n'existe plus.")
         mine = profile["id"]

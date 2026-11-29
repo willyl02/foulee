@@ -219,7 +219,6 @@ function setupChrome() {
   setupToTop();
   $("#sync-btn").innerHTML = `${icon("sync")}Synchroniser`;
   $("#sync-btn").addEventListener("click", startSync);
-  $("#sync-btn").hidden = isOnline(state.boot);  // en ligne, Garmin envoie tout seul à chaque synchro de la montre
   $("#settings-btn").innerHTML = `${icon("settings")}Réglages`;
   $("#settings-btn").addEventListener("click", () => { location.hash = "#/reglages"; closeMenu(); });
   $("#help-link").innerHTML = `${icon("help")}<span>Aide et FAQ</span>`;
@@ -980,11 +979,13 @@ function renderSyncLine(job) {
   bar.hidden = true;
   $("#sync-btn").disabled = false;
   if (state.boot.demo) { line.innerHTML = "Données fictives : la synchro est désactivée en mode démo."; return; }
-  if (!state.boot.cle) {
+  // En ligne, la montre envoie ses données d'elle-même : la clé API n'est qu'un plus (historique)
+  const online = isOnline(state.boot);
+  if (!state.boot.cle && !online) {
     line.innerHTML = state.boot.acces === "local" ? `Aucune clé API : <a href="#/reglages?section=cle">ajoute-la</a>.` : "Aucune clé API enregistrée.";
     return;
   }
-  if (state.boot.cle_refusee) {
+  if (state.boot.cle_refusee && !online) {
     line.innerHTML = `<strong>Synchro en pause</strong><br>Garmin refuse la clé API.`;
     return;
   }

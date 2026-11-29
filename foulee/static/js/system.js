@@ -26,7 +26,14 @@ function contentText(content) {
 
 // ================================================================ sections
 export function systemSections(boot) {
-  if (isOnline(boot)) return onlineSections(boot);  // Foulée en ligne : son compte et sa montre, rien de la machine
+  if (isOnline(boot)) {
+    // Foulée en ligne : son compte et sa montre, puis les mêmes connexions que la version installée (sauf Strava,
+    // réservé à la version installée par ses règles) ; rien de la machine
+    return onlineSections(boot)
+      + section("cle", "Clé API Garmin (facultative)", "La liaison de ta montre (au-dessus) suffit : Garmin envoie tes données tout seul. Ta clé de l'API personnelle de Garmin, en plus, importe tout ton historique et complète chaque synchro, automatique (toutes les 3 heures par défaut) ou lancée avec le bouton « Synchroniser », comme dans la version installée. Elle est rangée sur le serveur, dans un fichier que seul Foulée lit ; « Supprimer » l'efface.")
+      + section("withings", "Withings", "Balance, tensiomètre, Sleep Analyzer, montre : relie ton compte Withings et tes mesures arrivent dans Foulée avec la synchro, dans une vue « Withings » qui s'ajoute toute seule.")
+      + section("calendrier", "Calendrier d'entraînement", "Tes séances prévues et tes courses, depuis ton calendrier Garmin Connect (ou un agenda Google, celui du club…) : colle son lien de publication, et Foulée ajoute une vue «&nbsp;Calendrier&nbsp;» à la colonne et tes séances prévues dans «&nbsp;Ta semaine&nbsp;», face à ce que tu as fait.");
+  }
   const local = boot.acces === "local";
   const parts = [];
   if (local && !boot.demo) {
@@ -73,8 +80,8 @@ function section(name, title, intro) {
 }
 
 export function wireSystem(root, boot, ctx) {
-  if (isOnline(boot)) { wireOnline(root, boot, { toast: ctx.toast, onChange: ctx.onWithings }); return; }
   const find = (name) => root.querySelector(`[data-section="${name}"] [data-body]`);
+  if (isOnline(boot)) wireOnline(root, boot, { toast: ctx.toast, onChange: ctx.onWithings });
   if (find("cle")) keyPanel(find("cle"), boot, ctx);
   if (find("withings")) withingsPanel(find("withings"), boot, { toast: ctx.toast, startSync: ctx.startSync, onChange: ctx.onWithings });
   if (find("strava")) stravaPanel(find("strava"), boot, { toast: ctx.toast, startSync: ctx.startSync, onChange: ctx.onWithings });

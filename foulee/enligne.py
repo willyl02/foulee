@@ -15,13 +15,14 @@ import html
 import json
 import logging
 import secrets
+import time
 from typing import Any
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
-from . import __version__, web
+from . import __version__, config, desktop, web
 from .relais import courriel, espaces, garmin, store
 from .relais.app import Throttle, client_ip
 
@@ -133,6 +134,7 @@ def account_of(request: Request) -> dict | None:
     account["profil"] = espaces.profile(account["id"])
     account["boot"] = lambda conn: boot(account, conn)
     account["prepare"] = lambda conn: prepare(account, conn)
+    account["pastilles"] = lambda items: pills(account, items)
     return account
 
 
@@ -218,15 +220,40 @@ def boot(account: dict, conn) -> dict:
         watch = garmin.status(relay, row) if row else {}
     return {
         "machine": "en_ligne", "acces": "en_ligne", "installation": "en_ligne", "application": False,
-        "dossier_donnees": "", "maj": False, "claude_possible": False, "coach": None, "connexions": [],
-        "cle": True, "cle_refusee": None, "utilisateurs": [],
+        "dossier_donnees": "", "maj": False, "claude_possible": False, "coach": None, "utilisateurs": [],
         "utilisateur": {"id": account["profil"]["id"], "principal": False, "code": False, "claude": False},
-        "withings": {"connecte": False, "refus": None},
-        "strava": {"connecte": False, "appli": False, "refus": None, "seances": 0},
+        "strava": {"connecte": False, "appli": False, "refus": None, "seances": 0},  # Strava : version installée
         "en_ligne": {"compte": {k: account.get(k) for k in ("identifiant", "nom", "role", "admin")},
                      "garmin": watch, "appareil": device(conn), "site": site_url("").rstrip("/"),
                      "mise_en_route": db.get_meta(conn, "mise_en_route")},
     }
+
+
+def pills(account: dict, items: list[dict]) -> list[dict]:
+    """Les pastilles de l'en-tête, en ligne : Garmin est vert dès que la montre est reliée et que ses données
+    arrivent (API officielle) ; la clé personnelle, si elle est gardée, permet en plus la synchro manuelle."""
+    with store.session() as relay:
+        row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
+        watch = garmin.status(relay, row) if row else {}
+    out = [item for item in items if item.get("cle") != "strava"]
+    garmin_item = next((item for item in out if item.get("cle") == "garmin"), None)
+    if garmin_item is None:
+        garmin_item = {"cle": "garmin", "nom": "Garmin", "derniere": None, "derniere_reussie": None, "erreur": None,
+                       "alertes": 0}
+        out.insert(0, garmin_item)
+    keyed = garmin_item.get("etat") == "ok" or (garmin_item.get("etat") == "attente" and not garmin_item.get("bloque"))
+    garmin_item["reglages"] = "en-ligne"
+    if watch.get("relie") and watch.get("donnees"):
+        garmin_item.update(etat="ok", bloque=False, erreur=None,
+                           texte="Montre reliée : Garmin envoie tes données à chaque synchro de ta montre."
+                                 + (" Clé personnelle enregistrée : synchro manuelle complète possible." if keyed else ""))
+    elif watch.get("relie"):
+        garmin_item.update(etat="attente", bloque=True,
+                           texte="Montre reliée : autorise la réception de tes données (Réglages → Connexions).")
+    elif not keyed:
+        garmin_item.update(etat="ko", bloque=True,
+                           texte="Montre pas encore reliée : relie-la dans Réglages → Connexions.")
+    return out
 
 
 def _need(request: Request) -> dict:
@@ -672,6 +699,57 @@ est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'i
         return {"ok": True}
 
     # Tout le reste : l'interface de Foulée, sur l'espace du compte
-    app.mount("/", web.create_app(online=account_of))
+    inner = web.create_app(online=account_of)
+    jobs = inner.state.sync_jobs
+    app.state.synchro_auto = AutoSync(lambda sources: jobs.get().start(sources=sources), lambda: wait_for(jobs),
+                                      lambda message: log.info("Synchro automatique : %s", message),
+                                      profiles=sync_profiles)
+    app.mount("/", inner)
     return app
+
+
+# --------------------------------------------------------------- synchro automatique
+def sync_profiles() -> list[dict]:
+    """Les espaces des comptes actifs : chacun se synchronise au rythme choisi dans ses Réglages."""
+    with store.session() as conn:
+        ids = [row["id"] for row in conn.execute("SELECT id FROM comptes WHERE actif = 1 ORDER BY id")]
+    return [espaces.profile(account) for account in ids if espaces.exists(account)]
+
+
+def wait_for(jobs, timeout: float = 3600) -> dict:
+    """Attend la fin de la synchro de l'espace courant."""
+    job = jobs.get()
+    deadline = time.monotonic() + timeout
+    while job.snapshot()["en_cours"] and time.monotonic() < deadline:
+        time.sleep(1)
+    return job.snapshot()
+
+
+class AutoSync(desktop.AutoSync):
+    """La synchro automatique de la version en ligne, comme celle du PC : Withings, le calendrier et la clé Garmin
+    gardée, au rythme choisi dans les Réglages de chaque compte. Sans la veille de l'appli du PC : la montre envoie
+    ses séances d'elle-même."""
+
+    def watch(self) -> list[str]:
+        return []
+
+    def tick(self) -> dict | None:
+        result = None
+        for entry in self.profiles():
+            if self.stopped.is_set():
+                break
+            try:  # un espace en défaut ne prive pas les autres de leur synchro
+                with config.using_profile(entry):
+                    state = self._tick_current(None)
+            except Exception:
+                log.exception("Synchro automatique de %s impossible", entry["id"])
+                continue
+            if state is not None:
+                result = state
+        return result
+
+
+def start_auto_sync(app: FastAPI) -> None:
+    """Démarre la synchro automatique (au lancement du serveur, pas dans les tests)."""
+    app.state.synchro_auto.begin()
 

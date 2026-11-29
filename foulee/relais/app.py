@@ -125,7 +125,10 @@ def create_relay_app() -> FastAPI:
 
     @app.get("/withings/", response_class=HTMLResponse, include_in_schema=False)
     def withings_relay() -> HTMLResponse:
-        response = HTMLResponse(WITHINGS_PAGE)
+        from . import hotes
+
+        domain = hotes.domain()
+        response = HTMLResponse(WITHINGS_PAGE.replace("__APP_HOTE__", f"app.{domain}" if domain else "-"))
         response.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'unsafe-inline'; "
                                                        "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; "
                                                        "frame-ancestors 'none'")

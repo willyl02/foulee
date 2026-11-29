@@ -782,7 +782,9 @@ compte du relais, sur son propre espace : `foulee/enligne.py`) et `<domaine>` / 
 politique de confidentialité et les conditions d'utilisation : `foulee/vitrine.py`, pages dans `foulee/site/`). Le
 domaine vient de l'adresse publique enregistrée avec l'appli Garmin (ou `FOULEE_DOMAINE`). En ligne : connexion avec
 le compte du relais, inscription avec un code (élève ou coach, créé par l'administrateur ou un coach), accord d'un
-parent par e-mail avant 15 ans, page `/admin` pour l'administrateur. Le nom du responsable et l'hébergeur affichés sur
+parent par e-mail avant 15 ans, page `/admin` pour l'administrateur. Comme la version installée (sauf Strava, qui
+reste réservé à celle-ci) : clé API Garmin facultative (historique, synchro complète), Withings, calendrier, bouton
+« Synchroniser » et synchro automatique de chaque espace au rythme choisi dans ses Réglages. Le nom du responsable et l'hébergeur affichés sur
 le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
 
 **Recevoir les données Garmin** (pour la version en ligne) : Garmin pousse les résumés des

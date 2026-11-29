@@ -81,7 +81,7 @@ const BODIES = {
 
   historique(body, { boot, toast }) {
     body.innerHTML = `<p class="mer-lead">Garmin n'envoie que ce qui arrive après la liaison de ta montre. Pour nourrir Foulée dès le début, importe ton historique avec ta clé de l'API personnelle de Garmin.</p>
-      <p class="hint">Ta clé ne sert qu'une fois : Foulée récupère ton historique et la photo de ton compte Garmin, puis l'<b>efface du serveur</b>. La suite arrive par la liaison de ta montre.</p>
+      <p class="hint">Foulée récupère ton historique et la photo de ton compte Garmin. Garde ta clé pour lancer une synchro manuelle complète (bouton « Synchroniser »), ou fais-la effacer du serveur juste après l'import : la suite arrive de toute façon par la liaison de ta montre.</p>
       <div data-key></div><div data-import></div>`;
     const importBox = body.querySelector("[data-import]");
     let ready = false;
@@ -90,6 +90,7 @@ const BODIES = {
           <label class="inline-field"><span>Depuis</span><select data-since>${SINCE.map(([v, l]) => `<option value="${v}" ${v === 730 ? "selected" : ""}>${l}</option>`).join("")}</select></label>
           <input type="date" data-since-date hidden aria-label="Date de début" max="${F.isoDate(new Date())}">
           <button class="btn btn-primary" type="button" data-go ${ready ? "" : "disabled"}>${icon("download")}Importer mon historique</button></div>
+        <label class="co-check"><input type="checkbox" data-forget><span>Effacer ma clé du serveur après l'import</span></label>
         <p class="hint" data-status>${ready ? "" : "Enregistre d'abord ta clé."}</p>`;
       const select = importBox.querySelector("[data-since]");
       const date = importBox.querySelector("[data-since-date]");
@@ -99,7 +100,7 @@ const BODIES = {
         const since = select.value === "date" ? date.value : F.isoDate(F.addDays(new Date(), -Number(select.value)));
         if (!since) { status.textContent = "Choisis une date de début."; return; }
         try {
-          const res = await api.post("/api/sync", { depuis: since });
+          const res = await api.post("/api/sync", { depuis: since, oublier_cle: importBox.querySelector("[data-forget]").checked });
           if (!res.lance) { status.textContent = res.message; return; }
         } catch (err) { status.textContent = err.message; return; }
         follow();
@@ -120,9 +121,14 @@ const BODIES = {
         if (job.en_cours) { msg.textContent = job.message || "Import en cours…"; bar.style.width = `${Math.round((job.progression || 0) * 100)}%`; continue; }
         const garmin = job.resultat?.sources?.garmin || {};
         importBox.innerHTML = job.erreur || garmin.erreur
-          ? `<p class="computed warn">${icon("warning")}<span>${F.escape(job.erreur || garmin.erreur)} Ta clé a été effacée : recommence si besoin.</span></p>`
-          : `<p class="computed ok">${icon("check")}<span>Historique importé : ${F.int(garmin.seances_nouvelles || 0)} séances. Ta clé est effacée du serveur.</span></p>`;
-        if (job.erreur || garmin.erreur) { ready = false; keyPanel(body.querySelector("[data-key]"), boot, { toast, compact: true, onSaved: (info) => { ready = info.enregistree; paintImport(); } }); }
+          ? `<p class="computed warn">${icon("warning")}<span>${F.escape(job.erreur || garmin.erreur)}</span></p>`
+          : `<p class="computed ok">${icon("check")}<span>Historique importé : ${F.int(garmin.seances_nouvelles || 0)} séances.</span></p>`;
+        if (job.erreur || garmin.erreur) {
+          keyPanel(body.querySelector("[data-key]"), boot, { toast, compact: true, onSaved: (info) => { ready = info.enregistree; paintImport(); } });
+          ready = true;
+          importBox.insertAdjacentHTML("beforeend", `<div class="inline-actions"><button class="btn" type="button" data-retry>${icon("reset")}Réessayer</button></div>`);
+          importBox.querySelector("[data-retry]").addEventListener("click", paintImport);
+        }
         return;
       }
     };
