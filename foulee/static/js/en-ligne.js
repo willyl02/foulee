@@ -31,36 +31,27 @@ export function onlineSections() {
     <div data-body><p class="computed">Chargement…</p></div></section>`;
 }
 
-export function wireOnline(root, boot, { toast, onChange }) {
-  const box = root.querySelector('[data-section="en-ligne"] [data-body]');
-  if (!box) return;
-  const roles = { coach: "coach", eleve: "élève", solo: "sans coach" };
+/** La montre Garmin du compte : relier, « Recevoir mes données Garmin », délier (Réglages et mise en route). */
+export function watchPanel(box, { toast, onChange }) {
   const paint = async () => {
-    let info;
-    try { info = await api.get("/api/en-ligne/moi", null, { fresh: true }); } catch (err) {
+    let g;
+    try { g = (await api.get("/api/en-ligne/moi", null, { fresh: true })).garmin || {}; } catch (err) {
       box.innerHTML = `<p class="computed warn">${icon("warning")}<span>${F.escape(err.message)}</span></p>`;
       return;
     }
-    const me = info.compte, g = info.garmin || {};
-    const account = `<div class="ol-account"><div><b>${F.escape(me.nom)}</b><br><span class="hint">${F.escape(me.identifiant)} · ${F.escape(roles[me.role] || me.role)}${me.coach ? ` de ${F.escape(me.coach.nom)}` : ""}</span></div>
-      <div class="inline-actions">${me.admin ? `<a class="btn" href="/admin">${icon("settings")}Administration</a>` : ""}<a class="btn btn-ghost" href="/deconnexion">${icon("close")}Déconnexion</a></div></div>`;
-    let watch;
     if (!g.disponible) {
-      watch = `<p class="computed">${icon("info")}<span>La liaison avec Garmin n'est pas encore branchée sur ce serveur.</span></p>`;
+      box.innerHTML = `<p class="computed">${icon("info")}<span>La liaison avec Garmin n'est pas encore branchée sur ce serveur.</span></p>`;
     } else if (!g.relie) {
-      watch = `<p>Relie ton compte Garmin Connect : tu te connectes chez Garmin, sur le site de Garmin, et tu cliques sur « Accepter ». Laisse toutes les cases cochées : elles permettent de recevoir tes activités et tes données de santé, et d'envoyer des séances sur ta montre.</p>
+      box.innerHTML = `<p>Relie ton compte Garmin Connect : tu te connectes chez Garmin, sur le site de Garmin, et tu cliques sur « Accepter ». Laisse toutes les cases cochées : elles permettent de recevoir tes activités et tes données de santé, et d'envoyer des séances sur ta montre.</p>
         <div class="inline-actions"><button class="btn btn-primary" type="button" data-link>${icon("watch")}Relier ma montre Garmin</button>
         <button class="btn btn-ghost" type="button" data-refresh hidden>${icon("check")}J'ai accepté chez Garmin</button></div>`;
     } else {
-      watch = `<p class="computed ok">${icon("watch")}<span>Montre Garmin reliée${g.relie_le ? ` depuis le ${F.escape(F.dateLong(g.relie_le.slice(0, 10), { weekday: false }))}` : ""}.</span></p>
+      box.innerHTML = `<p class="computed ok">${icon("watch")}<span>Montre Garmin reliée${g.relie_le ? ` depuis le ${F.escape(F.dateLong(g.relie_le.slice(0, 10), { weekday: false }))}` : ""}.</span></p>
         <label class="co-check ol-consent"><input type="checkbox" data-consent ${g.donnees ? "checked" : ""}>
           <span><b>Recevoir mes données Garmin</b> : séances, journée, sommeil, fréquence cardiaque et VFC, poids… Ce sont des données de santé : elles ne servent qu'à ton tableau de bord (et à ce que tu choisis de partager avec ton coach), jamais à une IA ni à quelqu'un d'autre. Décocher efface tout ce qui a été reçu.</span></label>
         ${g.donnees ? `<p class="hint">${F.int(g.recus || 0)} envoi(s) de Garmin ces 7 derniers jours. Tes données arrivent à chaque synchro de ta montre, à partir du jour où tu l'as reliée.</p>` : ""}
         <div class="inline-actions"><button class="btn btn-ghost" type="button" data-unlink>${icon("close")}Délier ma montre</button></div>`;
     }
-    const site = boot.en_ligne?.site || "";
-    box.innerHTML = `${account}<h3 class="ol-sub">Ta montre Garmin</h3>${watch}
-      <p class="hint"><a href="${F.escape(site)}/confidentialite" target="_blank" rel="noopener">Politique de confidentialité</a> · <a href="${F.escape(site)}/conditions" target="_blank" rel="noopener">Conditions d'utilisation</a></p>`;
     box.querySelector("[data-link]")?.addEventListener("click", async () => {
       try {
         const res = await api.post("/api/en-ligne/garmin/relier", {});
@@ -82,3 +73,31 @@ export function wireOnline(root, boot, { toast, onChange }) {
   };
   paint();
 }
+
+export function wireOnline(root, boot, { toast, onChange }) {
+  const box = root.querySelector('[data-section="en-ligne"] [data-body]');
+  if (!box) return;
+  const roles = { coach: "coach", eleve: "élève", solo: "sans coach" };
+  const me = boot.en_ligne?.compte || {};
+  const site = boot.en_ligne?.site || "";
+  box.innerHTML = `<div class="ol-account"><div><b>${F.escape(me.nom)}</b><br><span class="hint">${F.escape(me.identifiant)} · ${F.escape(roles[me.role] || me.role)}</span></div>
+      <div class="inline-actions">${me.admin ? `<a class="btn" href="/admin">${icon("settings")}Administration</a>` : ""}<a class="btn btn-ghost" href="/deconnexion">${icon("close")}Déconnexion</a></div></div>
+    <h3 class="ol-sub">Ta montre Garmin</h3><div data-watch></div>
+    <h3 class="ol-sub">Mise en route</h3>
+    <p class="hint">La visite guidée du début : ta montre, ton historique Garmin, ton profil de coureur, tes horaires, ton objectif.</p>
+    <div class="inline-actions"><a class="btn" href="#/mise-en-route?depuis=debut">${icon("reset")}Relancer la mise en route</a></div>
+    <p class="hint"><a href="${F.escape(site)}/confidentialite" target="_blank" rel="noopener">Politique de confidentialité</a> · <a href="${F.escape(site)}/conditions" target="_blank" rel="noopener">Conditions d'utilisation</a></p>`;
+  watchPanel(box.querySelector("[data-watch]"), { toast, onChange });
+}
+
+const BACK = "foulee-mise-en-route";
+
+/** Les Réglages ouverts depuis la mise en route : un rappel pour y revenir (étape suivante). */
+export function onboardingReturn() {
+  let step = null;
+  try { step = sessionStorage.getItem(BACK); } catch (e) { /* rien */ }
+  if (step === null) return "";
+  return `<div class="callout mer-back"><b>Mise en route</b><p>Une fois ce réglage fait, reprends là où tu en étais.</p>
+    <div class="inline-actions"><a class="btn btn-primary" href="#/mise-en-route?etape=${encodeURIComponent(step)}">${icon("right")}Continuer la mise en route</a></div></div>`;
+}
+export function setOnboardingReturn(step) { try { if (step === null) sessionStorage.removeItem(BACK); else sessionStorage.setItem(BACK, String(step)); } catch (e) { /* rien */ } }

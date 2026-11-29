@@ -35,6 +35,8 @@ OPEN = {
     "PUT /api/logos/choix", "PUT /api/logos/import", "PUT /api/objectifs/{goal_id}", "PUT /api/profil",
     "PUT /api/profil/photo", "PUT /api/renfo/seances", "PUT /api/settings", "PUT /api/sites/{site_id}/logo",
     "PUT /api/views/{view_id}",
+    # l'historique avec la clé personnelle (une fois, puis la clé est oubliée) et la photo du compte Garmin
+    "GET /api/cle", "PUT /api/cle", "DELETE /api/cle", "GET /api/sync", "POST /api/sync", "POST /api/profil/photo/garmin",
 }
 
 
@@ -94,7 +96,7 @@ def test_login_bootstrap_and_closed_doors(server):
     assert boot["utilisateurs"] == [] and boot["dossier_donnees"] == "" and boot["en_ligne"]["appareil"] == "Garmin"
     assert jason.get("/api/views").status_code == 200
     assert espaces.exists(account_id("jason"))                  # son espace, créé à la première requête
-    for method, path in (("POST", "/api/sync"), ("GET", "/api/cle"), ("GET", "/api/utilisateurs"),
+    for method, path in (("GET", "/api/maj"), ("GET", "/api/withings"), ("GET", "/api/utilisateurs"),
                          ("GET", "/api/dossier"), ("PUT", "/api/calendrier"), ("GET", "/api/coach")):
         assert jason.request(method, path, json={}).status_code == 403, path
     del jason.headers["X-Foulee"]
@@ -210,3 +212,55 @@ def test_online_garmin_watch(server, monkeypatch):
     assert jason.put("/api/en-ligne/garmin/donnees", json={"accepte": True}).status_code == 400   # pas encore reliée
     me = jason.get("/api/en-ligne/moi").json()
     assert me["compte"]["identifiant"] == "jason" and me["garmin"]["relie"] is False
+
+
+def test_onboarding_flag(server):
+    jason = login(server, "jason")
+    assert jason.get("/api/bootstrap").json()["en_ligne"]["mise_en_route"] is None
+    assert jason.put("/api/en-ligne/mise-en-route", json={}).status_code == 200
+    assert jason.get("/api/bootstrap").json()["en_ligne"]["mise_en_route"]
+
+
+def test_club_settings_reach_every_account(server):
+    admin = login(server, ADMIN)
+    assert admin.post("/api/en-ligne/admin/club").status_code == 400            # rien à diffuser encore
+    partner = {"actif": True, "nom": "Club en ligne", "adresse": "https://app.clubenligne.fr/"}
+    assert admin.put("/api/settings", json={"partenaire": partner}).status_code == 200
+    logo = espaces.folder(account_id(ADMIN)) / "logos"
+    logo.mkdir(parents=True, exist_ok=True)
+    (logo / "logos.json").write_text('{"importes": [], "club": null, "partenaire": null, "accueil": true}')
+    jason = login(server, "jason")                                     # nouveau compte : réglages du club d'office
+    boot = jason.get("/api/bootstrap").json()
+    assert boot["partenaire"]["actif"] is True and boot["partenaire"]["adresse"] == "https://app.clubenligne.fr/"
+    assert (espaces.folder(account_id("jason")) / "logos" / "logos.json").exists()
+    jason.put("/api/settings", json={"partenaire": {**partner, "actif": False}})
+    res = admin.post("/api/en-ligne/admin/club").json()                 # diffusé à nouveau
+    assert res["comptes"] == 1 and "partenaire" in res["reglages"]
+    assert jason.get("/api/bootstrap").json()["partenaire"]["actif"] is True
+
+
+def test_history_import_forgets_the_key(server, monkeypatch):
+    from foulee import sync as sync_module, vault
+
+    jason = login(server, "jason")
+    with espaces.using(account_id("jason")):
+        vault.set_key("GCDC_cle-de-test")
+        assert vault.has_key()
+    seen = {}
+
+    def fake_run(*, since=None, progress=None, **kw):
+        seen["profil"] = __import__("foulee").config.current_profile()["id"]
+        return {"sources": {"garmin": {"seances_nouvelles": 3}}}
+
+    monkeypatch.setattr(sync_module, "run", fake_run)
+    res = jason.post("/api/sync", json={"depuis": "2025-01-01"}).json()
+    assert res["lance"] is True
+    import time
+    for _ in range(50):
+        if not jason.get("/api/sync").json()["job"]["en_cours"]:
+            break
+        time.sleep(0.05)
+    assert seen["profil"] == f"compte-{account_id('jason')}"
+    with espaces.using(account_id("jason")):
+        assert not vault.has_key()                                     # clé oubliée après l'import
+    assert login(server, ADMIN).get("/api/sync").json()["job"]["en_cours"] is False   # chacun sa synchro

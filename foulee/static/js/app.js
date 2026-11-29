@@ -17,7 +17,8 @@ import { renderChooser, whoButton, wireWho } from "./users.js";
 import { renderWelcome } from "./welcome.js";
 import { mergeSources, rowSources, sourceText } from "./sources.js";
 import { connPills, wireConn } from "./connections.js";
-import { garminAttribution, isOnline, onlineStrip } from "./en-ligne.js";
+import { garminAttribution, isOnline, onboardingReturn, onlineStrip } from "./en-ligne.js";
+import { renderOnboarding } from "./mise-en-route.js";
 import * as A from "./tiles-activity.js";
 import * as G from "./tiles-agenda.js";
 import * as R from "./tiles-renfo.js";
@@ -107,6 +108,8 @@ async function start() {
   if (!isOnline(state.boot)) startUpdateAlert($("#update-alert"), () => state.boot);  // en ligne : le serveur se met à jour seul
   // Premier lancement (ni clé, ni données) : la page d'accueil guide pas à pas
   if (needsWelcome() && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/bienvenue");
+  // Foulée en ligne, première connexion : la mise en route (montre, historique, profil, horaires, objectif)
+  else if (isOnline(state.boot) && !state.boot.en_ligne?.mise_en_route && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/mise-en-route");
   window.addEventListener("hashchange", route);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (themeChoice() === "auto") rerender(); });
   route();
@@ -325,6 +328,7 @@ function renderNav() {
     + sites.map((x) => `<a class="nav-item nav-site" href="#/site/${encodeURIComponent(x.id)}" ${location.hash === `#/site/${x.id}` ? 'aria-current="page"' : ""}>${siteIcon(x)}<span>${F.escape(x.nom)}</span></a>`).join("")
     // L'Atelier (composer ses séances) et le coach : ce qu'on prépare, ensemble
     + `<div class="nav-sep" role="separator"></div><a class="nav-item nav-atelier" href="#/atelier" ${location.hash.startsWith("#/atelier") ? 'aria-current="page"' : ""}>${icon("atelier")}<span>Atelier</span></a>`
+    + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin">${icon("settings")}<span>Administration</span></a>` : "")
     + (coach ? `<a class="nav-item nav-coach" href="#/coach" ${location.hash.startsWith("#/coach") ? 'aria-current="page"' : ""}>${icon(coach.role === "coach" ? "club" : "user")}<span>${coachPageLabel(coach)}</span><span class="co-badge nav-badge" data-coach-unread ${coachUnread() ? "" : "hidden"}>${coachUnread()}</span></a>` : "");
   nav.querySelectorAll("[data-id]").forEach((b) => {
     b.addEventListener("click", () => { location.hash = `#/vue/${encodeURIComponent(b.dataset.id)}`; closeMenu(); });
@@ -389,7 +393,7 @@ function wireNavDrag(item) {
 
 function isSettings() { return location.hash.startsWith("#/reglages"); }
 /** Une page qui n'est pas une vue : réglages, bienvenue, aide, retours. */
-function isOtherPage() { return /^#\/(reglages|bienvenue|aide|retours|coach|atelier|partenaire|site\/)/.test(location.hash); }
+function isOtherPage() { return /^#\/(reglages|bienvenue|mise-en-route|aide|retours|coach|atelier|partenaire|site\/)/.test(location.hash); }
 
 function markRailLinks(path) {
   [["#help-link", "/aide"], ["#feedback-link", "/retours"]].forEach(([selector, page]) => {
@@ -401,11 +405,12 @@ function markRailLinks(path) {
 function route() {
   const [path, query] = location.hash.slice(1).split("?");
   const params = new URLSearchParams(query || "");
-  $("#demo-strip").hidden = path === "/bienvenue";  // l'accueil dit déjà tout
+  $("#demo-strip").hidden = path === "/bienvenue" || path === "/mise-en-route";  // l'accueil dit déjà tout
   markRailLinks(path);
   if (path !== "/retours") state.fromHash = location.hash;
   if (path === "/reglages") { showSettings(params.get("section")); return; }
   if (path === "/bienvenue") { showWelcome(); return; }
+  if (path === "/mise-en-route" && isOnline(state.boot)) { showOnboarding(params); return; }
   if (path === "/aide") { showHelp(params); return; }
   if (path === "/retours") { showFeedback(params); return; }
   if (path === "/coach" || path.startsWith("/coach/")) { showCoach(path, params); return; }
@@ -427,7 +432,7 @@ function currentView() { return state.views.find((v) => v.id === state.viewId); 
 
 function rerender() {
   // Formulaires en cours (bienvenue, retours) ou texte sans graphique (aide) : on ne redessine pas
-  if (/^#\/(bienvenue|aide|retours|coach|atelier|partenaire|site\/)/.test(location.hash)) return;
+  if (/^#\/(bienvenue|mise-en-route|aide|retours|coach|atelier|partenaire|site\/)/.test(location.hash)) return;
   if (isSettings()) showSettings(); else renderView();
 }
 
@@ -908,6 +913,18 @@ function showFeedback(params) {
 }
 
 // =================================================================== réglages
+function showOnboarding(params) {
+  disposePass();
+  state.editing = false;
+  closeMenu();
+  renderNav();
+  renderOnboarding($("#page"), state.boot, {
+    toast, params,
+    refreshBoot: async () => { await refreshBoot(); },
+    onDone: async (where) => { await refreshBoot(); location.hash = where || "#/"; },
+  });
+}
+
 function showWelcome() {
   disposePass();
   state.editing = false;
@@ -945,6 +962,7 @@ function showSettings(section = null) {
       toast("Vues d'origine restaurées.");
     },
   });
+  if (isOnline(state.boot)) $("#page .head")?.insertAdjacentHTML("afterend", onboardingReturn());
 }
 
 // ===================================================================== synchro

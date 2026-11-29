@@ -132,6 +132,7 @@ def account_of(request: Request) -> dict | None:
         account = store.account_dict(row, conn)
     account["profil"] = espaces.profile(account["id"])
     account["boot"] = lambda conn: boot(account, conn)
+    account["prepare"] = lambda conn: prepare(account, conn)
     return account
 
 
@@ -148,8 +149,70 @@ def device(conn) -> str:
     return name if str(name).lower().startswith("garmin") else f"Garmin {name}"
 
 
+# ------------------------------------------------- les réglages du club, pour tous
+CLUB_SETTINGS = ("partenaire", "sites_externes", "club")
+CLUB_FOLDERS = ("logos", "sites-logos")
+
+
+def club_source() -> int | None:
+    """Le compte modèle : l'administrateur (son application partenaire, ses sites externes, son club, ses logos)."""
+    with store.session() as conn:
+        row = conn.execute("SELECT id FROM comptes WHERE admin = 1 AND actif = 1 ORDER BY id LIMIT 1").fetchone()
+    return row["id"] if row else None
+
+
+def club_settings(source: int) -> dict:
+    from . import db
+
+    if not espaces.exists(source):
+        return {}
+    with espaces.using(source), db.session(readonly=True) as conn:
+        settings = db.get_settings(conn)
+    values = {key: settings.get(key) for key in CLUB_SETTINGS if settings.get(key)}
+    if isinstance(values.get("club"), dict):  # le club, pas la licence de l'administrateur
+        values["club"] = {k: v for k, v in values["club"].items() if k != "licence"}
+    return values
+
+
+def apply_club(conn, target: int, source: int, values: dict | None = None) -> bool:
+    """Copie les réglages du club du compte modèle dans l'espace du compte ``target`` (connexion ouverte sur sa
+    base) : application partenaire, sites externes, club, logos. Renvoie False sans modèle."""
+    import shutil
+
+    from . import db
+
+    if target == source:
+        return False
+    values = club_settings(source) if values is None else values
+    if not values:
+        return False
+    for key, value in values.items():
+        if key == "club":
+            mine = (db.get_settings(conn).get("club") or {})
+            value = {**value, **({"licence": mine["licence"]} if mine.get("licence") else {})}
+        db.set_setting(conn, key, value)
+    for name in CLUB_FOLDERS:
+        origin = espaces.folder(source) / name
+        if origin.is_dir():
+            shutil.copytree(origin, espaces.folder(target) / name, dirs_exist_ok=True)
+    db.set_meta(conn, "club_modele", store.now())
+    return True
+
+
+def prepare(account: dict, conn) -> None:
+    """Avant /api/bootstrap : au premier passage, les réglages du club arrivent d'eux-mêmes dans l'espace."""
+    from . import db
+
+    if db.get_meta(conn, "club_modele") is None:
+        source = club_source()
+        if source is not None and source != account["id"] and apply_club(conn, account["id"], source):
+            conn.commit()
+
+
 def boot(account: dict, conn) -> dict:
     """Ce que /api/bootstrap remplace en ligne : rien de la machine, ni des autres comptes."""
+    from . import db
+
     with store.session() as relay:
         row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
         watch = garmin.status(relay, row) if row else {}
@@ -161,7 +224,8 @@ def boot(account: dict, conn) -> dict:
         "withings": {"connecte": False, "refus": None},
         "strava": {"connecte": False, "appli": False, "refus": None, "seances": 0},
         "en_ligne": {"compte": {k: account.get(k) for k in ("identifiant", "nom", "role", "admin")},
-                     "garmin": watch, "appareil": device(conn), "site": site_url("").rstrip("/")},
+                     "garmin": watch, "appareil": device(conn), "site": site_url("").rstrip("/"),
+                     "mise_en_route": db.get_meta(conn, "mise_en_route")},
     }
 
 
@@ -274,7 +338,11 @@ async function load() {
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b) return;
   try {
-    if (b.id === "new-code") {
+    if (b.id === "club") {
+      if (!confirm("Remplacer l'application partenaire, les sites externes, le club et les logos de tous les comptes par les tiens ?")) return;
+      const res = await call("POST", "/api/en-ligne/admin/club");
+      say(`Réglages du club diffusés à ${res.comptes} compte(s).`, true);
+    } else if (b.id === "new-code") {
       const role = $("#kind").value;
       const res = await call("POST", "/api/en-ligne/admin/codes", { role, coach_id: role === "eleve" ? Number($("#coach").value) : null });
       say(`Code ${res.code} créé : valable 7 jours, une seule fois. Lien d'inscription : ${res.lien}`, true);
@@ -306,6 +374,11 @@ def admin_page(account: dict) -> HTMLResponse:
 (le lien copié l'y emmène, code rempli).</p>
 <div class="scroll"><table><thead><tr><th>Code</th><th>Pour</th><th>Jusqu'au</th><th></th></tr></thead>
 <tbody id="codes"></tbody></table></div></div>
+<div class="card"><h2>Réglages du club pour tous</h2>
+<p class="hint">L'application partenaire (Club en ligne), les sites externes, le club et ses logos que tu as réglés dans
+ton propre Foulée en ligne (Réglages → Club et coach) arrivent d'eux-mêmes dans chaque nouveau compte. Après un
+changement, diffuse-les aux comptes existants (leur licence et leurs autres réglages ne bougent pas).</p>
+<button id="club" type="button">Diffuser mes réglages du club à tous les comptes</button></div>
 <div class="card"><h2>Comptes</h2><div class="scroll"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
 <th>Garmin</th><th>Dernière connexion</th><th></th></tr></thead><tbody id="comptes"></tbody></table></div></div>""",
                 wide=True, script=ADMIN_SCRIPT)
@@ -480,7 +553,34 @@ est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'i
                 return garmin.status(conn, row)
         return relay_call(action)
 
+    @app.put("/api/en-ligne/mise-en-route")
+    def onboarding_seen(request: Request) -> dict:
+        """La mise en route a été vue (terminée ou passée) : elle ne s'ouvre plus d'elle-même."""
+        from . import db
+
+        account = _need(request)
+        with espaces.using(account["id"]), db.session() as conn:
+            db.set_meta(conn, "mise_en_route", store.now())
+        return {"ok": True}
+
     # ------------------------------------------------- administration
+    @app.post("/api/en-ligne/admin/club")
+    def admin_club(request: Request) -> dict:
+        """Diffuse les réglages du club de l'administrateur (partenaire, sites externes, club, logos) à tous."""
+        from . import db
+
+        me_ = _admin(request)
+        values = club_settings(me_["id"])
+        if not values:
+            raise HTTPException(400, "Règle d'abord, dans ton propre Foulée en ligne, l'application partenaire, les "
+                                     "sites externes et le club (Réglages → Club et coach).")
+        with store.session() as conn:
+            ids = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE id != ?", (me_["id"],))]
+        for account_id in ids:
+            with espaces.using(account_id), db.session() as conn:
+                apply_club(conn, account_id, me_["id"], values)
+        return {"comptes": len(ids), "reglages": sorted(values)}
+
     def signup_link(request: Request, code: str) -> str:
         return f"{origin(request)}/inscription?code={code}"
 

@@ -30,6 +30,7 @@ import re
 import secrets
 import sqlite3
 import sys
+import logging
 import threading
 import time
 from datetime import date, timedelta
@@ -90,8 +91,9 @@ DERIVED_KEYS = reglages.DERIVED
 class SyncJob:
     """Une synchro lancée depuis l'interface, suivie par sondage."""
 
-    def __init__(self) -> None:
+    def __init__(self, after=None) -> None:
         self.lock = threading.Lock()
+        self.after = after  # en ligne : la photo Garmin, puis la clé personnelle oubliée (voir create_app)
         self.state: dict[str, Any] = {"en_cours": False, "message": "", "progression": None, "resultat": None,
                                       "erreur": None}
 
@@ -117,12 +119,22 @@ class SyncJob:
         try:
             extra = {"sources": sources} if sources else {}  # par défaut : toutes les sources actives
             result = sync_module.run(since=since, progress=self._progress, **extra)
+            self._after()
             with self.lock:
                 self.state.update({"en_cours": False, "resultat": result, "message": "Synchro terminée",
                                    "progression": 1.0})
         except Exception as exc:  # affiché tel quel dans l'interface
+            self._after()
             with self.lock:
                 self.state.update({"en_cours": False, "erreur": str(exc), "message": "Échec de la synchro"})
+
+    def _after(self) -> None:
+        if self.after is None:
+            return
+        try:
+            self.after()
+        except Exception:  # noqa: BLE001 — la synchro est faite ; on le note seulement
+            logging.getLogger("foulee.web").exception("Après la synchro")
 
     def snapshot(self) -> dict:
         with self.lock:
@@ -132,14 +144,16 @@ class SyncJob:
 class SyncJobs:
     """Une synchro suivie par profil : deux personnes peuvent synchroniser en même temps."""
 
-    def __init__(self) -> None:
+    def __init__(self, after=None) -> None:
         self._lock = threading.Lock()
         self._jobs: dict[str, SyncJob] = {}
+        self.after = after
 
     def get(self, profile_id: str | None = None) -> SyncJob:
-        key = profile_id or utilisateurs.current()["id"]
+        # le profil de la requête (en ligne : l'espace du compte, absent du registre des profils locaux)
+        key = profile_id or (config.current_profile() or {}).get("id") or utilisateurs.current()["id"]
         with self._lock:
-            return self._jobs.setdefault(key, SyncJob())
+            return self._jobs.setdefault(key, SyncJob(self.after))
 
 
 def _period(start: str | None, end: str | None, days: int | None = None) -> tuple[date, date]:
@@ -217,10 +231,10 @@ def update_dir() -> Path | None:
 
 # Version en ligne (enligne.py) : ce qui touche à la machine, aux clés et aux comptes des autres reste fermé ;
 # chaque nouvelle adresse de l'API doit être classée ici ou dans ONLINE_OPEN (un test le vérifie)
-ONLINE_CLOSED = ("/api/utilisateurs", "/api/sync", "/api/connexion", "/api/deconnexion", "/api/acces-reseau",
-                 "/api/telephone", "/api/notifications", "/api/maj", "/api/github-jeton", "/api/cle", "/api/withings",
+ONLINE_CLOSED = ("/api/utilisateurs", "/api/connexion", "/api/deconnexion", "/api/acces-reseau",
+                 "/api/telephone", "/api/notifications", "/api/maj", "/api/github-jeton", "/api/withings",
                  "/withings/", "/api/strava", "/strava/", "/api/coach", "/api/dossier", "/api/claude", "/api/app",
-                 "/api/demo", "/api/profil/photo/garmin", "/api/atelier/seance/montre", "/api/renfo/seance/montre",
+                 "/api/demo", "/api/atelier/seance/montre", "/api/renfo/seance/montre",
                  "/connexion", "/api/garmin/champs")
 ONLINE_READ_ONLY = ("/api/calendrier",)  # l'agenda (lien secret) se règle dans la version locale seulement
 
@@ -237,7 +251,17 @@ def create_app(online=None) -> FastAPI:
     """L'interface et l'API de Foulée. ``online`` (version en ligne, enligne.py) : une fonction qui donne le compte
     de la requête (ou None) ; chaque requête vise alors l'espace de ce compte sur le serveur."""
     app = FastAPI(title="Foulée", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
-    jobs = SyncJobs()
+    def forget_key_after_import() -> None:
+        """En ligne, la clé personnelle ne sert qu'à importer l'historique : la photo du compte Garmin, puis on
+        l'oublie ; la suite arrive par l'API officielle de Garmin (relais/garmin_recus.py)."""
+        with db.session() as conn:
+            try:
+                profile.fetch_garmin_photo(conn)
+            except Exception:  # noqa: BLE001 — pas de photo : tant pis
+                pass
+        vault.delete_key()
+
+    jobs = SyncJobs(after=forget_key_after_import if online is not None else None)
     app.state.sync_jobs = jobs  # l'application de bureau s'en sert pour la synchro automatique
     app.state.quit = None     # fourni par l'application de bureau : arrêt propre
     demo_build = {"en_cours": False, "erreur": None}
@@ -333,6 +357,8 @@ def create_app(online=None) -> FastAPI:
                     "demarre_le": STARTED_AT}
         me = request.state.profil
         with db.session() as conn:
+            if online is not None:
+                request.state.compte["prepare"](conn)  # en ligne : les réglages du club, au premier passage
             settings = db.get_settings(conn)
             data = {
                 "app": "Foulée", "version": __version__, "demo": config.is_demo(),
@@ -1147,6 +1173,8 @@ def create_app(online=None) -> FastAPI:
         }
 
     def require_local(request: Request) -> None:
+        if online is not None:  # en ligne : seules les adresses ouvertes (web.ONLINE_CLOSED) arrivent ici
+            return
         if not request.state.local:
             raise HTTPException(403, "Ce réglage se change par Tailscale ou sur le serveur lui-même.")
 
