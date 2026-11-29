@@ -195,3 +195,23 @@ def test_older_relay_database_gets_the_new_columns():
     with store.session() as conn:
         row = conn.execute("SELECT * FROM garmin_liens").fetchone()
         assert row["donnees"] == 0 and row["autorisations"] is None and row["coach_peut_envoyer"] == 1
+
+
+def test_cli_last_push_and_permissions(relay, fake, monkeypatch, capsys):
+    lucas, lucas_id = linked(relay, fake, consent=False)
+    assert cli.main(["relais", "garmin", "recus"]) == 0
+    assert "Garmin n'a encore rien envoyé" in capsys.readouterr().out
+    relay.post("/garmin/push/dailies", json={"dailies": [daily(4200)]})
+    assert cli.main(["relais", "garmin", "recus"]) == 0
+    out = capsys.readouterr().out
+    assert "Dernier envoi de Garmin" in out and "(dailies)" in out and "0 gardé(s), 1 jeté(s)" in out
+
+    # relié du temps où l'appli n'envoyait que des séances : il manque la santé et les activités
+    assert cli.main(["relais", "garmin", "verifier", "lucas"]) == 1
+    out = capsys.readouterr().out
+    assert "WORKOUT_IMPORT" in out and "Il manque HEALTH_EXPORT, ACTIVITY_EXPORT" in out
+    fake.permissions = ["WORKOUT_IMPORT", "HEALTH_EXPORT", "ACTIVITY_EXPORT"]
+    assert cli.main(["relais", "garmin", "verifier", "lucas"]) == 0
+    assert "✓ Santé et activités autorisées" in capsys.readouterr().out
+    with store.session() as conn:
+        assert json.loads(conn.execute("SELECT autorisations FROM garmin_liens").fetchone()[0])[-1] == "ACTIVITY_EXPORT"

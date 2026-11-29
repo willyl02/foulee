@@ -578,6 +578,19 @@ def set_coach_allowed(conn: sqlite3.Connection, account_id: int, allowed: bool) 
     conn.execute("UPDATE garmin_liens SET coach_peut_envoyer = ? WHERE compte_id = ?", (int(allowed), account_id))
 
 
+DATA_PERMISSIONS = ("HEALTH_EXPORT", "ACTIVITY_EXPORT")
+
+
+def check_permissions(conn: sqlite3.Connection, account_id: int) -> list[str]:
+    """Ce que le coureur a permis à Foulée chez Garmin, demandé à Garmin (et gardé dans son lien)."""
+    status, data = _user_api("GET", "permissions", _access(conn, account_id))
+    granted = permissions_list(data) if status < 400 else None
+    if granted is None:
+        raise GarminError(f"Garmin n'a pas donné les autorisations (HTTP {status}).", 502)
+    conn.execute("UPDATE garmin_liens SET autorisations = ? WHERE compte_id = ?", (json.dumps(granted), account_id))
+    return granted
+
+
 def set_data_consent(conn: sqlite3.Connection, account_id: int, accepted: bool) -> None:
     """« Recevoir mes données Garmin » (désactivé par défaut) : sans cet accord, ce que Garmin pousse pour le coureur
     est jeté à l'arrivée. Le retirer efface tout ce qui avait été reçu."""

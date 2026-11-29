@@ -666,7 +666,7 @@ def _relay_garmin(args: argparse.Namespace) -> int:
     from .relais import garmin
 
     current = garmin.app_settings()
-    if args.identifiant in ("recus", "donnees"):
+    if args.identifiant in ("recus", "donnees", "verifier"):
         return _relay_garmin_data(args)
     if args.identifiant == "retirer":
         from . import vault
@@ -739,6 +739,13 @@ def _relay_garmin_data(args: argparse.Namespace) -> int:
 
     with store.session() as conn:
         if args.identifiant == "recus":
+            last = garmin_recus.last_push(conn)
+            if last is None:
+                _say("Garmin n'a encore rien envoyé au relais (cases « enabled » cochées sur son portail ?).")
+            else:
+                kept, dropped = last.get("ranges", 0), last.get("jetes", 0)
+                _say(f"Dernier envoi de Garmin : {last['le']} ({', '.join(last.get('types') or []) or 'vide'}) — "
+                     f"{kept} gardé(s), {dropped} jeté(s) faute d'accord ou de compte relié.")
             rows = garmin_recus.summary(conn)
             if not rows:
                 _say("Aucun compte relié à Garmin.")
@@ -757,6 +764,21 @@ def _relay_garmin_data(args: argparse.Namespace) -> int:
         if row is None:
             _say(f"« {ident} » n'est pas relié à Garmin : il doit d'abord relier sa montre depuis Foulée.")
             return 1
+        if args.identifiant == "verifier":
+            try:
+                granted = garmin.check_permissions(conn, account["id"])
+            except (garmin.GarminError, garmin.NeedLink) as exc:
+                _say(f"Autorisations illisibles : {exc}")
+                return 1
+            _say(f"« {ident} » a permis à Foulée chez Garmin : {', '.join(granted) or 'rien'}.")
+            missing = [p for p in garmin.DATA_PERMISSIONS if p not in granted]
+            if missing:
+                _say(f"Il manque {', '.join(missing)} : Garmin n'enverra pas ces données. Délie la montre dans Foulée "
+                     "puis relie-la (« Envoyer sur ma montre ») en laissant tout coché sur la page de Garmin ; "
+                     "l'accord « donnees » est alors à redonner.")
+                return 1
+            _say("✓ Santé et activités autorisées : Garmin enverra ses données à chaque synchro.")
+            return 0
         _say(f"« {ident} » : accord {'donné' if row['donnees'] else 'pas donné'} pour recevoir ses données Garmin.")
         _say("Ne le change qu'à la demande du coureur : retirer l'accord efface ce qui a été reçu pour lui.")
         answer = _ask("Recevoir ses données Garmin ? (oui/non)", "oui" if row["donnees"] else "non").lower()
@@ -1024,7 +1046,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "mot-de-passe, desactiver, reactiver, supprimer : sur un compte (identifiant) ; "
                         "garmin : enregistrer l'appli Garmin du club (envoi des séances sur les montres ; "
                         "« garmin tester » pour la vérifier, « garmin retirer » pour la retirer ; « garmin recus » : "
-                        "les données reçues de Garmin ; « garmin donnees IDENTIFIANT » : l'accord d'un coureur) ; "
+                        "les données reçues de Garmin ; « garmin donnees IDENTIFIANT » : l'accord d'un coureur ; « garmin verifier "
+                        "IDENTIFIANT » : ce qu'il a permis chez Garmin) ; "
                         "email : le service d'envoi d'e-mails (« email tester ADRESSE », « email retirer »)")
     p.add_argument("identifiant", nargs="?", help="identifiant du compte visé")
     p.add_argument("valeur", nargs="?", help="email tester : l'adresse où envoyer l'essai ; garmin donnees : "

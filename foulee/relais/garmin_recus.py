@@ -190,6 +190,11 @@ def process(data: dict) -> dict:
                 counts["ranges"] += 1
                 if kind == "activityFiles":
                     files.append((row["compte_id"], record))
+        # pour l'administrateur (« foulee relais garmin recus ») : le dernier envoi de Garmin, sans son contenu
+        last = {"le": store.now(), "types": sorted(k for k in TYPES.values() if isinstance(data.get(k), list)),
+                **counts}
+        conn.execute("INSERT INTO meta(key, value) VALUES ('garmin-dernier-envoi', ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps(last),))
     for account_id, record in files:
         if fetch_file(account_id, record):
             counts["fichiers"] += 1
@@ -253,6 +258,14 @@ def fetch_file(account_id: int, record: dict) -> bool:
 
 
 # ------------------------------------------------------------------ bilan
+def last_push(conn: sqlite3.Connection) -> dict | None:
+    row = conn.execute("SELECT value FROM meta WHERE key = 'garmin-dernier-envoi'").fetchone()
+    try:
+        return json.loads(row["value"]) if row else None
+    except ValueError:
+        return None
+
+
 def summary(conn: sqlite3.Connection) -> list[dict]:
     """Pour l'administrateur : combien de résumés par compte et par type (jamais leur contenu)."""
     rows = conn.execute("""SELECT c.identifiant, l.donnees, r.type, COUNT(r.id) AS n, MAX(r.recu_le) AS dernier
