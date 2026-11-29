@@ -707,6 +707,8 @@ details.token .key-row { margin-top: 6px; }
 .site-fields { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(120px, 1fr) minmax(180px, 2fr); gap: 8px; }
 .site-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .site-actions .check { margin-right: auto; }
+.site-logo-choice { grid-column: 1 / -1; }
+.site-logo-choice .lc-field > span { font-size: 13px; }
 .site-move { display: inline-flex; gap: 4px; margin-left: auto; }
 .site-logo-line { display: flex; gap: 12px; align-items: flex-start; margin: 4px 0 14px; }
 .site-logo-line .hint { display: block; margin: 2px 0 6px; }
@@ -1040,15 +1042,8 @@ dialog:has(.dlg-wide) { width: min(860px, calc(100vw - 32px)); }
 /* ------------------------------------------------- aide et retours (0.5.0b2) */
 a.nav-item, a.btn { text-decoration: none; }
 .rail-help { display: grid; gap: 6px; }
-.rail-feedback {
-  display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 10px; text-decoration: none;
-  color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); transition: box-shadow 0.15s, background 0.15s;
-}
-.rail-feedback svg { width: 20px; height: 20px; flex: none; color: var(--gr-red); }
-.rail-feedback span { display: grid; line-height: 1.25; }
-.rail-feedback b { font-weight: 600; font-size: 14.5px; }
-.rail-feedback small { font-size: 13px; color: var(--ink-2); }
-.rail-feedback:hover { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--base); }
+.rail-feedback { display: inline-grid; place-items: center; }
+.rail-feedback svg { width: 18px; height: 18px; color: var(--gr-red); }
 .rail-feedback[aria-current="page"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .search-field:focus-within { box-shadow: inset 0 0 0 2px var(--focus); }
 kbd { display: inline-block; font: 500 12px/1.2 var(--font); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--base);

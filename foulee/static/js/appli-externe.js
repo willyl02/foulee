@@ -1,12 +1,12 @@
 // L'application partenaire (Réglages → Application partenaire ; par défaut Club en ligne) et les sites externes
 // (Réglages → Sites externes) : un site dans Foulée, dans un cadre, avec précédent, suivant, recharger et « ouvrir
-// dans le navigateur ». Chaque site externe peut avoir son logo (un PNG), sinon le petit globe ; celui de
-// l'application partenaire se choisit dans la logothèque (voir logo-choice.js), comme le logo du club.
+// dans le navigateur ». Chacun a son logo, sinon le petit globe : il se choisit dans la logothèque
+// (voir logo-choice.js), la même liste que le logo du club.
 // Le nom du fichier évite « partner », que certains bloqueurs de pub arrêtent.
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
-import { logoChoice, logoLibrary, logoURL } from "./logo-choice.js";
+import { chosenFor, logoChoice, logoLibrary, logoURL } from "./logo-choice.js";
 
 function host(url) {
   try { return new URL(url).host; } catch (e) { return url; }
@@ -17,15 +17,6 @@ export function siteIcon(site, id = site?.id) {
   return site?.logo ? `<img class="site-logo" src="/api/sites/${encodeURIComponent(id)}/logo?v=${site.logo}" alt="" width="18" height="18">` : icon("globe");
 }
 
-const LOGO_RULES = "PNG carré (ou presque), entre 64 × 64 et 512 × 512 pixels, 200 Ko au plus, fond transparent conseillé ; sans logo, le petit globe.";
-
-/** Importer ou retirer un logo (application partenaire ou site externe) ; renvoie la nouvelle date du logo. */
-async function sendLogo(id, file, toast) {
-  if (file.size > 200 * 1024) throw new Error(`Logo trop lourd (${Math.round(file.size / 1024)} Ko) : 200 Ko au plus.`);
-  const body = await api.putBlob(`/api/sites/${encodeURIComponent(id)}/logo`, file);
-  toast("Logo enregistré.");
-  return body.logo;
-}
 
 /** La page : barre d'outils et cadre, qui prend toute la hauteur restante de la fenêtre. siteId : un site externe. */
 export function renderPartnerPage(page, boot, { keep, siteId = null }) {
@@ -122,8 +113,9 @@ export function partnerPanel(box, boot, { toast, onChange, logos = logoLibrary(b
   });
 }
 
-/** Réglages → Sites externes : d'autres sites, chacun avec son entrée dans la colonne de gauche et son logo. */
-export function sitesPanel(box, boot, { toast, onChange, rules = LOGO_RULES }) {
+/** Réglages → Sites externes : d'autres sites, chacun avec son entrée dans la colonne de gauche et son logo, choisi
+ * dans la même liste que celui du club et de l'application partenaire. */
+export function sitesPanel(box, boot, { toast, onChange, logos = logoLibrary(boot) }) {
   let sites = (boot.sites_externes || []).map((x) => ({ ...x }));
   const send = async (list, message) => {
     const res = await api.put("/api/settings", { sites_externes: list.map(({ id, nom, adresse, actif }) => ({ id, nom, adresse, actif })) });
@@ -136,20 +128,19 @@ export function sitesPanel(box, boot, { toast, onChange, rules = LOGO_RULES }) {
   const save = (list, message) => send(list, message).catch((err) => { toast(err.message, { error: true }); draw(); });
   const row = (x, i) => `
     <li class="site-row" data-id="${F.escape(x.id)}">
-      <div class="site-logo-box" title="Logo (${F.escape(rules)})">${siteIcon(x)}</div>
+      <div class="site-logo-box" data-site-preview>${siteIcon(x)}</div>
       <div class="site-fields">
         <input type="text" data-k="nom" maxlength="30" value="${F.escape(x.nom)}" aria-label="Nom dans le menu">
         <input type="text" inputmode="url" data-k="adresse" maxlength="500" value="${F.escape(x.adresse)}" aria-label="Adresse" spellcheck="false" autocomplete="off">
         <div class="site-actions">
           <label class="check"><input type="checkbox" data-k="actif" ${x.actif ? "checked" : ""}><span>Dans la colonne de gauche</span></label>
-          <label class="btn btn-small btn-ghost">${icon("upload")}${x.logo ? "Changer le logo" : "Importer un logo"}<input type="file" accept="image/png" data-logo hidden></label>
-          ${x.logo ? `<button class="btn btn-small btn-ghost" type="button" data-nologo>${icon("globe")}Remettre le globe</button>` : ""}
           <a class="btn btn-small btn-ghost" href="${F.escape(x.adresse)}" target="_blank" rel="noopener">${icon("external")}Essayer</a>
           <span class="site-move">
             <button class="btn btn-small btn-ghost icon-btn" type="button" data-up ${i === 0 ? "disabled" : ""} title="Monter" aria-label="Monter">${icon("moveup")}</button>
             <button class="btn btn-small btn-ghost icon-btn" type="button" data-remove title="Supprimer ce site" aria-label="Supprimer ce site">${icon("trash")}</button>
           </span>
         </div>
+        <div class="site-logo-choice" data-logo-choice></div>
       </div>
     </li>`;
   const draw = () => {
@@ -160,7 +151,7 @@ export function sitesPanel(box, boot, { toast, onChange, rules = LOGO_RULES }) {
         <label class="field xa-url"><span>Adresse</span><input type="text" inputmode="url" data-new="adresse" maxlength="500" placeholder="https://www.athle.fr/" spellcheck="false" autocomplete="off"></label>
       </div>
       <div class="inline-actions" ${sites.length >= 8 ? "hidden" : ""}><button class="btn btn-primary" type="button" data-add>${icon("plus")}Ajouter le site</button></div>
-      <p class="hint">Logo : ${F.escape(rules)} Il reste sur ta machine. Huit sites au plus.</p>`;
+      <p class="hint">Le logo de chaque site se choisit dans la même liste que celui du club et de l'application partenaire ; « Importer un logo… » en ajoute un. Sans logo, le petit globe. Huit sites au plus.</p>`;
     const add = box.querySelector("[data-add]");
     if (add) add.addEventListener("click", () => {
       const nom = box.querySelector("[data-new=nom]").value.trim();
@@ -187,25 +178,19 @@ export function sitesPanel(box, boot, { toast, onChange, rules = LOGO_RULES }) {
         if (current.logo) await api.del(`/api/sites/${encodeURIComponent(id)}/logo`).catch(() => {});
         save(sites.filter((x) => x.id !== id), `« ${current.nom} » supprimé.`);
       });
-      li.querySelector("[data-logo]").addEventListener("change", async (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-        try {
-          const version = await sendLogo(id, file, toast);
-          sites = sites.map((x) => x.id === id ? { ...x, logo: version } : x);
+      // Le logo du site : la logothèque (logos de l'ACCT livrés avec Foulée, logos importés et nommés)
+      const preview = li.querySelector("[data-site-preview]");
+      logoChoice(li.querySelector("[data-logo-choice]"), logos, {
+        use: `site:${id}`, none: "Le petit globe", label: "Logo dans le menu", toast,
+        onChange: async () => {
+          const chosen = chosenFor(logos.get(), `site:${id}`);
+          const entry = logos.get().logos.find((x) => x.id === chosen);
+          sites = sites.map((x) => x.id === id ? { ...x, logo: entry ? entry.v : null } : x);
           await onChange?.();
-          draw();
-        } catch (err) { toast(err.message, { error: true }); }
-      });
-      const nologo = li.querySelector("[data-nologo]");
-      if (nologo) nologo.addEventListener("click", async () => {
-        try {
-          await api.del(`/api/sites/${encodeURIComponent(id)}/logo`);
-          sites = sites.map((x) => x.id === id ? { ...x, logo: null } : x);
-          toast("Le globe est remis.");
-          await onChange?.();
-          draw();
-        } catch (err) { toast(err.message, { error: true }); }
+        },
+        onPreview: (entry) => {
+          if (preview.isConnected) preview.innerHTML = entry ? `<img class="site-logo" src="${logoURL(entry)}" alt="">` : icon("globe");
+        },
       });
     });
   };

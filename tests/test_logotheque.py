@@ -126,6 +126,48 @@ def test_settings_export_carries_imported_logos_and_choices():
     assert [x["nom"] for x in imported] == ["Club des amis"] and lib["partenaire"] == imported[0]["id"]
 
 
+def test_each_external_site_picks_its_logo_in_the_same_list():
+    web = client()
+    web.put("/api/settings", headers=HEADERS, json={"sites_externes": [
+        {"nom": "Campus Coach", "adresse": "https://app.campus.coach/"}, {"nom": "Strava", "adresse": "https://www.strava.com/"}]})
+    lib = web.put("/api/logos/choix", json={"site:s1": "acct-1904"}, headers=HEADERS).json()
+    assert lib["sites"] == {"s1": "acct-1904"} and lib["club"] is None and lib["partenaire"] is None
+    boot = web.get("/api/bootstrap").json()
+    assert boot["sites_externes"][0]["logo"] and boot["sites_externes"][1]["logo"] is None
+    assert web.get("/api/sites/s1/logo").content == (logotheque.BUILTIN_DIR / "acct-1904.png").read_bytes()
+    # importé et nommé pour un site : il rejoint la liste commune (club, application partenaire, autres sites)
+    res = web.put("/api/logos/import?nom=Strava&pour=site:s2", content=png(), headers={**HEADERS, "Content-Type": "image/png"})
+    mine = res.json()["ajoute"]
+    assert res.status_code == 200 and res.json()["sites"] == {"s1": "acct-1904", "s2": mine}
+    assert web.put("/api/logos/choix", json={"partenaire": mine}, headers=HEADERS).json()["partenaire"] == mine
+    assert web.put("/api/logos/import?nom=X&pour=site:x9", content=png(), headers=HEADERS).status_code == 400
+    # retiré de la liste : le site et l'application partenaire retrouvent le globe
+    lib = web.delete(f"/api/logos/{mine}", headers=HEADERS).json()
+    assert lib["sites"] == {"s1": "acct-1904"} and lib["partenaire"] is None
+    # le globe pour un site ; le logo reste dans la liste
+    assert web.put("/api/logos/choix", json={"site:s1": None}, headers=HEADERS).json()["sites"] == {}
+    assert web.get("/api/sites/s1/logo").status_code == 404
+
+
+def test_logo_imported_for_one_site_joins_the_list_under_its_name():
+    web = client()
+    web.put("/api/settings", headers=HEADERS, json={"sites_externes": [{"nom": "Campus Coach", "adresse": "https://app.campus.coach/"}]})
+    old = config.data_dir() / "sites-logos" / "s1.png"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_bytes(png((96, 96), (20, 90, 200, 255)))
+    boot = web.get("/api/bootstrap").json()
+    named = {x["nom"]: x["id"] for x in boot["logotheque"]["logos"] if not x["integre"]}
+    assert "Campus Coach" in named and boot["logotheque"]["sites"] == {"s1": named["Campus Coach"]}
+    assert boot["sites_externes"][0]["logo"] and not old.exists()
+    with db.session() as conn:
+        data = reglages.export(conn)
+    assert data["logotheque"]["sites"] == {"s1": "importe:0"}
+    shutil.rmtree(config.data_dir() / "logos")
+    with db.session() as conn:
+        reglages.import_(conn, data, parts={"logo"})
+    assert logotheque.listing()["sites"] == {"s1": next(x["id"] for x in logotheque.listing()["logos"] if not x["integre"])}
+
+
 def test_old_export_with_a_single_club_logo_still_imports():
     with db.session() as conn:
         report = reglages.import_(conn, {"foulee_reglages": 1, "logo_club": __import__("base64").b64encode(png()).decode()},

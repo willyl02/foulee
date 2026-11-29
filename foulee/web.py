@@ -375,6 +375,7 @@ def create_app(online=None) -> FastAPI:
             if online is not None:
                 request.state.compte["prepare"](conn)  # en ligne : les réglages du club, au premier passage
             settings = db.get_settings(conn)
+            sites = partenaire.resolve_sites(settings.get("sites_externes"))  # avant la logothèque : ses anciens logos y entrent
             data = {
                 "app": "Foulée", "version": __version__, "demo": config.is_demo(),
                 "aujourdhui": date.today().isoformat(),
@@ -385,10 +386,10 @@ def create_app(online=None) -> FastAPI:
                 "objectif": analysis.objective(settings), "profil_fc": analysis.hr_profile(conn, settings),
                 "club": club.summary(settings.get("club")), "club_licences": club.LICENCE_TYPES,
                 "club_logo": club.logo_version(),  # repère du logo (pour l'adresse de l'image), ou None
-                "logotheque": logotheque.listing(),  # logos au choix (club, application partenaire), case de l'Accueil
+                "logotheque": logotheque.listing(),  # logos au choix (club, application partenaire, sites), case de l'Accueil
                 "renfo_options": renfo.options(),  # Réglages → Renfo : cibles, niveaux, matériel, jours
                 "partenaire": partenaire.resolve(settings.get("partenaire")),
-                "sites_externes": partenaire.resolve_sites(settings.get("sites_externes")),
+                "sites_externes": sites,
                 "garmin_profil": analysis.garmin_profile(conn),
                 "planning": schedule.describe(settings["horaires"]),
                 "modeles_horaires": schedule.MODELES,
@@ -836,11 +837,14 @@ def create_app(online=None) -> FastAPI:
 
     @app.put("/api/logos/choix")
     def logo_choice(payload: dict = Body(...)) -> dict:
-        """{"club": id | null} ou {"partenaire": id | null} : le logo choisi ; {"accueil": bool} : sur l'Accueil."""
+        """{"club": id | null}, {"partenaire": id | null} ou {"site:s1": id | null} : le logo choisi ;
+        {"accueil": bool} : sur l'Accueil."""
         try:
-            for use in logotheque.USES:
+            for use in [*logotheque.USES, *(k for k in payload if logotheque.SITE_USE.fullmatch(str(k)))]:
                 if use in payload:
                     logotheque.choose(use, str(payload[use]) if payload[use] else None)
+                    if use.startswith("site:"):  # l'ancien logo propre au site s'efface : le menu décide seul
+                        partenaire.forget_own_logo(use[5:])
             if "accueil" in payload:
                 logotheque.set_home(bool(payload["accueil"]))
         except logotheque.LogoError as exc:

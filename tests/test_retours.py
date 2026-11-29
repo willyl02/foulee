@@ -93,8 +93,8 @@ def test_help_and_feedback_pages_are_served():
     client = TestClient(web.create_app())
     page = client.get("/").text
     assert 'id="help-link" href="#/aide"' in page and 'id="feedback-link" href="#/retours"' in page
-    # Les liens d'aide et de retours sont au-dessus de la ligne « Dernière synchro »
-    assert page.index('id="feedback-link"') < page.index('id="sync-line"')
+    # L'aide au-dessus de la ligne « Dernière synchro », la bulle des retours à droite du bouton du thème
+    assert page.index('id="help-link"') < page.index('id="sync-line"') < page.index('id="theme-btn"') < page.index('id="feedback-link"')
     for name in ("faq.js", "feedback.js"):
         served = client.get(f"/static/js/{name}")
         assert served.status_code == 200 and "javascript" in served.headers["content-type"]

@@ -5,9 +5,10 @@ une entrée s'ajoute dans la colonne de gauche, sous « Nouvelle vue » ; la pag
 précédent, suivant, recharger et « ouvrir dans le navigateur ». L'adresse peut aller jusqu'à une page précise.
 
 Les sites externes (réglage « sites_externes ») : d'autres sites, tiers, sur le même modèle, chacun avec son entrée
-sous l'application partenaire et, au choix, son logo (un PNG importé, sinon le petit globe), rangé avec les données
-du profil, réduit à 96 pixels. L'application partenaire (identifiant « partenaire ») prend le sien dans la
-logothèque (voir logotheque.py), la même liste que le logo du club.
+sous l'application partenaire et, au choix, son logo, sinon le petit globe. Comme l'application partenaire
+(identifiant « partenaire »), chacun prend le sien dans la logothèque (voir logotheque.py), la même liste que le logo
+du club. Les logos importés site par site avant la 0.9 (dossier « sites-logos ») y entrent tout seuls, sous le nom
+du site.
 """
 
 from __future__ import annotations
@@ -109,7 +110,32 @@ def resolve_sites(value: Any) -> list[dict]:
         sites = clean_sites(value) or []
     except PartnerError:
         return []
+    for site in sites:
+        _into_library(site)
     return [{**site, "logo": logo_version(site["id"])} for site in sites]
+
+
+def _into_library(site: dict) -> None:
+    """Un logo importé pour ce seul site (avant la 0.9, ou par PUT /api/sites/{id}/logo) entre dans la logothèque,
+    sous le nom du site, et devient son choix dans le menu déroulant."""
+    legacy = _logo_dir() / f"{site['id']}.png"
+    if not legacy.exists():
+        return
+    try:
+        logotheque.add(site["nom"], legacy.read_bytes(), use=_use(site["id"]))
+    except (OSError, logotheque.LogoError):
+        return  # illisible : il reste où il est, le site garde son logo
+    legacy.unlink(missing_ok=True)
+
+
+def _use(site_id: str) -> str:
+    return f"site:{site_id}"
+
+
+def forget_own_logo(site_id: str) -> None:
+    """Le logo choisi dans le menu déroulant remplace celui importé pour ce seul site (s'il en restait un)."""
+    if SITE_ID.fullmatch(site_id or ""):
+        (_logo_dir() / f"{site_id}.png").unlink(missing_ok=True)
 
 
 class LogoError(ValueError):
@@ -125,12 +151,14 @@ def logo_path(site_id: str) -> Path:
         return logotheque.chosen_path("partenaire") or _logo_dir() / f"{PARTNER_LOGO}.png"
     if not SITE_ID.fullmatch(site_id or ""):
         raise LogoError("Site inconnu.")
-    return _logo_dir() / f"{site_id}.png"
+    return logotheque.chosen_path(_use(site_id)) or _logo_dir() / f"{site_id}.png"
 
 
 def logo_version(site_id: str) -> int | None:
     if site_id == PARTNER_LOGO:
         return logotheque.chosen_version("partenaire")
+    if SITE_ID.fullmatch(site_id or "") and logotheque.chosen(_use(site_id)):
+        return logotheque.chosen_version(_use(site_id))
     path = logo_path(site_id)
     return int(path.stat().st_mtime_ns // 1_000_000) if path.exists() else None
 
@@ -181,5 +209,8 @@ def delete_logo(site_id: str) -> dict:
     if site_id == PARTNER_LOGO:  # le globe revient ; le logo reste dans la liste
         logotheque.choose("partenaire", None)
         return {"id": site_id, "logo": None}
-    logo_path(site_id).unlink(missing_ok=True)
+    if not SITE_ID.fullmatch(site_id or ""):
+        raise LogoError("Site inconnu.")
+    logotheque.choose(_use(site_id), None)  # le globe revient ; le logo reste dans la liste
+    (_logo_dir() / f"{site_id}.png").unlink(missing_ok=True)
     return {"id": site_id, "logo": None}

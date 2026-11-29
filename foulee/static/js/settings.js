@@ -161,10 +161,10 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
   profilePanel(page.querySelector("[data-profile]"), boot, { toast, onProfile });
   accessPanel(page.querySelector("[data-access]"), boot, { toast, onChange: () => refreshBoot() });
   if (principal) usersPanel(page.querySelector("[data-users]"), boot, { toast, onChange: () => refreshBoot() });
-  const logos = logoLibrary(boot);  // une seule liste pour le logo du club et celui de l'application partenaire
+  const logos = logoLibrary(boot);  // une seule liste pour le logo du club, de l'application partenaire et des sites
   clubPanel(page.querySelector("[data-club]"), boot, { toast, onChange: () => refreshBoot(), logos });
   partnerPanel(page.querySelector("[data-partner]"), boot, { toast, onChange: () => refreshBoot(), logos });
-  sitesPanel(page.querySelector("[data-sites]"), boot, { toast, onChange: () => refreshBoot() });
+  sitesPanel(page.querySelector("[data-sites]"), boot, { toast, onChange: () => refreshBoot(), logos });
   const schedule = scheduleEditor(page.querySelector("[data-schedule]"), s.horaires);
   const hrZones = hrZonesEditor(page.querySelector("[data-hr-zones]"), boot, profile);
   const paceZones = paceZonesEditor(page.querySelector("[data-pace-zones]"), boot, vma);

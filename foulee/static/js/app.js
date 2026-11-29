@@ -222,7 +222,7 @@ function setupChrome() {
   $("#settings-btn").innerHTML = `${icon("settings")}Réglages`;
   $("#settings-btn").addEventListener("click", () => { location.hash = "#/reglages"; closeMenu(); });
   $("#help-link").innerHTML = `${icon("help")}<span>Aide et FAQ</span>`;
-  $("#feedback-link").innerHTML = `${icon("feedback")}<span><b>Un bug, une idée ?</b><small>Parles-en !</small></span>`;
+  $("#feedback-link").innerHTML = icon("feedback");  // à droite du thème : la colonne garde sa place pour les vues
   document.querySelectorAll("#help-link, #feedback-link").forEach((link) => link.addEventListener("click", closeMenu));
   $("#menu-btn").innerHTML = icon("menu");
   $("#menu-btn").addEventListener("click", () => $("#rail").classList.toggle("open"));
