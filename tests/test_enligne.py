@@ -107,7 +107,8 @@ def test_login_bootstrap_and_closed_doors(server):
     jason = login(server, "jason")
     boot = jason.get("/api/bootstrap").json()
     assert boot["machine"] == "en_ligne" and boot["en_ligne"]["compte"]["identifiant"] == "jason"
-    assert boot["utilisateurs"] == [] and boot["dossier_donnees"] == "" and boot["en_ligne"]["appareil"] == "Garmin"
+    assert [u["prenom"] for u in boot["utilisateurs"]] == ["Jason"]   # les comptes ouverts dans ce navigateur
+    assert boot["dossier_donnees"] == "" and boot["en_ligne"]["appareil"] == "Garmin"
     assert jason.get("/api/views").status_code == 200
     assert espaces.exists(account_id("jason"))                  # son espace, créé à la première requête
     for method, path in (("GET", "/api/maj"), ("GET", "/api/strava"), ("GET", "/api/utilisateurs"),
@@ -338,7 +339,7 @@ def test_online_auto_sync_visits_each_space(server, monkeypatch):
 
 
 def test_online_account_is_linked_to_the_relay_like_a_local_profile(server, monkeypatch):
-    from foulee import coach, enligne, vault
+    from foulee import coach, vault
 
     relay = browser(server, "relais.foulee.test")
 
@@ -394,3 +395,36 @@ def test_space_calls_to_the_relay_stay_on_the_machine(server, monkeypatch):
     assert seen == {"url": "http://127.0.0.1:8770/api/v1/moi", "host": "relais.foulee.test"}
     enligne._loopback_transport(send)("GET", "https://relais.autre.test/api/v1/moi", headers={}, payload=None)
     assert seen == {"url": "https://relais.autre.test/api/v1/moi", "host": None}
+
+
+def test_several_accounts_in_one_browser_switch_like_local_profiles(server):
+    from foulee.enligne import OTHERS
+
+    family = login(server, "jason")
+    res = family.post("/connexion", data={"identifiant": ADMIN, "mot_de_passe": PASSWORD, "ajout": "1"})
+    assert res.status_code == 303 and OTHERS in family.cookies          # Jason reste ouvert dans ce navigateur
+    boot = family.get("/api/bootstrap").json()
+    assert boot["en_ligne"]["compte"]["identifiant"] == ADMIN
+    cards = {c["prenom"]: c for c in boot["utilisateurs"]}
+    assert set(cards) == {"Jason", "William"} and cards["William"]["courant"] and not cards["Jason"]["courant"]
+    # la bascule : sans mot de passe, comme un profil de la version installée
+    assert family.post("/api/utilisateurs/choisir", json={"id": cards["Jason"]["id"]}).status_code == 200
+    assert family.get("/api/bootstrap").json()["en_ligne"]["compte"]["identifiant"] == "jason"
+    assert family.get(f"/api/utilisateurs/{cards['William']['id']}/photo").status_code == 404   # pas de photo
+    # un compte qui n'est pas ouvert dans ce navigateur : ni bascule, ni photo
+    with store.session() as conn:
+        store.create_account(conn, ident="autre", name="Autre", password=PASSWORD, role="coach")
+    stranger = f"compte-{account_id('autre')}"
+    assert family.post("/api/utilisateurs/choisir", json={"id": stranger}).status_code == 404
+    assert family.get(f"/api/utilisateurs/{stranger}/photo").status_code == 404
+    assert family.post("/api/utilisateurs/choisir", json={"id": cards["William"]["id"]},
+                       headers={"X-Foulee": ""}).status_code == 403   # en-tête exigé (pas de bascule forcée)
+    # se reconnecter au même compte ne le double pas
+    family.post("/connexion", data={"identifiant": "jason", "mot_de_passe": PASSWORD, "ajout": "1"})
+    assert len(family.get("/api/bootstrap").json()["utilisateurs"]) == 2
+    # « Déconnexion » ferme le compte affiché ; l'autre prend la suite, puis plus personne
+    assert family.get("/deconnexion").headers["location"] == "/#/vue/accueil"
+    assert family.get("/api/bootstrap").json()["en_ligne"]["compte"]["identifiant"] == ADMIN
+    assert family.get("/deconnexion").headers["location"] == "/connexion"
+    assert family.get("/api/views").status_code == 401
+    assert "Ajouter un compte" in login(server, "jason").get("/connexion?ajout=1").text

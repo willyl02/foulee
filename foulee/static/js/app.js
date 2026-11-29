@@ -475,7 +475,7 @@ async function renderView() {
           `<button type="button" data-days="${d}" aria-pressed="${d === state.days}">${l}</button>`).join("")}</div>` : ""}
         <button class="btn${state.editing ? " btn-primary" : ""}" type="button" data-edit>${icon(state.editing ? "check" : "edit")}${state.editing ? "Terminer" : "Modifier la vue"}</button>
       </div>
-      ${view.id === "accueil" && !isOnline(state.boot) ? whoButton(state.boot) : ""}
+      ${view.id === "accueil" ? whoButton(state.boot) : ""}
     </header>
     ${state.editing ? viewBar() : ""}
     ${needsActivity ? '<div class="picker" id="picker"></div>' : ""}

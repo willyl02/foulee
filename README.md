@@ -787,7 +787,9 @@ reste réservé à celle-ci) : clé API Garmin facultative (historique, synchro 
 « Synchroniser » et synchro automatique de chaque espace au rythme choisi dans ses Réglages, coach et élèves
 (« Mes élèves », « Mon coach », messages, séances sur la montre) et notifications : le compte en ligne est le compte
 du relais, son espace y est relié d'office (sans se déconnecter ni quitter son coach : c'est l'affaire de
-l'administrateur), et ses appels au relais restent sur la machine. Le nom du responsable et l'hébergeur affichés sur
+l'administrateur), et ses appels au relais restent sur la machine. Plusieurs comptes dans un même navigateur (la
+famille) : « Ajouter un compte », puis le menu en haut à droite de l'Accueil passe de l'un à l'autre sans mot de
+passe, comme les profils de la version installée (cookie « foulee_autres »). Le nom du responsable et l'hébergeur affichés sur
 le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
 
 **Recevoir les données Garmin** (pour la version en ligne) : Garmin pousse les résumés des

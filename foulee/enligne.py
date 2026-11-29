@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import Body, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from . import __version__, config, desktop, web
 from .relais import courriel, espaces, garmin, store
@@ -29,7 +29,9 @@ from .relais.app import Throttle, client_ip
 log = logging.getLogger("foulee.enligne")
 
 COOKIE = "foulee_compte"
+OTHERS = "foulee_autres"  # les autres comptes ouverts dans ce navigateur (leurs jetons), pour passer de l'un à l'autre
 COOKIE_DAYS = 180
+MAX_BROWSER = 8           # comptes ouverts dans un même navigateur, au plus
 MINOR_AGE = 15
 
 LOGO = ('<svg viewBox="0 0 32 32" width="{s}" height="{s}" aria-hidden="true"><rect width="32" height="32" rx="7" '
@@ -132,10 +134,82 @@ def account_of(request: Request) -> dict | None:
         row = found[0]
         account = store.account_dict(row, conn)
     account["profil"] = espaces.profile(account["id"])
+    account["autres"] = others_of(request)
     account["boot"] = lambda conn: boot(account, conn)
     account["prepare"] = lambda conn: prepare(account, conn)
     account["pastilles"] = lambda items: pills(account, items)
     return account
+
+
+# --------------------------------------------------------------- comptes de ce navigateur
+def others_of(request: Request) -> list[str]:
+    """Les jetons des autres comptes ouverts dans ce navigateur (cookie « foulee_autres »)."""
+    raw = request.cookies.get(OTHERS) or ""
+    return [t for t in raw.split(".") if 20 <= len(t) <= 64 and t.replace("-", "").replace("_", "").isalnum()][:MAX_BROWSER]
+
+
+def browser_accounts(tokens: list[str | None]) -> list[dict]:
+    """Les comptes valables parmi ces jetons, sans doublon, dans l'ordre : [{"id", "nom", "jeton", "empreinte"}]."""
+    found_accounts, seen = [], set()
+    with store.session() as conn:
+        for token in tokens:
+            found = store.session_account(conn, token) if token else None
+            if found is None or found[0]["id"] in seen:
+                continue
+            seen.add(found[0]["id"])
+            found_accounts.append({"id": found[0]["id"], "nom": found[0]["nom"], "jeton": token, "empreinte": found[1]})
+    return found_accounts
+
+
+def _set_others(response, tokens: list[str]) -> None:
+    if tokens:
+        response.set_cookie(OTHERS, ".".join(tokens[:MAX_BROWSER - 1]), max_age=COOKIE_DAYS * 86400, httponly=True,
+                            secure=True, samesite="lax", path="/")
+    else:
+        response.delete_cookie(OTHERS, path="/")
+
+
+def open_in_browser(request: Request, response, account_id: int, token: str) -> None:
+    """Ce compte devient celui du navigateur ; ceux déjà ouverts restent dans le menu des comptes (une ancienne
+    session du même compte se ferme)."""
+    kept = []
+    for entry in browser_accounts([request.cookies.get(COOKIE), *others_of(request)]):
+        if entry["id"] == account_id:
+            with store.session() as conn:
+                store.close_session(conn, entry["empreinte"])
+        else:
+            kept.append(entry["jeton"])
+    _cookie(response, token)
+    _set_others(response, kept)
+
+
+def browser_cards(account: dict) -> list[dict]:
+    """Le menu des comptes (en haut à droite de l'Accueil), comme celui des profils de la version installée."""
+    from . import utilisateurs
+
+    entries = browser_accounts([None, *account.get("autres", [])])
+    entries = [{"id": account["id"], "nom": account["nom"]}, *[e for e in entries if e["id"] != account["id"]]]
+    cards = []
+    for entry in entries:
+        first = (entry["nom"] or "?").split()[0]
+        card = {"id": espaces.profile(entry["id"])["id"], "prenom": first, "principal": False, "code": False,
+                "claude": False, "logo": "foulee", "photo": False, "photo_maj": None}
+        if espaces.exists(entry["id"]):
+            try:
+                card = utilisateurs.card(espaces.profile(entry["id"]))
+            except Exception:  # un espace illisible garde sa carte simple
+                log.exception("Carte du compte %s", entry["id"])
+            if card.get("prenom") in (None, "", "Sans nom", "Moi"):
+                card["prenom"] = first
+        cards.append({**card, "principal": False, "code": False, "courant": entry["id"] == account["id"]})
+    return sorted(cards, key=lambda c: (c["prenom"] or "").casefold())
+
+
+def _space_id(profile_id: str) -> int | None:
+    import re
+
+    found = re.fullmatch(r"compte-(\d{1,9})", profile_id or "")
+    return int(found.group(1)) if found else None
 
 
 def device(conn) -> str:
@@ -289,7 +363,7 @@ def boot(account: dict, conn) -> dict:
         watch = garmin.status(relay, row) if row else {}
     return {
         "machine": "en_ligne", "acces": "en_ligne", "installation": "en_ligne", "application": False,
-        "dossier_donnees": "", "maj": False, "claude_possible": False, "utilisateurs": [],
+        "dossier_donnees": "", "maj": False, "claude_possible": False, "utilisateurs": browser_cards(account),
         "utilisateur": {"id": account["profil"]["id"], "principal": False, "code": False, "claude": False},
         "strava": {"connecte": False, "appli": False, "refus": None, "seances": 0},  # Strava : version installée
         "en_ligne": {"compte": {k: account.get(k) for k in ("identifiant", "nom", "role", "admin")},
@@ -346,14 +420,18 @@ def _cookie(response, token: str) -> None:
 
 
 # ------------------------------------------------------------------- pages
-def login_page(message: str = "", ident: str = "", status: int = 200) -> HTMLResponse:
-    return page("Connexion", f"""<div class="card"><h1>Connexion</h1>
-<p class="hint">Avec l'identifiant et le mot de passe de ton compte du club.</p>
+def login_page(message: str = "", ident: str = "", status: int = 200, *, adding: bool = False) -> HTMLResponse:
+    head = ("<h1>Ajouter un compte</h1><p class=\"hint\">Celui d'une autre personne qui utilise ce navigateur (ta famille, "
+            "par exemple). Les comptes déjà ouverts restent dans le menu en haut à droite de l'Accueil : tu passes de "
+            "l'un à l'autre sans retaper de mot de passe.</p>" if adding
+            else "<h1>Connexion</h1><p class=\"hint\">Avec l'identifiant et le mot de passe de ton compte du club.</p>")
+    back = '<p class="hint"><a href="/#/vue/accueil">Annuler</a></p>' if adding else ""
+    return page("Connexion", f"""<div class="card">{head}
 {f'<p class="msg">{esc(message)}</p>' if message else ''}
-<form method="post" action="/connexion">
+<form method="post" action="/connexion">{'<input type="hidden" name="ajout" value="1">' if adding else ''}
 <label>Identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" required></label>
 <label>Mot de passe<input type="password" name="mot_de_passe" autocomplete="current-password" required></label>
-<button class="primary" type="submit">Se connecter</button></form></div>
+<button class="primary" type="submit">Se connecter</button></form></div>{back}
 <p class="hint">Pas encore de compte ? Il te faut un code d'inscription, donné par ton coach ou par le club :
 <a href="/inscription">je m'inscris</a>.</p>""", status=status)
 
@@ -486,44 +564,89 @@ def create_online_app() -> FastAPI:
     throttle = Throttle()
 
     @app.get("/connexion", response_class=HTMLResponse)
-    def login_form(request: Request):
-        if account_of(request):
+    def login_form(request: Request, ajout: int = 0):
+        if account_of(request) and not ajout:
             return RedirectResponse("/", status_code=303)
-        return login_page()
+        return login_page(adding=bool(ajout) and account_of(request) is not None)
 
     @app.post("/connexion", response_class=HTMLResponse)
-    def login(request: Request, identifiant: str = Form(""), mot_de_passe: str = Form("")):
+    def login(request: Request, identifiant: str = Form(""), mot_de_passe: str = Form(""), ajout: int = Form(0)):
         ident = identifiant.strip().lower()[:64]
         keys = (f"ip:{client_ip(request)}", f"id:{ident}")
+        adding = bool(ajout)
         if throttle.blocked(*keys):
-            return login_page("Trop d'essais : réessaie dans 15 minutes.", ident, 429)
+            return login_page("Trop d'essais : réessaie dans 15 minutes.", ident, 429, adding=adding)
         with store.session() as conn:
             row = store.authenticate(conn, ident, mot_de_passe)
             if row is None:
                 throttle.failure(*keys)
-                return login_page("Identifiant ou mot de passe incorrect.", ident, 401)
+                return login_page("Identifiant ou mot de passe incorrect.", ident, 401, adding=adding)
             if not row["actif"]:
                 waiting = store.parent_pending(conn, row["id"])
                 return login_page("Ton compte attend l'accord de ton parent : il a reçu un e-mail avec un lien."
-                                  if waiting else "Ce compte est bloqué : vois avec ton coach ou le club.", ident, 403)
+                                  if waiting else "Ce compte est bloqué : vois avec ton coach ou le club.", ident, 403,
+                                  adding=adding)
             throttle.success(*keys)
             token = store.open_session(conn, row["id"], "navigateur (en ligne)")
-        response = RedirectResponse("/", status_code=303)
-        _cookie(response, token)
+            account_id = row["id"]
+        response = RedirectResponse("/#/vue/accueil" if adding else "/", status_code=303)
+        open_in_browser(request, response, account_id, token)
         log.info("Connexion en ligne de %s", ident)
         return response
 
     @app.get("/deconnexion")
     def logout(request: Request):
+        """Ferme la session du compte affiché ; un autre compte ouvert dans ce navigateur prend la suite."""
         token = request.cookies.get(COOKIE)
         if token:
             with store.session() as conn:
                 found = store.session_account(conn, token)
                 if found:
                     store.close_session(conn, found[1])
-        response = RedirectResponse("/connexion", status_code=303)
-        response.delete_cookie(COOKIE, path="/")
+        rest = [e["jeton"] for e in browser_accounts(others_of(request))]
+        response = RedirectResponse("/#/vue/accueil" if rest else "/connexion", status_code=303)
+        if rest:
+            _cookie(response, rest[0])
+        else:
+            response.delete_cookie(COOKIE, path="/")
+        _set_others(response, rest[1:])
         return response
+
+    # Le menu des comptes (en haut à droite de l'Accueil) : passer d'un compte ouvert dans ce navigateur à l'autre,
+    # sans retaper de mot de passe, comme les profils de la version installée
+    @app.post("/api/utilisateurs/choisir")
+    def switch_account(request: Request, payload: dict = Body(...)) -> JSONResponse:  # noqa: B008
+        account = _need(request)
+        target = _space_id(str(payload.get("id") or ""))
+        if target == account["id"]:
+            return JSONResponse({"ok": True, "id": account["profil"]["id"]})
+        entries = browser_accounts(others_of(request))
+        chosen = next((e for e in entries if e["id"] == target), None)
+        if chosen is None:
+            raise HTTPException(404, "Ce compte n'est pas ouvert dans ce navigateur : connecte-toi d'abord.")
+        response = JSONResponse({"ok": True, "id": espaces.profile(target)["id"]})
+        _cookie(response, chosen["jeton"])
+        _set_others(response, [request.cookies.get(COOKIE), *[e["jeton"] for e in entries if e["id"] != target]])
+        log.info("Bascule en ligne vers le compte %s", target)
+        return response
+
+    @app.get("/api/utilisateurs/{profile_id}/photo")
+    def account_photo(request: Request, profile_id: str):
+        from fastapi.responses import FileResponse
+
+        from . import profile
+
+        account = _need(request)
+        target = _space_id(profile_id)
+        allowed = {account["id"], *(e["id"] for e in browser_accounts(others_of(request)))}
+        if target not in allowed or not espaces.exists(target):
+            raise HTTPException(404, "Pas de photo de profil")
+        with espaces.using(target):
+            path = profile.photo_path()
+        if not path.exists():
+            raise HTTPException(404, "Pas de photo de profil")
+        return FileResponse(path, media_type="image/jpeg",
+                            headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
     @app.get("/inscription", response_class=HTMLResponse)
     def signup_form(code: str = ""):
@@ -575,7 +698,7 @@ est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'i
             token = store.open_session(conn, account["id"], "navigateur (en ligne)")
         log.info("Inscription en ligne de %s", account["identifiant"])
         response = RedirectResponse("/#/reglages?section=en-ligne", status_code=303)
-        _cookie(response, token)
+        open_in_browser(request, response, account["id"], token)
         return response
 
     @app.get("/accord-parent", response_class=HTMLResponse)

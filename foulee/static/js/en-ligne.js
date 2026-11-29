@@ -81,7 +81,7 @@ export function wireOnline(root, boot, { toast, onChange }) {
   const me = boot.en_ligne?.compte || {};
   const site = boot.en_ligne?.site || "";
   box.innerHTML = `<div class="ol-account"><div><b>${F.escape(me.nom)}</b><br><span class="hint">${F.escape(me.identifiant)} · ${F.escape(roles[me.role] || me.role)}</span></div>
-      <div class="inline-actions">${me.admin ? `<a class="btn" href="/admin">${icon("settings")}Administration</a>` : ""}<a class="btn btn-ghost" href="/deconnexion">${icon("close")}Déconnexion</a></div></div>
+      <div class="inline-actions">${me.admin ? `<a class="btn" href="/admin">${icon("settings")}Administration</a>` : ""}<a class="btn btn-ghost" href="/connexion?ajout=1">${icon("plus")}Ajouter un compte</a><a class="btn btn-ghost" href="/deconnexion" title="Les autres comptes ouverts dans ce navigateur restent dans le menu de l'Accueil">${icon("close")}Déconnexion</a></div></div>
     <h3 class="ol-sub">Ta montre Garmin</h3><div data-watch></div>
     <h3 class="ol-sub">Mise en route</h3>
     <p class="hint">La visite guidée du début : ta montre, ton historique Garmin, ton profil de coureur, tes horaires, ton objectif.</p>
