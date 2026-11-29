@@ -887,13 +887,13 @@ def cmd_relais(args: argparse.Namespace) -> int:
         notifs.start_ticker()  # les e-mails retenus par les heures calmes
         # proxy_headers=False : le tunnel Cloudflare arrive par la machine elle-même ; l'adresse du visiteur
         # est lue dans CF-Connecting-IP, seulement pour ces connexions-là
-        from .enligne import create_online_app, start_auto_sync
+        from .enligne import create_online_app, start_server
         from .relais.hotes import Dispatch
         from .vitrine import create_site_app
 
         # relais.<domaine> : le relais ; app.<domaine> : Foulée en ligne ; <domaine> : le site public (hotes.py)
         dispatch = Dispatch(create_relay_app(), create_online_app, create_site_app)
-        start_auto_sync(dispatch.app_for("app"))  # Withings, calendrier, clé Garmin gardée : comme sur le PC
+        start_server(dispatch.app_for("app"), args.hote, args.port)  # synchro automatique, appels au relais en local
         uvicorn.run(dispatch, host=args.hote, port=args.port, log_level="warning", proxy_headers=False)
         return 0
     if action == "garmin":

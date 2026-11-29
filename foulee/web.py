@@ -234,17 +234,17 @@ def update_dir() -> Path | None:
 # Version en ligne (enligne.py) : ce qui touche à la machine, aux clés et aux comptes des autres reste fermé ;
 # chaque nouvelle adresse de l'API doit être classée ici ou dans ONLINE_OPEN (un test le vérifie)
 ONLINE_CLOSED = ("/api/utilisateurs", "/api/connexion", "/api/deconnexion", "/api/acces-reseau",
-                 "/api/telephone", "/api/notifications", "/api/maj", "/api/github-jeton", "/api/strava", "/strava/", "/api/coach", "/api/dossier", "/api/claude", "/api/app",
-                 "/api/demo", "/api/atelier/seance/montre", "/api/renfo/seance/montre",
-                 "/connexion", "/api/garmin/champs")
+                 "/api/telephone", "/api/maj", "/api/github-jeton", "/api/strava", "/strava/", "/api/dossier", "/api/claude", "/api/app",
+                 "/api/demo", "/connexion", "/api/garmin/champs",
+                 # en ligne, le compte EST le compte du relais (enligne.link_relay) : pas d'autre relais, pas de
+                 # déconnexion ; quitter son coach effacerait le compte en ligne (c'est l'affaire de l'administrateur)
+                 "/api/coach/connexion", "/api/coach/inscription", "/api/coach/solo", "/api/coach/quitter")
 
 
 def online_closed(method: str, path: str) -> bool:
     if path.startswith(ONLINE_CLOSED) or path == "/connexion":
         return True
-    if path.startswith("/api/jour/ressenti/") and path.endswith("/coach"):  # par le relais du club : plus tard
-        return True
-    return False
+    return method == "DELETE" and path == "/api/coach"
 
 
 def create_app(online=None) -> FastAPI:
@@ -1786,7 +1786,8 @@ def create_app(online=None) -> FastAPI:
             raise HTTPException(503, busy_db) from None
 
     def coach_info(request: Request, conn) -> dict:
-        return {**coach.status(conn), "local": bool(request.state.local), "relais_defaut": coach.DEFAULT_RELAY}
+        return {**coach.status(conn), "local": bool(request.state.local), "relais_defaut": coach.DEFAULT_RELAY,
+                "en_ligne": online is not None}
 
     @app.get("/api/coach")
     def coach_status(request: Request) -> dict:

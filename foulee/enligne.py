@@ -19,7 +19,7 @@ import time
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from . import __version__, config, desktop, web
@@ -202,13 +202,82 @@ def apply_club(conn, target: int, source: int, values: dict | None = None) -> bo
 
 
 def prepare(account: dict, conn) -> None:
-    """Avant /api/bootstrap : au premier passage, les réglages du club arrivent d'eux-mêmes dans l'espace."""
+    """Avant /api/bootstrap : au premier passage, les réglages du club arrivent d'eux-mêmes dans l'espace ; le compte
+    est relié au relais (coach, élèves, messages, notifications), comme un profil de la version installée."""
     from . import db
 
     if db.get_meta(conn, "club_modele") is None:
         source = club_source()
         if source is not None and source != account["id"] and apply_club(conn, account["id"], source):
             conn.commit()
+    link_relay(account, conn)
+
+
+# --------------------------------------------------------------- le relais du club
+SPACE_DEVICE = "Foulée en ligne"
+
+
+def relay_url() -> str | None:
+    """L'adresse publique du relais (relais.<domaine>), celle qu'affichent les Réglages."""
+    from .relais import hotes
+
+    base = hotes.domain()
+    return f"https://relais.{base}" if base else None
+
+
+def link_relay(account: dict, conn) -> bool:
+    """En ligne, le compte EST un compte du relais : son espace y est relié d'office, avec une session à lui (gardée
+    dans le coffre de l'espace, comme le jeton d'un profil de la version installée). Le rôle et le nom du coach
+    suivent ceux du relais. Renvoie True si l'espace est relié."""
+    import json as json_
+
+    from . import coach, db
+
+    url = relay_url()
+    if url is None:
+        return False
+    with store.session() as relay:
+        row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
+        if row is None or not row["actif"]:
+            return False
+        info = coach._public(store.account_dict(row, relay))
+        raw = db.get_meta(conn, coach.META_ACCOUNT)
+        known = json_.loads(raw) if raw else {}
+        if coach.linked() and db.get_meta(conn, coach.META_URL) == url and known.get("id") == account["id"]:
+            if known != info:  # rôle changé par l'administrateur, nouveau coach…
+                db.set_meta(conn, coach.META_ACCOUNT, json_.dumps(info, ensure_ascii=False))
+                coach.calendar_view(conn, info.get("role") != "solo")
+                conn.commit()
+            return True
+        token = store.open_session(relay, account["id"], SPACE_DEVICE)
+    coach._save(conn, url, token, info)
+    log.info("Espace du compte %s relié au relais", account["id"])
+    return True
+
+
+def space_session(account_id: int) -> str | None:
+    """L'empreinte de la session qui relie l'espace au relais (à garder quand le mot de passe change)."""
+    from . import vault
+
+    with espaces.using(account_id):
+        token = vault.get_secret("relais")
+    return store._fingerprint(token) if token else None
+
+
+# Les appels de l'espace au relais restent sur la machine (sans passer par Internet) une fois le serveur lancé
+LOOPBACK: str | None = None
+
+
+def _loopback_transport(send):
+    from urllib.parse import urlsplit
+
+    def transport(method: str, url: str, *, headers: dict, payload: dict | None):
+        public = relay_url()
+        if LOOPBACK and public and (url == public or url.startswith(public + "/")):
+            url = LOOPBACK + url[len(public):]
+            headers = {**headers, "Host": urlsplit(public).netloc}  # hotes.Dispatch : le relais
+        return send(method, url, headers=headers, payload=payload)
+    return transport
 
 
 def boot(account: dict, conn) -> dict:
@@ -220,7 +289,7 @@ def boot(account: dict, conn) -> dict:
         watch = garmin.status(relay, row) if row else {}
     return {
         "machine": "en_ligne", "acces": "en_ligne", "installation": "en_ligne", "application": False,
-        "dossier_donnees": "", "maj": False, "claude_possible": False, "coach": None, "utilisateurs": [],
+        "dossier_donnees": "", "maj": False, "claude_possible": False, "utilisateurs": [],
         "utilisateur": {"id": account["profil"]["id"], "principal": False, "code": False, "claude": False},
         "strava": {"connecte": False, "appli": False, "refus": None, "seances": 0},  # Strava : version installée
         "en_ligne": {"compte": {k: account.get(k) for k in ("identifiant", "nom", "role", "admin")},
@@ -698,6 +767,25 @@ est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'i
         log.info("Compte %s supprimé par l'administrateur", account_id)
         return {"ok": True}
 
+    @app.post("/api/coach/mot-de-passe")
+    def change_password(request: Request, payload: dict = Body(...)) -> dict:  # noqa: B008
+        """Réglages → Coach et élèves → « Changer le mot de passe » : celui de la connexion en ligne. Ce navigateur et
+        l'espace du compte restent connectés ; les autres sessions se ferment."""
+        account = _need(request)
+        keep = [space_session(account["id"])]
+        with store.session() as conn:
+            found = store.session_account(conn, request.cookies.get(COOKIE))
+            row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
+            if not store.check_password(str(payload.get("actuel") or ""), row["mot_de_passe"]):
+                raise HTTPException(400, "Mot de passe actuel incorrect.")
+            try:
+                store.set_password(conn, account["id"], str(payload.get("nouveau") or ""),
+                                   keep=tuple(k for k in [*keep, found[1] if found else None] if k))
+            except store.RelayError as exc:
+                raise HTTPException(400, str(exc)) from None
+        log.info("Mot de passe changé par %s", account["identifiant"])
+        return {"ok": True}
+
     # Tout le reste : l'interface de Foulée, sur l'espace du compte
     inner = web.create_app(online=account_of)
     jobs = inner.state.sync_jobs
@@ -749,7 +837,13 @@ class AutoSync(desktop.AutoSync):
         return result
 
 
-def start_auto_sync(app: FastAPI) -> None:
-    """Démarre la synchro automatique (au lancement du serveur, pas dans les tests)."""
+def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> None:
+    """Au lancement du serveur (pas dans les tests) : la synchro automatique, et les appels des espaces au relais par
+    la machine elle-même."""
+    global LOOPBACK
+    from . import coach
+
+    LOOPBACK = f"http://{'127.0.0.1' if host in ('0.0.0.0', '::', '') else host}:{port}"
+    coach.transport = _loopback_transport(coach.transport)
     app.state.synchro_auto.begin()
 

@@ -401,11 +401,15 @@ def authenticate(conn: sqlite3.Connection, ident: str, password: str) -> sqlite3
     return row
 
 
-def set_password(conn: sqlite3.Connection, account_id: int, password: str, *, keep: str | None = None) -> None:
-    """Nouveau mot de passe ; toutes les sessions du compte sont fermées (sauf celle qui fait le changement)."""
+def set_password(conn: sqlite3.Connection, account_id: int, password: str, *,
+                 keep: str | tuple[str, ...] | None = None) -> None:
+    """Nouveau mot de passe ; toutes les sessions du compte sont fermées (sauf celle qui fait le changement ; en
+    ligne, aussi celle de l'espace du compte, qui le relie au relais)."""
     conn.execute("UPDATE comptes SET mot_de_passe = ? WHERE id = ?", (hash_password(validate_password(password)),
                                                                        account_id))
-    conn.execute("DELETE FROM sessions WHERE compte_id = ? AND empreinte != ?", (account_id, keep or ""))
+    kept = [keep] if isinstance(keep, str) else [k for k in (keep or ()) if k]
+    marks = ",".join("?" * len(kept)) or "''"
+    conn.execute(f"DELETE FROM sessions WHERE compte_id = ? AND empreinte NOT IN ({marks})", (account_id, *kept))
 
 
 def set_active(conn: sqlite3.Connection, account_id: int, active: bool) -> None:

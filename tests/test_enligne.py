@@ -1,6 +1,7 @@
 """Foulée en ligne : trois adresses sur le même relais (relais., app., le site), la connexion, l'espace de chaque
 compte, ce qui reste fermé, l'inscription avec un code (élève, coach, moins de 15 ans) et l'administration."""
 
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -40,6 +41,16 @@ OPEN = {
     "GET /api/withings", "GET /api/withings/resume", "PUT /api/withings/appli", "POST /api/withings/connexion",
     "GET /withings/retour", "DELETE /api/withings", "PUT /api/calendrier", "POST /api/calendrier/actualiser",
     "DELETE /api/calendrier",
+    # le relais du club : le compte en ligne y est relié d'office (coach, élèves, messages, notifications, montre)
+    "GET /api/coach", "POST /api/coach/actualiser", "PUT /api/coach/meme-club", "POST /api/coach/mot-de-passe",
+    "POST /api/coach/rejoindre", "GET /api/coach/groupe", "POST /api/coach/invitations",
+    "DELETE /api/coach/invitations/{code}", "GET /api/coach/moi", "DELETE /api/coach/eleves/{student_id}",
+    "GET /api/coach/accord", "PUT /api/coach/accord", "POST /api/coach/echange", "GET /api/coach/r/{path:path}",
+    "POST /api/coach/r/{path:path}", "PUT /api/coach/r/{path:path}", "DELETE /api/coach/r/{path:path}",
+    "GET /api/coach/seances/{proposal_id}.fit", "GET /api/coach/eleves/{student_id}/seances/{proposal_id}.fit",
+    "GET /api/coach/garmin", "POST /api/coach/garmin/relier", "PUT /api/coach/garmin", "DELETE /api/coach/garmin",
+    "POST /api/coach/seances/{proposal_id}/montre", "POST /api/coach/montres", "GET /api/notifications/qr.svg",
+    "POST /api/atelier/seance/montre", "POST /api/renfo/seance/montre", "POST /api/jour/ressenti/{activity_id}/coach",
 }
 
 
@@ -100,7 +111,8 @@ def test_login_bootstrap_and_closed_doors(server):
     assert jason.get("/api/views").status_code == 200
     assert espaces.exists(account_id("jason"))                  # son espace, créé à la première requête
     for method, path in (("GET", "/api/maj"), ("GET", "/api/strava"), ("GET", "/api/utilisateurs"),
-                         ("GET", "/api/dossier"), ("GET", "/api/claude"), ("GET", "/api/coach")):
+                         ("GET", "/api/dossier"), ("GET", "/api/claude"), ("POST", "/api/coach/connexion"),
+                         ("DELETE", "/api/coach"), ("POST", "/api/coach/quitter")):
         assert jason.request(method, path, json={}).status_code == 403, path
     del jason.headers["X-Foulee"]
     assert jason.put("/api/settings", json={}).status_code == 403    # en-tête X-Foulee exigé
@@ -323,3 +335,62 @@ def test_online_auto_sync_visits_each_space(server, monkeypatch):
     with store.session() as conn:
         conn.execute("UPDATE comptes SET actif = 0 WHERE identifiant = 'jason'")
     assert enligne.sync_profiles() == []                              # un compte bloqué ne se synchronise plus
+
+
+def test_online_account_is_linked_to_the_relay_like_a_local_profile(server, monkeypatch):
+    from foulee import coach, enligne, vault
+
+    relay = browser(server, "relais.foulee.test")
+
+    def send(method, url, *, headers, payload):
+        assert url.startswith("https://relais.foulee.test/")
+        res = relay.request(method, url[len("https://relais.foulee.test"):], headers=headers, json=payload)
+        return res.status_code, res.json() if res.content else {}
+
+    monkeypatch.setattr(coach, "transport", send)
+    jason_id = account_id("jason")
+    with store.session() as conn:                                     # Jason invite un élève, qui s'inscrit en ligne
+        code = store.create_invitation(conn, jason_id)["code"]
+        store.join(conn, code=code, ident="lea", name="Léa", password=PASSWORD)
+    jason, lea = login(server, "jason"), login(server, "lea")
+    boot = jason.get("/api/bootstrap").json()
+    assert boot["coach"] == {"role": "coach", "nom": "Jason C.", "coach": None, "meme_club": False}
+    assert lea.get("/api/coach").json()["relie"] is False             # relié au chargement de l'interface
+    assert lea.get("/api/bootstrap").json()["coach"]["coach"] == "Jason C."
+    info = lea.get("/api/coach").json()
+    assert info["relie"] and info["adresse"] == "https://relais.foulee.test" and info["en_ligne"] is True
+    assert info["compte"]["role"] == "eleve" and info["compte"]["coach"]["nom"] == "Jason C."
+    with espaces.using(account_id("lea")):
+        assert vault.get_secret("relais")                             # le jeton reste dans le coffre de l'espace
+    assert "jeton" not in json.dumps(info)
+    group = jason.get("/api/coach/groupe").json()                     # « Mes élèves », par le relais
+    assert [s["identifiant"] for s in group["eleves"]] == ["lea"]
+    assert lea.get("/api/coach/r/notifications").status_code == 200   # Réglages → Notifications
+    assert lea.get("/api/coach/moi").status_code == 200              # « Mon coach »
+    # le mot de passe change : ce navigateur et le lien de l'espace restent, les autres sessions se ferment
+    other = login(server, "lea")
+    res = lea.post("/api/coach/mot-de-passe", json={"actuel": PASSWORD, "nouveau": "un-tout-nouveau-secret"})
+    assert res.status_code == 200
+    assert lea.get("/api/coach").json()["relie"] and lea.get("/api/coach/moi").status_code == 200
+    assert other.get("/api/views").status_code == 401
+    assert lea.post("/api/coach/mot-de-passe", json={"actuel": "faux", "nouveau": "x" * 12}).status_code == 400
+    # le rôle suit le relais (l'administrateur fait de Léa une coach)
+    with store.session() as conn:
+        conn.execute("UPDATE comptes SET role = 'coach', coach_id = NULL WHERE identifiant = 'lea'")
+    assert lea.get("/api/bootstrap").json()["coach"]["role"] == "coach"
+
+
+def test_space_calls_to_the_relay_stay_on_the_machine(server, monkeypatch):
+    from foulee import enligne
+
+    seen = {}
+
+    def send(method, url, *, headers, payload):
+        seen.update(url=url, host=headers.get("Host"))
+        return 200, {}
+
+    monkeypatch.setattr(enligne, "LOOPBACK", "http://127.0.0.1:8770")
+    enligne._loopback_transport(send)("GET", "https://relais.foulee.test/api/v1/moi", headers={}, payload=None)
+    assert seen == {"url": "http://127.0.0.1:8770/api/v1/moi", "host": "relais.foulee.test"}
+    enligne._loopback_transport(send)("GET", "https://relais.autre.test/api/v1/moi", headers={}, payload=None)
+    assert seen == {"url": "https://relais.autre.test/api/v1/moi", "host": None}
