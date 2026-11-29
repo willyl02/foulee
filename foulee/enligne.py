@@ -1,0 +1,577 @@
+"""Foulée en ligne (app.<domaine>) : l'interface de Foulée, servie par le relais, pour chaque compte du relais.
+
+Chaque requête vise l'espace du compte connecté (relais/espaces.py : sa base Foulée, remplie par ce que Garmin
+pousse, relais/garmin_recus.py). L'interface est celle de la version installée (web.py, mode « en ligne ») : ce qui
+touche à la machine, aux clés et aux autres comptes y reste fermé.
+
+Ici, en plus : la connexion (cookie de session, mots de passe du relais), l'inscription avec un code (élève ou
+coach), l'accord d'un parent pour les moins de 15 ans, la page d'administration, et la montre Garmin du compte
+(relier, « Recevoir mes données Garmin », délier).
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import logging
+import secrets
+from typing import Any
+from urllib.parse import quote
+
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+
+from . import __version__, web
+from .relais import courriel, espaces, garmin, store
+from .relais.app import Throttle, client_ip
+
+log = logging.getLogger("foulee.enligne")
+
+COOKIE = "foulee_compte"
+COOKIE_DAYS = 180
+MINOR_AGE = 15
+
+LOGO = ('<svg viewBox="0 0 32 32" width="{s}" height="{s}" aria-hidden="true"><rect width="32" height="32" rx="7" '
+        'fill="#182020"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" '
+        'width="16.5" height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" '
+        'fill="#d3263a"/></svg>')
+
+STYLE = """
+@font-face { font-family: Barlow; font-weight: 400; src: url(/static/fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; src: url(/static/fonts/barlow-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 700; src: url(/static/fonts/barlow-latin-700-normal.woff2) format("woff2"); }
+:root { color-scheme: dark; --page: #101614; --surface: #182020; --surface-2: #1e2827; --ink: #e8eeeb;
+  --ink-2: #aeb9b4; --muted: #84908a; --hair: #29332f; --red: #d3263a; --focus: #3987e5; --good: #1fae7b;
+  --bad: #e66767; --warn: #e0a72e; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 Barlow, system-ui, sans-serif; }
+a { color: var(--ink); text-decoration-color: var(--red); text-underline-offset: 3px; }
+main { max-width: 440px; margin: 0 auto; padding: 48px 16px 64px; }
+main.wide { max-width: 1100px; }
+.brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 26px; margin-bottom: 28px; }
+.brand small { font-weight: 400; color: var(--muted); font-size: 15px; margin-left: auto; }
+.card { background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; padding: 22px; margin-bottom: 18px; }
+h1 { font-size: 22px; margin: 0 0 6px; } h2 { font-size: 18px; margin: 0 0 12px; }
+p.hint, .hint { color: var(--muted); font-size: 14px; }
+label { display: block; margin: 14px 0 0; font-size: 14px; color: var(--ink-2); }
+input[type=text], input[type=password], input[type=email], select { width: 100%; margin-top: 6px; padding: 11px 12px;
+  border-radius: 10px; border: 1px solid var(--hair); background: var(--surface-2); color: var(--ink); font: inherit; }
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+label.check { display: flex; gap: 10px; align-items: flex-start; color: var(--ink); }
+label.check input { margin-top: 4px; }
+button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px;
+  padding: 11px 16px; border-radius: 10px; border: 1px solid var(--hair); background: var(--surface-2); color: var(--ink);
+  font: 600 15px Barlow, system-ui, sans-serif; cursor: pointer; text-decoration: none; }
+button.primary, .btn.primary { background: var(--ink); color: var(--page); border-color: var(--ink); width: 100%; }
+button.small { margin: 0; padding: 6px 10px; font-size: 13px; }
+button.danger { color: var(--bad); }
+.msg { padding: 10px 12px; border-radius: 10px; background: rgba(230, 103, 103, .12); color: var(--bad); margin: 0 0 12px; }
+.msg.ok { background: rgba(31, 174, 123, .12); color: var(--good); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: var(--surface-2);
+  border: 1px solid var(--hair); color: var(--ink-2); white-space: nowrap; }
+.chip.good { color: var(--good); } .chip.warn { color: var(--warn); } .chip.bad { color: var(--bad); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+.row > * { flex: 1 1 180px; }
+code { font: 600 15px ui-monospace, Consolas, monospace; background: var(--surface-2); padding: 2px 6px; border-radius: 6px; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.scroll { overflow-x: auto; }
+footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 28px; }
+"""
+
+
+def page(title: str, body: str, *, wide: bool = False, script: str = "", status: int = 200) -> HTMLResponse:
+    text = f"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(title)} · Foulée</title>
+<meta name="theme-color" content="#182020"><link rel="icon" href="data:image/svg+xml,{quote(LOGO.format(s=32))}">
+<style>{STYLE}</style></head><body><main class="{'wide' if wide else ''}">
+<div class="brand">{LOGO.format(s=40)}<span>Foulée</span><small>en ligne</small></div>
+{body}
+<footer>Foulée {html.escape(__version__)} · <a href="{site_url('/confidentialite')}">Confidentialité</a> ·
+<a href="{site_url('/conditions')}">Conditions d'utilisation</a></footer></main>{script}</body></html>"""
+    response = HTMLResponse(text, status_code=status)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+def site_url(path: str = "/") -> str:
+    from .relais import hotes
+
+    domain = hotes.domain()
+    return f"https://{domain}{path}" if domain else path
+
+
+def origin(request: Request) -> str:
+    """L'adresse publique de l'appli (https://app.<domaine>), pour les liens envoyés par e-mail ou copiés : derrière
+    le tunnel, la requête arrive en http sur la machine."""
+    from .relais import hotes
+
+    domain = hotes.domain()
+    return f"https://app.{domain}" if domain else str(request.base_url).rstrip("/")
+
+
+def esc(value: Any) -> str:
+    return html.escape("" if value is None else str(value))
+
+
+# ----------------------------------------------------------------- le compte
+def account_of(request: Request) -> dict | None:
+    """Le compte de la session (cookie), avec son profil Foulée (son espace) ; None sans session valable."""
+    token = request.cookies.get(COOKIE)
+    if not token:
+        return None
+    with store.session() as conn:
+        found = store.session_account(conn, token)
+        if found is None:
+            return None
+        row = found[0]
+        account = store.account_dict(row, conn)
+    account["profil"] = espaces.profile(account["id"])
+    account["boot"] = lambda conn: boot(account, conn)
+    return account
+
+
+def device(conn) -> str:
+    """« Garmin Forerunner 970 » : la montre de la dernière séance (mention de la source exigée par Garmin)."""
+    row = conn.execute("SELECT extra FROM activities WHERE source = 'garmin' AND extra LIKE '%appareil%' "
+                       "ORDER BY start_local DESC LIMIT 1").fetchone()
+    try:
+        name = json.loads(row["extra"]).get("appareil") if row else None
+    except ValueError:
+        name = None
+    if not name:
+        return "Garmin"
+    return name if str(name).lower().startswith("garmin") else f"Garmin {name}"
+
+
+def boot(account: dict, conn) -> dict:
+    """Ce que /api/bootstrap remplace en ligne : rien de la machine, ni des autres comptes."""
+    with store.session() as relay:
+        row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
+        watch = garmin.status(relay, row) if row else {}
+    return {
+        "machine": "en_ligne", "acces": "en_ligne", "installation": "en_ligne", "application": False,
+        "dossier_donnees": "", "maj": False, "claude_possible": False, "coach": None, "connexions": [],
+        "cle": True, "cle_refusee": None, "utilisateurs": [],
+        "utilisateur": {"id": account["profil"]["id"], "principal": False, "code": False, "claude": False},
+        "withings": {"connecte": False, "refus": None},
+        "strava": {"connecte": False, "appli": False, "refus": None, "seances": 0},
+        "en_ligne": {"compte": {k: account.get(k) for k in ("identifiant", "nom", "role", "admin")},
+                     "garmin": watch, "appareil": device(conn), "site": site_url("").rstrip("/")},
+    }
+
+
+def _need(request: Request) -> dict:
+    account = account_of(request)
+    if account is None:
+        raise HTTPException(401, "Connexion requise.")
+    if request.method not in ("GET", "HEAD") and request.headers.get("x-foulee") != "1":
+        raise HTTPException(403, "En-tête X-Foulee manquant.")
+    return account
+
+
+def _admin(request: Request) -> dict:
+    account = _need(request)
+    if not account.get("admin"):
+        raise HTTPException(403, "Réservé à l'administrateur.")
+    return account
+
+
+def _cookie(response, token: str) -> None:
+    response.set_cookie(COOKIE, token, max_age=COOKIE_DAYS * 86400, httponly=True, secure=True, samesite="lax", path="/")
+
+
+# ------------------------------------------------------------------- pages
+def login_page(message: str = "", ident: str = "", status: int = 200) -> HTMLResponse:
+    return page("Connexion", f"""<div class="card"><h1>Connexion</h1>
+<p class="hint">Avec l'identifiant et le mot de passe de ton compte du club.</p>
+{f'<p class="msg">{esc(message)}</p>' if message else ''}
+<form method="post" action="/connexion">
+<label>Identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" required></label>
+<label>Mot de passe<input type="password" name="mot_de_passe" autocomplete="current-password" required></label>
+<button class="primary" type="submit">Se connecter</button></form></div>
+<p class="hint">Pas encore de compte ? Il te faut un code d'inscription, donné par ton coach ou par le club :
+<a href="/inscription">je m'inscris</a>.</p>""", status=status)
+
+
+def signup_page(code: str = "", message: str = "", values: dict | None = None, status: int = 200) -> HTMLResponse:
+    v = values or {}
+    checked = "checked" if v.get("moins15") else ""
+    return page("Inscription", f"""<div class="card"><h1>Créer mon compte</h1>
+<p class="hint">Avec le code à usage unique que t'a donné ton coach ou le club.</p>
+{f'<p class="msg">{esc(message)}</p>' if message else ''}
+<form method="post" action="/inscription">
+<label>Code d'inscription<input type="text" name="code" value="{esc(code)}" autocapitalize="characters" required></label>
+<label>Prénom et nom (vus par ton coach)<input type="text" name="nom" value="{esc(v.get('nom'))}" required></label>
+<label>Identifiant (pour te connecter)<input type="text" name="identifiant" value="{esc(v.get('identifiant'))}" autocapitalize="off" autocomplete="username" required></label>
+<label>Mot de passe (10 caractères au moins)<input type="password" name="mot_de_passe" autocomplete="new-password" required></label>
+<label>Le même, pour confirmer<input type="password" name="mot_de_passe2" autocomplete="new-password" required></label>
+<label class="check"><input type="checkbox" name="moins15" value="1" {checked} onchange="document.getElementById('parent').hidden=!this.checked">
+<span>J'ai moins de {MINOR_AGE} ans</span></label>
+<div id="parent" {'' if checked else 'hidden'}><label>E-mail d'un parent : il recevra un lien pour donner son accord ; ton compte
+s'ouvrira dès qu'il aura cliqué<input type="email" name="parent" value="{esc(v.get('parent'))}"></label></div>
+<label class="check"><input type="checkbox" name="conditions" value="1" required>
+<span>J'ai lu et j'accepte les <a href="{site_url('/conditions')}" target="_blank">conditions d'utilisation</a> et la
+<a href="{site_url('/confidentialite')}" target="_blank">politique de confidentialité</a>.</span></label>
+<button class="primary" type="submit">Créer mon compte</button></form></div>
+<p class="hint">Déjà un compte ? <a href="/connexion">Connexion</a>.</p>""", status=status)
+
+
+def parent_page(row, token: str, done: bool = False) -> HTMLResponse:
+    if row is None:
+        return page("Accord parental", '<div class="card"><h1>Lien inconnu</h1><p>Ce lien a expiré ou a déjà été '
+                    'remplacé. Demande à ton enfant de refaire son inscription.</p></div>', status=404)
+    if done or row["accepte_le"]:
+        return page("Accord parental", f"""<div class="card"><h1>Merci</h1><p class="msg ok">Le compte de
+<b>{esc(row['nom'])}</b> est ouvert.</p><p>Il peut se connecter sur Foulée avec son identifiant
+« {esc(row['identifiant'])} ». Pour refermer le compte, écris au club ou à l'administrateur de Foulée.</p></div>""")
+    return page("Accord parental", f"""<div class="card"><h1>Accord parental</h1>
+<p><b>{esc(row['nom'])}</b> a créé un compte sur Foulée, l'outil d'entraînement du club, et indiqué avoir moins de
+{MINOR_AGE} ans. La loi demande l'accord d'un parent.</p>
+<p>Foulée affiche ses séances et, s'il relie sa montre Garmin, ses données d'activité et de santé (sommeil, fréquence
+cardiaque…). Son coach voit ce que ton enfant choisit de partager. Rien n'est vendu ni montré à d'autres.</p>
+<p class="hint">Détails : <a href="{site_url('/confidentialite')}" target="_blank">politique de confidentialité</a>.</p>
+<form method="post" action="/accord-parent"><input type="hidden" name="jeton" value="{esc(token)}">
+<button class="primary" type="submit">J'accepte que mon enfant utilise Foulée</button></form></div>""")
+
+
+ADMIN_SCRIPT = """<script>
+const H = { "X-Foulee": "1", "Content-Type": "application/json" };
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+async function call(method, url, body) {
+  const res = await fetch(url, { method, headers: H, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || res.statusText);
+  return data;
+}
+function say(text, ok) { const m = $("#msg"); m.textContent = text; m.className = ok ? "msg ok" : "msg"; m.hidden = !text; }
+let state = null;
+async function load() {
+  state = await call("GET", "/api/en-ligne/admin");
+  const coachs = state.comptes.filter((c) => c.role === "coach");
+  $("#coach").innerHTML = coachs.map((c) => `<option value="${c.id}">${esc(c.nom)} (${esc(c.identifiant)})</option>`).join("");
+  $("#codes").innerHTML = state.codes.length ? state.codes.map((c) => `<tr><td><code>${esc(c.code)}</code></td>
+    <td>${c.role === "coach" ? '<span class="chip warn">coach</span>' : `élève de ${esc(c.coach || "?")}`}</td>
+    <td>${esc(c.expire_le.slice(0, 10))}</td><td><div class="actions"><button class="small" data-copy="${esc(c.lien)}">Copier le lien</button>
+    <button class="small danger" data-drop="${esc(c.code)}">Annuler</button></div></td></tr>`).join("")
+    : `<tr><td colspan="4" class="hint">Aucun code en attente.</td></tr>`;
+  $("#comptes").innerHTML = state.comptes.map((c) => `<tr><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
+    <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br><span class="hint">de ${esc(c.coach.nom)}</span>` : ""}</td>
+    <td>${c.actif ? '<span class="chip good">actif</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}</td>
+    <td>${c.garmin ? `<span class="chip good">montre reliée</span>${c.donnees ? ' <span class="chip good">données reçues</span>' : ""}` : '<span class="hint">—</span>'}</td>
+    <td class="hint">${esc((c.derniere_connexion || "jamais").slice(0, 16))}</td>
+    <td><div class="actions">${c.moi ? '<span class="hint">toi</span>' : `
+      <button class="small" data-active="${c.id}" data-value="${c.actif ? 0 : 1}">${c.actif ? "Bloquer" : "Rouvrir"}</button>
+      ${c.role !== "coach" ? `<button class="small" data-role="${c.id}" data-value="coach">Passer coach</button>` : ""}
+      <button class="small" data-password="${c.id}">Nouveau mot de passe</button>
+      <button class="small danger" data-delete="${c.id}" data-name="${esc(c.nom)}">Supprimer</button>`}</div></td></tr>`).join("");
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  try {
+    if (b.id === "new-code") {
+      const role = $("#kind").value;
+      const res = await call("POST", "/api/en-ligne/admin/codes", { role, coach_id: role === "eleve" ? Number($("#coach").value) : null });
+      say(`Code ${res.code} créé : valable 7 jours, une seule fois. Lien d'inscription : ${res.lien}`, true);
+    } else if (b.dataset.copy) { await navigator.clipboard.writeText(b.dataset.copy); say("Lien copié.", true); return; }
+    else if (b.dataset.drop) { await call("DELETE", `/api/en-ligne/admin/codes/${b.dataset.drop}`); say("Code annulé.", true); }
+    else if (b.dataset.active) { await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.active}`, { actif: b.dataset.value === "1" }); say("C'est fait.", true); }
+    else if (b.dataset.role) { if (!confirm("En faire un compte coach ? Il quitte son groupe.")) return; await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.role}`, { role: "coach" }); say("C'est un compte coach.", true); }
+    else if (b.dataset.password) { if (!confirm("Lui donner un nouveau mot de passe ? Ses sessions se ferment.")) return; const r = await call("POST", `/api/en-ligne/admin/comptes/${b.dataset.password}/mot-de-passe`); say(`Nouveau mot de passe, à lui transmettre (il ne s'affichera plus) : ${r.mot_de_passe}`, true); }
+    else if (b.dataset.delete) { if (!confirm(`Supprimer le compte de ${b.dataset.name} et tout ce qu'il contient ? C'est définitif.`)) return; await call("DELETE", `/api/en-ligne/admin/comptes/${b.dataset.delete}`); say("Compte supprimé.", true); }
+    else return;
+    await load();
+  } catch (err) { say(err.message); }
+});
+$("#kind").addEventListener("change", () => { $("#coach-field").hidden = $("#kind").value !== "eleve"; });
+load().catch((err) => say(err.message));
+</script>"""
+
+
+def admin_page(account: dict) -> HTMLResponse:
+    return page("Administration", f"""<div class="card"><h1>Administration</h1>
+<p class="hint">Connecté en tant que {esc(account['nom'])}. <a href="/">Retour à Foulée</a> · <a href="/deconnexion">Déconnexion</a></p>
+<p id="msg" class="msg" hidden></p></div>
+<div class="card"><h2>Créer un code d'inscription</h2>
+<div class="row"><label>Sorte de compte<select id="kind"><option value="eleve">Élève (rejoint le groupe d'un coach)</option>
+<option value="coach">Coach</option></select></label>
+<label id="coach-field">Groupe du coach<select id="coach"></select></label>
+<div><button class="primary" id="new-code" type="button">Créer le code</button></div></div>
+<p class="hint">Un code sert une seule fois, pendant 7 jours. La personne l'utilise sur la page d'inscription
+(le lien copié l'y emmène, code rempli).</p>
+<div class="scroll"><table><thead><tr><th>Code</th><th>Pour</th><th>Jusqu'au</th><th></th></tr></thead>
+<tbody id="codes"></tbody></table></div></div>
+<div class="card"><h2>Comptes</h2><div class="scroll"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
+<th>Garmin</th><th>Dernière connexion</th><th></th></tr></thead><tbody id="comptes"></tbody></table></div></div>""",
+                wide=True, script=ADMIN_SCRIPT)
+
+
+# ---------------------------------------------------------------------- app
+def create_online_app() -> FastAPI:
+    app = FastAPI(title="Foulée en ligne", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    throttle = Throttle()
+
+    @app.get("/connexion", response_class=HTMLResponse)
+    def login_form(request: Request):
+        if account_of(request):
+            return RedirectResponse("/", status_code=303)
+        return login_page()
+
+    @app.post("/connexion", response_class=HTMLResponse)
+    def login(request: Request, identifiant: str = Form(""), mot_de_passe: str = Form("")):
+        ident = identifiant.strip().lower()[:64]
+        keys = (f"ip:{client_ip(request)}", f"id:{ident}")
+        if throttle.blocked(*keys):
+            return login_page("Trop d'essais : réessaie dans 15 minutes.", ident, 429)
+        with store.session() as conn:
+            row = store.authenticate(conn, ident, mot_de_passe)
+            if row is None:
+                throttle.failure(*keys)
+                return login_page("Identifiant ou mot de passe incorrect.", ident, 401)
+            if not row["actif"]:
+                waiting = store.parent_pending(conn, row["id"])
+                return login_page("Ton compte attend l'accord de ton parent : il a reçu un e-mail avec un lien."
+                                  if waiting else "Ce compte est bloqué : vois avec ton coach ou le club.", ident, 403)
+            throttle.success(*keys)
+            token = store.open_session(conn, row["id"], "navigateur (en ligne)")
+        response = RedirectResponse("/", status_code=303)
+        _cookie(response, token)
+        log.info("Connexion en ligne de %s", ident)
+        return response
+
+    @app.get("/deconnexion")
+    def logout(request: Request):
+        token = request.cookies.get(COOKIE)
+        if token:
+            with store.session() as conn:
+                found = store.session_account(conn, token)
+                if found:
+                    store.close_session(conn, found[1])
+        response = RedirectResponse("/connexion", status_code=303)
+        response.delete_cookie(COOKIE, path="/")
+        return response
+
+    @app.get("/inscription", response_class=HTMLResponse)
+    def signup_form(code: str = ""):
+        return signup_page(code)
+
+    @app.post("/inscription", response_class=HTMLResponse)
+    def signup(request: Request, code: str = Form(""), nom: str = Form(""), identifiant: str = Form(""),
+               mot_de_passe: str = Form(""), mot_de_passe2: str = Form(""), moins15: str = Form(""),
+               parent: str = Form(""), conditions: str = Form("")):
+        values = {"nom": nom, "identifiant": identifiant, "moins15": bool(moins15), "parent": parent}
+        keys = (f"ip:{client_ip(request)}",)
+        if throttle.blocked(*keys):
+            return signup_page(code, "Trop d'essais : réessaie dans 15 minutes.", values, 429)
+        if not conditions:
+            return signup_page(code, "Il faut accepter les conditions d'utilisation et la politique de confidentialité.",
+                               values, 400)
+        if mot_de_passe != mot_de_passe2:
+            return signup_page(code, "Les deux mots de passe ne sont pas identiques.", values, 400)
+        parent_address = courriel.valid_address(parent) if moins15 else None
+        if moins15 and not parent_address:
+            return signup_page(code, "Indique l'e-mail d'un parent : il doit donner son accord.", values, 400)
+        if moins15 and not courriel.ready():
+            return signup_page(code, "Le serveur ne sait pas encore envoyer d'e-mails : l'inscription des moins de "
+                                     f"{MINOR_AGE} ans attend. Préviens ton coach.", values, 503)
+        with store.session() as conn:
+            try:
+                account = store.join(conn, code=code, ident=identifiant, name=nom, password=mot_de_passe)
+            except store.RelayError as exc:
+                if "invitation" in str(exc):
+                    throttle.failure(*keys)
+                return signup_page(code, str(exc), values, 400)
+            if parent_address:
+                token = store.ask_parent(conn, account["id"], parent_address)
+                link = f"{origin(request)}/accord-parent?jeton={token}"
+                try:
+                    courriel.send(parent_address, "Foulée : l'accord d'un parent",
+                                  f"Bonjour,\n\n{account['nom']} a créé un compte sur Foulée, l'outil d'entraînement de "
+                                  f"son club, et indiqué avoir moins de {MINOR_AGE} ans. Son compte s'ouvrira avec votre "
+                                  f"accord :\n\n{link}\n\nSi vous n'êtes pas au courant, ignorez simplement cet e-mail : "
+                                  "le compte restera fermé.")
+                except courriel.MailError as exc:
+                    conn.rollback()
+                    return signup_page(code, f"L'e-mail pour ton parent n'est pas parti : {exc}", values, 502)
+                log.info("Inscription en ligne de %s : accord parental demandé", account["identifiant"])
+                return page("Inscription", f"""<div class="card"><h1>Presque fini</h1><p class="msg ok">Ton compte
+est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'il aura donné son accord.</p>
+<p>Ensuite, connecte-toi avec ton identifiant « {esc(account['identifiant'])} ».</p>
+<a class="btn" href="/connexion">Connexion</a></div>""")
+            token = store.open_session(conn, account["id"], "navigateur (en ligne)")
+        log.info("Inscription en ligne de %s", account["identifiant"])
+        response = RedirectResponse("/#/reglages?section=en-ligne", status_code=303)
+        _cookie(response, token)
+        return response
+
+    @app.get("/accord-parent", response_class=HTMLResponse)
+    def parent_form(jeton: str = ""):
+        with store.session() as conn:
+            return parent_page(store.parent_request(conn, jeton), jeton)
+
+    @app.post("/accord-parent", response_class=HTMLResponse)
+    def parent_accept(jeton: str = Form("")):
+        with store.session() as conn:
+            row = store.parent_accept(conn, jeton)
+        if row is not None:
+            log.info("Accord parental donné pour le compte %s", row["compte_id"])
+        return parent_page(row, jeton, done=row is not None)
+
+    @app.get("/admin", response_class=HTMLResponse)
+    def admin(request: Request):
+        account = account_of(request)
+        if account is None:
+            return RedirectResponse("/connexion", status_code=303)
+        if not account.get("admin"):
+            return page("Administration", '<div class="card"><h1>Réservé à l\'administrateur</h1>'
+                        '<p><a href="/">Retour à Foulée</a></p></div>', status=403)
+        return admin_page(account)
+
+    # ------------------------------------------------------------ API
+    def relay_call(action):
+        try:
+            return action()
+        except garmin.NeedLink as exc:
+            return {"a_relier": True, "adresse": exc.url}
+        except store.RelayError as exc:
+            status = getattr(exc, "status", 400)
+            raise HTTPException(status, str(exc)) from None
+
+    @app.get("/api/en-ligne/moi")
+    def me(request: Request) -> dict:
+        account = _need(request)
+        with store.session() as conn:
+            row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
+            return {"compte": store.account_dict(row, conn), "garmin": garmin.status(conn, row)}
+
+    @app.post("/api/en-ligne/garmin/relier")
+    def garmin_link(request: Request) -> dict:
+        account = _need(request)
+
+        def action():
+            with store.session() as conn:
+                return {"adresse": garmin.authorize_url(conn, account["id"])}
+        return relay_call(action)
+
+    @app.put("/api/en-ligne/garmin/donnees")
+    def garmin_consent(request: Request, payload: dict) -> dict:
+        account = _need(request)
+
+        def action():
+            with store.session() as conn:
+                garmin.set_data_consent(conn, account["id"], payload.get("accepte") is True)
+                row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
+                return garmin.status(conn, row)
+        return relay_call(action)
+
+    @app.delete("/api/en-ligne/garmin")
+    def garmin_unlink(request: Request) -> dict:
+        account = _need(request)
+
+        def action():
+            with store.session() as conn:
+                garmin.unlink(conn, account["id"])
+                row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
+                return garmin.status(conn, row)
+        return relay_call(action)
+
+    # ------------------------------------------------- administration
+    def signup_link(request: Request, code: str) -> str:
+        return f"{origin(request)}/inscription?code={code}"
+
+    @app.get("/api/en-ligne/admin")
+    def admin_state(request: Request) -> dict:
+        me_ = _admin(request)
+        with store.session() as conn:
+            links = {r["compte_id"]: r for r in conn.execute("SELECT compte_id, donnees FROM garmin_liens")}
+            waiting = {r["compte_id"] for r in conn.execute(
+                "SELECT compte_id FROM accords_parentaux WHERE accepte_le IS NULL")}
+            accounts = []
+            for row in conn.execute("SELECT * FROM comptes ORDER BY role, nom COLLATE NOCASE").fetchall():
+                item = store.account_dict(row, conn)
+                link = links.get(row["id"])
+                item.update({"garmin": link is not None, "donnees": bool(link and link["donnees"]),
+                             "parent_en_attente": row["id"] in waiting, "moi": row["id"] == me_["id"]})
+                accounts.append(item)
+            codes = [{"code": r["code"], "role": r["role"], "coach": r["nom"] if r["role"] == "eleve" else None,
+                      "expire_le": r["expire_le"], "lien": signup_link(request, r["code"])}
+                     for r in conn.execute("""SELECT i.code, i.role, i.expire_le, c.nom FROM invitations i
+                                              JOIN comptes c ON c.id = i.coach_id
+                                              WHERE i.utilisee_par IS NULL AND i.expire_le >= ?
+                                              ORDER BY i.cree_le DESC""", (store.now(),))]
+        return {"comptes": accounts, "codes": codes}
+
+    @app.post("/api/en-ligne/admin/codes")
+    def admin_code(request: Request, payload: dict) -> dict:
+        me_ = _admin(request)
+        role = payload.get("role")
+        with store.session() as conn:
+            if role == "coach":
+                owner = me_["id"]
+            else:
+                owner = int(payload.get("coach_id") or 0)
+                coach = conn.execute("SELECT role FROM comptes WHERE id = ?", (owner,)).fetchone()
+                if coach is None or coach["role"] != "coach":
+                    raise HTTPException(400, "Choisis le coach dont l'élève rejoindra le groupe.")
+            try:
+                made = store.create_invitation(conn, owner, "coach" if role == "coach" else "eleve")
+            except store.RelayError as exc:
+                raise HTTPException(400, str(exc)) from None
+        return {**made, "lien": signup_link(request, made["code"])}
+
+    @app.delete("/api/en-ligne/admin/codes/{code}")
+    def admin_drop_code(request: Request, code: str) -> dict:
+        _admin(request)
+        with store.session() as conn:
+            conn.execute("DELETE FROM invitations WHERE code = ? AND utilisee_par IS NULL", (store.clean_code(code),))
+        return {"ok": True}
+
+    def target(conn, me_: dict, account_id: int):
+        row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Compte introuvable.")
+        if row["id"] == me_["id"]:
+            raise HTTPException(400, "Pas sur ton propre compte.")
+        return row
+
+    @app.put("/api/en-ligne/admin/comptes/{account_id}")
+    def admin_change(request: Request, account_id: int, payload: dict) -> dict:
+        me_ = _admin(request)
+        with store.session() as conn:
+            row = target(conn, me_, account_id)
+            if "actif" in payload:
+                store.set_active(conn, row["id"], payload["actif"] is True)
+                if payload["actif"] is True:  # rouvrir par l'administrateur vaut aussi pour un accord parental reçu ailleurs
+                    conn.execute("UPDATE accords_parentaux SET accepte_le = COALESCE(accepte_le, ?) WHERE compte_id = ?",
+                                 (store.now(), row["id"]))
+            if payload.get("role") == "coach" and row["role"] != "coach":
+                conn.execute("UPDATE comptes SET role = 'coach', coach_id = NULL WHERE id = ?", (row["id"],))
+        return {"ok": True}
+
+    @app.post("/api/en-ligne/admin/comptes/{account_id}/mot-de-passe")
+    def admin_password(request: Request, account_id: int) -> dict:
+        me_ = _admin(request)
+        password = "-".join(secrets.token_hex(3) for _ in range(3))  # 20 caractères, facile à dicter
+        with store.session() as conn:
+            row = target(conn, me_, account_id)
+            store.set_password(conn, row["id"], password)
+        return {"mot_de_passe": password}
+
+    @app.delete("/api/en-ligne/admin/comptes/{account_id}")
+    def admin_delete(request: Request, account_id: int) -> dict:
+        me_ = _admin(request)
+        with store.session() as conn:
+            row = target(conn, me_, account_id)
+            store.delete_account(conn, row["id"])
+        log.info("Compte %s supprimé par l'administrateur", account_id)
+        return {"ok": True}
+
+    # Tout le reste : l'interface de Foulée, sur l'espace du compte
+    app.mount("/", web.create_app(online=account_of))
+    return app
+

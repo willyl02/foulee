@@ -2971,3 +2971,11 @@ details.co-cal > summary:focus-visible { outline: 2px solid var(--focus); outlin
   .at-grid { grid-template-columns: minmax(0, 1fr); }
   .at-side { grid-column: auto; }
 }
+
+/* Foulée en ligne : la source des données sous le titre des vues (exigée par Garmin), la rubrique « Mon compte en ligne » */
+.garmin-attr { display: inline-flex; align-items: center; margin-left: 10px; padding: 1px 8px; border-radius: 99px;
+  border: 1px solid var(--hair); color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+.ol-account { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ol-account .inline-actions { margin: 0; }
+.ol-sub { margin: 22px 0 8px; font-size: 16px; }
+.ol-consent { margin: 12px 0; }

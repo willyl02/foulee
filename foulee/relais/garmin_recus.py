@@ -223,7 +223,7 @@ def import_into_space(account_id: int, kinds: dict[str, list[dict]]) -> None:
         with espaces.using(account_id), db.session() as conn:
             for kind, records in kinds.items():
                 officiel.import_records(conn, kind, records)
-            officiel.finish(conn)
+            officiel.finish(conn, {kind: len(records) for kind, records in kinds.items()})
     except Exception:  # noqa: BLE001 — la file chiffrée garde les résumés quelques jours : on pourra rejouer
         log.exception("Import dans l'espace du compte %s impossible", account_id)
 
@@ -262,7 +262,7 @@ def _fit_into_space(account_id: int, key: str, content: bytes, record: dict | No
     try:
         with espaces.using(account_id), db.session() as conn:
             officiel.store_fit(conn, _activity_of(key, record), content)
-            officiel.finish(conn)
+            officiel.finish(conn, {"fit": 1})
     except Exception:  # noqa: BLE001
         log.exception("Fichier FIT non rangé dans l'espace du compte %s", account_id)
 

@@ -10,7 +10,7 @@ export const THEMES = [
   { id: "entrainement", label: "Entraînement", icon: "activity", hint: "Zones, allures, renfo, synchro, vues",
     sections: ["zones-fc", "zones", "renfo", "synchro", "vues"] },
   { id: "connexions", label: "Connexions", icon: "sync", hint: "Garmin, Withings, Strava, calendrier",
-    sections: ["cle", "withings", "strava", "calendrier"] },
+    sections: ["en-ligne", "cle", "withings", "strava", "calendrier"] },
   { id: "club", label: "Club et coach", icon: "club", hint: "Mon club, application partenaire, sites externes, coach, notifications",
     sections: ["club", "partenaire", "sites", "coach", "notifications"] },
   { id: "application", label: "Application", icon: "settings", hint: "Utilisateurs, sauvegarde, données, mises à jour",

@@ -354,6 +354,12 @@ def store_fit(conn: sqlite3.Connection, activity_id: str, content: bytes) -> str
     return "ok"
 
 
-def finish(conn: sqlite3.Connection) -> None:
-    """Après un envoi de Garmin : charge, forme et fatigue recalculées."""
+def finish(conn: sqlite3.Connection, received: dict | None = None) -> None:
+    """Après un envoi de Garmin : charge, forme et fatigue recalculées, et la « dernière synchro » de l'interface
+    (c'est l'heure de l'envoi de Garmin : la montre vient d'être synchronisée)."""
     analysis.recompute_daily_calc(conn)
+    stamp = db.now_iso()
+    conn.execute("INSERT INTO sync_log(started_at, finished_at, source, status, summary) VALUES (?, ?, ?, 'ok', ?)",
+                 (stamp, stamp, SOURCE, json.dumps({SOURCE: {"envoi": received or {}}}, ensure_ascii=False)))
+    conn.execute("DELETE FROM sync_log WHERE id NOT IN (SELECT id FROM sync_log ORDER BY id DESC LIMIT 200)")
+    db.set_meta(conn, "last_sync", stamp)

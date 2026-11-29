@@ -776,7 +776,16 @@ sudo foulee relais garmin
 (Client ID et Client Secret de l'appli Garmin, le secret ne s'affiche pas ; puis l'adresse publique du relais.
 Chez Garmin, l'« OAuth redirect URL » de l'appli est cette adresse suivie de `/garmin/retour`.)
 
-**Recevoir les données Garmin** (en préparation, pour la version en ligne) : Garmin pousse les résumés des
+**Foulée en ligne** : le même relais sert trois adresses, selon le nom demandé (le tunnel Cloudflare les amène
+toutes sur `localhost:8770`) : `relais.<domaine>` (le relais), `app.<domaine>` (l'interface de Foulée pour chaque
+compte du relais, sur son propre espace : `foulee/enligne.py`) et `<domaine>` / `www.<domaine>` (le site public, avec la
+politique de confidentialité et les conditions d'utilisation : `foulee/vitrine.py`, pages dans `foulee/site/`). Le
+domaine vient de l'adresse publique enregistrée avec l'appli Garmin (ou `FOULEE_DOMAINE`). En ligne : connexion avec
+le compte du relais, inscription avec un code (élève ou coach, créé par l'administrateur ou un coach), accord d'un
+parent par e-mail avant 15 ans, page `/admin` pour l'administrateur. Le nom du responsable et l'hébergeur affichés sur
+le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
+
+**Recevoir les données Garmin** (pour la version en ligne) : Garmin pousse les résumés des
 coureurs reliés (journée, sommeil, stress, VFC, mesures, séances et fichiers FIT) sur `/garmin/push/…` du relais.
 Le relais répond tout de suite, puis ne garde que ce qui concerne un coureur qui l'a accepté (« Recevoir mes
 données Garmin », désactivé par défaut) ; c'est chiffré, remplacé quand Garmin renvoie une version plus complète,

@@ -4,6 +4,7 @@ import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { installUpdate, noAnswer as noUpdateAnswer, refreshUpdateAlert, waitFor } from "./maj.js";
+import { isOnline, onlineSections, wireOnline } from "./en-ligne.js";
 import { calendarPanel } from "./settings-calendrier.js";
 import { coachPanel } from "./settings-coach.js";
 import { notificationsPanel } from "./settings-notifs.js";
@@ -25,6 +26,7 @@ function contentText(content) {
 
 // ================================================================ sections
 export function systemSections(boot) {
+  if (isOnline(boot)) return onlineSections(boot);  // Foulée en ligne : son compte et sa montre, rien de la machine
   const local = boot.acces === "local";
   const parts = [];
   if (local && !boot.demo) {
@@ -71,6 +73,7 @@ function section(name, title, intro) {
 }
 
 export function wireSystem(root, boot, ctx) {
+  if (isOnline(boot)) { wireOnline(root, boot, { toast: ctx.toast, onChange: ctx.onWithings }); return; }
   const find = (name) => root.querySelector(`[data-section="${name}"] [data-body]`);
   if (find("cle")) keyPanel(find("cle"), boot, ctx);
   if (find("withings")) withingsPanel(find("withings"), boot, { toast: ctx.toast, startSync: ctx.startSync, onChange: ctx.onWithings });

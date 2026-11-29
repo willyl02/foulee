@@ -17,6 +17,7 @@ import { renderChooser, whoButton, wireWho } from "./users.js";
 import { renderWelcome } from "./welcome.js";
 import { mergeSources, rowSources, sourceText } from "./sources.js";
 import { connPills, wireConn } from "./connections.js";
+import { garminAttribution, isOnline, onlineStrip } from "./en-ligne.js";
 import * as A from "./tiles-activity.js";
 import * as G from "./tiles-agenda.js";
 import * as R from "./tiles-renfo.js";
@@ -103,7 +104,7 @@ async function start() {
   state.days = Number(store("foulee-period")) || 90;
   setupChrome();
   // « Une nouvelle version est disponible ! » en haut à droite (GitHub revérifié toutes les 3 heures)
-  startUpdateAlert($("#update-alert"), () => state.boot);
+  if (!isOnline(state.boot)) startUpdateAlert($("#update-alert"), () => state.boot);  // en ligne : le serveur se met à jour seul
   // Premier lancement (ni clé, ni données) : la page d'accueil guide pas à pas
   if (needsWelcome() && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/bienvenue");
   window.addEventListener("hashchange", route);
@@ -215,6 +216,7 @@ function setupChrome() {
   setupToTop();
   $("#sync-btn").innerHTML = `${icon("sync")}Synchroniser`;
   $("#sync-btn").addEventListener("click", startSync);
+  $("#sync-btn").hidden = isOnline(state.boot);  // en ligne, Garmin envoie tout seul à chaque synchro de la montre
   $("#settings-btn").innerHTML = `${icon("settings")}Réglages`;
   $("#settings-btn").addEventListener("click", () => { location.hash = "#/reglages"; closeMenu(); });
   $("#help-link").innerHTML = `${icon("help")}<span>Aide et FAQ</span>`;
@@ -236,6 +238,7 @@ function setupChrome() {
 // Bandeau d'information en haut de page : démo, clé refusée ou absente, pas encore de données
 function renderStrip() {
   const b = state.boot;
+  if (isOnline(b)) { $("#demo-strip").innerHTML = onlineStrip(b, noData()); return; }
   const local = b.acces === "local";
   const strip = (kind, text, action = "") => `<div class="demo-strip${kind ? ` ${kind}` : ""}">${icon(kind ? "warning" : "info")}<span>${text}</span>${action}</div>`;
   let html = "";
@@ -462,13 +465,13 @@ async function renderView() {
     <header class="head">
       <div class="conn" role="group" aria-label="Connexions">${connPills(state.boot.connexions, connBusy())}</div>
       <div><h1>${F.escape(view.name)}</h1>
-        <div class="head-sub"><span>${F.escape(F.dateLong(todayIso))}</span>${shiftChip()}</div></div>
+        <div class="head-sub"><span>${F.escape(F.dateLong(todayIso))}</span>${shiftChip()}${garminAttribution(state.boot)}</div></div>
       <div class="head-tools">
         ${usesPeriod ? `<div class="segmented" role="group" aria-label="Période affichée">${PERIODS.map(([d, l]) =>
           `<button type="button" data-days="${d}" aria-pressed="${d === state.days}">${l}</button>`).join("")}</div>` : ""}
         <button class="btn${state.editing ? " btn-primary" : ""}" type="button" data-edit>${icon(state.editing ? "check" : "edit")}${state.editing ? "Terminer" : "Modifier la vue"}</button>
       </div>
-      ${view.id === "accueil" ? whoButton(state.boot) : ""}
+      ${view.id === "accueil" && !isOnline(state.boot) ? whoButton(state.boot) : ""}
     </header>
     ${state.editing ? viewBar() : ""}
     ${needsActivity ? '<div class="picker" id="picker"></div>' : ""}

@@ -215,21 +215,72 @@ def update_dir() -> Path | None:
     return Path(value) if value and Path(value).is_dir() else None
 
 
-def create_app() -> FastAPI:
+# Version en ligne (enligne.py) : ce qui touche à la machine, aux clés et aux comptes des autres reste fermé ;
+# chaque nouvelle adresse de l'API doit être classée ici ou dans ONLINE_OPEN (un test le vérifie)
+ONLINE_CLOSED = ("/api/utilisateurs", "/api/sync", "/api/connexion", "/api/deconnexion", "/api/acces-reseau",
+                 "/api/telephone", "/api/notifications", "/api/maj", "/api/github-jeton", "/api/cle", "/api/withings",
+                 "/withings/", "/api/strava", "/strava/", "/api/coach", "/api/dossier", "/api/claude", "/api/app",
+                 "/api/demo", "/api/profil/photo/garmin", "/api/atelier/seance/montre", "/api/renfo/seance/montre",
+                 "/connexion", "/api/garmin/champs")
+ONLINE_READ_ONLY = ("/api/calendrier",)  # l'agenda (lien secret) se règle dans la version locale seulement
+
+
+def online_closed(method: str, path: str) -> bool:
+    if path.startswith(ONLINE_CLOSED) or path == "/connexion":
+        return True
+    if path.startswith("/api/jour/ressenti/") and path.endswith("/coach"):  # par le relais du club : plus tard
+        return True
+    return method not in ("GET", "HEAD") and path.startswith(ONLINE_READ_ONLY)
+
+
+def create_app(online=None) -> FastAPI:
+    """L'interface et l'API de Foulée. ``online`` (version en ligne, enligne.py) : une fonction qui donne le compte
+    de la requête (ou None) ; chaque requête vise alors l'espace de ce compte sur le serveur."""
     app = FastAPI(title="Foulée", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     jobs = SyncJobs()
     app.state.sync_jobs = jobs  # l'application de bureau s'en sert pour la synchro automatique
     app.state.quit = None     # fourni par l'application de bureau : arrêt propre
     demo_build = {"en_cours": False, "erreur": None}
-    with db.session():
-        pass  # crée la base et les vues par défaut si besoin
+    if online is None:
+        with db.session():
+            pass  # crée la base et les vues par défaut si besoin
 
     hosts = allowed_hosts()
     throttle = access.Throttle()
     code_throttle = access.Throttle()  # codes de profil : 5 essais, puis une minute d'attente
 
+    async def online_guard(request: Request, call_next):
+        """Version en ligne : le compte de la session, et son espace ; jamais les réglages de la machine."""
+        path = request.url.path
+        if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-foulee") != "1":
+            return JSONResponse({"detail": "En-tête X-Foulee manquant"}, status_code=403)
+        account = online(request)
+        if account is None:
+            if path.startswith("/static/") or path in ("/manifest.webmanifest", "/sw.js"):
+                return await call_next(request)
+            if path.startswith("/api/"):
+                return JSONResponse({"detail": "Connexion requise", "connexion": "/connexion"}, status_code=401)
+            return RedirectResponse("/connexion", status_code=303)
+        if online_closed(request.method, path):
+            return JSONResponse({"detail": "Pas dans la version en ligne : c'est un réglage de la version installée."},
+                                status_code=403)
+        profile = account["profil"]
+        request.state.local = False
+        request.state.profil = profile
+        request.state.profil_requis = False
+        request.state.compte = account
+        token = config.set_profile(profile)
+        try:
+            response = await call_next(request)
+        finally:
+            config.reset_profile(token)
+        response.headers["Cache-Control"] = "no-store" if path.startswith("/api/") else "no-cache"
+        return response
+
     @app.middleware("http")
     async def guard(request: Request, call_next):
+        if online is not None:
+            return await online_guard(request, call_next)
         host = host_name(request.headers.get("host"))
         if not host_allowed(host, hosts) and host != telephone.allowed_host():  # Foulée sur ton téléphone
             return JSONResponse({"detail": "Hôte refusé"}, status_code=403)
@@ -283,7 +334,7 @@ def create_app() -> FastAPI:
         me = request.state.profil
         with db.session() as conn:
             settings = db.get_settings(conn)
-            return {
+            data = {
                 "app": "Foulée", "version": __version__, "demo": config.is_demo(),
                 "aujourdhui": date.today().isoformat(),
                 "metriques": metrics.catalog_json() + views.raw_metrics_in_use(conn), "sports": metrics.SPORTS,
@@ -326,6 +377,9 @@ def create_app() -> FastAPI:
                 "utilisateurs": utilisateurs.cards(me["id"]),
                 "claude_possible": sys.platform in ("win32", "darwin"),
             }
+            if online is not None:  # rien de la machine, ni des autres comptes
+                data.update(request.state.compte["boot"](conn))
+            return data
 
     # ------------------------------------------------------------ séries & co
     @app.get("/api/series")

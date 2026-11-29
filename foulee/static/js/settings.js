@@ -138,8 +138,8 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
         <dl class="about">
           <dt>Version</dt><dd>Foulée ${F.escape(boot.version)}${boot.demo ? " (mode démo)" : ""}</dd>
           <dt>Installation</dt><dd>${{ exe: "application Windows (Foulee-Setup.exe)", serveur: "serveur", dev: "dossier décompressé (installation manuelle)" }[boot.installation] || F.escape(boot.installation)}</dd>
-          <dt>Clé API Garmin</dt><dd>${boot.demo ? "Inutile en mode démo" : boot.cle ? (boot.machine === "serveur" ? "Enregistrée sur le serveur" : "Enregistrée sur ce PC") : "Absente : ajoute-la dans la rubrique « Clé API Garmin »"}</dd>
-          <dt>Données</dt><dd>${F.escape(boot.dossier_donnees || "")}</dd>
+          <dt>${boot.machine === "en_ligne" ? "Données Garmin" : "Clé API Garmin"}</dt><dd>${boot.machine === "en_ligne" ? "Envoyées par Garmin à chaque synchro de ta montre" : boot.demo ? "Inutile en mode démo" : boot.cle ? (boot.machine === "serveur" ? "Enregistrée sur le serveur" : "Enregistrée sur ce PC") : "Absente : ajoute-la dans la rubrique « Clé API Garmin »"}</dd>
+          ${boot.dossier_donnees ? `<dt>Données</dt><dd>${F.escape(boot.dossier_donnees)}</dd>` : ""}
           <dt>Contenu</dt><dd>${F.int(boot.volumes.activities)} séances, ${F.int(boot.volumes.daily)} valeurs quotidiennes, ${F.int(boot.volumes.streams)} séances avec courbes</dd>
           <dt>Depuis le</dt><dd>${boot.premiere_date ? F.dateLong(boot.premiere_date, { year: true }) : "–"}</dd>
         </dl>

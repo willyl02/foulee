@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confidentialité · Foulée</title>
+<meta name="theme-color" content="#101614">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><a href="/"><img src="/logo.svg" width="36" height="36" alt="Foulée, accueil"></a><span class="name">Foulée</span>
+    <nav><a href="/">Accueil</a><a href="/conditions">Conditions d'utilisation</a></nav></header>
+  <div class="doc">
+    <h1>Politique de confidentialité</h1>
+    <p class="note">Mise à jour le {{MAJ}}.</p>
+
+    <h2>En bref</h2>
+    <p>Foulée est gratuit, sans publicité, sans mesure d'audience ni traceur. Tes données ne sont <strong>jamais vendues</strong>,
+      jamais utilisées pour de la publicité, et ne servent jamais à entraîner une intelligence artificielle.</p>
+
+    <h2>Qui est responsable</h2>
+    <p>Le responsable du traitement est {{RESPONSABLE}}, qui fait fonctionner Foulée pour les coureurs et les coachs du club.
+      Contact : <a href="mailto:{{CONTACT}}">{{CONTACT}}</a>.</p>
+
+    <h2>La version installée</h2>
+    <p>Installé sur ton ordinateur (Windows ou Mac) ou ton serveur, Foulée garde tes données <strong>sur cette machine</strong>.
+      Il les lit dans tes propres comptes (Garmin Connect avec ta clé d'API personnelle, et si tu le choisis Withings et
+      Strava). Rien n'est envoyé au projet Foulée, sauf ce que tu choisis de partager avec ton coach (plus bas).</p>
+
+    <h2>La version en ligne</h2>
+    <table>
+      <tr><th>Données</th><th>Pourquoi</th><th>Base légale</th></tr>
+      <tr><td>Ton compte : identifiant, nom, mot de passe (chiffré, jamais lisible), dates de connexion</td><td>Te connecter, te rattacher à ton coach</td><td>Le service que tu demandes (contrat)</td></tr>
+      <tr><td>Tes données Garmin : activités (séances, fichiers de la montre avec le tracé GPS), journée (pas, calories, stress, Body Battery), sommeil, fréquence cardiaque et VFC, SpO2, respiration, VO2max, poids et composition corporelle, hydratation</td><td>Les afficher et calculer ta forme, ta charge, tes allures</td><td>Ton <strong>consentement explicite</strong> : ce sont des données de santé ; rien n'arrive tant que tu n'as pas activé « Recevoir mes données Garmin »</td></tr>
+      <tr><td>Ce que tu partages avec ton coach, case par case</td><td>Le suivi par ton coach</td><td>Ton consentement, retirable à tout moment</td></tr>
+      <tr><td>Moins de 15 ans : l'e-mail d'un parent</td><td>Recueillir son accord</td><td>Obligation légale</td></tr>
+      <tr><td>Journaux techniques (sans contenu de santé)</td><td>Sécurité, panne</td><td>Intérêt légitime</td></tr>
+    </table>
+    <p>Les données Garmin arrivent par le programme développeur de Garmin, après ton accord donné chez Garmin. Tu peux le retirer
+      dans Foulée (« Délier ma montre ») ou dans Garmin Connect (applications connectées).</p>
+
+    <h2>Qui y a accès</h2>
+    <ul>
+      <li><strong>Toi</strong>, et <strong>ton coach</strong> pour ce que tu as choisi de partager.</li>
+      <li>L'administrateur de Foulée, seulement pour faire fonctionner le service (comptes, pannes).</li>
+      <li>Nos prestataires techniques, qui n'utilisent rien pour eux-mêmes : <strong>Oracle Cloud Infrastructure</strong> (le serveur),
+        <strong>Cloudflare</strong> (connexion sécurisée HTTPS), <strong>Brevo</strong> (envoi des e-mails).</li>
+    </ul>
+    <p>Garmin est la source de tes données Garmin ; Foulée ne lui transmet que les séances que tu envoies sur ta montre. Certaines
+      données arrivent de Garmin, aux États-Unis, sous les clauses contractuelles types de la Commission européenne.</p>
+
+    <h2>Intelligence artificielle</h2>
+    <p>La version en ligne ne fait lire tes données par <strong>aucune intelligence artificielle</strong>. Si un jour une analyse par une IA
+      est proposée, elle sera désactivée par défaut et ne s'activera qu'avec ton accord explicite, retirable à tout moment ; tes
+      données ne serviront jamais à entraîner, évaluer ou améliorer un modèle d'IA.</p>
+
+    <h2>Combien de temps</h2>
+    <ul>
+      <li>Tes données restent tant que ton compte existe et que tu laisses ta montre reliée.</li>
+      <li>Délier ta montre, retirer ton accord ou supprimer ton compte <strong>efface tes données Garmin</strong> du serveur.</li>
+      <li>Une copie chiffrée de ce que Garmin envoie est gardée 7 jours au plus, pour réparer un import raté.</li>
+    </ul>
+
+    <h2>Sécurité</h2>
+    <p>Connexion chiffrée (HTTPS), mots de passe chiffrés, autorisations Garmin chiffrées, une base séparée par compte. En cas de
+      fuite de données, nous prévenons la CNIL dans les 72 heures, et les personnes concernées si le risque est élevé.</p>
+
+    <h2>Cookies</h2>
+    <p>Un seul cookie, indispensable : celui qui garde ta session ouverte. Aucun cookie publicitaire ni de mesure d'audience.</p>
+
+    <h2>Tes droits</h2>
+    <p>Tu peux accéder à tes données, les corriger, les exporter, les effacer, t'opposer à un traitement ou retirer ton accord à
+      tout moment, en écrivant à <a href="mailto:{{CONTACT}}">{{CONTACT}}</a>. Tu peux aussi saisir la
+      <a href="https://www.cnil.fr/fr/plaintes">CNIL</a>.</p>
+  </div>
+</div>
+<footer><div class="wrap"><div class="links"><a href="/">Accueil</a><a href="/conditions">Conditions d'utilisation</a><a href="mailto:{{CONTACT}}">Contact</a></div></div></footer>
+</body>
+</html>
