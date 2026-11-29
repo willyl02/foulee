@@ -53,7 +53,7 @@ export function renderWelcome(page, boot, { toast, onImport, onDone }) {
   } else if (boot.demo) {
     page.querySelector("[data-key]").innerHTML = `<p class="computed">Tu es en mode démo : quitte-le (bandeau en haut de page) pour enregistrer ta clé.</p>`;
   } else {
-    keyPanel(page.querySelector("[data-key]"), boot, {
+    keyPanel(page.querySelector("[data-key]"), boot, { guide: true,
       toast, compact: true,
       onSaved: (info) => {
         keyReady = info.enregistree;

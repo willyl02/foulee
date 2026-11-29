@@ -3,6 +3,7 @@
 // Garmin sous le titre de chaque vue qui montre ses données.
 import * as api from "./api.js";
 import * as F from "./format.js";
+import { WATCH_STEPS, tutorial, wireTutorials } from "./tuto.js";
 import { icon } from "./icons.js";
 
 export const isOnline = (boot) => boot?.machine === "en_ligne";
@@ -59,7 +60,7 @@ export function onlineSections() {
 }
 
 /** La montre Garmin du compte : relier, « Recevoir mes données Garmin », délier (Réglages et mise en route). */
-export function watchPanel(box, { toast, onChange }) {
+export function watchPanel(box, { toast, onChange, guide = false }) {
   const paint = async () => {
     let g;
     try { g = (await api.get("/api/en-ligne/moi", null, { fresh: true })).garmin || {}; } catch (err) {
@@ -71,7 +72,9 @@ export function watchPanel(box, { toast, onChange }) {
     } else if (!g.relie) {
       box.innerHTML = `<p>Relie ton compte Garmin Connect : tu te connectes chez Garmin, sur le site de Garmin, et tu cliques sur « Accepter ». Laisse toutes les cases cochées : elles permettent de recevoir tes activités et tes données de santé, et d'envoyer des séances sur ta montre.</p>
         <div class="inline-actions"><button class="btn btn-primary" type="button" data-link>${icon("watch")}Relier ma montre Garmin</button>
-        <button class="btn btn-ghost" type="button" data-refresh hidden>${icon("check")}J'ai accepté chez Garmin</button></div>`;
+        <button class="btn btn-ghost" type="button" data-refresh hidden>${icon("check")}J'ai accepté chez Garmin</button></div>
+        ${tutorial(WATCH_STEPS, { title: "Ce que Garmin va t'afficher", open: guide })}`;
+      wireTutorials(box, WATCH_STEPS);
     } else {
       box.innerHTML = `<p class="computed ok">${icon("watch")}<span>Montre Garmin reliée${g.relie_le ? ` depuis le ${F.escape(F.dateLong(g.relie_le.slice(0, 10), { weekday: false }))}` : ""}.</span></p>
         <label class="co-check ol-consent"><input type="checkbox" data-consent ${g.donnees ? "checked" : ""}>
@@ -84,6 +87,9 @@ export function watchPanel(box, { toast, onChange }) {
         const res = await api.post("/api/en-ligne/garmin/relier", {});
         window.open(res.adresse, "_blank", "noopener");
         box.querySelector("[data-refresh]").hidden = false;
+        // Retour sur l'onglet de Foulée après « Accepter » chez Garmin : la liaison s'affiche toute seule
+        const back = () => { if (document.visibilityState === "visible" && box.isConnected) { document.removeEventListener("visibilitychange", back); paint(); onChange?.(); } };
+        document.addEventListener("visibilitychange", back);
       } catch (err) { toast(err.message, true); }
     });
     box.querySelector("[data-refresh]")?.addEventListener("click", () => { paint(); onChange?.(); });

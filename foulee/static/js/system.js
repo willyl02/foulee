@@ -7,6 +7,7 @@ import { installUpdate, noAnswer as noUpdateAnswer, refreshUpdateAlert, waitFor 
 import { isOnline, onlineSections, wireOnline } from "./en-ligne.js";
 import { calendarPanel } from "./settings-calendrier.js";
 import { coachPanel } from "./settings-coach.js";
+import { KEY_STEPS, tutorial, wireTutorials } from "./tuto.js";
 import { notificationsPanel } from "./settings-notifs.js";
 import { stravaPanel } from "./settings-strava.js";
 import { withingsPanel } from "./settings-withings.js";
@@ -100,7 +101,7 @@ export function wireSystem(root, boot, ctx) {
 }
 
 // ============================================================ clé Garmin
-export async function keyPanel(box, boot, { toast, onSaved, compact = false }) {
+export async function keyPanel(box, boot, { toast, onSaved, compact = false, guide = false }) {
   let info;
   try {
     info = await api.get("/api/cle", null, { fresh: true });
@@ -110,11 +111,10 @@ export async function keyPanel(box, boot, { toast, onSaved, compact = false }) {
   }
   const where = boot.machine === "pc" ? "sur ce PC" : "sur le serveur";
 
+  // Le pas-à-pas en images (déplié d'office à l'accueil et dans la mise en route), puis le champ
   const form = () => `
-    <ol class="steps">
-      <li>Ouvre ${link(info.page_garmin, "la page « API personnelle » de Garmin Connect")}, connecte-toi et crée une clé. Perdue ? Régénère-la : l'ancienne cesse alors de fonctionner.</li>
-      <li>Copie la clé (elle commence par <code>GCDC_</code>), colle-la ci-dessous et valide : Foulée la teste auprès de Garmin avant de l'enregistrer.</li>
-    </ol>
+    ${tutorial(KEY_STEPS, { title: "Où trouver ma clé ? Le pas-à-pas en images", open: guide })}
+    <p class="key-paste">Colle ta clé ici (elle commence par <code>GCDC_</code>) : Foulée la teste auprès de Garmin avant de l'enregistrer.</p>
     <div class="key-row">
       <input type="password" data-key-input autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="GCDC_…" aria-label="Clé API Garmin">
       <button class="btn btn-ghost icon-btn" type="button" data-key-show title="Afficher la clé" aria-label="Afficher la clé" aria-pressed="false">${icon("eye")}</button>
@@ -144,6 +144,7 @@ export async function keyPanel(box, boot, { toast, onSaved, compact = false }) {
   };
 
   const wire = () => {
+    wireTutorials(box, KEY_STEPS);
     box.querySelector("[data-key-edit]")?.addEventListener("click", () => { render(true); box.querySelector("[data-key-input]")?.focus(); });
     box.querySelector("[data-key-cancel]")?.addEventListener("click", () => render(false));
     box.querySelector("[data-key-forget]")?.addEventListener("click", async () => {
