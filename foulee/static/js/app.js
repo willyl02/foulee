@@ -17,7 +17,7 @@ import { renderChooser, whoButton, wireWho } from "./users.js";
 import { renderWelcome } from "./welcome.js";
 import { mergeSources, rowSources, sourceText } from "./sources.js";
 import { connPills, wireConn } from "./connections.js";
-import { garminAttribution, isOnline, onboardingReturn, onlineStrip } from "./en-ligne.js";
+import { garminAttribution, isOnline, onboardingReturn, onlineStrip, wireStrip } from "./en-ligne.js";
 import { renderOnboarding } from "./mise-en-route.js";
 import * as A from "./tiles-activity.js";
 import * as G from "./tiles-agenda.js";
@@ -240,7 +240,7 @@ function setupChrome() {
 // Bandeau d'information en haut de page : démo, clé refusée ou absente, pas encore de données
 function renderStrip() {
   const b = state.boot;
-  if (isOnline(b)) { $("#demo-strip").innerHTML = onlineStrip(b, noData()); return; }
+  if (isOnline(b)) { $("#demo-strip").innerHTML = onlineStrip(b, noData()); wireStrip($("#demo-strip")); return; }
   const local = b.acces === "local";
   const strip = (kind, text, action = "") => `<div class="demo-strip${kind ? ` ${kind}` : ""}">${icon(kind ? "warning" : "info")}<span>${text}</span>${action}</div>`;
   let html = "";

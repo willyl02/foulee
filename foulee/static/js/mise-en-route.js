@@ -21,9 +21,11 @@ const STEPS = [
 ];
 
 export function renderOnboarding(page, boot, { toast, params, onDone, refreshBoot }) {
+  // Sans la clé API Garmin personnelle (retirée par l'administrateur du club), pas d'étape « historique »
+  const steps = STEPS.filter((s) => s.id !== "historique" || boot.en_ligne?.fonctions?.cle_garmin !== false);
   let index = 0;
   const wanted = params.get("etape");
-  if (wanted !== null && STEPS[Number(wanted) + 1]) index = Number(wanted) + 1;  // retour des Réglages : l'étape d'après
+  if (wanted !== null && steps[Number(wanted) + 1]) index = Number(wanted) + 1;  // retour des Réglages : l'étape d'après
   setOnboardingReturn(null);
 
   const finish = async (where = "#/") => {
@@ -32,16 +34,16 @@ export function renderOnboarding(page, boot, { toast, params, onDone, refreshBoo
   };
 
   const show = () => {
-    const step = STEPS[index];
-    const count = STEPS.length - 2;  // ni l'accueil ni la fin
+    const step = steps[index];
+    const count = steps.length - 2;  // ni l'accueil ni la fin
     page.innerHTML = `<div class="welcome mer">
       <header class="welcome-head"><span class="welcome-logo">${appIconSVG(46)}</span>
         <div><h1>${step.id === "bienvenue" ? "Bienvenue dans Foulée" : F.escape(step.titre)}</h1>
         ${index > 0 && index <= count ? `<p class="mer-count">Étape ${index} sur ${count}${step.facultatif ? " · facultative" : ""}</p>` : ""}</div></header>
-      <ol class="mer-dots" aria-hidden="true">${STEPS.slice(1, -1).map((s, i) => `<li class="${i + 1 < index ? "done" : i + 1 === index ? "now" : ""}">${icon(s.icone)}</li>`).join("")}</ol>
+      <ol class="mer-dots" aria-hidden="true">${steps.slice(1, -1).map((s, i) => `<li class="${i + 1 < index ? "done" : i + 1 === index ? "now" : ""}">${icon(s.icone)}</li>`).join("")}</ol>
       <div class="mer-body" data-body></div>
       <div class="mer-foot">
-        ${index > 0 && index < STEPS.length - 1 ? `<button class="btn btn-ghost" type="button" data-back>${icon("left")}Précédent</button>` : "<span></span>"}
+        ${index > 0 && index < steps.length - 1 ? `<button class="btn btn-ghost" type="button" data-back>${icon("left")}Précédent</button>` : "<span></span>"}
         <div class="inline-actions">
           ${step.id === "bienvenue" ? `<button class="btn btn-ghost" type="button" data-skip-all>Passer la mise en route</button>`
             : step.id !== "fin" ? `<button class="btn btn-ghost" type="button" data-skip>Passer, je le ferai plus tard</button>` : ""}
@@ -70,7 +72,7 @@ export function renderOnboarding(page, boot, { toast, params, onDone, refreshBoo
 const BODIES = {
   bienvenue(body, { boot }) {
     const name = boot.en_ligne?.compte?.nom?.split(" ")[0] || "";
-    body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}Quelques minutes pour tout brancher : ta montre, ton historique, ton profil de coureur, tes horaires et ton objectif.</p>
+    body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}Quelques minutes pour tout brancher : ta montre, ${boot.en_ligne?.fonctions?.cle_garmin === false ? "" : "ton historique, "}ton profil de coureur, tes horaires et ton objectif.</p>
       <p class="hint">Chaque étape peut se passer et se faire plus tard. Tu retrouveras cette mise en route dans Réglages → Connexions → Mon compte en ligne.</p>`;
   },
 

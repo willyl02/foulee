@@ -14,7 +14,34 @@ export function garminAttribution(boot) {
 }
 
 /** Le bandeau du haut, en ligne : ce qu'il reste à faire pour recevoir ses données. */
+const SEEN = "foulee-annonce-fermee";
+
+/** L'annonce du club (page d'administration), tant que ce navigateur ne l'a pas fermée. */
+function announcement(boot) {
+  const a = boot.en_ligne?.annonce;
+  let closed = null;
+  try { closed = localStorage.getItem(SEEN); } catch (e) { /* navigation privée : elle reste affichée */ }
+  if (!a || closed === a.id) return "";
+  return `<div class="demo-strip club-news">${icon("club")}<span><b>Le club :</b> ${F.escape(a.texte)}</span>
+    ${a.lien ? `<a class="btn btn-ghost" href="${F.escape(a.lien)}" target="_blank" rel="noopener">${icon("external")}Voir</a>` : ""}
+    <button class="btn btn-ghost icon-btn" type="button" data-annonce-off="${F.escape(a.id)}" title="Fermer l'annonce" aria-label="Fermer l'annonce">${icon("close")}</button></div>`;
+}
+
+/** Le bandeau du haut, en ligne : l'annonce du club, la maintenance (vue par l'administrateur), puis la montre. */
 export function onlineStrip(boot, empty) {
+  return (boot.en_ligne?.maintenance ? `<div class="demo-strip alert">${icon("warning")}<span>Maintenance en cours : Foulée en ligne est fermé aux autres comptes.</span><a class="btn btn-ghost" href="/admin">Administration</a></div>` : "")
+    + announcement(boot) + watchStrip(boot, empty);
+}
+
+/** Ferme l'annonce affichée dans ce navigateur (bouton × du bandeau). */
+export function wireStrip(box) {
+  box.querySelector("[data-annonce-off]")?.addEventListener("click", (e) => {
+    try { localStorage.setItem(SEEN, e.currentTarget.dataset.annonceOff); } catch (err) { /* rien à retenir */ }
+    e.currentTarget.closest(".club-news")?.remove();
+  });
+}
+
+function watchStrip(boot, empty) {
   const g = boot.en_ligne?.garmin || {};
   const go = (text) => `<a class="btn btn-ghost" href="#/reglages?section=en-ligne">${text}</a>`;
   const strip = (kind, text, action) => `<div class="demo-strip${kind ? ` ${kind}` : ""}">${icon(kind ? "warning" : "info")}<span>${text}</span>${action || ""}</div>`;

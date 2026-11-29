@@ -2986,3 +2986,8 @@ details.co-cal > summary:focus-visible { outline: 2px solid var(--focus); outlin
 .mer-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--hair); flex-wrap: wrap; }
 .mer-foot .inline-actions { margin: 0; }
 .mer-back { margin: 0 0 16px; }
+
+/* Foulée en ligne : l'annonce du club (page d'administration), au-dessus des autres bandeaux */
+.demo-strip.club-news { border-left: 3px solid var(--gr-red); }
+.demo-strip.club-news + .demo-strip { margin-top: 8px; }
+.demo-strip .icon-btn { margin-left: 4px; }

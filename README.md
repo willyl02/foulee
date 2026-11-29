@@ -789,7 +789,11 @@ reste réservé à celle-ci) : clé API Garmin facultative (historique, synchro 
 du relais, son espace y est relié d'office (sans se déconnecter ni quitter son coach : c'est l'affaire de
 l'administrateur), et ses appels au relais restent sur la machine. Plusieurs comptes dans un même navigateur (la
 famille) : « Ajouter un compte », puis le menu en haut à droite de l'Accueil passe de l'un à l'autre sans mot de
-passe, comme les profils de la version installée (cookie « foulee_autres »). Le nom du responsable et l'hébergeur affichés sur
+passe, comme les profils de la version installée (cookie « foulee_autres »). La page `/admin` règle aussi le service
+pour tous (`foulee/relais/service.py`) : ce que diffusent les réglages du club (cases), inscriptions ouvertes ou non,
+validation de chaque nouveau compte, durée des codes, codes créés par les coachs, fonctions proposées (clé API
+Garmin, Withings, calendrier), synchro automatique et délai minimal, annonce du club en haut de l'Accueil,
+maintenance (seul l'administrateur entre ; la réception Garmin continue), et montre l'état du serveur. Le nom du responsable et l'hébergeur affichés sur
 le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
 
 **Recevoir les données Garmin** (pour la version en ligne) : Garmin pousse les résumés des

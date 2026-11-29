@@ -14,6 +14,7 @@ from __future__ import annotations
 import html
 import json
 import logging
+import os
 import secrets
 import time
 from typing import Any
@@ -23,7 +24,7 @@ from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from . import __version__, config, desktop, web
-from .relais import courriel, espaces, garmin, store
+from .relais import courriel, espaces, garmin, service, store
 from .relais.app import Throttle, client_ip
 
 log = logging.getLogger("foulee.enligne")
@@ -135,10 +136,16 @@ def account_of(request: Request) -> dict | None:
         account = store.account_dict(row, conn)
     account["profil"] = espaces.profile(account["id"])
     account["autres"] = others_of(request)
+    account["ferme"] = lambda method, path: service.closed_path(service_settings(), path)
     account["boot"] = lambda conn: boot(account, conn)
     account["prepare"] = lambda conn: prepare(account, conn)
     account["pastilles"] = lambda items: pills(account, items)
     return account
+
+
+def service_settings() -> dict:
+    """Les réglages du service, choisis par l'administrateur (relus au plus toutes les 10 secondes)."""
+    return service.cached(store.session)
 
 
 # --------------------------------------------------------------- comptes de ce navigateur
@@ -237,37 +244,43 @@ def club_source() -> int | None:
     return row["id"] if row else None
 
 
-def club_settings(source: int) -> dict:
+def club_settings(source: int, parts: list[str] | None = None) -> dict:
+    """Les réglages du club du compte modèle, limités à ce que l'administrateur diffuse (``parts`` : service.SHARED ;
+    « logos » se lit dans apply_club)."""
     from . import db
 
     if not espaces.exists(source):
         return {}
+    parts = service_settings()["diffusion"] if parts is None else parts
     with espaces.using(source), db.session(readonly=True) as conn:
         settings = db.get_settings(conn)
-    values = {key: settings.get(key) for key in CLUB_SETTINGS if settings.get(key)}
+    values = {key: settings.get(key) for key in CLUB_SETTINGS if key in parts and settings.get(key)}
     if isinstance(values.get("club"), dict):  # le club, pas la licence de l'administrateur
         values["club"] = {k: v for k, v in values["club"].items() if k != "licence"}
     return values
 
 
-def apply_club(conn, target: int, source: int, values: dict | None = None) -> bool:
+def apply_club(conn, target: int, source: int, values: dict | None = None, parts: list[str] | None = None) -> bool:
     """Copie les réglages du club du compte modèle dans l'espace du compte ``target`` (connexion ouverte sur sa
-    base) : application partenaire, sites externes, club, logos. Renvoie False sans modèle."""
+    base) : ce que l'administrateur diffuse parmi application partenaire, sites externes, club, logos. Renvoie False
+    s'il n'y a rien à copier."""
     import shutil
 
     from . import db
 
     if target == source:
         return False
-    values = club_settings(source) if values is None else values
-    if not values:
+    parts = service_settings()["diffusion"] if parts is None else parts
+    values = club_settings(source, parts) if values is None else values
+    logos = "logos" in parts and any((espaces.folder(source) / name).is_dir() for name in CLUB_FOLDERS)
+    if not values and not logos:
         return False
     for key, value in values.items():
         if key == "club":
             mine = (db.get_settings(conn).get("club") or {})
             value = {**value, **({"licence": mine["licence"]} if mine.get("licence") else {})}
         db.set_setting(conn, key, value)
-    for name in CLUB_FOLDERS:
+    for name in CLUB_FOLDERS if logos else ():
         origin = espaces.folder(source) / name
         if origin.is_dir():
             shutil.copytree(origin, espaces.folder(target) / name, dirs_exist_ok=True)
@@ -284,6 +297,11 @@ def prepare(account: dict, conn) -> None:
         source = club_source()
         if source is not None and source != account["id"] and apply_club(conn, account["id"], source):
             conn.commit()
+    if not service_settings()["cle_garmin"]:  # retirée par l'administrateur : la clé ne reste pas sur le serveur
+        from . import vault
+
+        if vault.has_key():
+            vault.delete_key()
     link_relay(account, conn)
 
 
@@ -361,6 +379,7 @@ def boot(account: dict, conn) -> dict:
     with store.session() as relay:
         row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
         watch = garmin.status(relay, row) if row else {}
+    settings = service_settings()
     return {
         "machine": "en_ligne", "acces": "en_ligne", "installation": "en_ligne", "application": False,
         "dossier_donnees": "", "maj": False, "claude_possible": False, "utilisateurs": browser_cards(account),
@@ -368,7 +387,11 @@ def boot(account: dict, conn) -> dict:
         "strava": {"connecte": False, "appli": False, "refus": None, "seances": 0},  # Strava : version installée
         "en_ligne": {"compte": {k: account.get(k) for k in ("identifiant", "nom", "role", "admin")},
                      "garmin": watch, "appareil": device(conn), "site": site_url("").rstrip("/"),
-                     "mise_en_route": db.get_meta(conn, "mise_en_route")},
+                     "mise_en_route": db.get_meta(conn, "mise_en_route"),
+                     # choisis par l'administrateur pour tous (relais/service.py)
+                     "fonctions": {name: service.enabled(settings, name) for name in service.FEATURES},
+                     "annonce": service.active_announcement(settings),
+                     "maintenance": bool(settings["maintenance"])},
     }
 
 
@@ -477,9 +500,68 @@ cardiaque…). Son coach voit ce que ton enfant choisit de partager. Rien n'est 
 <button class="primary" type="submit">J'accepte que mon enfant utilise Foulée</button></form></div>""")
 
 
+def closed_signup_page() -> HTMLResponse:
+    return page("Inscription", """<div class="card"><h1>Inscriptions fermées</h1><p>Le club n'ouvre pas de nouveaux
+comptes pour l'instant. Vois avec ton coach ou le club.</p></div>
+<p class="hint">Déjà un compte ? <a href="/connexion">Connexion</a>.</p>""", status=403)
+
+
+def maintenance_text() -> str:
+    return (service_settings()["message_maintenance"]
+            or "Foulée en ligne est en maintenance : reviens dans un moment. Les données de ta montre arrivent quand même.")
+
+
+def _folder_size(path) -> int:
+    total = 0
+    stack = [path]
+    while stack:
+        try:
+            with os.scandir(stack.pop()) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        stack.append(entry.path)
+                    elif entry.is_file(follow_symlinks=False):
+                        total += entry.stat(follow_symlinks=False).st_size
+        except OSError:
+            continue
+    return total
+
+
+def server_state() -> dict:
+    """État du serveur, pour la page d'administration : comptes, montres, réception Garmin, disque."""
+    import shutil
+    from datetime import timedelta
+
+    from .relais import garmin_recus
+
+    base = store.db_path().parent
+    with store.session() as conn:
+        def count(sql: str, *args) -> int:
+            return conn.execute(sql, args).fetchone()[0]
+        six_months = (store.local_now() - timedelta(days=183)).isoformat(sep=" ")
+        accounts = {
+            "total": count("SELECT COUNT(*) FROM comptes"),
+            "actifs": count("SELECT COUNT(*) FROM comptes WHERE actif = 1"),
+            "coachs": count("SELECT COUNT(*) FROM comptes WHERE role = 'coach'"),
+            "eleves": count("SELECT COUNT(*) FROM comptes WHERE role = 'eleve'"),
+            "a_valider": count("SELECT COUNT(*) FROM comptes WHERE a_valider = 1"),
+            "parents": count("SELECT COUNT(*) FROM accords_parentaux WHERE accepte_le IS NULL"),
+            "endormis": count("SELECT COUNT(*) FROM comptes WHERE COALESCE(derniere_connexion, cree_le) < ?", six_months),
+        }
+        watches = {"reliees": count("SELECT COUNT(*) FROM garmin_liens"),
+                   "donnees": count("SELECT COUNT(*) FROM garmin_liens WHERE donnees = 1")}
+        last = garmin_recus.last_push(conn)
+    disk = shutil.disk_usage(base)
+    return {"version": __version__, "canal": os.environ.get("FOULEE_CANAL") or "stable", "comptes": accounts,
+            "montres": watches, "dernier_envoi_garmin": last,
+            "disque": {"libre": disk.free, "total": disk.total, "espaces": _folder_size(base / "comptes"),
+                       "relais": (base / "relais.db").stat().st_size if (base / "relais.db").exists() else None}}
+
+
 ADMIN_SCRIPT = """<script>
 const H = { "X-Foulee": "1", "Content-Type": "application/json" };
 const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 async function call(method, url, body) {
   const res = await fetch(url, { method, headers: H, body: body ? JSON.stringify(body) : undefined });
@@ -487,10 +569,44 @@ async function call(method, url, body) {
   if (!res.ok) throw new Error(data.detail || res.statusText);
   return data;
 }
-function say(text, ok) { const m = $("#msg"); m.textContent = text; m.className = ok ? "msg ok" : "msg"; m.hidden = !text; }
+function say(text, ok) { const m = $("#msg"); m.textContent = text; m.className = ok ? "msg ok" : "msg"; m.hidden = !text; if (text) m.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+const bytes = (n) => n == null ? "—" : n >= 1e9 ? `${(n / 1e9).toFixed(1)} Go` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.round(n / 1e3)} ko`;
+const day = (iso) => iso ? new Date(iso.replace(" ", "T")).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "jamais";
 let state = null;
+function paintService(sv) {
+  $$("[data-svc]").forEach((el) => {
+    const key = el.dataset.svc;
+    if (el.type === "checkbox") el.checked = Boolean(sv[key]);
+    else if (el.tagName === "SELECT") el.value = String(sv[key]);
+    else if (document.activeElement !== el) el.value = sv[key] ?? "";
+  });
+  $$("[data-part]").forEach((el) => { el.checked = sv.diffusion.includes(el.dataset.part); });
+  const a = sv.annonce;
+  if (document.activeElement?.closest?.("#annonce") == null) {
+    $("#an-texte").value = a?.texte || ""; $("#an-lien").value = a?.lien || ""; $("#an-fin").value = a?.jusqu_au || "";
+  }
+  $("#an-etat").innerHTML = a ? `<span class="chip good">publiée</span> ${a.jusqu_au ? `jusqu'au ${esc(a.jusqu_au)}` : "sans date de fin"}` : '<span class="chip">aucune annonce</span>';
+  $("#an-retirer").hidden = !a;
+  $("#mt-etat").innerHTML = sv.maintenance ? '<span class="chip bad">maintenance en cours : seul l\\'administrateur entre</span>' : "";
+  $("#days").textContent = sv.codes_jours;
+}
+function paintState(e) {
+  const c = e.comptes, w = e.montres, d = e.disque;
+  const used = d.total ? Math.round(100 * (1 - d.libre / d.total)) : 0;
+  $("#etat").innerHTML = [
+    ["Comptes", `${c.actifs} actif${c.actifs > 1 ? "s" : ""} sur ${c.total}`, `${c.coachs} coach${c.coachs > 1 ? "s" : ""} · ${c.eleves} élève${c.eleves > 1 ? "s" : ""}`],
+    ["En attente", `${c.a_valider + c.parents}`, `${c.a_valider} à valider · ${c.parents} accord${c.parents > 1 ? "s" : ""} parental${c.parents > 1 ? "aux" : ""}`],
+    ["Montres Garmin", `${w.reliees} reliée${w.reliees > 1 ? "s" : ""}`, `${w.donnees} avec l'accord pour les données`],
+    ["Dernier envoi Garmin", e.dernier_envoi_garmin ? day(e.dernier_envoi_garmin.le || e.dernier_envoi_garmin.date || e.dernier_envoi_garmin.quand) : "jamais", "réception des données des montres"],
+    ["Disque", `${bytes(d.libre)} libres`, `${used} % occupé · espaces ${bytes(d.espaces)} · relais ${bytes(d.relais)}`],
+    ["Sans connexion depuis 6 mois", `${c.endormis}`, c.endormis ? "à relancer, ou à supprimer (RGPD : ne garder que l'utile)" : "tout le monde est passé récemment"],
+    ["Version", esc(e.version), `canal ${esc(e.canal)}`],
+  ].map(([t, v, h]) => `<div class="stat"><small>${t}</small><b>${v}</b><span>${h}</span></div>`).join("");
+}
 async function load() {
   state = await call("GET", "/api/en-ligne/admin");
+  paintService(state.service);
+  paintState(state.etat);
   const coachs = state.comptes.filter((c) => c.role === "coach");
   $("#coach").innerHTML = coachs.map((c) => `<option value="${c.id}">${esc(c.nom)} (${esc(c.identifiant)})</option>`).join("");
   $("#codes").innerHTML = state.codes.length ? state.codes.map((c) => `<tr><td><code>${esc(c.code)}</code></td>
@@ -500,28 +616,57 @@ async function load() {
     : `<tr><td colspan="4" class="hint">Aucun code en attente.</td></tr>`;
   $("#comptes").innerHTML = state.comptes.map((c) => `<tr><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
     <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br><span class="hint">de ${esc(c.coach.nom)}</span>` : ""}</td>
-    <td>${c.actif ? '<span class="chip good">actif</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}</td>
+    <td>${c.actif ? '<span class="chip good">actif</span>' : c.a_valider ? '<span class="chip warn">à valider</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}${c.a_valider && c.parent_en_attente ? '<br><span class="chip warn">accord parental attendu</span>' : ""}</td>
     <td>${c.garmin ? `<span class="chip good">montre reliée</span>${c.donnees ? ' <span class="chip good">données reçues</span>' : ""}` : '<span class="hint">—</span>'}</td>
     <td class="hint">${esc((c.derniere_connexion || "jamais").slice(0, 16))}</td>
     <td><div class="actions">${c.moi ? '<span class="hint">toi</span>' : `
-      <button class="small" data-active="${c.id}" data-value="${c.actif ? 0 : 1}">${c.actif ? "Bloquer" : "Rouvrir"}</button>
+      ${c.a_valider ? `<button class="small" data-validate="${c.id}">Valider</button>` : `<button class="small" data-active="${c.id}" data-value="${c.actif ? 0 : 1}">${c.actif ? "Bloquer" : "Rouvrir"}</button>`}
       ${c.role !== "coach" ? `<button class="small" data-role="${c.id}" data-value="coach">Passer coach</button>` : ""}
       <button class="small" data-password="${c.id}">Nouveau mot de passe</button>
       <button class="small danger" data-delete="${c.id}" data-name="${esc(c.nom)}">Supprimer</button>`}</div></td></tr>`).join("");
 }
+async function saveService(change, done) {
+  try {
+    const res = await call("PUT", "/api/en-ligne/admin/service", change);
+    state.service = res.service; paintService(res.service); say(done || "Enregistré.", true);
+  } catch (err) { say(err.message); paintService(state.service); }
+}
+document.addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.dataset.part) {
+    const parts = $$("[data-part]").filter((x) => x.checked).map((x) => x.dataset.part);
+    saveService({ diffusion: parts }, "Enregistré : les nouveaux comptes recevront ces réglages du club.");
+    return;
+  }
+  const key = el.dataset.svc;
+  if (!key || el.dataset.manual) return;
+  if (key === "maintenance" && el.checked && !confirm("Fermer Foulée en ligne à tous sauf toi ? La réception des données Garmin continue.")) { el.checked = false; return; }
+  if (key === "cle_garmin" && !el.checked && !confirm("Retirer la clé API Garmin personnelle ? Les clés enregistrées sont effacées des espaces à leur prochaine visite.")) { el.checked = true; return; }
+  const value = el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? Number(el.value) : el.value;
+  saveService({ [key]: value });
+});
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b) return;
   try {
     if (b.id === "club") {
-      if (!confirm("Remplacer l'application partenaire, les sites externes, le club et les logos de tous les comptes par les tiens ?")) return;
-      const res = await call("POST", "/api/en-ligne/admin/club");
+      const parts = $$("[data-part]").filter((x) => x.checked);
+      if (!parts.length) { say("Coche d'abord ce que tu diffuses."); return; }
+      if (!confirm(`Remplacer ${parts.map((x) => x.dataset.label).join(", ")} de tous les comptes par les tiens ?`)) return;
+      const res = await call("POST", "/api/en-ligne/admin/club", { quoi: parts.map((x) => x.dataset.part) });
       say(`Réglages du club diffusés à ${res.comptes} compte(s).`, true);
-    } else if (b.id === "new-code") {
+    } else if (b.id === "an-publier") {
+      await saveService({ annonce: { texte: $("#an-texte").value, lien: $("#an-lien").value, jusqu_au: $("#an-fin").value || null } },
+        "Annonce publiée : elle s'affiche en haut de l'Accueil de chacun (qui peut la fermer).");
+      return;
+    } else if (b.id === "an-retirer") { await saveService({ annonce: null }, "Annonce retirée."); return; }
+    else if (b.id === "mt-message") { await saveService({ message_maintenance: $("#mt-texte").value }, "Message enregistré."); return; }
+    else if (b.id === "new-code") {
       const role = $("#kind").value;
       const res = await call("POST", "/api/en-ligne/admin/codes", { role, coach_id: role === "eleve" ? Number($("#coach").value) : null });
-      say(`Code ${res.code} créé : valable 7 jours, une seule fois. Lien d'inscription : ${res.lien}`, true);
+      say(`Code ${res.code} créé : valable ${state.service.codes_jours} jour(s), une seule fois. Lien d'inscription : ${res.lien}`, true);
     } else if (b.dataset.copy) { await navigator.clipboard.writeText(b.dataset.copy); say("Lien copié.", true); return; }
     else if (b.dataset.drop) { await call("DELETE", `/api/en-ligne/admin/codes/${b.dataset.drop}`); say("Code annulé.", true); }
+    else if (b.dataset.validate) { const r = await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.validate}`, { valider: true }); say(r.ouvert ? "Compte validé et ouvert." : "Compte validé : il s'ouvrira avec l'accord de son parent.", true); }
     else if (b.dataset.active) { await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.active}`, { actif: b.dataset.value === "1" }); say("C'est fait.", true); }
     else if (b.dataset.role) { if (!confirm("En faire un compte coach ? Il quitte son groupe.")) return; await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.role}`, { role: "coach" }); say("C'est un compte coach.", true); }
     else if (b.dataset.password) { if (!confirm("Lui donner un nouveau mot de passe ? Ses sessions se ferment.")) return; const r = await call("POST", `/api/en-ligne/admin/comptes/${b.dataset.password}/mot-de-passe`); say(`Nouveau mot de passe, à lui transmettre (il ne s'affichera plus) : ${r.mot_de_passe}`, true); }
@@ -534,26 +679,96 @@ $("#kind").addEventListener("change", () => { $("#coach-field").hidden = $("#kin
 load().catch((err) => say(err.message));
 </script>"""
 
+ADMIN_STYLE = """<style>
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.stat { background: var(--surface-2); border: 1px solid var(--hair); border-radius: 12px; padding: 12px 14px; display: grid; gap: 2px; }
+.stat small { color: var(--muted); font-size: 13px; } .stat b { font-size: 20px; } .stat span { color: var(--ink-2); font-size: 13px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; align-items: start; }
+.grid2 > .card { margin-bottom: 0; }
+.sw { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--hair); margin: 0; color: var(--ink); }
+.sw:first-of-type { border-top: 0; }
+.sw input[type=checkbox] { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--good); flex: none; }
+.sw b { display: block; font-weight: 600; } .sw span { color: var(--muted); font-size: 13.5px; }
+.sw select { width: auto; margin: 0 0 0 auto; padding: 6px 10px; flex: none; }
+.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 18px; margin-top: 6px; }
+textarea { width: 100%; margin-top: 6px; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--hair);
+  background: var(--surface-2); color: var(--ink); font: inherit; resize: vertical; min-height: 70px; }
+input[type=date], input[type=url] { width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--hair);
+  background: var(--surface-2); color: var(--ink); font: inherit; color-scheme: dark; }
+.inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.inline button { margin-top: 12px; }
+h2 .hint { font-weight: 400; font-size: 13px; margin-left: 6px; }
+</style>"""
+
+
+def _switch(key: str, title: str, hint: str) -> str:
+    return f"""<label class="sw"><input type="checkbox" data-svc="{key}"><div><b>{title}</b><span>{hint}</span></div></label>"""
+
+
+def _select(key: str, title: str, hint: str, options: list[tuple[int, str]]) -> str:
+    choices = "".join(f'<option value="{v}">{esc(label)}</option>' for v, label in options)
+    return f"""<label class="sw"><div><b>{title}</b><span>{hint}</span></div><select data-svc="{key}">{choices}</select></label>"""
+
 
 def admin_page(account: dict) -> HTMLResponse:
-    return page("Administration", f"""<div class="card"><h1>Administration</h1>
+    parts = "".join(f"""<label class="sw"><input type="checkbox" data-part="{key}" data-label="{esc(label)}"><div><b>{label}</b>
+<span>{hint}</span></div></label>""" for key, label, hint in (
+        ("partenaire", "L'application partenaire", "Club en ligne (ou l'appli du club), son nom, son adresse et son logo."),
+        ("sites_externes", "Les sites externes", "La FFA, la ligue, un site de course… avec leur place dans la colonne."),
+        ("club", "Le club", "Nom, adresse, contacts du club (« Mon club ») ; la licence de chacun ne bouge pas."),
+        ("logos", "Les logos", "La logothèque : logos importés et choix du club, de l'application partenaire et des sites.")))
+    sync_choices = [(30, "30 minutes"), (60, "1 heure"), (120, "2 heures"), (180, "3 heures"), (360, "6 heures"),
+                    (720, "12 heures")]
+    return page("Administration", f"""{ADMIN_STYLE}<div class="card"><h1>Administration</h1>
 <p class="hint">Connecté en tant que {esc(account['nom'])}. <a href="/">Retour à Foulée</a> · <a href="/deconnexion">Déconnexion</a></p>
 <p id="msg" class="msg" hidden></p></div>
+<div class="card"><h2>État du serveur</h2><div class="stats" id="etat"></div></div>
 <div class="card"><h2>Créer un code d'inscription</h2>
 <div class="row"><label>Sorte de compte<select id="kind"><option value="eleve">Élève (rejoint le groupe d'un coach)</option>
 <option value="coach">Coach</option></select></label>
 <label id="coach-field">Groupe du coach<select id="coach"></select></label>
 <div><button class="primary" id="new-code" type="button">Créer le code</button></div></div>
-<p class="hint">Un code sert une seule fois, pendant 7 jours. La personne l'utilise sur la page d'inscription
-(le lien copié l'y emmène, code rempli).</p>
+<p class="hint">Un code sert une seule fois, pendant <span id="days">7</span> jour(s). La personne l'utilise sur la page
+d'inscription (le lien copié l'y emmène, code rempli).</p>
 <div class="scroll"><table><thead><tr><th>Code</th><th>Pour</th><th>Jusqu'au</th><th></th></tr></thead>
 <tbody id="codes"></tbody></table></div></div>
 <div class="card"><h2>Réglages du club pour tous</h2>
-<p class="hint">L'application partenaire (Club en ligne), les sites externes, le club et ses logos que tu as réglés dans
-ton propre Foulée en ligne (Réglages → Club et coach) arrivent d'eux-mêmes dans chaque nouveau compte. Après un
-changement, diffuse-les aux comptes existants (leur licence et leurs autres réglages ne bougent pas).</p>
-<button id="club" type="button">Diffuser mes réglages du club à tous les comptes</button></div>
-<div class="card"><h2>Comptes</h2><div class="scroll"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
+<p class="hint">Ce que tu as réglé dans ton propre Foulée en ligne (Réglages → Club et coach). Les cases cochées
+arrivent d'elles-mêmes dans chaque nouveau compte ; après un changement, diffuse-les aux comptes existants (le reste
+de leurs réglages ne bouge pas).</p>
+<div class="parts">{parts}</div>
+<button id="club" type="button">Diffuser ce qui est coché à tous les comptes</button></div>
+<div class="card" id="annonce"><h2>Annonce du club <span class="hint" id="an-etat"></span></h2>
+<p class="hint">Un bandeau en haut de l'Accueil de chacun : une séance de club, une course, un changement d'horaire…
+Chacun peut le fermer ; une nouvelle annonce réapparaît.</p>
+<label>Texte (300 caractères au plus)<textarea id="an-texte" maxlength="300" placeholder="Samedi 9 h : séance de côtes au parc, départ du stade."></textarea></label>
+<div class="row"><label>Lien (facultatif)<input type="url" id="an-lien" placeholder="https://…"></label>
+<label>Jusqu'au (facultatif)<input type="date" id="an-fin"></label></div>
+<div class="inline"><button class="primary" style="width:auto" id="an-publier" type="button">Publier l'annonce</button>
+<button id="an-retirer" type="button" hidden>Retirer l'annonce</button></div></div>
+<div class="grid2">
+<div class="card"><h2>Inscriptions</h2>
+{_switch("inscriptions", "Inscriptions ouvertes", "Avec un code (page d'inscription en ligne, ou « J'ai un code » dans la version installée). Fermées : plus aucun nouveau compte, même avec un code.")}
+{_switch("validation", "Valider chaque nouveau compte", "Le compte reste fermé jusqu'à ce que tu cliques « Valider » dans la liste des comptes (en plus de l'accord parental avant 15 ans).")}
+{_switch("coachs_invitent", "Les coachs créent les codes de leurs élèves", "Sinon, seul l'administrateur crée les codes (ici).")}
+{_select("codes_jours", "Durée d'un code", "Les codes déjà créés gardent leur date.", [(1, "1 jour"), (3, "3 jours"), (7, "7 jours"), (14, "14 jours"), (30, "30 jours")])}
+</div>
+<div class="card"><h2>Fonctions proposées en ligne</h2>
+{_switch("cle_garmin", "Clé API Garmin personnelle", "Pour importer tout son historique et compléter la synchro. Retirée : les clés enregistrées sont effacées des espaces.")}
+{_switch("withings", "Withings", "Balance, tensiomètre, Sleep Analyzer : chacun relie son compte Withings.")}
+{_switch("calendrier", "Calendrier d'entraînement", "Le calendrier Garmin Connect (ou un agenda) de chacun, relu à chaque synchro.")}
+<p class="hint">Une fonction retirée disparaît des Réglages et de la mise en route de tous ; les montres continuent
+d'envoyer leurs données.</p></div>
+<div class="card"><h2>Synchro automatique</h2>
+{_switch("synchro_auto", "Synchro automatique des comptes", "Withings, calendrier et clé Garmin gardée, au rythme choisi par chacun. Les données des montres arrivent de toute façon (Garmin les envoie).")}
+{_select("synchro_min", "Délai minimal pour tous", "Ménage le serveur : personne ne synchronise plus souvent, quel que soit son réglage.", sync_choices)}
+</div>
+<div class="card"><h2>Maintenance <span class="hint" id="mt-etat"></span></h2>
+{_switch("maintenance", "Fermer Foulée en ligne pour maintenance", "Seul l'administrateur entre ; les autres voient ton message. La réception des données Garmin continue.")}
+<label>Message affiché<textarea id="mt-texte" data-svc="message_maintenance" data-manual="1" maxlength="300" placeholder="Foulée en ligne est en maintenance : reviens dans un moment."></textarea></label>
+<div class="inline"><button id="mt-message" type="button">Enregistrer le message</button></div></div>
+</div>
+<div class="card" style="margin-top:18px"><h2>Comptes</h2><div class="scroll"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
 <th>Garmin</th><th>Dernière connexion</th><th></th></tr></thead><tbody id="comptes"></tbody></table></div></div>""",
                 wide=True, script=ADMIN_SCRIPT)
 
@@ -583,9 +798,12 @@ def create_online_app() -> FastAPI:
                 return login_page("Identifiant ou mot de passe incorrect.", ident, 401, adding=adding)
             if not row["actif"]:
                 waiting = store.parent_pending(conn, row["id"])
-                return login_page("Ton compte attend l'accord de ton parent : il a reçu un e-mail avec un lien."
-                                  if waiting else "Ce compte est bloqué : vois avec ton coach ou le club.", ident, 403,
-                                  adding=adding)
+                message = ("Ton compte attend l'accord de ton parent : il a reçu un e-mail avec un lien." if waiting
+                           else "Ton compte attend la validation de l'administrateur du club." if row["a_valider"]
+                           else "Ce compte est bloqué : vois avec ton coach ou le club.")
+                return login_page(message, ident, 403, adding=adding)
+            if service_settings()["maintenance"] and not row["admin"]:
+                return login_page(maintenance_text(), ident, 503, adding=adding)
             throttle.success(*keys)
             token = store.open_session(conn, row["id"], "navigateur (en ligne)")
             account_id = row["id"]
@@ -650,6 +868,8 @@ def create_online_app() -> FastAPI:
 
     @app.get("/inscription", response_class=HTMLResponse)
     def signup_form(code: str = ""):
+        if not service_settings()["inscriptions"]:
+            return closed_signup_page()
         return signup_page(code)
 
     @app.post("/inscription", response_class=HTMLResponse)
@@ -657,6 +877,8 @@ def create_online_app() -> FastAPI:
                mot_de_passe: str = Form(""), mot_de_passe2: str = Form(""), moins15: str = Form(""),
                parent: str = Form(""), conditions: str = Form("")):
         values = {"nom": nom, "identifiant": identifiant, "moins15": bool(moins15), "parent": parent}
+        if not service_settings()["inscriptions"]:
+            return closed_signup_page()
         keys = (f"ip:{client_ip(request)}",)
         if throttle.blocked(*keys):
             return signup_page(code, "Trop d'essais : réessaie dans 15 minutes.", values, 429)
@@ -691,8 +913,15 @@ def create_online_app() -> FastAPI:
                     conn.rollback()
                     return signup_page(code, f"L'e-mail pour ton parent n'est pas parti : {exc}", values, 502)
                 log.info("Inscription en ligne de %s : accord parental demandé", account["identifiant"])
+                also = " et que le club l'aura validé" if account.get("a_valider") else ""
                 return page("Inscription", f"""<div class="card"><h1>Presque fini</h1><p class="msg ok">Ton compte
-est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'il aura donné son accord.</p>
+est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'il aura donné son accord{also}.</p>
+<p>Ensuite, connecte-toi avec ton identifiant « {esc(account['identifiant'])} ».</p>
+<a class="btn" href="/connexion">Connexion</a></div>""")
+            if account.get("a_valider"):
+                log.info("Inscription en ligne de %s : validation de l'administrateur attendue", account["identifiant"])
+                return page("Inscription", f"""<div class="card"><h1>Presque fini</h1><p class="msg ok">Ton compte
+est créé. Le club valide chaque nouveau compte : il s'ouvrira dès que l'administrateur l'aura validé.</p>
 <p>Ensuite, connecte-toi avec ton identifiant « {esc(account['identifiant'])} ».</p>
 <a class="btn" href="/connexion">Connexion</a></div>""")
             token = store.open_session(conn, account["id"], "navigateur (en ligne)")
@@ -784,21 +1013,44 @@ est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'i
 
     # ------------------------------------------------- administration
     @app.post("/api/en-ligne/admin/club")
-    def admin_club(request: Request) -> dict:
-        """Diffuse les réglages du club de l'administrateur (partenaire, sites externes, club, logos) à tous."""
+    def admin_club(request: Request, payload: dict | None = None) -> dict:
+        """Diffuse à tous les réglages du club cochés (application partenaire, sites externes, club, logos) ; les
+        cases cochées valent aussi pour les nouveaux comptes."""
         from . import db
 
         me_ = _admin(request)
-        values = club_settings(me_["id"])
-        if not values:
-            raise HTTPException(400, "Règle d'abord, dans ton propre Foulée en ligne, l'application partenaire, les "
-                                     "sites externes et le club (Réglages → Club et coach).")
+        if payload and "quoi" in payload:
+            with store.session() as conn:
+                try:
+                    service.update(conn, {"diffusion": payload["quoi"]})
+                except service.ServiceError as exc:
+                    raise HTTPException(400, str(exc)) from None
+        parts = service_settings()["diffusion"]
+        if not parts:
+            raise HTTPException(400, "Coche d'abord ce que tu diffuses.")
+        values = club_settings(me_["id"], parts)
+        has_logos = "logos" in parts and any((espaces.folder(me_["id"]) / n).is_dir() for n in CLUB_FOLDERS)
+        if not values and not has_logos:
+            raise HTTPException(400, "Règle d'abord, dans ton propre Foulée en ligne, ce que tu veux diffuser "
+                                     "(Réglages → Club et coach).")
         with store.session() as conn:
             ids = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE id != ?", (me_["id"],))]
         for account_id in ids:
             with espaces.using(account_id), db.session() as conn:
-                apply_club(conn, account_id, me_["id"], values)
-        return {"comptes": len(ids), "reglages": sorted(values)}
+                apply_club(conn, account_id, me_["id"], values, parts)
+        return {"comptes": len(ids), "reglages": parts}
+
+    @app.put("/api/en-ligne/admin/service")
+    def admin_service(request: Request, payload: dict) -> dict:
+        """Les réglages du service pour tous (inscriptions, fonctions, synchro, annonce, maintenance…)."""
+        me_ = _admin(request)
+        with store.session() as conn:
+            try:
+                settings = service.update(conn, payload)
+            except service.ServiceError as exc:
+                raise HTTPException(400, str(exc)) from None
+        log.info("Réglages du service changés par %s : %s", me_["identifiant"], ", ".join(sorted(payload)))
+        return {"service": settings}
 
     def signup_link(request: Request, code: str) -> str:
         return f"{origin(request)}/inscription?code={code}"
@@ -823,7 +1075,8 @@ est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'i
                                               JOIN comptes c ON c.id = i.coach_id
                                               WHERE i.utilisee_par IS NULL AND i.expire_le >= ?
                                               ORDER BY i.cree_le DESC""", (store.now(),))]
-        return {"comptes": accounts, "codes": codes}
+        return {"comptes": accounts, "codes": codes, "service": service_settings(), "etat": server_state(),
+                "bornes": {"codes_jours": service.CODE_DAYS, "synchro_min": service.SYNC_FLOOR}}
 
     @app.post("/api/en-ligne/admin/codes")
     def admin_code(request: Request, payload: dict) -> dict:
@@ -870,6 +1123,9 @@ est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'i
                                  (store.now(), row["id"]))
             if payload.get("role") == "coach" and row["role"] != "coach":
                 conn.execute("UPDATE comptes SET role = 'coach', coach_id = NULL WHERE id = ?", (row["id"],))
+            if payload.get("valider") is True:
+                opened = store.validate(conn, row["id"])
+                return {"ok": True, "ouvert": opened}
         return {"ok": True}
 
     @app.post("/api/en-ligne/admin/comptes/{account_id}/mot-de-passe")
@@ -909,6 +1165,21 @@ est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'i
         log.info("Mot de passe changé par %s", account["identifiant"])
         return {"ok": True}
 
+    # Maintenance : seul l'administrateur entre (la réception Garmin, sur relais., continue)
+    @app.middleware("http")
+    async def maintenance(request: Request, call_next):
+        path = request.url.path
+        if (not service_settings()["maintenance"] or path in ("/connexion", "/deconnexion")
+                or path.startswith(("/static/", "/polices/")) or path in ("/manifest.webmanifest", "/sw.js")):
+            return await call_next(request)
+        account = account_of(request)
+        if account is not None and account.get("admin"):
+            return await call_next(request)
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": maintenance_text()}, status_code=503)
+        return page("Maintenance", f"""<div class="card"><h1>Maintenance</h1><p>{esc(maintenance_text())}</p>
+<p class="hint"><a href="/connexion">Connexion</a></p></div>""", status=503)
+
     # Tout le reste : l'interface de Foulée, sur l'espace du compte
     inner = web.create_app(online=account_of)
     jobs = inner.state.sync_jobs
@@ -945,6 +1216,8 @@ class AutoSync(desktop.AutoSync):
         return []
 
     def tick(self) -> dict | None:
+        if not service_settings()["synchro_auto"]:  # arrêtée par l'administrateur
+            return None
         result = None
         for entry in self.profiles():
             if self.stopped.is_set():
@@ -960,6 +1233,15 @@ class AutoSync(desktop.AutoSync):
         return result
 
 
+def install_sync_rules() -> None:
+    """Les choix de l'administrateur s'appliquent à toutes les synchros du serveur : sources retirées (clé Garmin,
+    Withings, calendrier) et délai minimal entre deux synchros d'un compte."""
+    from . import sync
+
+    sync.disabled_sources = lambda: service.disabled_sources(service_settings())
+    sync.interval_floor = lambda: int(service_settings()["synchro_min"])
+
+
 def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> None:
     """Au lancement du serveur (pas dans les tests) : la synchro automatique, et les appels des espaces au relais par
     la machine elle-même."""
@@ -968,5 +1250,6 @@ def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> Non
 
     LOOPBACK = f"http://{'127.0.0.1' if host in ('0.0.0.0', '::', '') else host}:{port}"
     coach.transport = _loopback_transport(coach.transport)
+    install_sync_rules()
     app.state.synchro_auto.begin()
 

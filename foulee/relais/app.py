@@ -16,7 +16,7 @@ from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import __version__
-from . import API_VERSION, club, garmin, garmin_recus, notifs, store
+from . import API_VERSION, club, garmin, garmin_recus, notifs, service, store
 
 log = logging.getLogger("foulee.relais")
 
@@ -153,6 +153,8 @@ def create_relay_app() -> FastAPI:
                 throttle.failure(*keys)
                 raise HTTPException(401, "Identifiant ou mot de passe incorrect.")
             if not account["actif"]:
+                if store.waiting_validation(conn, account["id"]):
+                    raise HTTPException(403, "Ton compte attend la validation de l'administrateur du club.")
                 raise HTTPException(403, "Ce compte est désactivé : vois avec ton coach ou l'administrateur.")
             throttle.success(*keys)
             token = store.open_session(conn, account["id"], payload.get("appareil"))
@@ -165,6 +167,9 @@ def create_relay_app() -> FastAPI:
         keys = (f"ip:{client_ip(request)}",)
         if throttle.blocked(*keys):
             raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
+        with store.session() as conn:
+            if not service.get(conn)["inscriptions"]:
+                raise HTTPException(403, "Les inscriptions sont fermées pour l'instant : vois avec ton coach ou le club.")
         if payload.get("solo"):  # un compte sans coach, pour envoyer ses séances sur sa montre
             solo_keys = (f"solo:{client_ip(request)}",)
             if throttle.blocked(*solo_keys):
@@ -190,6 +195,11 @@ def create_relay_app() -> FastAPI:
                 if "invitation" in str(exc):
                     throttle.failure(*keys)  # deviner des codes coûte cher
                 raise refuse(exc) from None
+            if account.get("a_valider"):
+                conn.commit()  # le compte reste créé (le refus qui suit annulerait tout)
+                log.info("Inscription de %s : validation de l'administrateur attendue", account["identifiant"])
+                raise HTTPException(409, "Compte créé : il attend la validation de l'administrateur du club. "
+                                         "Connecte-toi (« J'ai déjà un compte ») une fois qu'il l'aura validé.")
             token = store.open_session(conn, account["id"], payload.get("appareil"))
             log.info("Inscription de %s", account["identifiant"])
             return {"jeton": token, "compte": account}
@@ -279,6 +289,8 @@ def create_relay_app() -> FastAPI:
     def new_invitation(request: Request) -> dict:
         with store.session() as conn:
             account, _ = current(request, conn, role="coach")
+            if not account["admin"] and not service.get(conn)["coachs_invitent"]:
+                raise HTTPException(403, "Les codes d'inscription sont créés par l'administrateur du club.")
             try:
                 created = store.create_invitation(conn, account["id"])
             except store.RelayError as exc:

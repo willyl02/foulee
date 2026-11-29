@@ -193,10 +193,11 @@ COLUMNS = [
     ("garmin_liens", "donnees", "INTEGER NOT NULL DEFAULT 0"),   # accord pour recevoir ses données Garmin
     ("garmin_liens", "autorisations", "TEXT"),                    # ce que le coureur a permis chez Garmin (JSON)
     ("invitations", "role", "TEXT NOT NULL DEFAULT 'eleve'"),     # code élève (d'un coach) ou code coach (de l'admin)
+    ("comptes", "a_valider", "INTEGER NOT NULL DEFAULT 0"),        # attend la validation de l'administrateur (service.py)
 ]
 
 SCHEMA_VERSION = 1
-INVITATION_DAYS = 7
+INVITATION_DAYS = 7         # par défaut : l'administrateur règle la durée des codes (service.py)
 SESSION_DAYS = 180          # une session non utilisée pendant 6 mois expire
 MIN_PASSWORD = 10
 IDENT_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
@@ -368,6 +369,8 @@ def account_dict(row: sqlite3.Row, conn: sqlite3.Connection | None = None) -> di
     data = {"id": row["id"], "identifiant": row["identifiant"], "nom": row["nom"], "role": row["role"],
             "admin": bool(row["admin"]), "actif": bool(row["actif"]), "cree_le": row["cree_le"],
             "derniere_connexion": row["derniere_connexion"]}
+    if "a_valider" in row.keys() and row["a_valider"]:  # noqa: SIM118 (sqlite3.Row : « in » lit les valeurs)
+        data["a_valider"] = True
     if conn is not None and row["role"] == "eleve" and row["coach_id"]:
         coach = conn.execute("SELECT nom, identifiant FROM comptes WHERE id = ?", (row["coach_id"],)).fetchone()
         data["coach"] = {"nom": coach["nom"], "identifiant": coach["identifiant"]} if coach else None
@@ -505,8 +508,11 @@ def create_invitation(conn: sqlite3.Connection, coach_id: int, role: str = "elev
                            (coach_id,)).fetchone()[0]
     if pending >= 30:
         raise RelayError("Déjà 30 codes en attente : annule ceux qui ne servent plus.")
+    from . import service
+
     code = new_code()
-    expiry = (local_now() + timedelta(days=INVITATION_DAYS)).replace(microsecond=0).isoformat(sep=" ")
+    days = service.get(conn)["codes_jours"]  # réglée par l'administrateur (7 jours par défaut)
+    expiry = (local_now() + timedelta(days=days)).replace(microsecond=0).isoformat(sep=" ")
     conn.execute("INSERT INTO invitations(code, coach_id, cree_le, expire_le, role) VALUES (?,?,?,?,?)",
                  (code, coach_id, now(), expiry, role))
     return {"code": code, "cree_le": now(), "expire_le": expiry, "role": role}
@@ -587,7 +593,27 @@ def join(conn: sqlite3.Connection, *, code: str, ident: str, name: str, password
                                  coach_id=row["coach_id"])
     conn.execute("UPDATE invitations SET utilisee_par = ?, utilisee_le = ? WHERE code = ?",
                  (account["id"], now(), row["code"]))
+    from . import service
+
+    if service.get(conn)["validation"]:  # l'administrateur valide chaque nouveau compte
+        conn.execute("UPDATE comptes SET actif = 0, a_valider = 1 WHERE id = ?", (account["id"],))
+        account = {**account, "actif": False, "a_valider": True}
     return account
+
+
+def waiting_validation(conn: sqlite3.Connection, account_id: int) -> bool:
+    row = conn.execute("SELECT a_valider FROM comptes WHERE id = ?", (account_id,)).fetchone()
+    return bool(row and row["a_valider"])
+
+
+def validate(conn: sqlite3.Connection, account_id: int) -> bool:
+    """L'administrateur valide le compte ; il s'ouvre, sauf s'il attend encore l'accord d'un parent. Renvoie True s'il
+    est ouvert."""
+    conn.execute("UPDATE comptes SET a_valider = 0 WHERE id = ?", (account_id,))
+    if parent_pending(conn, account_id):
+        return False
+    conn.execute("UPDATE comptes SET actif = 1 WHERE id = ?", (account_id,))
+    return True
 
 
 # ------------------------------------------------- accord parental (moins de 15 ans)
@@ -615,7 +641,8 @@ def parent_accept(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row | 
         return None
     if row["accepte_le"] is None:
         conn.execute("UPDATE accords_parentaux SET accepte_le = ? WHERE compte_id = ?", (now(), row["compte_id"]))
-        conn.execute("UPDATE comptes SET actif = 1 WHERE id = ?", (row["compte_id"],))
+        # ouvert, sauf si l'administrateur doit encore le valider
+        conn.execute("UPDATE comptes SET actif = 1 WHERE id = ? AND a_valider = 0", (row["compte_id"],))
     return parent_request(conn, token)
 
 

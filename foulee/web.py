@@ -303,6 +303,10 @@ def create_app(online=None) -> FastAPI:
         if online_closed(request.method, path):
             return JSONResponse({"detail": "Pas dans la version en ligne : c'est un réglage de la version installée."},
                                 status_code=403)
+        closed = account.get("ferme")  # une fonction retirée par l'administrateur du club (relais/service.py)
+        if closed and closed(request.method, path):
+            return JSONResponse({"detail": "L'administrateur du club a retiré cette fonction de Foulée en ligne."},
+                                status_code=403)
         profile = account["profil"]
         request.state.local = True  # en ligne : HTTPS et un compte connecté (les réglages de la machine restent fermés)
         request.state.profil = profile
