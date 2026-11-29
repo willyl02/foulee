@@ -1,7 +1,7 @@
 """API du relais (``/api/v1/…``), que les Foulée des coachs et des élèves appellent.
 
 Exposé sur Internet (par un tunnel Cloudflare, en HTTPS) : tout est refusé par défaut, sauf ces quelques
-routes. Pas de page d'administration en ligne : les comptes coach se créent sur la machine du relais
+routes, et ``/garmin/push/…`` où Garmin pousse les données des coureurs qui l'ont accepté (garmin_recus.py). Pas de page d'administration en ligne : les comptes coach se créent sur la machine du relais
 (``foulee relais coach``). Après 5 mots de passe faux, un identifiant (ou une adresse) attend 15 minutes.
 """
 
@@ -12,11 +12,11 @@ import logging
 import time
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import __version__
-from . import API_VERSION, club, garmin, notifs, store
+from . import API_VERSION, club, garmin, garmin_recus, notifs, store
 
 log = logging.getLogger("foulee.relais")
 
@@ -78,7 +78,9 @@ def create_relay_app() -> FastAPI:
     @app.middleware("http")
     async def guard(request: Request, call_next):
         length = request.headers.get("content-length")
-        limit = MAX_SHARE if request.url.path == "/api/v1/partage" else MAX_BODY
+        path = request.url.path
+        limit = (MAX_SHARE if path == "/api/v1/partage" else
+                 garmin_recus.MAX_BODY if path.startswith("/garmin/push/") else MAX_BODY)
         if length and length.isdigit() and int(length) > limit:
             return JSONResponse({"detail": "Requête trop volumineuse."}, status_code=413)
         response = await call_next(request)
@@ -502,6 +504,32 @@ def create_relay_app() -> FastAPI:
         response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
+
+    @app.put("/api/v1/garmin/donnees")
+    def garmin_data_consent(request: Request, payload: dict = Body(...)) -> dict:
+        """« Recevoir mes données Garmin » : sans cet accord, rien de ce que Garmin pousse n'est gardé."""
+        def action(conn, me):
+            garmin.set_data_consent(conn, me["id"], payload.get("accepte") is True)
+            return garmin.status(conn, me)
+        return garmin_run(request, action, role="eleve", solo=True)
+
+    def garmin_process(data: dict) -> None:
+        try:
+            garmin_recus.process(data)
+        except Exception:  # noqa: BLE001 — après la réponse : rien ne doit remonter, tout doit se voir dans le journal
+            log.exception("Données Garmin non traitées")
+
+    @app.post("/garmin/push/{kind}", include_in_schema=False)
+    async def garmin_push(kind: str, request: Request, background: BackgroundTasks) -> JSONResponse:
+        """Garmin pousse les données des coureurs reliés : 200 tout de suite, le traitement après la réponse
+        (Garmin n'attend que 30 secondes, et relance sinon pendant 7 jours). Voir garmin_recus.py."""
+        try:
+            garmin_recus.check_sender(client_ip(request))
+            data = garmin_recus.read_body(kind, await request.body())
+        except garmin_recus.PushRefused as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+        background.add_task(garmin_process, data)
+        return JSONResponse({"ok": True})
 
     @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"], include_in_schema=False)
     def not_found(path: str) -> JSONResponse:

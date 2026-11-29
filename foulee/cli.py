@@ -666,6 +666,8 @@ def _relay_garmin(args: argparse.Namespace) -> int:
     from .relais import garmin
 
     current = garmin.app_settings()
+    if args.identifiant in ("recus", "donnees"):
+        return _relay_garmin_data(args)
     if args.identifiant == "retirer":
         from . import vault
 
@@ -726,6 +728,44 @@ def _relay_garmin(args: argparse.Namespace) -> int:
     _say("Appli Garmin enregistrée (fichier lisible par le relais seul).")
     _say(f"Vérifie chez Garmin que l'« OAuth redirect URL » est exactement : {saved['retour']}")
     _say("Pas besoin de relancer le relais : les élèves peuvent envoyer leurs séances sur leur montre.")
+    return 0
+
+
+def _relay_garmin_data(args: argparse.Namespace) -> int:
+    """« garmin recus » : ce que Garmin a poussé, compté par coureur et par type (jamais le contenu).
+    « garmin donnees IDENTIFIANT » : l'accord « Recevoir mes données Garmin » d'un coureur (pour les essais : c'est
+    à lui de le donner, et il peut le retirer)."""
+    from .relais import garmin, garmin_recus, store
+
+    with store.session() as conn:
+        if args.identifiant == "recus":
+            rows = garmin_recus.summary(conn)
+            if not rows:
+                _say("Aucun compte relié à Garmin.")
+                return 0
+            for row in rows:
+                state = "accord donné" if row["donnees"] else "pas d'accord : rien n'est gardé"
+                what = f"{row['n']} {row['type']} (dernier {row['dernier']})" if row["type"] else "rien reçu"
+                _say(f"  {row['identifiant']} — {state} — {what}")
+            return 0
+        ident = (args.valeur or "").strip().lower()
+        account = conn.execute("SELECT * FROM comptes WHERE identifiant = ?", (ident,)).fetchone() if ident else None
+        if account is None:
+            _say("Usage : foulee relais garmin donnees IDENTIFIANT (un compte relié à Garmin)")
+            return 1
+        row = garmin.link_row(conn, account["id"])
+        if row is None:
+            _say(f"« {ident} » n'est pas relié à Garmin : il doit d'abord relier sa montre depuis Foulée.")
+            return 1
+        _say(f"« {ident} » : accord {'donné' if row['donnees'] else 'pas donné'} pour recevoir ses données Garmin.")
+        _say("Ne le change qu'à la demande du coureur : retirer l'accord efface ce qui a été reçu pour lui.")
+        answer = _ask("Recevoir ses données Garmin ? (oui/non)", "oui" if row["donnees"] else "non").lower()
+        if answer not in ("oui", "non"):
+            _say("Réponds par oui ou par non.")
+            return 1
+        garmin.set_data_consent(conn, account["id"], answer == "oui")
+    _say("✓ Accord donné : ses prochaines synchros arriveront sur le relais." if answer == "oui"
+         else "✓ Accord retiré : plus rien n'est gardé pour lui, et ce qui avait été reçu est effacé.")
     return 0
 
 
@@ -983,10 +1023,12 @@ def build_parser() -> argparse.ArgumentParser:
                         "groupes : chaque coach et ses élèves ; "
                         "mot-de-passe, desactiver, reactiver, supprimer : sur un compte (identifiant) ; "
                         "garmin : enregistrer l'appli Garmin du club (envoi des séances sur les montres ; "
-                        "« garmin tester » pour la vérifier, « garmin retirer » pour la retirer) ; "
+                        "« garmin tester » pour la vérifier, « garmin retirer » pour la retirer ; « garmin recus » : "
+                        "les données reçues de Garmin ; « garmin donnees IDENTIFIANT » : l'accord d'un coureur) ; "
                         "email : le service d'envoi d'e-mails (« email tester ADRESSE », « email retirer »)")
     p.add_argument("identifiant", nargs="?", help="identifiant du compte visé")
-    p.add_argument("valeur", nargs="?", help="email tester : l'adresse où envoyer l'essai")
+    p.add_argument("valeur", nargs="?", help="email tester : l'adresse où envoyer l'essai ; garmin donnees : "
+                                             "l'identifiant du coureur")
     p.add_argument("--nom", help="nom affiché du nouveau compte")
     p.add_argument("--port", type=int, default=config.DEFAULT_PORT, help="port du relais (8770 par défaut)")
     p.add_argument("--hote", default="127.0.0.1", help="adresse d'écoute (127.0.0.1 : derrière le tunnel)")

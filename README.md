@@ -765,8 +765,8 @@ est retirée chez Garmin aussi, comme quand on quitte le groupe). Côté coach :
 montre sur la fiche de l'élève.
 
 Comment ça marche : le relais est l'appli « Foulée » inscrite au programme développeur de Garmin (Connect
-Developer, Training API, OAuth 2.0 avec PKCE). Elle ne fait que déposer des séances dans le calendrier : elle ne
-lit rien de la montre. Les autorisations des élèves sont gardées **chiffrées** dans la base du relais (la clé est
+Developer, Training API, OAuth 2.0 avec PKCE). Elle dépose des séances dans le calendrier ; elle ne garde rien de
+la montre sans l'accord du coureur (voir plus bas). Les autorisations des élèves sont gardées **chiffrées** dans la base du relais (la clé est
 à part, dans son dossier des secrets). L'administrateur l'active une fois, sur la machine du relais :
 
 ```bash
@@ -775,6 +775,15 @@ sudo foulee relais garmin
 
 (Client ID et Client Secret de l'appli Garmin, le secret ne s'affiche pas ; puis l'adresse publique du relais.
 Chez Garmin, l'« OAuth redirect URL » de l'appli est cette adresse suivie de `/garmin/retour`.)
+
+**Recevoir les données Garmin** (en préparation, pour la version en ligne) : Garmin pousse les résumés des
+coureurs reliés (journée, sommeil, stress, VFC, mesures, séances et fichiers FIT) sur `/garmin/push/…` du relais.
+Le relais répond tout de suite, puis ne garde que ce qui concerne un coureur qui l'a accepté (« Recevoir mes
+données Garmin », désactivé par défaut) ; c'est chiffré, remplacé quand Garmin renvoie une version plus complète,
+et effacé quand le coureur retire son accord, délie sa montre ou se déconnecte chez Garmin. Sur la machine du
+relais, `sudo foulee relais garmin recus` compte ce qui est arrivé (jamais le contenu). Seul Garmin doit pouvoir
+écrire sur ces adresses : une règle de pare-feu Cloudflare les réserve à ses plages d'adresses
+(`FOULEE_GARMIN_PUSH_IPS` ajoute le même filtre dans le relais).
 
 **Ses propres séances de renfo** : dans la vue Renfo, la tuile « exercices pour rééquilibrer » en fait une
 séance (« En faire une séance pour ma montre ») ; l'élève la règle, la garde dans « Mes séances de renfo » et

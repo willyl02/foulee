@@ -166,7 +166,25 @@ CREATE TABLE IF NOT EXISTS garmin_envois (
     vma_kmh         REAL,
     erreur          TEXT
 );
+-- Ce que Garmin pousse (Health et Activity API, voir garmin_recus.py), pour les seuls comptes qui l'ont accepté
+-- (garmin_liens.donnees) : un résumé par clé, remplacé par sa version plus complète, chiffré comme les jetons
+CREATE TABLE IF NOT EXISTS garmin_recus (
+    id         INTEGER PRIMARY KEY,
+    compte_id  INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    type       TEXT NOT NULL,
+    cle        TEXT NOT NULL,
+    jour       TEXT,
+    contenu    TEXT NOT NULL,
+    recu_le    TEXT NOT NULL,
+    UNIQUE (compte_id, type, cle)
+);
 """
+
+# Colonnes ajoutées après coup aux tables existantes : (table, colonne, définition)
+COLUMNS = [
+    ("garmin_liens", "donnees", "INTEGER NOT NULL DEFAULT 0"),   # accord pour recevoir ses données Garmin
+    ("garmin_liens", "autorisations", "TEXT"),                    # ce que le coureur a permis chez Garmin (JSON)
+]
 
 SCHEMA_VERSION = 1
 INVITATION_DAYS = 7
@@ -247,6 +265,21 @@ def _allow_solo(conn: sqlite3.Connection) -> None:
     _SOLO_READY.add(path)
 
 
+_COLUMNS_READY: set[str] = set()
+
+
+def _add_columns(conn: sqlite3.Connection) -> None:
+    """Les colonnes venues après la création de la base (« CREATE TABLE IF NOT EXISTS » ne les ajoute pas)."""
+    path = str(db_path())
+    if path in _COLUMNS_READY:
+        return
+    for table, column, definition in COLUMNS:
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    _COLUMNS_READY.add(path)
+
+
 @contextmanager
 def session() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(db_path(), timeout=10)
@@ -256,6 +289,7 @@ def session() -> Iterator[sqlite3.Connection]:
     try:
         conn.executescript(SCHEMA)
         _allow_solo(conn)
+        _add_columns(conn)
         conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
         yield conn
         conn.commit()
