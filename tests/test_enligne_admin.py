@@ -187,3 +187,52 @@ def test_new_account_gets_only_the_shared_parts(server):
     assert (settings.get("partenaire") or {}).get("nom") != "ACCT en ligne"   # pas coché : pas diffusé
     with espaces.using(account_id("nouveau")), db.session(readonly=True) as conn:
         assert db.get_meta(conn, "club_modele")
+
+
+def test_first_login_asks_for_a_coach_who_accepts_in_his_group(server):
+    from foulee import coach
+
+    admin = login(server, ADMIN)
+    # un code du club, sans coach : le coureur choisira son coach à la première connexion
+    code = admin.post("/api/en-ligne/admin/codes", json={"role": "solo"}).json()["code"]
+    with store.session() as conn:
+        store.create_account(conn, ident="paul", name="Paul B.", password=PASSWORD, role="coach")
+        store.create_account(conn, ident="ancien", name="Ancien", password=PASSWORD, role="coach")
+        conn.execute("UPDATE comptes SET actif = 0 WHERE identifiant = 'ancien'")
+        lea = store.join(conn, code=code, ident="lea", name="Léa", password=PASSWORD)
+    assert lea["role"] == "solo"
+    runner = login(server, "lea")
+    choice = runner.get("/api/en-ligne/coachs").json()
+    # la liste : les coachs ouverts, sans l'administrateur (William) ni les comptes bloqués
+    assert [c["nom"] for c in choice["coachs"]] == ["Jason C.", "Paul B."]
+    assert choice["mon_coach"] is None and choice["demande"] is None
+    assert runner.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id(ADMIN)}).status_code == 400
+    asked = runner.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id("jason")}).json()
+    assert asked["demande"]["nom"] == "Jason C."
+    assert runner.delete("/api/en-ligne/coachs/demande").json()["demande"] is None
+    runner.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id("jason")})
+    # Jason voit la demande dans « Mes élèves » (par le relais) et l'accepte
+    relay = browser(server, "relais.foulee.test")
+    token = relay.post("/api/v1/connexion", json={"identifiant": "jason", "mot_de_passe": PASSWORD}).json()["jeton"]
+    auth = {"Authorization": f"Bearer {token}"}
+    group = relay.get("/api/v1/groupe", headers=auth).json()
+    assert [d["identifiant"] for d in group["demandes"]] == ["lea"]
+    assert coach.PROXY_PATHS.match(f"demandes/{account_id('lea')}")
+    other = relay.post("/api/v1/connexion", json={"identifiant": "paul", "mot_de_passe": PASSWORD}).json()["jeton"]
+    assert relay.post(f"/api/v1/demandes/{account_id('lea')}", headers={"Authorization": f"Bearer {other}"}).status_code == 400
+    assert relay.post(f"/api/v1/demandes/{account_id('lea')}", headers=auth).json()["accepte"] is True
+    choice = runner.get("/api/en-ligne/coachs").json()
+    assert choice["mon_coach"]["nom"] == "Jason C." and choice["coachs"] == [] and choice["demande"] is None
+    assert runner.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id("paul")}).status_code == 400
+    assert relay.get("/api/v1/groupe", headers=auth).json()["demandes"] == []
+    # un coach n'a pas de coach à choisir ; un refus efface la demande
+    assert login(server, "paul").get("/api/en-ligne/coachs").json()["coachs"] == []
+    with store.session() as conn:
+        tom = store.create_account(conn, ident="tom", name="Tom", password=PASSWORD, role="solo")
+        store.ask_coach(conn, tom["id"], account_id_in(conn, "jason"))
+    assert relay.delete(f"/api/v1/demandes/{tom['id']}", headers=auth).json()["accepte"] is False
+    assert login(server, "tom").get("/api/en-ligne/coachs").json()["demande"] is None
+
+
+def account_id_in(conn, ident):
+    return conn.execute("SELECT id FROM comptes WHERE identifiant = ?", (ident,)).fetchone()["id"]

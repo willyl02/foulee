@@ -16,6 +16,7 @@ const STEPS = [
   { id: "montre", titre: "Ta montre Garmin", icone: "watch" },
   { id: "historique", titre: "Ton historique Garmin", icone: "download", facultatif: true },
   { id: "coureur", titre: "Toi, le coureur", icone: "user" },
+  { id: "coach", titre: "Ton coach", icone: "club", facultatif: true },
   { id: "horaires", titre: "Tes horaires de travail", icone: "clock", facultatif: true },
   { id: "objectif", titre: "Ton objectif", icone: "flag", facultatif: true },
   { id: "fin", titre: "C'est prêt" },
@@ -23,7 +24,9 @@ const STEPS = [
 
 export function renderOnboarding(page, boot, { toast, params, onDone, refreshBoot }) {
   // Sans la clé API Garmin personnelle (retirée par l'administrateur du club), pas d'étape « historique »
-  const steps = STEPS.filter((s) => s.id !== "historique" || boot.en_ligne?.fonctions?.cle_garmin !== false);
+  // Un compte coach n'a pas l'étape « Ton coach »
+  const steps = STEPS.filter((s) => (s.id !== "historique" || boot.en_ligne?.fonctions?.cle_garmin !== false)
+    && (s.id !== "coach" || boot.coach?.role !== "coach"));
   let index = 0;
   const done = {};  // par étape : « fait » ou « passe » (le récapitulatif de la fin)
   const wanted = params.get("etape");
@@ -79,6 +82,7 @@ const BODIES = {
         <li>${icon("watch")}<span><b>Ta montre</b> : deux clics chez Garmin, guidés en images.</span></li>
         ${boot.en_ligne?.fonctions?.cle_garmin === false ? "" : `<li>${icon("download")}<span><b>Ton historique</b> : ta clé Garmin, pas à pas, pour retrouver tes anciennes séances.</span></li>`}
         <li>${icon("user")}<span><b>Toi</b> : VMA et fréquences cardiaques, pour tes allures et tes zones.</span></li>
+        ${boot.coach?.role === "coach" ? "" : `<li>${icon("club")}<span><b>Ton coach</b> : celui du club qui te suit, s'il y en a un.</span></li>`}
         <li>${icon("clock")}<span><b>Tes horaires</b> : si tu travailles en postes, réglés ici même.</span></li>
         <li>${icon("flag")}<span><b>Ton objectif</b> : ta prochaine course.</span></li>
       </ul>
@@ -179,6 +183,59 @@ const BODIES = {
     };
   },
 
+  // « As-tu un coach ? » : son coach s'il en a un ; sinon, la liste des coachs du club (sans les administrateurs) et
+  // une demande que le coach accepte dans « Mes élèves »
+  coach(body, { toast }) {
+    body.innerHTML = `<p class="mer-lead">As-tu un coach au club ? Il te propose tes séances, les envoie sur ta montre et suit ce que tu choisis de partager avec lui.</p>
+      <div data-coach><p class="computed">Chargement des coachs du club…</p></div>`;
+    const box = body.querySelector("[data-coach]");
+    let state = null;
+    let wants = null;
+    let chosen = null;
+    const paint = () => {
+      if (state.mon_coach) {
+        box.innerHTML = `<div class="mer-coach-ok">${icon("check")}<span>Ton coach : <b>${F.escape(state.mon_coach.nom)}</b>. Tu choisiras ce que tu partages avec lui depuis la page « Mon coach » (colonne de gauche).</span></div>`;
+        return;
+      }
+      if (state.demande) {
+        box.innerHTML = `<div class="mer-coach-ok wait">${icon("clock")}<span>Demande envoyée à <b>${F.escape(state.demande.nom)}</b> : il l'accepte dans sa page « Mes élèves ». Dès qu'il aura accepté, la page « Mon coach » apparaîtra dans ta colonne.</span></div>
+          <div class="inline-actions"><button class="btn btn-ghost" type="button" data-cancel>${icon("close")}Annuler la demande</button></div>`;
+        box.querySelector("[data-cancel]").addEventListener("click", async () => {
+          try { state = await api.del("/api/en-ligne/coachs/demande"); wants = null; chosen = null; paint(); }
+          catch (err) { toast(err.message); }
+        });
+        return;
+      }
+      const list = state.coachs || [];
+      box.innerHTML = `<div class="segmented mer-yesno" role="group" aria-label="As-tu un coach ?">
+          <button type="button" data-yes="1" aria-pressed="${wants === true}">Oui, j'ai un coach</button>
+          <button type="button" data-yes="0" aria-pressed="${wants === false}">Non, pas de coach</button></div>
+        <div data-list ${wants === true ? "" : "hidden"}>
+          ${list.length ? `<p class="hint">Choisis-le : il recevra ta demande et l'acceptera dans « Mes élèves ».</p>
+            <div class="mer-coachs">${list.map((c) => `<button type="button" class="mer-coach ${c.id === chosen ? "on" : ""}" data-coach-id="${c.id}" aria-pressed="${c.id === chosen}">
+              <span class="mer-coach-av">${F.escape((c.nom || "?").trim().charAt(0).toUpperCase())}</span><b>${F.escape(c.nom)}</b>${c.id === chosen ? icon("check") : ""}</button>`).join("")}</div>`
+            : `<p class="computed">Aucun coach n'est encore inscrit sur Foulée en ligne. Passe l'étape : tu pourras le rejoindre plus tard avec son code d'invitation.</p>`}
+        </div>
+        ${wants === false ? `<p class="hint">Pas de souci : Foulée marche très bien sans coach. Si tu en trouves un, il te donnera un code pour rejoindre son groupe.</p>` : ""}`;
+      box.querySelectorAll("[data-yes]").forEach((b) => b.addEventListener("click", () => { wants = b.dataset.yes === "1"; paint(); }));
+      box.querySelectorAll("[data-coach-id]").forEach((b) => b.addEventListener("click", () => { chosen = Number(b.dataset.coachId); paint(); }));
+    };
+    api.get("/api/en-ligne/coachs", null, { fresh: true })
+      .then((data) => { state = data; paint(); })
+      .catch((err) => { box.innerHTML = `<p class="computed">${F.escape(err.message)}</p>`; });
+    return async () => {
+      if (!state) return "rien";
+      if (state.mon_coach || state.demande) return true;
+      if (wants !== true) return "rien";
+      if (!chosen) { toast("Choisis ton coach dans la liste, ou réponds « Non, pas de coach »."); return false; }
+      try {
+        state = await api.post("/api/en-ligne/coachs/demande", { coach_id: chosen });
+      } catch (err) { toast(err.message); return false; }
+      toast(`Demande envoyée à ${state.demande?.nom || "ton coach"}.`);
+      return true;
+    };
+  },
+
   // Les horaires se règlent ici même (le même éditeur que dans les Réglages) : on ne quitte pas la mise en route
   horaires(body, { boot, refreshBoot }) {
     body.innerHTML = `<p class="mer-lead">Tu travailles en horaires décalés (2x8, 3x8, 5x8…) ou de bureau ? Foulée compare ta récupération d'un poste à l'autre et t'affiche ton poste du jour.</p>
@@ -212,7 +269,7 @@ const BODIES = {
 
   fin(body, { done, steps }) {
     const where = { montre: "Réglages → Connexions", historique: "Réglages → Connexions → Clé API Garmin",
-      coureur: "Réglages → Moi", horaires: "Réglages → Moi → Horaires de travail", objectif: "Objectifs (colonne de gauche)" };
+      coureur: "Réglages → Moi", coach: "Mise en route (Réglages → Connexions → Mon compte en ligne)", horaires: "Réglages → Moi → Horaires de travail", objectif: "Objectifs (colonne de gauche)" };
     const list = steps.slice(1, -1).map((s) => {
       const ok = done[s.id] === "fait";
       return `<li class="${ok ? "ok" : ""}">${icon(ok ? "check" : s.icone)}<span><b>${F.escape(s.titre)}</b>${ok ? "" : `<small>Plus tard : ${F.escape(where[s.id] || "les Réglages")}</small>`}</span></li>`;

@@ -793,7 +793,9 @@ passe, comme les profils de la version installée (cookie « foulee_autres »). 
 pour tous (`foulee/relais/service.py`) : ce que diffusent les réglages du club (cases), inscriptions ouvertes ou non,
 validation de chaque nouveau compte, durée des codes, codes créés par les coachs, fonctions proposées (clé API
 Garmin, Withings, calendrier), synchro automatique et délai minimal, annonce du club en haut de l'Accueil,
-maintenance (seul l'administrateur entre ; la réception Garmin continue), et montre l'état du serveur. Le nom du responsable et l'hébergeur affichés sur
+maintenance (seul l'administrateur entre ; la réception Garmin continue), et montre l'état du serveur. Un code
+« coureur qui choisira son coach » ouvre un compte sans coach : à la mise en route, l'étape « Ton coach » propose les
+coachs du club (sans les administrateurs) et envoie une demande, que le coach accepte ou refuse dans « Mes élèves ». Le nom du responsable et l'hébergeur affichés sur
 le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
 
 **Recevoir les données Garmin** (pour la version en ligne) : Garmin pousse les résumés des

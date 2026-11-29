@@ -610,7 +610,7 @@ async function load() {
   const coachs = state.comptes.filter((c) => c.role === "coach");
   $("#coach").innerHTML = coachs.map((c) => `<option value="${c.id}">${esc(c.nom)} (${esc(c.identifiant)})</option>`).join("");
   $("#codes").innerHTML = state.codes.length ? state.codes.map((c) => `<tr><td><code>${esc(c.code)}</code></td>
-    <td>${c.role === "coach" ? '<span class="chip warn">coach</span>' : `élève de ${esc(c.coach || "?")}`}</td>
+    <td>${c.role === "coach" ? '<span class="chip warn">coach</span>' : c.role === "solo" ? "coureur, choisira son coach" : `élève de ${esc(c.coach || "?")}`}</td>
     <td>${esc(c.expire_le.slice(0, 10))}</td><td><div class="actions"><button class="small" data-copy="${esc(c.lien)}">Copier le lien</button>
     <button class="small danger" data-drop="${esc(c.code)}">Annuler</button></div></td></tr>`).join("")
     : `<tr><td colspan="4" class="hint">Aucun code en attente.</td></tr>`;
@@ -725,6 +725,7 @@ def admin_page(account: dict) -> HTMLResponse:
 <div class="card"><h2>État du serveur</h2><div class="stats" id="etat"></div></div>
 <div class="card"><h2>Créer un code d'inscription</h2>
 <div class="row"><label>Sorte de compte<select id="kind"><option value="eleve">Élève (rejoint le groupe d'un coach)</option>
+<option value="solo">Coureur qui choisira son coach (à la première connexion)</option>
 <option value="coach">Coach</option></select></label>
 <label id="coach-field">Groupe du coach<select id="coach"></select></label>
 <div><button class="primary" id="new-code" type="button">Créer le code</button></div></div>
@@ -1001,6 +1002,45 @@ est créé. Le club valide chaque nouveau compte : il s'ouvrira dès que l'admin
                 return garmin.status(conn, row)
         return relay_call(action)
 
+    # Mise en route : « As-tu un coach ? » — son coach, sa demande en attente, ou la liste des coachs (sans les
+    # administrateurs) ; le coach accepte la demande dans « Mes élèves »
+    @app.get("/api/en-ligne/coachs")
+    def coach_choice(request: Request) -> dict:
+        account = _need(request)
+        with store.session() as conn:
+            return store.coach_choice(conn, account["id"])
+
+    @app.post("/api/en-ligne/coachs/demande")
+    def ask_coach(request: Request, payload: dict = Body(...)) -> dict:  # noqa: B008
+        from .relais import notifs
+
+        account = _need(request)
+        try:
+            coach_id = int(payload.get("coach_id") or 0)
+        except (TypeError, ValueError):
+            coach_id = 0
+        with store.session() as conn:
+            try:
+                target = store.ask_coach(conn, account["id"], coach_id)
+            except store.RelayError as exc:
+                raise HTTPException(400, str(exc)) from None
+            conn.commit()
+            try:  # le coach est prévenu (ntfy, e-mail) s'il l'a choisi dans ses notifications
+                notifs.notify(conn, [target["id"]], "demande", "Foulée : une demande pour ton groupe",
+                              f"{account['nom']} demande à rejoindre ton groupe : réponds dans « Mes élèves ».",
+                              "Une demande pour rejoindre ton groupe")
+            except Exception:  # la demande est faite, la notification n'est qu'un plus
+                log.exception("Notification de la demande au coach %s", target["id"])
+            log.info("Demande de %s pour rejoindre le coach %s", account["identifiant"], target["id"])
+            return store.coach_choice(conn, account["id"])
+
+    @app.delete("/api/en-ligne/coachs/demande")
+    def cancel_coach_request(request: Request) -> dict:
+        account = _need(request)
+        with store.session() as conn:
+            store.cancel_coach_request(conn, account["id"])
+            return store.coach_choice(conn, account["id"])
+
     @app.put("/api/en-ligne/mise-en-route")
     def onboarding_seen(request: Request) -> dict:
         """La mise en route a été vue (terminée ou passée) : elle ne s'ouvre plus d'elle-même."""
@@ -1083,7 +1123,7 @@ est créé. Le club valide chaque nouveau compte : il s'ouvrira dès que l'admin
         me_ = _admin(request)
         role = payload.get("role")
         with store.session() as conn:
-            if role == "coach":
+            if role in ("coach", "solo"):  # code coach, ou code du club : le coureur choisira son coach
                 owner = me_["id"]
             else:
                 owner = int(payload.get("coach_id") or 0)
@@ -1091,7 +1131,7 @@ est créé. Le club valide chaque nouveau compte : il s'ouvrira dès que l'admin
                 if coach is None or coach["role"] != "coach":
                     raise HTTPException(400, "Choisis le coach dont l'élève rejoindra le groupe.")
             try:
-                made = store.create_invitation(conn, owner, "coach" if role == "coach" else "eleve")
+                made = store.create_invitation(conn, owner, role if role in ("coach", "solo") else "eleve")
             except store.RelayError as exc:
                 raise HTTPException(400, str(exc)) from None
         return {**made, "lien": signup_link(request, made["code"])}

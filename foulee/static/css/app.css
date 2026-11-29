@@ -3034,3 +3034,20 @@ dialog.tuto-big p { margin: 10px 0 0; text-align: center; color: var(--ink-2); }
 .mer-recap li.ok svg { color: var(--good); }
 .mer-recap small { display: block; color: var(--muted); font-size: 13px; }
 .mer-schedule { margin-top: 8px; }
+
+/* Mise en route : « As-tu un coach ? » ; « Mes élèves » : les demandes pour rejoindre le groupe */
+.mer-yesno { margin: 4px 0 12px; }
+.mer-coachs { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin: 6px 0 10px; }
+.mer-coach { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--hair);
+  background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; text-align: left; }
+.mer-coach:hover { border-color: color-mix(in srgb, var(--ink) 30%, var(--hair)); }
+.mer-coach.on { border-color: var(--good); box-shadow: inset 0 0 0 1px var(--good); }
+.mer-coach svg { width: 16px; height: 16px; margin-left: auto; color: var(--good); }
+.mer-coach-av { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--surface-2); font-weight: 700; flex: none; }
+.mer-coach-ok { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--hair); }
+.mer-coach-ok svg { width: 18px; height: 18px; color: var(--good); flex: none; margin-top: 2px; }
+.mer-coach-ok.wait svg { color: var(--muted); }
+.co-requests ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.co-requests li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
+.co-requests li > span { margin-right: auto; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.co-requests small { color: var(--muted); }

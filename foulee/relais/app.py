@@ -348,7 +348,17 @@ def create_relay_app() -> FastAPI:
     @app.get("/api/v1/groupe")
     def group_overview(request: Request) -> dict:
         return run(request, lambda conn, me: {"eleves": club.overview(conn, me),
-                                              "invitations": store.invitations(conn, me["id"])}, role="coach")
+                                              "invitations": store.invitations(conn, me["id"]),
+                                              "demandes": store.coach_requests(conn, me["id"])}, role="coach")
+
+    # Les coureurs qui ont choisi ce coach à leur première connexion (Foulée en ligne) : il accepte ou refuse
+    @app.post("/api/v1/demandes/{student_id}")
+    def accept_request(student_id: int, request: Request) -> dict:
+        return run(request, lambda conn, me: store.answer_coach_request(conn, me["id"], student_id, True), role="coach")
+
+    @app.delete("/api/v1/demandes/{student_id}")
+    def refuse_request(student_id: int, request: Request) -> dict:
+        return run(request, lambda conn, me: store.answer_coach_request(conn, me["id"], student_id, False), role="coach")
 
     @app.get("/api/v1/eleves/{student_id}/fiche")
     def student_page(student_id: int, request: Request, semaine: str | None = None) -> dict:
