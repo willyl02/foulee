@@ -185,6 +185,10 @@ def decode(data: bytes) -> dict:
             "max_hr": _num(session.get("max_heart_rate")),
             "ascent_m": _num(session.get("total_ascent")),
             "descent_m": _num(session.get("total_descent")),
+            # effet d'entraînement et charge de la montre (l'API officielle de Garmin ne les donne que dans le FIT)
+            "te_aerobic": _num(session.get("total_training_effect")),
+            "te_anaerobic": _num(session.get("total_anaerobic_training_effect")),
+            "garmin_load": _num(session.get("training_load_peak")),
         },
         "warnings": [str(e) for e in errors[:3]],
     }

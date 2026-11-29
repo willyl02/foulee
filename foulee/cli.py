@@ -666,7 +666,7 @@ def _relay_garmin(args: argparse.Namespace) -> int:
     from .relais import garmin
 
     current = garmin.app_settings()
-    if args.identifiant in ("recus", "donnees", "verifier"):
+    if args.identifiant in ("recus", "donnees", "verifier", "rejouer"):
         return _relay_garmin_data(args)
     if args.identifiant == "retirer":
         from . import vault
@@ -764,6 +764,14 @@ def _relay_garmin_data(args: argparse.Namespace) -> int:
         if row is None:
             _say(f"« {ident} » n'est pas relié à Garmin : il doit d'abord relier sa montre depuis Foulée.")
             return 1
+        if args.identifiant == "rejouer":
+            if not row["donnees"]:
+                _say(f"« {ident} » n'a pas donné son accord : rien à rejouer.")
+                return 1
+            conn.commit()  # la file se relit dans sa propre session : rien ne doit rester verrouillé ici
+            count = garmin_recus.replay(account["id"])
+            _say(f"✓ {count} résumé(s) de la file rangé(s) dans l'espace de « {ident} ».")
+            return 0
         if args.identifiant == "verifier":
             try:
                 granted = garmin.check_permissions(conn, account["id"])
@@ -1047,7 +1055,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "garmin : enregistrer l'appli Garmin du club (envoi des séances sur les montres ; "
                         "« garmin tester » pour la vérifier, « garmin retirer » pour la retirer ; « garmin recus » : "
                         "les données reçues de Garmin ; « garmin donnees IDENTIFIANT » : l'accord d'un coureur ; « garmin verifier "
-                        "IDENTIFIANT » : ce qu'il a permis chez Garmin) ; "
+                        "IDENTIFIANT » : ce qu'il a permis chez Garmin ; « garmin rejouer IDENTIFIANT » : ranger à nouveau "
+                        "dans son espace ce que la file garde) ; "
                         "email : le service d'envoi d'e-mails (« email tester ADRESSE », « email retirer »)")
     p.add_argument("identifiant", nargs="?", help="identifiant du compte visé")
     p.add_argument("valeur", nargs="?", help="email tester : l'adresse où envoyer l'essai ; garmin donnees : "

@@ -37,7 +37,7 @@ import requests
 
 from .. import garmin_training, vault
 from ..workout_fit import WorkoutError
-from . import store
+from . import espaces, store
 
 log = logging.getLogger("foulee.relais.garmin")
 
@@ -417,6 +417,7 @@ def unlink(conn: sqlite3.Connection, account_id: int) -> None:
             log.info("Retrait chez Garmin impossible pour %s : %s", account_id, exc)
     forget(conn, account_id)
     conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))  # délier = ne plus rien garder
+    espaces.erase(account_id)
     log.info("Compte %s délié de Garmin", account_id)
 
 
@@ -599,6 +600,7 @@ def set_data_consent(conn: sqlite3.Connection, account_id: int, accepted: bool) 
     conn.execute("UPDATE garmin_liens SET donnees = ? WHERE compte_id = ?", (int(accepted), account_id))
     if not accepted:
         conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))
+        espaces.erase(account_id)
 
 
 def student_send(conn: sqlite3.Connection, student: sqlite3.Row, proposal_id: int, vma: Any) -> dict:

@@ -408,9 +408,12 @@ def set_active(conn: sqlite3.Connection, account_id: int, active: bool) -> None:
 def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
     """Efface le compte et tout ce qui s'y rattache (sessions, invitations, ce qu'il a partagé, ses conversations ;
     pour un coach, ses élèves et tout son groupe). Chacun est d'abord délié de Garmin, chez Garmin aussi."""
-    from . import garmin
+    from . import espaces, garmin
 
+    students = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE coach_id = ?", (account_id,))]
     garmin.unlink_all(conn, account_id)
+    for gone in [account_id, *students]:
+        espaces.erase(gone)  # sa base Foulée sur le serveur, s'il en avait une
     conn.execute("DELETE FROM messages WHERE fil = ? OR fil LIKE ?", (f"eleve-{account_id}", f"seance-{account_id}-%"))
     conn.execute("DELETE FROM comptes WHERE id = ?", (account_id,))
 

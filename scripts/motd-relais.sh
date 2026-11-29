@@ -26,6 +26,7 @@ printf '  sudo foulee relais garmin                    poser l'"'"'identifiant e
 printf '  sudo foulee relais garmin recus              les données reçues de Garmin, par coureur\n'
 printf '  sudo foulee relais garmin donnees IDENTIFIANT l'"'"'accord d'"'"'un coureur (à sa demande)\n'
 printf '  sudo foulee relais garmin verifier IDENTIFIANT ce qu'"'"'il a permis chez Garmin\n'
+printf '  sudo foulee relais garmin rejouer IDENTIFIANT  ranger à nouveau la file dans son espace\n'
 printf '%sE-mails%s  %s(notifications par e-mail, service d'"'"'envoi Brevo ou autre SMTP)%s\n' "$B" "$R" "$D" "$R"
 printf '  sudo foulee relais email                     poser le service d'"'"'envoi (clé SMTP)\n'
 printf '  sudo foulee relais email tester ADRESSE      envoyer un e-mail d'"'"'essai\n'

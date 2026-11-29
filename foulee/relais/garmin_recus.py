@@ -11,7 +11,8 @@ Garmin envoie un POST en HTTPS, en JSON, sur ``/garmin/push/<type>`` (adresses d
   qui a été reçu pour lui sont effacés.
 
 Rien n'est gardé sans l'accord du coureur (``garmin_liens.donnees``, désactivé par défaut) : ce qui arrive pour
-un compte qui ne l'a pas donné est jeté aussitôt. Ce qui est gardé l'est chiffré, avec la clé des jetons.
+un compte qui ne l'a pas donné est jeté aussitôt. Ce qui est gardé va dans l'espace du compte (sa base Foulée,
+espaces.py, garmin/officiel.py) ; une copie chiffrée reste 7 jours dans la file, de quoi rejouer un import raté.
 
 Personne d'autre que Garmin n'a à écrire ici : la règle de pare-feu Cloudflare du relais n'ouvre ces adresses
 qu'aux plages de Garmin. ``FOULEE_GARMIN_PUSH_IPS`` (plages séparées par des virgules) ajoute le même filtre
@@ -35,7 +36,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from . import garmin, store
+from . import espaces, garmin, store
 
 log = logging.getLogger("foulee.relais.garmin")
 
@@ -61,6 +62,7 @@ MAX_BODY = 16 * 1024 * 1024     # une journée de FC toutes les 15 s pour plusie
 MAX_FIT = 25 * 1024 * 1024      # un FIT d'ultra avec GPS fait quelques Mo
 FILE_GAP = 1.3                  # Starter : 50 fichiers par minute au plus pour l'appli, on reste en dessous
 FILE_TIMEOUT = 60
+KEEP_DAYS = 7                   # la file chiffrée : de quoi rejouer un import raté ; le reste est dans l'espace du compte
 
 
 class PushRefused(Exception):
@@ -161,6 +163,7 @@ def process(data: dict) -> dict:
     """Traite une notification de Garmin (après la réponse 200). Renvoie les comptes : rangés, jetés, avis."""
     counts: Counter = Counter()
     files: list[tuple[int, dict]] = []
+    batches: dict[int, dict[str, list[dict]]] = {}
     with store.session() as conn:
         links = _links(conn)
         for item in data.get("deregistrations") or []:
@@ -168,6 +171,7 @@ def process(data: dict) -> dict:
             if row is not None:
                 garmin.forget(conn, row["compte_id"])
                 conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (row["compte_id"],))
+                espaces.erase(row["compte_id"])
                 log.info("Compte %s déconnecté chez Garmin : lien et données effacés", row["compte_id"])
                 counts["deconnexions"] += 1
         links = _links(conn)
@@ -190,17 +194,77 @@ def process(data: dict) -> dict:
                 counts["ranges"] += 1
                 if kind == "activityFiles":
                     files.append((row["compte_id"], record))
+                else:
+                    batches.setdefault(row["compte_id"], {}).setdefault(kind, []).append(record)
         # pour l'administrateur (« foulee relais garmin recus ») : le dernier envoi de Garmin, sans son contenu
         last = {"le": store.now(), "types": sorted(k for k in TYPES.values() if isinstance(data.get(k), list)),
                 **counts}
         conn.execute("INSERT INTO meta(key, value) VALUES ('garmin-dernier-envoi', ?) "
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps(last),))
+        limit = (store.local_now() - timedelta(days=KEEP_DAYS)).isoformat(sep=" ")
+        conn.execute("DELETE FROM garmin_recus WHERE recu_le < ?", (limit,))
+    for account_id, kinds in batches.items():
+        import_into_space(account_id, kinds)
     for account_id, record in files:
         if fetch_file(account_id, record):
             counts["fichiers"] += 1
     if counts:
         log.info("Garmin : %s", ", ".join(f"{n} {what}" for what, n in sorted(counts.items())))
     return dict(counts)
+
+
+# ------------------------------------------------------ l'espace du compte
+def import_into_space(account_id: int, kinds: dict[str, list[dict]]) -> None:
+    """Range les résumés reçus dans la base Foulée du compte (espaces.py), comme une synchro de la version locale."""
+    from ..garmin import officiel
+    from .. import db
+
+    try:
+        with espaces.using(account_id), db.session() as conn:
+            for kind, records in kinds.items():
+                officiel.import_records(conn, kind, records)
+            officiel.finish(conn)
+    except Exception:  # noqa: BLE001 — la file chiffrée garde les résumés quelques jours : on pourra rejouer
+        log.exception("Import dans l'espace du compte %s impossible", account_id)
+
+
+def replay(account_id: int) -> int:
+    """Rejoue dans l'espace du compte tout ce que la file garde encore pour lui (après une correction)."""
+    with store.session() as conn:
+        rows = conn.execute("SELECT * FROM garmin_recus WHERE compte_id = ? ORDER BY recu_le", (account_id,)).fetchall()
+    kinds: dict[str, list[dict]] = {}
+    fits = []
+    for row in rows:
+        content = load(row)
+        if content is None:
+            continue
+        if row["type"] == "fit":
+            fits.append((row["cle"], content))
+        elif row["type"] != "activityFiles":
+            kinds.setdefault(row["type"], []).append(content)
+    import_into_space(account_id, kinds)
+    for key, content in fits:
+        _fit_into_space(account_id, key, base64.b64decode(content.get("data") or ""))
+    return len(rows)
+
+
+def _activity_of(key: str, record: dict | None = None) -> str:
+    """« 10010727180-file » → « 10010727180 » (l'identifiant de la séance chez Garmin)."""
+    if record and record.get("activityId") is not None:
+        return str(record["activityId"])
+    return key[:-5] if key.endswith("-file") else key
+
+
+def _fit_into_space(account_id: int, key: str, content: bytes, record: dict | None = None) -> None:
+    from ..garmin import officiel
+    from .. import db
+
+    try:
+        with espaces.using(account_id), db.session() as conn:
+            officiel.store_fit(conn, _activity_of(key, record), content)
+            officiel.finish(conn)
+    except Exception:  # noqa: BLE001
+        log.exception("Fichier FIT non rangé dans l'espace du compte %s", account_id)
 
 
 # ------------------------------------------------------------- fichiers FIT
@@ -254,6 +318,7 @@ def fetch_file(account_id: int, record: dict) -> bool:
             return False  # accord retiré pendant le téléchargement
         save(conn, account_id, "fit", _key(record), _day(record),
              {"fileType": record.get("fileType"), "data": base64.b64encode(content).decode()})
+    _fit_into_space(account_id, _key(record), content, record)
     return True
 
 

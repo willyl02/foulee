@@ -215,3 +215,137 @@ def test_cli_last_push_and_permissions(relay, fake, monkeypatch, capsys):
     assert "✓ Santé et activités autorisées" in capsys.readouterr().out
     with store.session() as conn:
         assert json.loads(conn.execute("SELECT autorisations FROM garmin_liens").fetchone()[0])[-1] == "ACTIVITY_EXPORT"
+
+
+# ------------------------------------------------------- l'espace du compte
+SLEEP_START = 1795815000      # 2026-11-27 21:30 UTC, 22:30 à la montre
+RUN_START = 1795856400        # 2026-11-28 09:00 UTC, 10:00 à la montre
+
+
+def space_values(account_id, day="2026-11-28"):
+    from foulee import db
+    from foulee.relais import espaces
+
+    with espaces.using(account_id), db.session(readonly=True) as conn:
+        daily = {r["metric"]: r["value"] for r in conn.execute("SELECT metric, value FROM daily WHERE date = ?", (day,))}
+        runs = [dict(r) for r in conn.execute("SELECT * FROM activities")]
+    return daily, runs
+
+
+def push_day(relay):
+    day = "2026-11-28"
+    relay.post("/garmin/push/dailies", json={"dailies": [{
+        **daily(11873), "activeKilocalories": 650, "bmrKilocalories": 1700, "averageStressLevel": -1,
+        "moderateIntensityDurationInSeconds": 1200, "vigorousIntensityDurationInSeconds": 1800,
+        "maxStressLevel": 80, "bodyBatteryChargedValue": 45, "bodyBatteryDrainedValue": 50}]})
+    relay.post("/garmin/push/sleeps", json={"sleeps": [{
+        "userId": USER, "summaryId": "s1", "calendarDate": day, "startTimeInSeconds": SLEEP_START,
+        "startTimeOffsetInSeconds": 3600, "durationInSeconds": 28800, "deepSleepDurationInSeconds": 5400,
+        "lightSleepDurationInSeconds": 14400, "remSleepInSeconds": 6000, "awakeDurationInSeconds": 3000,
+        "overallSleepScore": {"value": 87, "qualifierKey": "GOOD"}, "timeOffsetSleepSpo2": {"0": 95, "60": 93},
+        "timeOffsetSleepRespiration": {"60": 15.3, "120": 12.7}}]})
+    relay.post("/garmin/push/hrv", json={"hrv": [
+        {"userId": USER, "summaryId": f"h{i}", "calendarDate": f"2026-11-{28 - i:02d}", "lastNightAvg": 40 + i % 5,
+         "lastNight5MinHigh": 70} for i in range(14)]})
+    relay.post("/garmin/push/stress-details", json={"stressDetails": [{
+        "userId": USER, "summaryId": "st1", "calendarDate": day,
+        "timeOffsetBodyBatteryValues": {"0": 30, "3600": 80, "7200": 62},
+        "bodyBatteryActivityEventList": [{"eventType": "SLEEP", "bodyBatteryImpact": 50},
+                                         {"eventType": "ACTIVITY", "bodyBatteryImpact": -12}]}]})
+    relay.post("/garmin/push/user-metrics", json={"userMetrics": [{"userId": USER, "summaryId": "u1",
+                                                                   "calendarDate": day, "vo2Max": 52.0,
+                                                                   "fitnessAge": 38}]})
+    relay.post("/garmin/push/body-compositions", json={"bodyComps": [
+        {"userId": USER, "summaryId": "b1", "measurementTimeInSeconds": RUN_START - 3000,
+         "measurementTimeOffsetInSeconds": 3600, "weightInGrams": 70800},
+        {"userId": USER, "summaryId": "b2", "measurementTimeInSeconds": RUN_START - 1000,
+         "measurementTimeOffsetInSeconds": 3600, "weightInGrams": 71200, "bodyFatInPercent": 14.5}]})
+    relay.post("/garmin/push/pulse-ox", json={"pulseox": [
+        {"userId": USER, "summaryId": "p1", "calendarDate": day, "timeOffsetSpo2Values": {"0": 97, "60": 95}},
+        {"userId": USER, "summaryId": "p2", "calendarDate": day, "timeOffsetSpo2Values": {"0": 92}}]})
+    relay.post("/garmin/push/respiration", json={"allDayRespiration": [
+        {"userId": USER, "summaryId": "r1", "startTimeInSeconds": RUN_START, "startTimeOffsetInSeconds": 3600,
+         "timeOffsetEpochToBreaths": {"0": 14.0, "60": 16.0}}]})
+    relay.post("/garmin/push/hydration", json={"hydration": [
+        {"userId": USER, "summaryId": "w1", "calendarDate": day, "fluidIntakeInML": 500},
+        {"userId": USER, "summaryId": "w2", "calendarDate": day, "fluidIntakeInML": 750}]})
+
+
+def run_summary():
+    return {"userId": USER, "summaryId": "5001", "activityId": 5001, "activityName": "Footing", "activityType": "RUNNING",
+            "startTimeInSeconds": RUN_START, "startTimeOffsetInSeconds": 3600, "durationInSeconds": 300,
+            "distanceInMeters": 960.0, "averageHeartRateInBeatsPerMinute": 150, "deviceName": "Forerunner 970"}
+
+
+def fit_announce():
+    return {"userId": USER, "summaryId": "5001-file", "activityId": 5001, "fileType": "FIT", "callbackURL": FILE_URL,
+            "startTimeInSeconds": RUN_START, "activityType": "RUNNING", "manual": False}
+
+
+def serve_fit(monkeypatch):
+    import datetime as dt
+
+    from fake_garmin import make_fit
+
+    content = make_fit(dt.datetime(2026, 11, 28, 9, 0, tzinfo=dt.timezone.utc), minutes=5, effect=(3.4, 1.2, 145.0))
+    monkeypatch.setattr(garmin_recus, "file_transport", lambda url, headers: (200, content))
+
+
+def test_received_data_lands_in_the_account_space(relay, fake, monkeypatch):
+    from foulee.relais import espaces
+
+    lucas, lucas_id = linked(relay, fake)
+    push_day(relay)
+    serve_fit(monkeypatch)
+    relay.post("/garmin/push/activities", json={"activities": [run_summary()]})
+    relay.post("/garmin/push/activity-files", json={"activityFiles": [fit_announce()]})
+
+    values, (run,) = space_values(lucas_id)
+    expected = {"steps": 11873, "cal_total": 2350, "int_minutes": 80, "stress_max": 80, "bb_charged": 45,
+                "sleep_s": 25800, "sleep_score": 87, "sleep_spo2_avg": 94, "sleep_spo2_min": 93, "sleep_resp": 14,
+                "hrv_night": 40, "hrv_high": 70, "bb_min": 30, "bb_max": 80, "bb_last": 62, "bb_sleep_gain": 50,
+                "bb_activity_cost": 12, "vo2max": 52, "fitness_age": 38, "weight_kg": 71.2, "body_fat_pct": 14.5,
+                "spo2_avg": 94.7, "spo2_min": 92, "resp_avg": 15, "resp_min": 14, "resp_max": 16,
+                "hydration_ml": 1250}
+    assert {k: values.get(k) for k in expected} == expected
+    assert "stress_avg" not in values                       # -1 chez Garmin : pas assez de mesures
+    assert values["hrv_week"] == 42 and values["hrv_bl_low"] <= values["hrv_bl_high"] and "hrv_status" in values
+    assert run["id"] == "garmin:5001" and run["sport"] == "course" and run["start_local"] == "2026-11-28 10:00:00"
+    assert run["has_streams"] == 1 and run["te_aerobic"] == 3.4 and run["te_anaerobic"] == 1.2
+    assert run["garmin_load"] == 145 and json.loads(run["extra"])["appareil"] == "Forerunner 970"
+
+    # le même jour renvoyé, plus complet : remplacé, pas additionné
+    relay.post("/garmin/push/dailies", json={"dailies": [{**daily(12500), "bmrKilocalories": 1700}]})
+    assert space_values(lucas_id)[0]["steps"] == 12500
+
+    # délier efface l'espace du compte
+    assert espaces.exists(lucas_id)
+    relay.delete("/api/v1/garmin", headers=lucas)
+    assert not espaces.exists(lucas_id)
+
+
+def test_fit_before_its_summary_and_withdrawn_consent(relay, fake, monkeypatch):
+    from foulee.relais import espaces
+
+    lucas, lucas_id = linked(relay, fake)
+    serve_fit(monkeypatch)
+    relay.post("/garmin/push/activity-files", json={"activityFiles": [fit_announce()]})
+    assert space_values(lucas_id)[1] == []                 # le fichier attend son résumé
+    relay.post("/garmin/push/activities", json={"activities": [run_summary()]})
+    (run,) = space_values(lucas_id)[1]
+    assert run["has_streams"] == 1 and run["te_aerobic"] == 3.4
+
+    relay.put("/api/v1/garmin/donnees", headers=lucas, json={"accepte": False})
+    assert not espaces.exists(lucas_id)
+
+
+def test_replay_and_account_deletion(relay, fake):
+    from foulee.relais import espaces
+
+    lucas, lucas_id = linked(relay, fake)
+    push_day(relay)
+    espaces.erase(lucas_id)
+    assert cli.main(["relais", "garmin", "rejouer", "lucas"]) == 0
+    assert space_values(lucas_id)[0]["steps"] == 11873
+    relay.post("/api/v1/moi/quitter", headers=lucas, json={"mot_de_passe": PASSWORD})
+    assert not espaces.exists(lucas_id)
