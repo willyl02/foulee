@@ -62,7 +62,34 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 .tile b { display: block; color: #fff; font-size: 12.5pt; }
 .tile span { color: var(--ink2); font-size: 10.5pt; line-height: 1.35; display: block; }
 
-/* 6. démarrer */
+/* 6. Club en ligne */
+.partner { display: grid; grid-template-columns: 84mm 1fr; gap: 10mm; flex: 1; min-height: 0; align-items: center; }
+.partner .link { display: inline-flex; align-items: center; gap: 3mm; margin-top: 5mm; padding: 3mm 5mm; border-radius: 3mm;
+  background: var(--panel); border: 0.35mm solid var(--hair); font-weight: 600; }
+.partner .stack { position: relative; height: 150mm; }
+.partner .stack .shot { position: absolute; width: 150mm; }
+.partner .stack .s1 { left: 0; top: 0; }
+.partner .stack .s2 { left: 13mm; top: 33mm; }
+.partner .stack .s3 { left: 26mm; top: 66mm; box-shadow: 0 6mm 18mm rgba(0,0,0,.7); }
+.partner .stack .tag { position: absolute; z-index: 2; font-size: 9pt; font-weight: 700; color: #fff; background: var(--red);
+  border-radius: 10mm; padding: 0.6mm 3mm; }
+
+/* 7. Claude */
+.claude { display: grid; grid-template-columns: 96mm 1fr; gap: 10mm; flex: 1; min-height: 0; align-items: center; }
+.chat { background: var(--panel); border: 0.35mm solid var(--hair); border-radius: 4mm; padding: 5mm 6mm; display: grid; gap: 3mm;
+  box-shadow: 0 5mm 16mm rgba(0,0,0,.45); }
+.chat .head { display: flex; align-items: center; gap: 2.5mm; color: var(--muted); font-size: 10pt; padding-bottom: 2mm;
+  border-bottom: 0.35mm solid var(--hair); }
+.chat .head b { color: var(--ink); font-weight: 600; }
+.chat .head .dot { width: 2.4mm; height: 2.4mm; border-radius: 50%; background: var(--green); }
+.chat .q { justify-self: end; max-width: 78%; background: rgba(211,38,58,.18); border: 0.35mm solid rgba(211,38,58,.35);
+  color: #fff; padding: 2.2mm 4mm; border-radius: 4mm 4mm 1mm 4mm; font-size: 11pt; }
+.chat .a { max-width: 92%; color: var(--ink2); font-size: 10.5pt; line-height: 1.4; padding: 0 1mm; }
+.chat .a b { color: #fff; font-weight: 600; }
+.chat .a .tool { display: inline-block; font-size: 8.5pt; color: var(--muted); border: 0.35mm solid var(--hair);
+  border-radius: 10mm; padding: 0.3mm 2.5mm; margin-bottom: 1mm; }
+
+/* 8. démarrer */
 .start { display: grid; grid-template-columns: 1fr 70mm; gap: 14mm; flex: 1; align-items: center; }
 .steps { display: grid; gap: 6mm; }
 .step { display: grid; grid-template-columns: 14mm 1fr; gap: 5mm; align-items: center; }
@@ -153,6 +180,56 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 </section>
 
 <!-- 6 -->
+<section class="slide">
+  <div class="kicker">Le club, à un clic</div>
+  <h2>Club en ligne, <em>dans Foulée</em></h2>
+  <div class="partner">
+    <div>
+      <ul class="points">
+        <li><span class="ic">1</span><div><b>Les entraînements de la semaine</b><span>Le lieu, l'heure, et la météo prévue : température, ciel, vent, pluie.</span></div></li>
+        <li><span class="ic">2</span><div><b>Les compétitions du club</b><span>Chaque course avec ses épreuves, la distance et le temps de trajet depuis Château-Thierry.</span></div></li>
+        <li><span class="ic">3</span><div><b>Qui court où</b><span>Qui sera au départ de chaque course : on s'organise ensemble.</span></div></li>
+        <li><span class="ic">4</span><div><b>Tout le club, à un clic de Foulée</b><span>Annuaire, stages, convivialité, sondages, comptes-rendus… Son entrée est dans la colonne de Foulée.</span></div></li>
+      </ul>
+      <span class="link">app.clubenligne.fr</span>
+    </div>
+    <div class="stack">
+      <img class="shot s1" src="clubenligne-entrainements.jpg" alt="">
+      <img class="shot s2" src="clubenligne-competitions.jpg" alt="">
+      <img class="shot s3" src="clubenligne-qui-court-ou.jpg" alt="">
+    </div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Club en ligne, l'application du club, indépendante de Foulée · noms et photos floutés</span></div>
+</section>
+
+<!-- 7 -->
+<section class="slide">
+  <div class="kicker">Nouveau</div>
+  <h2>Pose tes questions <em>à Claude</em></h2>
+  <div class="claude">
+    <ul class="points">
+      <li><span class="ic">1</span><div><b>Tes vrais chiffres, en conversation</b><span>Claude, l'assistant d'Anthropic, lit ta forme, tes séances, ton sommeil et ta charge dans Foulée : il répond avec tes données, pas avec des généralités.</span></div></li>
+      <li><span class="ic">2</span><div><b>Il croise tout</b><span>Sommeil et horaires de travail, VFC et charge, séances et objectif : les questions que les graphiques ne posent pas.</span></div></li>
+      <li><span class="ic">3</span><div><b>Il agit pour toi</b><span>Il calcule tes allures, crée une vue, ajuste ta VMA, quand tu le lui demandes.</span></div></li>
+      <li><span class="ic">4</span><div><b>Ton compte, et lui seul</b><span>Tu l'autorises une fois ; il ne voit que tes données, et tu le déconnectes d'un clic.</span></div></li>
+    </ul>
+    <div class="chat">
+      <div class="head"><span class="dot"></span><b>Claude</b> · avec le connecteur Foulée</div>
+      <div class="q">Suis-je récupéré ce matin ?</div>
+      <div class="a"><span class="tool">forme_du_jour</span><br>Pas tout à fait : <b>6 h 22 de sommeil</b>, 1 h 18 de moins que ton besoin, et une FC de repos à
+        <b>54 bpm</b>, 5 de plus que d'habitude. Ta VFC reste dans ta zone. Aujourd'hui, un footing facile ; garde le
+        fractionné pour demain.</div>
+      <div class="q">Et mon 8 × 500 m de mardi ?</div>
+      <div class="a"><span class="tool">detail_seance</span><br>Très régulier : les 8 fractions entre <b>3:42 et 3:46 /km</b>, en 1'54" chacune,
+        FC max 181 à 183. Ta FC redescendait vers 110 pendant les récups.</div>
+      <div class="q">Quelles allures pour 6 × 800 m à 100 % de VMA ?</div>
+      <div class="a"><span class="tool">allures_vma</span><br>Avec ta VMA de 15,2 km/h : <b>3:57 /km</b>, soit <b>3'09"</b> par 800 m.</div>
+    </div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Avec ton compte Claude (l'offre gratuite suffit) · Réglages → Application → Claude · Exemple sur un compte de démonstration</span></div>
+</section>
+
+<!-- 8 -->
 <section class="slide">
   <div class="kicker">Pour commencer</div>
   <h2>Prêt <em>en 5 minutes</em></h2>
