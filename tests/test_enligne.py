@@ -1,0 +1,441 @@
+"""Foulée en ligne : trois adresses sur le même relais (relais., app., le site), la connexion, l'espace de chaque
+compte, ce qui reste fermé, l'inscription avec un code (élève, coach, moins de 15 ans) et l'administration."""
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from foulee import db, web
+from foulee.enligne import COOKIE, create_online_app
+from foulee.relais import courriel, espaces, garmin, hotes, store
+from foulee.relais.app import create_relay_app
+from foulee.vitrine import create_site_app
+
+PASSWORD = "un-mot-de-passe-solide"
+ADMIN = "admin.club"
+
+# Les adresses de l'interface ouvertes en ligne : une nouvelle adresse de web.py doit être classée (ici, ou fermée
+# dans web.ONLINE_CLOSED)
+OPEN = {
+    "DELETE /api/club/logo", "DELETE /api/logos/{logo_id}", "DELETE /api/objectifs/{goal_id}", "DELETE /api/profil/photo",
+    "DELETE /api/sites/{site_id}/logo", "DELETE /api/views/{view_id}", "GET /", "GET /api/activities",
+    "GET /api/activities/{activity_id}", "GET /api/activities/{activity_id}/streams", "GET /api/allures",
+    "GET /api/atelier", "GET /api/bootstrap", "GET /api/calendar", "GET /api/calendrier", "GET /api/calendrier/statut",
+    "GET /api/club/logo", "GET /api/fast-laps", "GET /api/forme", "GET /api/horaires", "GET /api/jour",
+    "GET /api/jour/meteo", "GET /api/journee", "GET /api/kpi", "GET /api/load", "GET /api/logos",
+    "GET /api/logos/{logo_id}/image", "GET /api/objectifs", "GET /api/objective", "GET /api/profil",
+    "GET /api/profil/photo", "GET /api/records", "GET /api/reglages/export", "GET /api/renfo", "GET /api/renfo/seances",
+    "GET /api/retours", "GET /api/scatter", "GET /api/semaine", "GET /api/series", "GET /api/settings", "GET /api/shifts",
+    "GET /api/sites/{site_id}/logo", "GET /api/views", "GET /api/zones", "GET /api/zones/montre",
+    "GET /manifest.webmanifest", "GET /static", "GET /sw.js", "POST /api/atelier/renfo/bilan",
+    "POST /api/atelier/seance.fit", "POST /api/club/fiche", "POST /api/objectifs", "POST /api/objectifs/{goal_id}/principal",
+    "POST /api/reglages/import", "POST /api/renfo/seance.fit", "POST /api/views", "POST /api/views/reorder",
+    "POST /api/views/reset", "PUT /api/atelier/seances", "PUT /api/club/logo", "PUT /api/jour/ressenti/{activity_id}",
+    "PUT /api/logos/choix", "PUT /api/logos/import", "PUT /api/objectifs/{goal_id}", "PUT /api/profil",
+    "PUT /api/profil/photo", "PUT /api/renfo/seances", "PUT /api/settings", "PUT /api/sites/{site_id}/logo",
+    "PUT /api/views/{view_id}",
+    # l'historique avec la clé personnelle (une fois, puis la clé est oubliée) et la photo du compte Garmin
+    "GET /api/cle", "PUT /api/cle", "DELETE /api/cle", "GET /api/sync", "POST /api/sync", "POST /api/profil/photo/garmin",
+    # Withings et le calendrier, comme dans la version installée (Strava reste réservé à la version installée)
+    "GET /api/withings", "GET /api/withings/resume", "PUT /api/withings/appli", "POST /api/withings/connexion",
+    "GET /withings/retour", "DELETE /api/withings", "PUT /api/calendrier", "POST /api/calendrier/actualiser",
+    "DELETE /api/calendrier",
+    # le relais du club : le compte en ligne y est relié d'office (coach, élèves, messages, notifications, montre)
+    "GET /api/coach", "POST /api/coach/actualiser", "PUT /api/coach/meme-club", "POST /api/coach/mot-de-passe",
+    "POST /api/coach/rejoindre", "GET /api/coach/groupe", "POST /api/coach/invitations",
+    "DELETE /api/coach/invitations/{code}", "GET /api/coach/moi", "DELETE /api/coach/eleves/{student_id}",
+    "GET /api/coach/accord", "PUT /api/coach/accord", "POST /api/coach/echange", "GET /api/coach/r/{path:path}",
+    "POST /api/coach/r/{path:path}", "PUT /api/coach/r/{path:path}", "DELETE /api/coach/r/{path:path}",
+    "GET /api/coach/seances/{proposal_id}.fit", "GET /api/coach/eleves/{student_id}/seances/{proposal_id}.fit",
+    "GET /api/coach/garmin", "POST /api/coach/garmin/relier", "PUT /api/coach/garmin", "DELETE /api/coach/garmin",
+    "POST /api/coach/seances/{proposal_id}/montre", "POST /api/coach/montres", "GET /api/notifications/qr.svg",
+    "POST /api/atelier/seance/montre", "POST /api/renfo/seance/montre", "POST /api/jour/ressenti/{activity_id}/coach",
+}
+
+
+@pytest.fixture
+def server(monkeypatch):
+    hotes.forget()
+    garmin.save_app("11111111-2222-3333-4444-555555555555", "secret-de-test", "relais.foulee.test")
+    with store.session() as conn:
+        store.create_account(conn, ident=ADMIN, name="William", password=PASSWORD, role="coach", admin=True)
+        store.create_account(conn, ident="jason", name="Jason C.", password=PASSWORD, role="coach")
+    app = hotes.Dispatch(create_relay_app(), create_online_app, create_site_app)
+    yield app
+    hotes.forget()
+
+
+def browser(app, host="app.foulee.test"):
+    return TestClient(app, base_url=f"https://{host}", follow_redirects=False)
+
+
+def login(app, ident, password=PASSWORD):
+    client = browser(app)
+    res = client.post("/connexion", data={"identifiant": ident, "mot_de_passe": password})
+    assert res.status_code == 303 and COOKIE in res.cookies, res.text
+    client.headers["X-Foulee"] = "1"
+    return client
+
+
+def account_id(ident):
+    with store.session() as conn:
+        return store.find(conn, ident)["id"]
+
+
+def test_three_addresses_on_one_relay(server):
+    assert browser(server, "relais.foulee.test").get("/api/v1/sante").status_code == 200
+    home = browser(server, "foulee.test").get("/")
+    assert home.status_code == 200 and "Ouvrir Foulée en ligne" in home.text
+    assert 'href="https://app.foulee.test"' in home.text and "releases/latest" in home.text
+    assert "default-src 'none'" in home.headers["content-security-policy"]
+    for path in ("/confidentialite", "/conditions"):
+        page = browser(server, "www.foulee.test").get(path)
+        assert page.status_code == 200 and "{{" not in page.text and "Garmin" in page.text
+    assert browser(server, "foulee.test").get("/polices/barlow-latin-600-normal.woff2").status_code == 200
+    assert browser(server, "foulee.test").get("/polices/../app.css").status_code == 404
+    assert browser(server, "foulee.test").get("/logo.svg").headers["content-type"].startswith("image/svg")
+    # l'appli sans session : la page de connexion
+    res = browser(server).get("/")
+    assert res.status_code == 303 and res.headers["location"] == "/connexion"
+    assert browser(server).get("/api/bootstrap").json()["connexion"] == "/connexion"
+    assert "Connexion" in browser(server).get("/connexion").text
+
+
+def test_login_bootstrap_and_closed_doors(server):
+    assert browser(server).post("/connexion", data={"identifiant": "jason", "mot_de_passe": "faux"}).status_code == 401
+    jason = login(server, "jason")
+    boot = jason.get("/api/bootstrap").json()
+    assert boot["machine"] == "en_ligne" and boot["en_ligne"]["compte"]["identifiant"] == "jason"
+    assert [u["prenom"] for u in boot["utilisateurs"]] == ["Jason"]   # les comptes ouverts dans ce navigateur
+    assert boot["dossier_donnees"] == "" and boot["en_ligne"]["appareil"] == "Garmin"
+    assert jason.get("/api/views").status_code == 200
+    assert espaces.exists(account_id("jason"))                  # son espace, créé à la première requête
+    for method, path in (("GET", "/api/maj"), ("GET", "/api/strava"), ("GET", "/api/utilisateurs"),
+                         ("GET", "/api/dossier"), ("GET", "/api/claude"), ("POST", "/api/coach/connexion"),
+                         ("DELETE", "/api/coach"), ("POST", "/api/coach/quitter")):
+        assert jason.request(method, path, json={}).status_code == 403, path
+    del jason.headers["X-Foulee"]
+    assert jason.put("/api/settings", json={}).status_code == 403    # en-tête X-Foulee exigé
+    jason.get("/deconnexion")
+    assert jason.get("/api/views").status_code == 401
+
+
+def test_each_account_sees_only_its_space(server):
+    from foulee.garmin import officiel
+
+    with espaces.using(account_id("jason")), db.session() as conn:
+        officiel.import_records(conn, "activities", [{
+            "summaryId": "1", "activityId": 1, "activityType": "RUNNING", "startTimeInSeconds": 1795856400,
+            "startTimeOffsetInSeconds": 3600, "durationInSeconds": 1800, "distanceInMeters": 6000,
+            "deviceName": "Forerunner 970"}])
+    jason, admin = login(server, "jason"), login(server, ADMIN)
+    assert len(jason.get("/api/activities", params={"start": "2026-11-01", "end": "2026-11-30"}).json()) == 1
+    assert jason.get("/api/bootstrap").json()["en_ligne"]["appareil"] == "Garmin Forerunner 970"
+    assert admin.get("/api/activities", params={"start": "2026-11-01", "end": "2026-11-30"}).json() == []
+
+
+def test_online_routes_are_all_classified():
+    app = web.create_app(online=lambda request: None)
+    seen = set()
+    for route in app.routes:
+        path = getattr(route, "path", None)
+        for method in sorted(getattr(route, "methods", None) or {"GET"}):
+            if path and method != "HEAD" and not web.online_closed(method, path):
+                seen.add(f"{method} {path}")
+    assert seen == OPEN, "nouvelle adresse dans web.py : à ouvrir (OPEN) ou fermer (web.ONLINE_CLOSED) en ligne"
+
+
+def test_admin_codes_signup_and_accounts(server, monkeypatch):
+    jason = login(server, "jason")
+    assert jason.get("/api/en-ligne/admin").status_code == 403
+    assert jason.get("/admin").status_code == 403
+    admin = login(server, ADMIN)
+    assert "Créer un code" in admin.get("/admin").text
+    # un code élève pour le groupe de Jason, un code coach
+    res = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("jason")})
+    student_code = res.json()["code"]
+    assert res.json()["lien"] == f"https://app.foulee.test/inscription?code={student_code}"
+    coach_code = admin.post("/api/en-ligne/admin/codes", json={"role": "coach"}).json()["code"]
+    assert admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("admin.club") + 99}
+                      ).status_code == 400
+    state = admin.get("/api/en-ligne/admin").json()
+    assert {c["role"] for c in state["codes"]} == {"eleve", "coach"}
+
+    form = {"nom": "Lucas B.", "identifiant": "lucas", "mot_de_passe": PASSWORD, "mot_de_passe2": PASSWORD}
+    visitor = browser(server)
+    assert visitor.post("/inscription", data={**form, "code": student_code}).status_code == 400   # conditions
+    res = visitor.post("/inscription", data={**form, "code": student_code, "conditions": "1"})
+    assert res.status_code == 303 and COOKIE in res.cookies
+    jason_id = account_id("jason")
+    with store.session() as conn:
+        lucas = store.find(conn, "lucas")
+        assert lucas["role"] == "eleve" and lucas["coach_id"] == jason_id
+    res = browser(server).post("/inscription", data={**form, "identifiant": "nadia", "nom": "Nadia",
+                                                     "code": coach_code, "conditions": "1"})
+    assert res.status_code == 303
+    with store.session() as conn:
+        assert store.find(conn, "nadia")["role"] == "coach"
+    assert browser(server).post("/inscription", data={**form, "identifiant": "autre", "code": coach_code,
+                                                      "conditions": "1"}).status_code == 400  # usage unique
+
+    # l'administrateur : bloquer, nouveau mot de passe, passer coach, supprimer ; jamais son propre compte
+    lucas_id = account_id("lucas")
+    assert admin.put(f"/api/en-ligne/admin/comptes/{lucas_id}", json={"actif": False}).status_code == 200
+    assert browser(server).post("/connexion", data={"identifiant": "lucas", "mot_de_passe": PASSWORD}).status_code == 403
+    admin.put(f"/api/en-ligne/admin/comptes/{lucas_id}", json={"actif": True})
+    fresh = admin.post(f"/api/en-ligne/admin/comptes/{lucas_id}/mot-de-passe").json()["mot_de_passe"]
+    login(server, "lucas", fresh)
+    admin.put(f"/api/en-ligne/admin/comptes/{lucas_id}", json={"role": "coach"})
+    with store.session() as conn:
+        assert store.find(conn, "lucas")["role"] == "coach" and store.find(conn, "lucas")["coach_id"] is None
+    assert admin.delete(f"/api/en-ligne/admin/comptes/{account_id(ADMIN)}").status_code == 400
+    assert admin.delete(f"/api/en-ligne/admin/comptes/{lucas_id}").status_code == 200
+    with store.session() as conn:
+        assert store.find(conn, "lucas") is None
+
+
+def test_under_15_needs_a_parent(server, monkeypatch):
+    sent = []
+    monkeypatch.setattr(courriel, "ready", lambda: True)
+    monkeypatch.setattr(courriel, "send", lambda to, subject, text, **kw: sent.append((to, text)))
+    admin = login(server, ADMIN)
+    code = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("jason")}).json()["code"]
+    form = {"code": code, "nom": "Ruben", "identifiant": "ruben", "mot_de_passe": PASSWORD,
+            "mot_de_passe2": PASSWORD, "conditions": "1", "moins15": "1"}
+    assert browser(server).post("/inscription", data=form).status_code == 400            # e-mail du parent manquant
+    res = browser(server).post("/inscription", data={**form, "parent": "parent@exemple.fr"})
+    assert res.status_code == 200 and "Presque fini" in res.text and COOKIE not in res.cookies
+    ((to, text),) = sent
+    assert to == "parent@exemple.fr" and "https://app.foulee.test/accord-parent?jeton=" in text
+    token = text.split("jeton=")[1].split()[0]
+    refused = browser(server).post("/connexion", data={"identifiant": "ruben", "mot_de_passe": PASSWORD})
+    assert refused.status_code == 403 and "accord de ton parent" in refused.text
+    assert admin.get("/api/en-ligne/admin").json()["comptes"][-1]["parent_en_attente"] in (True, False)
+    page = browser(server).get("/accord-parent", params={"jeton": token})
+    assert "J'accepte" in page.text and "Ruben" in page.text           # la page seule n'accepte rien
+    assert browser(server).post("/connexion", data={"identifiant": "ruben", "mot_de_passe": PASSWORD}).status_code == 403
+    done = browser(server).post("/accord-parent", data={"jeton": token})
+    assert done.status_code == 200 and "est ouvert" in done.text
+    login(server, "ruben")
+    assert browser(server).get("/accord-parent", params={"jeton": "inconnu"}).status_code == 404
+
+
+def test_online_garmin_watch(server, monkeypatch):
+    jason = login(server, "jason")
+    res = jason.post("/api/en-ligne/garmin/relier", json={})
+    assert res.json()["adresse"].startswith("https://connect.garmin.com/oauth2Confirm?")
+    assert jason.put("/api/en-ligne/garmin/donnees", json={"accepte": True}).status_code == 400   # pas encore reliée
+    me = jason.get("/api/en-ligne/moi").json()
+    assert me["compte"]["identifiant"] == "jason" and me["garmin"]["relie"] is False
+
+
+def test_onboarding_flag(server):
+    jason = login(server, "jason")
+    assert jason.get("/api/bootstrap").json()["en_ligne"]["mise_en_route"] is None
+    assert jason.put("/api/en-ligne/mise-en-route", json={}).status_code == 200
+    assert jason.get("/api/bootstrap").json()["en_ligne"]["mise_en_route"]
+
+
+def test_club_settings_reach_every_account(server):
+    admin = login(server, ADMIN)
+    assert admin.post("/api/en-ligne/admin/club").status_code == 400            # rien à diffuser encore
+    partner = {"actif": True, "nom": "Club en ligne", "adresse": "https://app.clubenligne.fr/"}
+    assert admin.put("/api/settings", json={"partenaire": partner}).status_code == 200
+    logo = espaces.folder(account_id(ADMIN)) / "logos"
+    logo.mkdir(parents=True, exist_ok=True)
+    (logo / "logos.json").write_text('{"importes": [], "club": null, "partenaire": null, "accueil": true}')
+    jason = login(server, "jason")                                     # nouveau compte : réglages du club d'office
+    boot = jason.get("/api/bootstrap").json()
+    assert boot["partenaire"]["actif"] is True and boot["partenaire"]["adresse"] == "https://app.clubenligne.fr/"
+    assert (espaces.folder(account_id("jason")) / "logos" / "logos.json").exists()
+    jason.put("/api/settings", json={"partenaire": {**partner, "actif": False}})
+    res = admin.post("/api/en-ligne/admin/club").json()                 # diffusé à nouveau
+    assert res["comptes"] == 1 and "partenaire" in res["reglages"]
+    assert jason.get("/api/bootstrap").json()["partenaire"]["actif"] is True
+
+
+def test_history_import_keeps_or_forgets_the_key(server, monkeypatch):
+    import time
+
+    from foulee import config, profile, vault
+    from foulee import sync as sync_module
+
+    jason = login(server, "jason")
+    with espaces.using(account_id("jason")):
+        vault.set_key("GCDC_cle-de-test")
+    seen = {}
+
+    def fake_run(*, since=None, progress=None, **kw):
+        seen["profil"] = config.current_profile()["id"]
+        return {"sources": {"garmin": {"seances_nouvelles": 3}}}
+
+    monkeypatch.setattr(sync_module, "run", fake_run)
+    monkeypatch.setattr(profile, "fetch_garmin_photo", lambda conn: seen.setdefault("photo", True))
+
+    def run(**body):
+        assert jason.post("/api/sync", json={"depuis": "2025-01-01", **body}).json()["lance"] is True
+        for _ in range(100):
+            if not jason.get("/api/sync").json()["job"]["en_cours"]:
+                return
+            time.sleep(0.05)
+
+    run()                                                             # comme la version installée : la clé reste
+    assert seen["profil"] == f"compte-{account_id('jason')}" and seen["photo"] is True
+    pills = {p["cle"]: p for p in jason.get("/api/sync").json()["connexions"]}
+    assert "garmin" in pills and pills["garmin"]["reglages"] == "en-ligne"
+    with espaces.using(account_id("jason")):
+        assert vault.has_key()
+    run(oublier_cle=True)                                             # effacée si le coureur le demande
+    with espaces.using(account_id("jason")):
+        assert not vault.has_key()
+    assert login(server, ADMIN).get("/api/sync").json()["job"]["en_cours"] is False   # chacun sa synchro
+    res = jason.post("/api/sync", json={}).json()                     # sans clé ni Withings : le message en ligne
+    assert res["lance"] is False and "toutes seules" in res["message"]
+
+
+def test_online_pills(server):
+    jason = login(server, "jason")
+    (pill,) = jason.get("/api/bootstrap").json()["connexions"]
+    assert pill["cle"] == "garmin" and pill["etat"] == "ko" and "pas encore reliée" in pill["texte"]
+    jason_id = account_id("jason")
+    with store.session() as conn:
+        conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees) VALUES (?,?,?,?,1)",
+                     (jason_id, "u-1", "scelle", store.now()))
+    (pill,) = jason.get("/api/bootstrap").json()["connexions"]
+    assert pill["etat"] == "ok" and "envoie tes données" in pill["texte"]
+
+
+def test_withings_relay_page_accepts_the_online_app(server):
+    page = browser(server, "relais.foulee.test").get("/withings/").text
+    assert 'h === "app.foulee.test"' in page and "__APP_HOTE__" not in page
+
+
+def test_online_auto_sync_visits_each_space(server, monkeypatch):
+    from foulee import config, enligne
+    from foulee import sync as sync_module
+
+    login(server, "jason").get("/api/bootstrap")                      # l'espace de Jason existe, pas celui du club
+    jason_space = f"compte-{account_id('jason')}"
+    assert [p["id"] for p in enligne.sync_profiles()] == [jason_space]
+    calls = []
+
+    def due(conn, now=None):
+        if config.current_profile()["id"] == "en-panne":
+            raise RuntimeError("base illisible")
+        return ["calendrier"]
+
+    monkeypatch.setattr(sync_module, "due_sources", due)
+    broken = {"id": "en-panne", "nom": "en panne", "dossier": str(espaces.folder(999))}
+    auto = enligne.AutoSync(lambda sources: calls.append((config.current_profile()["id"], sources)) or True,
+                            lambda: {"resultat": {"statut": "ok"}}, lambda message: None,
+                            profiles=lambda: [broken, *enligne.sync_profiles()])
+    assert auto.tick() == {"resultat": {"statut": "ok"}}               # l'espace en panne ne bloque pas les autres
+    assert calls == [(jason_space, ["calendrier"])]
+    assert auto.watch() == []                                         # la montre envoie ses séances d'elle-même
+    with store.session() as conn:
+        conn.execute("UPDATE comptes SET actif = 0 WHERE identifiant = 'jason'")
+    assert enligne.sync_profiles() == []                              # un compte bloqué ne se synchronise plus
+
+
+def test_online_account_is_linked_to_the_relay_like_a_local_profile(server, monkeypatch):
+    from foulee import coach, vault
+
+    relay = browser(server, "relais.foulee.test")
+
+    def send(method, url, *, headers, payload):
+        assert url.startswith("https://relais.foulee.test/")
+        res = relay.request(method, url[len("https://relais.foulee.test"):], headers=headers, json=payload)
+        return res.status_code, res.json() if res.content else {}
+
+    monkeypatch.setattr(coach, "transport", send)
+    jason_id = account_id("jason")
+    with store.session() as conn:                                     # Jason invite un élève, qui s'inscrit en ligne
+        code = store.create_invitation(conn, jason_id)["code"]
+        store.join(conn, code=code, ident="lea", name="Léa", password=PASSWORD)
+    jason, lea = login(server, "jason"), login(server, "lea")
+    boot = jason.get("/api/bootstrap").json()
+    assert boot["coach"] == {"role": "coach", "nom": "Jason C.", "coach": None, "meme_club": False}
+    assert lea.get("/api/coach").json()["relie"] is False             # relié au chargement de l'interface
+    assert lea.get("/api/bootstrap").json()["coach"]["coach"] == "Jason C."
+    info = lea.get("/api/coach").json()
+    assert info["relie"] and info["adresse"] == "https://relais.foulee.test" and info["en_ligne"] is True
+    assert info["compte"]["role"] == "eleve" and info["compte"]["coach"]["nom"] == "Jason C."
+    with espaces.using(account_id("lea")):
+        assert vault.get_secret("relais")                             # le jeton reste dans le coffre de l'espace
+    assert "jeton" not in json.dumps(info)
+    group = jason.get("/api/coach/groupe").json()                     # « Mes élèves », par le relais
+    assert [s["identifiant"] for s in group["eleves"]] == ["lea"]
+    assert lea.get("/api/coach/r/notifications").status_code == 200   # Réglages → Notifications
+    assert lea.get("/api/coach/moi").status_code == 200              # « Mon coach »
+    # le mot de passe change : ce navigateur et le lien de l'espace restent, les autres sessions se ferment
+    other = login(server, "lea")
+    res = lea.post("/api/coach/mot-de-passe", json={"actuel": PASSWORD, "nouveau": "un-tout-nouveau-secret"})
+    assert res.status_code == 200
+    assert lea.get("/api/coach").json()["relie"] and lea.get("/api/coach/moi").status_code == 200
+    assert other.get("/api/views").status_code == 401
+    assert lea.post("/api/coach/mot-de-passe", json={"actuel": "faux", "nouveau": "x" * 12}).status_code == 400
+    # le rôle suit le relais (l'administrateur fait de Léa une coach)
+    with store.session() as conn:
+        conn.execute("UPDATE comptes SET role = 'coach', coach_id = NULL WHERE identifiant = 'lea'")
+    assert lea.get("/api/bootstrap").json()["coach"]["role"] == "coach"
+
+
+def test_space_calls_to_the_relay_stay_on_the_machine(server, monkeypatch):
+    from foulee import enligne
+
+    seen = {}
+
+    def send(method, url, *, headers, payload):
+        seen.update(url=url, host=headers.get("Host"))
+        return 200, {}
+
+    monkeypatch.setattr(enligne, "LOOPBACK", "http://127.0.0.1:8770")
+    enligne._loopback_transport(send)("GET", "https://relais.foulee.test/api/v1/moi", headers={}, payload=None)
+    assert seen == {"url": "http://127.0.0.1:8770/api/v1/moi", "host": "relais.foulee.test"}
+    enligne._loopback_transport(send)("GET", "https://relais.autre.test/api/v1/moi", headers={}, payload=None)
+    assert seen == {"url": "https://relais.autre.test/api/v1/moi", "host": None}
+
+
+def test_several_accounts_in_one_browser_switch_like_local_profiles(server):
+    from foulee.enligne import OTHERS
+
+    family = login(server, "jason")
+    res = family.post("/connexion", data={"identifiant": ADMIN, "mot_de_passe": PASSWORD, "ajout": "1"})
+    assert res.status_code == 303 and OTHERS in family.cookies          # Jason reste ouvert dans ce navigateur
+    boot = family.get("/api/bootstrap").json()
+    assert boot["en_ligne"]["compte"]["identifiant"] == ADMIN
+    cards = {c["prenom"]: c for c in boot["utilisateurs"]}
+    assert set(cards) == {"Jason", "William"} and cards["William"]["courant"] and not cards["Jason"]["courant"]
+    # la bascule : sans mot de passe, comme un profil de la version installée
+    assert family.post("/api/utilisateurs/choisir", json={"id": cards["Jason"]["id"]}).status_code == 200
+    assert family.get("/api/bootstrap").json()["en_ligne"]["compte"]["identifiant"] == "jason"
+    assert family.get(f"/api/utilisateurs/{cards['William']['id']}/photo").status_code == 404   # pas de photo
+    # un compte qui n'est pas ouvert dans ce navigateur : ni bascule, ni photo
+    with store.session() as conn:
+        store.create_account(conn, ident="autre", name="Autre", password=PASSWORD, role="coach")
+    stranger = f"compte-{account_id('autre')}"
+    assert family.post("/api/utilisateurs/choisir", json={"id": stranger}).status_code == 404
+    assert family.get(f"/api/utilisateurs/{stranger}/photo").status_code == 404
+    assert family.post("/api/utilisateurs/choisir", json={"id": cards["William"]["id"]},
+                       headers={"X-Foulee": ""}).status_code == 403   # en-tête exigé (pas de bascule forcée)
+    # se reconnecter au même compte ne le double pas
+    family.post("/connexion", data={"identifiant": "jason", "mot_de_passe": PASSWORD, "ajout": "1"})
+    assert len(family.get("/api/bootstrap").json()["utilisateurs"]) == 2
+    # « Déconnexion » ferme le compte affiché ; l'autre prend la suite, puis plus personne
+    assert family.get("/deconnexion").headers["location"] == "/#/vue/accueil"
+    assert family.get("/api/bootstrap").json()["en_ligne"]["compte"]["identifiant"] == ADMIN
+    assert family.get("/deconnexion").headers["location"] == "/connexion"
+    assert family.get("/api/views").status_code == 401
+    assert "Ajouter un compte" in login(server, "jason").get("/connexion?ajout=1").text
+
+
+def test_the_notice_downloads_from_the_site_and_the_app(server):
+    for host in ("foulee.test", "www.foulee.test", "app.foulee.test"):
+        for path in ("/notice.pdf", "/presentation.pdf"):
+            res = browser(server, host).get(path)                       # sans compte, même en maintenance
+            assert res.status_code == 200 and res.headers["content-type"] == "application/pdf", (host, path)
+            assert res.content.startswith(b"%PDF") and "inline" in res.headers["content-disposition"]
+    assert "/notice.pdf" in browser(server, "foulee.test").get("/").text
+    assert "/presentation.pdf" in browser(server, "foulee.test").get("/").text
+    assert "/notice.pdf" in browser(server).get("/connexion").text

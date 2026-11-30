@@ -74,7 +74,7 @@ export async function withingsPanel(box, boot, { toast, onChange, startSync }) {
     return `
     <div class="callout wi-before">
       <b>Avant de commencer</b>
-      <p>Il te faut un compte Withings, avec tes appareils (balance, tensiomètre, Sleep Analyzer, montre…) déjà reliés à l'appli Withings de ton téléphone. Compte une dizaine de minutes, une seule fois. Le plus simple : depuis ${boot.machine === "pc" ? "ce PC" : "un ordinateur relié à ton serveur par Tailscale"}, pour copier-coller d'une page à l'autre.</p>
+      <p>Il te faut un compte Withings, avec tes appareils (balance, tensiomètre, Sleep Analyzer, montre…) déjà reliés à l'appli Withings de ton téléphone. Compte une dizaine de minutes, une seule fois. Le plus simple : depuis ${boot.machine === "pc" ? "ce PC" : boot.machine === "en_ligne" ? "un ordinateur" : "un ordinateur relié à ton serveur par Tailscale"}, pour copier-coller d'une page à l'autre.</p>
       <p class="hint">Compte Withings créé après le 12 octobre 2026 ? Withings demande alors un abonnement Withings+ pour partager tes données avec une appli comme Foulée. Les comptes plus anciens ne sont pas concernés.</p>
     </div>
 
@@ -148,7 +148,7 @@ export async function withingsPanel(box, boot, { toast, onChange, startSync }) {
         <span class="wi-step-num" aria-hidden="true">4</span>
         <div class="wi-step-body">
           <h3>C'est prêt</h3>
-          <p>Le premier import récupère ton historique${boot.reglages?.historique_depuis ? ` depuis le ${F.escape(F.dateLong(boot.reglages.historique_depuis, { year: true, weekday: false }))}` : ""}, et la vue <b>Withings</b> apparaît dans la colonne de gauche, juste après l'Accueil. Ensuite, tes pesées, ta tension et tes nuits arrivent avec la synchro automatique (toutes les 3 heures par défaut), comme tes données Garmin. Tu retrouves aussi les mesures Withings dans toutes les tuiles (catégorie « Withings ») et Claude Desktop les voit.</p>
+          <p>Le premier import récupère ton historique${boot.reglages?.historique_depuis ? ` depuis le ${F.escape(F.dateLong(boot.reglages.historique_depuis, { year: true, weekday: false }))}` : ""}, et la vue <b>Withings</b> apparaît dans la colonne de gauche, juste après l'Accueil. Ensuite, tes pesées, ta tension et tes nuits arrivent avec la synchro automatique (toutes les 3 heures par défaut), comme tes données Garmin. Tu retrouves aussi les mesures Withings dans toutes les tuiles (catégorie « Withings »)${boot.machine === "en_ligne" ? "" : " et Claude Desktop les voit"}.</p>
         </div>
       </li>
     </ol>
@@ -164,7 +164,7 @@ export async function withingsPanel(box, boot, { toast, onChange, startSync }) {
         <dt>« Withings refuse de terminer la connexion »</dt>
         <dd>Le ClientID ou le Secret ne correspondent pas : recopie-les avec leurs boutons de copie (étape 2, « Changer d'appli Withings »). Ou plus de 30 secondes se sont écoulées entre « Allow » et le retour dans Foulée : relance simplement la connexion.</dd>
         <dt>Je reste bloqué sur la page « Retour vers Foulée… »</dt>
-        <dd>Clique sur son bouton « Revenir à Foulée » tout de suite. Foulée doit tourner sur ${boot.machine === "pc" ? "ce PC" : "ton serveur"}, et la connexion doit partir de cette même page des Réglages.</dd>
+        <dd>Clique sur son bouton « Revenir à Foulée » tout de suite. ${boot.machine === "en_ligne" ? "La connexion" : `Foulée doit tourner sur ${boot.machine === "pc" ? "ce PC" : "ton serveur"}, et la connexion`} doit partir de cette même page des Réglages.</dd>
         <dt>Withings dit que mon compte ne peut pas partager ses données</dt>
         <dd>Compte créé après le 12 octobre 2026 sans abonnement Withings+ : Withings le demande pour partager tes données avec une appli comme Foulée.</dd>
         <dt>Connecté, mais aucune mesure</dt>

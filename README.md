@@ -14,11 +14,9 @@ arrière-plan, avec son icône près de l'horloge ; **sur Mac** (bêta), c'est u
 Applications, avec son icône dans la barre des menus (section 1 bis). Installé sur un serveur à la maison,
 il s'ouvre aussi **sur ton téléphone**, de partout, comme une appli (section 9).
 
-**Présentation illustrée** (30 pages, avec le téléchargement, l'installation pas à pas
-et la clé API Garmin) : [le PDF](docs/presentation/Foulee-presentation-beta-testeurs-0.8.2b10.pdf),
-ou [les mêmes pages en images JPG](docs/presentation/Foulee-presentation-pages-jpg-0.8.2b10.zip)
-à partager. Les guides de Foulée Coach (coach, élève) et « Foulée sur ton téléphone » sont dans
-[docs/presentation](docs/presentation/).
+**Le manuel** (PDF, 79 pages) : la présentation, l'installation pas à pas, la clé API Garmin,
+chaque vue et chaque réglage, l'Atelier, Foulée sur ton téléphone, et Foulée Coach côté élève et côté coach :
+[docs/presentation/Foulee-manuel.pdf](docs/presentation/Foulee-manuel.pdf).
 
 Aucun service intermédiaire : ta machine parle directement à Garmin (client Python
 officiel de Garmin) et à Withings, et tout est stocké chez toi.
@@ -38,7 +36,7 @@ Withings (API publique) ──┘                                   │
 
 ## 1. Installer Foulée sur Windows
 
-En images : pages 27 à 30 de la [présentation](docs/presentation/Foulee-presentation-beta-testeurs-0.8.2b10.pdf).
+En images : partie 2 du [manuel](docs/presentation/Foulee-manuel.pdf).
 
 1. Télécharge **`Foulee-Setup-<version>.exe`** sur la page des versions :
    https://github.com/willyl02/foulee/releases (pas besoin de compte GitHub).
@@ -767,8 +765,8 @@ est retirée chez Garmin aussi, comme quand on quitte le groupe). Côté coach :
 montre sur la fiche de l'élève.
 
 Comment ça marche : le relais est l'appli « Foulée » inscrite au programme développeur de Garmin (Connect
-Developer, Training API, OAuth 2.0 avec PKCE). Elle ne fait que déposer des séances dans le calendrier : elle ne
-lit rien de la montre. Les autorisations des élèves sont gardées **chiffrées** dans la base du relais (la clé est
+Developer, Training API, OAuth 2.0 avec PKCE). Elle dépose des séances dans le calendrier ; elle ne garde rien de
+la montre sans l'accord du coureur (voir plus bas). Les autorisations des élèves sont gardées **chiffrées** dans la base du relais (la clé est
 à part, dans son dossier des secrets). L'administrateur l'active une fois, sur la machine du relais :
 
 ```bash
@@ -777,6 +775,37 @@ sudo foulee relais garmin
 
 (Client ID et Client Secret de l'appli Garmin, le secret ne s'affiche pas ; puis l'adresse publique du relais.
 Chez Garmin, l'« OAuth redirect URL » de l'appli est cette adresse suivie de `/garmin/retour`.)
+
+**Foulée en ligne** : le même relais sert trois adresses, selon le nom demandé (le tunnel Cloudflare les amène
+toutes sur `localhost:8770`) : `relais.<domaine>` (le relais), `app.<domaine>` (l'interface de Foulée pour chaque
+compte du relais, sur son propre espace : `foulee/enligne.py`) et `<domaine>` / `www.<domaine>` (le site public, avec la
+politique de confidentialité et les conditions d'utilisation : `foulee/vitrine.py`, pages dans `foulee/site/`). Le
+domaine vient de l'adresse publique enregistrée avec l'appli Garmin (ou `FOULEE_DOMAINE`). En ligne : connexion avec
+le compte du relais, inscription avec un code (élève ou coach, créé par l'administrateur ou un coach), accord d'un
+parent par e-mail avant 15 ans, page `/admin` pour l'administrateur. Comme la version installée (sauf Strava, qui
+reste réservé à celle-ci) : clé API Garmin facultative (historique, synchro complète), Withings, calendrier, bouton
+« Synchroniser » et synchro automatique de chaque espace au rythme choisi dans ses Réglages, coach et élèves
+(« Mes élèves », « Mon coach », messages, séances sur la montre) et notifications : le compte en ligne est le compte
+du relais, son espace y est relié d'office (sans se déconnecter ni quitter son coach : c'est l'affaire de
+l'administrateur), et ses appels au relais restent sur la machine. Plusieurs comptes dans un même navigateur (la
+famille) : « Ajouter un compte », puis le menu en haut à droite de l'Accueil passe de l'un à l'autre sans mot de
+passe, comme les profils de la version installée (cookie « foulee_autres »). La page `/admin` règle aussi le service
+pour tous (`foulee/relais/service.py`) : ce que diffusent les réglages du club (cases), inscriptions ouvertes ou non,
+validation de chaque nouveau compte, durée des codes, codes créés par les coachs, fonctions proposées (clé API
+Garmin, Withings, calendrier), synchro automatique et délai minimal, annonce du club en haut de l'Accueil,
+maintenance (seul l'administrateur entre ; la réception Garmin continue), et montre l'état du serveur. Un code
+« coureur qui choisira son coach » ouvre un compte sans coach : à la mise en route, l'étape « Ton coach » propose les
+coachs du club (sans les administrateurs) et envoie une demande, que le coach accepte ou refuse dans « Mes élèves ». Le nom du responsable et l'hébergeur affichés sur
+le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
+
+**Recevoir les données Garmin** (pour la version en ligne) : Garmin pousse les résumés des
+coureurs reliés (journée, sommeil, stress, VFC, mesures, séances et fichiers FIT) sur `/garmin/push/…` du relais.
+Le relais répond tout de suite, puis ne garde que ce qui concerne un coureur qui l'a accepté (« Recevoir mes
+données Garmin », désactivé par défaut) ; c'est chiffré, remplacé quand Garmin renvoie une version plus complète,
+et effacé quand le coureur retire son accord, délie sa montre ou se déconnecte chez Garmin. Sur la machine du
+relais, `sudo foulee relais garmin recus` compte ce qui est arrivé (jamais le contenu). Seul Garmin doit pouvoir
+écrire sur ces adresses : une règle de pare-feu Cloudflare les réserve à ses plages d'adresses
+(`FOULEE_GARMIN_PUSH_IPS` ajoute le même filtre dans le relais).
 
 **Ses propres séances de renfo** : dans la vue Renfo, la tuile « exercices pour rééquilibrer » en fait une
 séance (« En faire une séance pour ma montre ») ; l'élève la règle, la garde dans « Mes séances de renfo » et
@@ -899,6 +928,14 @@ avec les informations utiles.
   tous les champs propriétaires : le diagnostic te le dira.
 
 ## 14. Faire évoluer Foulée
+
+**La notice de Foulée en ligne** (`foulee/site/notice-foulee-en-ligne.pdf`, servie en `/notice.pdf` sur le site et
+l'appli) se reconstruit après un changement d'interface : `docs/notice/notice.html` pour le texte,
+`scripts/notice/demo_en_ligne.py` (un Foulée en ligne de démonstration, comptes et données fictifs),
+`scripts/notice/captures.py` (les captures, avec Playwright) et `scripts/notice/pdf.py` (le PDF). Voir l'en-tête de
+chaque script. **La présentation pour les membres de l'ACCT** (6 pages en paysage, servie en `/presentation.pdf`)
+part des mêmes captures : `docs/presentation-acct/presentation.html`, puis
+`scripts/notice/pdf.py … foulee/site/presentation-foulee-acct.pdf --sans-pied --largeur=2200`.
 
 ```
 foulee/

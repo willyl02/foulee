@@ -267,7 +267,8 @@ select:hover, input:hover, textarea:hover { border-color: var(--base); }
 .trace { width: 100%; height: 100%; }
 .act-desc { margin-top: 8px; font-size: 14px; color: var(--ink-2); white-space: pre-line; max-height: 4.4em; overflow: hidden; }
 .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; height: 100%; }
-.summary .figures { margin: 0; flex: 1; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+.summary .figures { margin: 0; flex: 1; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px 12px; }
+.summary .figure-label { white-space: nowrap; }
 .summary-title { min-width: 220px; max-width: 360px; }
 
 /* Objectif */
@@ -707,6 +708,8 @@ details.token .key-row { margin-top: 6px; }
 .site-fields { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(120px, 1fr) minmax(180px, 2fr); gap: 8px; }
 .site-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .site-actions .check { margin-right: auto; }
+.site-logo-choice { grid-column: 1 / -1; }
+.site-logo-choice .lc-field > span { font-size: 13px; }
 .site-move { display: inline-flex; gap: 4px; margin-left: auto; }
 .site-logo-line { display: flex; gap: 12px; align-items: flex-start; margin: 4px 0 14px; }
 .site-logo-line .hint { display: block; margin: 2px 0 6px; }
@@ -1040,15 +1043,8 @@ dialog:has(.dlg-wide) { width: min(860px, calc(100vw - 32px)); }
 /* ------------------------------------------------- aide et retours (0.5.0b2) */
 a.nav-item, a.btn { text-decoration: none; }
 .rail-help { display: grid; gap: 6px; }
-.rail-feedback {
-  display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 10px; text-decoration: none;
-  color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); transition: box-shadow 0.15s, background 0.15s;
-}
-.rail-feedback svg { width: 20px; height: 20px; flex: none; color: var(--gr-red); }
-.rail-feedback span { display: grid; line-height: 1.25; }
-.rail-feedback b { font-weight: 600; font-size: 14.5px; }
-.rail-feedback small { font-size: 13px; color: var(--ink-2); }
-.rail-feedback:hover { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--base); }
+.rail-feedback { display: inline-grid; place-items: center; }
+.rail-feedback svg { width: 18px; height: 18px; color: var(--gr-red); }
 .rail-feedback[aria-current="page"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .search-field:focus-within { box-shadow: inset 0 0 0 2px var(--focus); }
 kbd { display: inline-block; font: 500 12px/1.2 var(--font); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--base);
@@ -2971,3 +2967,94 @@ details.co-cal > summary:focus-visible { outline: 2px solid var(--focus); outlin
   .at-grid { grid-template-columns: minmax(0, 1fr); }
   .at-side { grid-column: auto; }
 }
+
+/* Foulée en ligne : la source des données sous le titre des vues (exigée par Garmin), la rubrique « Mon compte en ligne » */
+.garmin-attr { display: inline-flex; align-items: center; margin-left: 10px; padding: 1px 8px; border-radius: 99px;
+  border: 1px solid var(--hair); color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+.ol-account { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ol-account .inline-actions { margin: 0; }
+.ol-sub { margin: 22px 0 8px; font-size: 16px; }
+.ol-consent { margin: 12px 0; }
+/* Mise en route (Foulée en ligne) : une étape à la fois */
+.mer-count { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+.mer-dots { display: flex; gap: 8px; list-style: none; padding: 0; margin: 0 0 22px; }
+.mer-dots li { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--hair); color: var(--muted); }
+.mer-dots li svg { width: 16px; height: 16px; }
+.mer-dots li.now { border-color: var(--ink); color: var(--ink); box-shadow: 0 0 0 2px var(--gr-red); }
+.mer-dots li.done { background: var(--surface-2); color: var(--good); }
+.mer-body { min-height: 180px; }
+.mer-lead { font-size: 17px; margin: 0 0 12px; }
+.mer-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--hair); flex-wrap: wrap; }
+.mer-foot .inline-actions { margin: 0; }
+.mer-back { margin: 0 0 16px; }
+
+/* Foulée en ligne : l'annonce du club (page d'administration), au-dessus des autres bandeaux */
+.demo-strip.club-news { border-left: 3px solid var(--gr-red); }
+.demo-strip.club-news + .demo-strip { margin-top: 8px; }
+.demo-strip .icon-btn { margin-left: 4px; }
+
+/* Tutoriels en images (tuto.js) : les étapes à gauche, la capture annotée à droite */
+.tuto { margin: 12px 0 14px; border: 1px solid var(--hair); border-radius: 14px; background: var(--surface); }
+.tuto > summary { display: flex; align-items: center; gap: 10px; padding: 12px 16px; cursor: pointer; list-style: none; font-weight: 600; }
+.tuto > summary::-webkit-details-marker { display: none; }
+.tuto > summary svg { width: 18px; height: 18px; color: var(--gr-red); flex: none; }
+.tuto > summary small { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 13px; }
+.tuto[open] > summary { border-bottom: 1px solid var(--hair); }
+.tuto-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; padding: 14px 16px 16px; align-items: start; }
+.tuto-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.tuto-step { display: flex; gap: 10px; width: 100%; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent;
+  background: none; color: var(--ink-2); font: inherit; cursor: pointer; }
+.tuto-step b { display: block; color: var(--ink); font-weight: 600; }
+.tuto-step .tuto-text { display: none; margin-top: 4px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.tuto-step.now { background: var(--surface-2); border-color: var(--hair); }
+.tuto-step.now .tuto-text { display: block; }
+.tuto-step:hover:not(.now) { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+.tuto-num { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 13px; font-weight: 700;
+  border: 1px solid var(--hair); color: var(--muted); margin-top: 1px; }
+.tuto-step.now .tuto-num { background: var(--gr-red); border-color: var(--gr-red); color: #fff; }
+.tuto-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #d3263a;
+  color: #fff; font-size: 11px; font-weight: 700; vertical-align: 1px; }
+.tuto-text a { color: var(--ink); }
+.tuto-fig { margin: 0; position: sticky; top: 12px; }
+.tuto-zoom { display: block; width: 100%; padding: 0; border: 1px solid var(--hair); border-radius: 12px; overflow: hidden; background: #fff; cursor: zoom-in; }
+.tuto-zoom img { display: block; width: 100%; max-height: 500px; object-fit: contain; background: #fff; }
+.tuto-fig figcaption { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 8px; color: var(--muted); font-size: 13px; }
+dialog.tuto-big { max-width: min(94vw, 900px); padding: 14px; border-radius: 16px; border: 1px solid var(--hair); background: var(--surface); color: var(--ink); }
+dialog.tuto-big::backdrop { background: rgba(0, 0, 0, .6); }
+dialog.tuto-big form { display: flex; justify-content: flex-end; margin: -4px -4px 6px; }
+dialog.tuto-big img { display: block; max-width: 100%; max-height: 78vh; margin: 0 auto; border-radius: 10px; background: #fff; }
+dialog.tuto-big p { margin: 10px 0 0; text-align: center; color: var(--ink-2); }
+.key-paste { margin: 4px 0 8px; }
+@media (max-width: 760px) { .tuto-grid { grid-template-columns: 1fr; } .tuto-fig { position: static; } }
+
+/* Mise en route : plus large pour les captures, plan de départ, horaires sur place, récapitulatif */
+.welcome.mer { max-width: 980px; }
+.mer-plan, .mer-recap { list-style: none; margin: 8px 0 14px; padding: 0; display: grid; gap: 8px; }
+.mer-plan li, .mer-recap li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--hair); }
+.mer-plan svg, .mer-recap svg { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--muted); }
+.mer-recap li.ok svg { color: var(--good); }
+.mer-recap small { display: block; color: var(--muted); font-size: 13px; }
+.mer-schedule { margin-top: 8px; }
+
+/* Mise en route : « As-tu un coach ? » ; « Mes élèves » : les demandes pour rejoindre le groupe */
+.mer-yesno { margin: 4px 0 12px; }
+.mer-coachs { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin: 6px 0 10px; }
+.mer-coach { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--hair);
+  background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; text-align: left; }
+.mer-coach:hover { border-color: color-mix(in srgb, var(--ink) 30%, var(--hair)); }
+.mer-coach.on { border-color: var(--good); box-shadow: inset 0 0 0 1px var(--good); }
+.mer-coach svg { width: 16px; height: 16px; margin-left: auto; color: var(--good); }
+.mer-coach-av { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--surface-2); font-weight: 700; flex: none; }
+.mer-coach-ok { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--hair); }
+.mer-coach-ok svg { width: 18px; height: 18px; color: var(--good); flex: none; margin-top: 2px; }
+.mer-coach-ok.wait svg { color: var(--muted); }
+.co-requests ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.co-requests li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
+.co-requests li > span { margin-right: auto; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.co-requests small { color: var(--muted); }
+
+/* Le logo du club, à droite du titre « Foulée » */
+.brand-club { display: inline-flex; align-items: center; margin-left: auto; height: 34px; max-width: 96px; }
+.brand-club[hidden] { display: none; }
+.brand-club img { display: block; height: 100%; width: auto; max-width: 100%; object-fit: contain; border-radius: 6px; }
+a.brand-club:hover img { filter: brightness(1.08); }

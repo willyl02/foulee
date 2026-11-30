@@ -1,7 +1,7 @@
 """API du relais (``/api/v1/…``), que les Foulée des coachs et des élèves appellent.
 
 Exposé sur Internet (par un tunnel Cloudflare, en HTTPS) : tout est refusé par défaut, sauf ces quelques
-routes. Pas de page d'administration en ligne : les comptes coach se créent sur la machine du relais
+routes, et ``/garmin/push/…`` où Garmin pousse les données des coureurs qui l'ont accepté (garmin_recus.py). Pas de page d'administration en ligne : les comptes coach se créent sur la machine du relais
 (``foulee relais coach``). Après 5 mots de passe faux, un identifiant (ou une adresse) attend 15 minutes.
 """
 
@@ -12,11 +12,11 @@ import logging
 import time
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import __version__
-from . import API_VERSION, club, garmin, notifs, store
+from . import API_VERSION, club, garmin, garmin_recus, notifs, service, store
 
 log = logging.getLogger("foulee.relais")
 
@@ -78,7 +78,9 @@ def create_relay_app() -> FastAPI:
     @app.middleware("http")
     async def guard(request: Request, call_next):
         length = request.headers.get("content-length")
-        limit = MAX_SHARE if request.url.path == "/api/v1/partage" else MAX_BODY
+        path = request.url.path
+        limit = (MAX_SHARE if path == "/api/v1/partage" else
+                 garmin_recus.MAX_BODY if path.startswith("/garmin/push/") else MAX_BODY)
         if length and length.isdigit() and int(length) > limit:
             return JSONResponse({"detail": "Requête trop volumineuse."}, status_code=413)
         response = await call_next(request)
@@ -123,7 +125,10 @@ def create_relay_app() -> FastAPI:
 
     @app.get("/withings/", response_class=HTMLResponse, include_in_schema=False)
     def withings_relay() -> HTMLResponse:
-        response = HTMLResponse(WITHINGS_PAGE)
+        from . import hotes
+
+        domain = hotes.domain()
+        response = HTMLResponse(WITHINGS_PAGE.replace("__APP_HOTE__", f"app.{domain}" if domain else "-"))
         response.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'unsafe-inline'; "
                                                        "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; "
                                                        "frame-ancestors 'none'")
@@ -148,6 +153,8 @@ def create_relay_app() -> FastAPI:
                 throttle.failure(*keys)
                 raise HTTPException(401, "Identifiant ou mot de passe incorrect.")
             if not account["actif"]:
+                if store.waiting_validation(conn, account["id"]):
+                    raise HTTPException(403, "Ton compte attend la validation de l'administrateur du club.")
                 raise HTTPException(403, "Ce compte est désactivé : vois avec ton coach ou l'administrateur.")
             throttle.success(*keys)
             token = store.open_session(conn, account["id"], payload.get("appareil"))
@@ -160,6 +167,9 @@ def create_relay_app() -> FastAPI:
         keys = (f"ip:{client_ip(request)}",)
         if throttle.blocked(*keys):
             raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
+        with store.session() as conn:
+            if not service.get(conn)["inscriptions"]:
+                raise HTTPException(403, "Les inscriptions sont fermées pour l'instant : vois avec ton coach ou le club.")
         if payload.get("solo"):  # un compte sans coach, pour envoyer ses séances sur sa montre
             solo_keys = (f"solo:{client_ip(request)}",)
             if throttle.blocked(*solo_keys):
@@ -185,6 +195,11 @@ def create_relay_app() -> FastAPI:
                 if "invitation" in str(exc):
                     throttle.failure(*keys)  # deviner des codes coûte cher
                 raise refuse(exc) from None
+            if account.get("a_valider"):
+                conn.commit()  # le compte reste créé (le refus qui suit annulerait tout)
+                log.info("Inscription de %s : validation de l'administrateur attendue", account["identifiant"])
+                raise HTTPException(409, "Compte créé : il attend la validation de l'administrateur du club. "
+                                         "Connecte-toi (« J'ai déjà un compte ») une fois qu'il l'aura validé.")
             token = store.open_session(conn, account["id"], payload.get("appareil"))
             log.info("Inscription de %s", account["identifiant"])
             return {"jeton": token, "compte": account}
@@ -274,6 +289,8 @@ def create_relay_app() -> FastAPI:
     def new_invitation(request: Request) -> dict:
         with store.session() as conn:
             account, _ = current(request, conn, role="coach")
+            if not account["admin"] and not service.get(conn)["coachs_invitent"]:
+                raise HTTPException(403, "Les codes d'inscription sont créés par l'administrateur du club.")
             try:
                 created = store.create_invitation(conn, account["id"])
             except store.RelayError as exc:
@@ -331,7 +348,17 @@ def create_relay_app() -> FastAPI:
     @app.get("/api/v1/groupe")
     def group_overview(request: Request) -> dict:
         return run(request, lambda conn, me: {"eleves": club.overview(conn, me),
-                                              "invitations": store.invitations(conn, me["id"])}, role="coach")
+                                              "invitations": store.invitations(conn, me["id"]),
+                                              "demandes": store.coach_requests(conn, me["id"])}, role="coach")
+
+    # Les coureurs qui ont choisi ce coach à leur première connexion (Foulée en ligne) : il accepte ou refuse
+    @app.post("/api/v1/demandes/{student_id}")
+    def accept_request(student_id: int, request: Request) -> dict:
+        return run(request, lambda conn, me: store.answer_coach_request(conn, me["id"], student_id, True), role="coach")
+
+    @app.delete("/api/v1/demandes/{student_id}")
+    def refuse_request(student_id: int, request: Request) -> dict:
+        return run(request, lambda conn, me: store.answer_coach_request(conn, me["id"], student_id, False), role="coach")
 
     @app.get("/api/v1/eleves/{student_id}/fiche")
     def student_page(student_id: int, request: Request, semaine: str | None = None) -> dict:
@@ -502,6 +529,32 @@ def create_relay_app() -> FastAPI:
         response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
+
+    @app.put("/api/v1/garmin/donnees")
+    def garmin_data_consent(request: Request, payload: dict = Body(...)) -> dict:
+        """« Recevoir mes données Garmin » : sans cet accord, rien de ce que Garmin pousse n'est gardé."""
+        def action(conn, me):
+            garmin.set_data_consent(conn, me["id"], payload.get("accepte") is True)
+            return garmin.status(conn, me)
+        return garmin_run(request, action, role="eleve", solo=True)
+
+    def garmin_process(data: dict) -> None:
+        try:
+            garmin_recus.process(data)
+        except Exception:  # noqa: BLE001 — après la réponse : rien ne doit remonter, tout doit se voir dans le journal
+            log.exception("Données Garmin non traitées")
+
+    @app.post("/garmin/push/{kind}", include_in_schema=False)
+    async def garmin_push(kind: str, request: Request, background: BackgroundTasks) -> JSONResponse:
+        """Garmin pousse les données des coureurs reliés : 200 tout de suite, le traitement après la réponse
+        (Garmin n'attend que 30 secondes, et relance sinon pendant 7 jours). Voir garmin_recus.py."""
+        try:
+            garmin_recus.check_sender(client_ip(request))
+            data = garmin_recus.read_body(kind, await request.body())
+        except garmin_recus.PushRefused as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+        background.add_task(garmin_process, data)
+        return JSONResponse({"ok": True})
 
     @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"], include_in_schema=False)
     def not_found(path: str) -> JSONResponse:

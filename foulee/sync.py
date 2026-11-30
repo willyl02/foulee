@@ -45,6 +45,11 @@ DATA_SOURCES = ("garmin", "withings", "strava")  # le calendrier ne donne que de
 # les données arriveraient trop tard. Pour une donnée tout de suite : « Synchroniser ».
 DEFAULT_INTERVAL = 180
 MIN_INTERVAL, MAX_INTERVAL = 30, 720
+
+# Version en ligne (enligne.start_server) : les sources retirées par l'administrateur, et le délai minimal qu'il fixe
+# pour tous les comptes ; rien pour la version installée
+disabled_sources: Callable[[], set[str]] | None = None
+interval_floor: Callable[[], int] | None = None
 RETRY_AFTER_FAILURE = 30 * 60  # après un échec, pas plus d'un essai par demi-heure
 # Veille des nouvelles séances : entre deux synchros complètes (3 h par défaut), un seul appel léger regarde
 # les séances Garmin des deux derniers jours ; une séance encore inconnue lance la synchro Garmin tout de suite.
@@ -56,13 +61,14 @@ def active_sources() -> list[str]:
     """Les sources de la synchro du profil courant : Garmin s'il a une clé, Withings et Strava si leur compte est
     connecté, le calendrier si son lien est enregistré. Sans aucune source de données, Garmin quand même : sa
     synchro dit qu'il manque la clé."""
-    names = ["garmin"] if vault.has_key() else []
-    if withings_client.connected():
+    off = disabled_sources() if disabled_sources else set()
+    names = ["garmin"] if vault.has_key() and "garmin" not in off else []
+    if withings_client.connected() and "withings" not in off:
         names.append("withings")
     if strava_client.connected():
         names.append("strava")
     names = names or ["garmin"]
-    if calendrier.linked():
+    if calendrier.linked() and "calendrier" not in off:
         names.append("calendrier")
     return names
 
@@ -70,7 +76,9 @@ def active_sources() -> list[str]:
 def can_sync() -> bool:
     """Le profil courant a-t-il de quoi synchroniser : une clé Garmin, un compte Withings ou Strava connecté, ou le
     lien d'un calendrier d'entraînement ?"""
-    return bool(vault.has_key() or withings_client.connected() or strava_client.connected() or calendrier.linked())
+    off = disabled_sources() if disabled_sources else set()
+    return bool((vault.has_key() and "garmin" not in off) or (withings_client.connected() and "withings" not in off)
+                or strava_client.connected() or (calendrier.linked() and "calendrier" not in off))
 
 
 class SyncBusy(Exception):
@@ -272,13 +280,14 @@ def key_refused(conn) -> dict | None:
 def intervals(settings: dict) -> dict[str, int]:
     """Le délai de synchro automatique de chaque source, en minutes (borné, 3 heures par défaut)."""
     chosen = settings.get("synchro_auto") if isinstance(settings.get("synchro_auto"), dict) else {}
+    low = max(MIN_INTERVAL, interval_floor() if interval_floor else 0)
     out = {}
     for name in SOURCES:
         try:
             minutes = int(chosen.get(name) or DEFAULT_INTERVAL)
         except (TypeError, ValueError):
             minutes = DEFAULT_INTERVAL
-        out[name] = min(MAX_INTERVAL, max(MIN_INTERVAL, minutes))
+        out[name] = min(MAX_INTERVAL, max(low, minutes))
     return out
 
 

@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Foulée en ligne — la notice</title>
+<style>
+@font-face { font-family: Barlow; font-weight: 400; src: url(fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 500; src: url(fonts/barlow-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; src: url(fonts/barlow-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 700; src: url(fonts/barlow-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; src: url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2"); }
+@page { size: A4; margin: 15mm 15mm 16mm; }
+@page :first { margin: 0; }
+:root { --red: #d3263a; --ink: #182020; --ink-2: #3f4a4a; --muted: #6b7676; --hair: #dfe4e4; --soft: #f3f6f6; --dark: #111717; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font: 400 10.6pt/1.5 Barlow, sans-serif; color: var(--ink); }
+h1, h2, h3 { font-family: "Barlow Semi Condensed", Barlow, sans-serif; font-weight: 600; line-height: 1.15; margin: 0; }
+h1 { font-size: 25pt; margin: 0 0 4mm; }
+h1 .n { color: var(--red); margin-right: 3mm; }
+h2 { font-size: 14.5pt; margin: 6mm 0 2mm; }
+h3 { font-size: 11.5pt; margin: 4mm 0 1mm; }
+p { margin: 0 0 2.4mm; }
+ul, ol { margin: 0 0 3mm; padding-left: 5mm; }
+li { margin-bottom: 1mm; }
+b { font-weight: 600; }
+a { color: var(--red); text-decoration: none; }
+.lead { font-size: 12pt; color: var(--ink-2); margin-bottom: 4mm; }
+.chapter { break-before: page; }
+.keep { break-inside: avoid; }
+figure { margin: 3mm 0 4mm; break-inside: avoid; }
+figure img { display: block; max-width: 100%; max-height: 118mm; width: auto; height: auto; margin: 0 auto; border-radius: 3mm;
+  border: 0.3mm solid #c9d1d1; box-shadow: 0 1mm 3mm rgba(0,0,0,.12); }
+.side figure img, .duo figure img { max-height: 92mm; }
+h2, h3 { break-after: avoid; }
+.tip, table tr { break-inside: avoid; }
+figcaption { font-size: 9pt; color: var(--muted); margin-top: 1.5mm; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; align-items: start; }
+.duo figure { margin-top: 0; }
+.side { display: grid; grid-template-columns: 1.25fr 1fr; gap: 6mm; align-items: start; }
+.side.rev { grid-template-columns: 1fr 1.25fr; }
+.tip { background: var(--soft); border-left: 1.2mm solid var(--red); border-radius: 0 2mm 2mm 0; padding: 2.5mm 4mm; margin: 3mm 0; break-inside: avoid; }
+.tip b:first-child { color: var(--red); }
+.path { font-weight: 600; white-space: nowrap; }
+kbd { font: 600 9pt Barlow; border: 0.3mm solid var(--hair); border-radius: 1mm; padding: 0 1.2mm; background: var(--soft); }
+.steps { counter-reset: s; list-style: none; padding: 0; }
+.steps > li { counter-increment: s; position: relative; padding-left: 9mm; margin-bottom: 2mm; }
+.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0.2mm; width: 6mm; height: 6mm; border-radius: 50%;
+  background: var(--red); color: #fff; font-weight: 700; font-size: 9pt; display: grid; place-items: center; }
+table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; font-size: 10pt; }
+th, td { text-align: left; padding: 1.8mm 2.5mm; border-bottom: 0.3mm solid var(--hair); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: 9pt; text-transform: uppercase; letter-spacing: .03em; }
+td:first-child { font-weight: 600; white-space: nowrap; }
+
+/* Couverture */
+.cover { height: 297mm; background: var(--dark); color: #eef2f2; padding: 30mm 22mm 20mm; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+.cover .mark { width: 34mm; height: 34mm; }
+.cover h1 { font-size: 46pt; margin: 14mm 0 4mm; color: #fff; line-height: 1.02; }
+.cover h1 span { color: var(--red); }
+.cover .sub { font-size: 15pt; color: #b9c4c4; max-width: 140mm; }
+.cover .shot { position: absolute; right: -40mm; bottom: 34mm; width: 190mm; border-radius: 4mm; box-shadow: 0 4mm 14mm rgba(0,0,0,.6); border: 0.4mm solid #2a3434; }
+.cover .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: end; font-size: 11pt; color: #9aa6a6; position: relative; z-index: 2; }
+.cover .foot b { color: #fff; font-size: 14pt; }
+.cover .band { position: absolute; left: 0; right: 0; bottom: 0; height: 30mm; background: linear-gradient(transparent, var(--dark) 60%); z-index: 1; }
+
+/* Sommaire */
+.toc { list-style: none; padding: 0; columns: 1; }
+.toc li { display: flex; gap: 4mm; padding: 2.2mm 0; border-bottom: 0.3mm solid var(--hair); font-size: 12pt; }
+.toc .n { color: var(--red); font-weight: 700; width: 8mm; }
+.toc small { color: var(--muted); margin-left: auto; font-size: 10pt; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; margin: 4mm 0; }
+.card { border: 0.3mm solid var(--hair); border-radius: 3mm; padding: 3mm 4mm; break-inside: avoid; }
+.card h3 { margin-top: 0; }
+.card p { font-size: 9.8pt; color: var(--ink-2); margin: 0; }
+</style>
+</head>
+<body>
+
+<!-- ====================================================================== couverture -->
+<section class="cover">
+  <svg class="mark" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1c2626"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" fill="#d3263a"/></svg>
+  <h1>Foulée en ligne<br><span>la notice</span></h1>
+  <p class="sub">Ta montre Garmin, ta forme, tes séances et ton coach, réunis dans ton navigateur. Rien à installer.</p>
+  <img class="shot" src="captures/accueil.jpg" alt="">
+  <div class="band"></div>
+  <div class="foot"><span><b>app.foulee-coach.com</b><br>Gratuit, pour les coureurs et les coachs du club</span><span>{{DATE}}</span></div>
+</section>
+
+<!-- ====================================================================== sommaire -->
+<section class="chapter">
+  <h1>Sommaire</h1>
+  <ol class="toc">
+    <li><span class="n">1</span>Foulée en ligne, en deux mots</li>
+    <li><span class="n">2</span>Créer ton compte et te connecter</li>
+    <li><span class="n">3</span>La mise en route, pas à pas</li>
+    <li><span class="n">4</span>Te repérer dans Foulée</li>
+    <li><span class="n">5</span>Les vues : ta forme et ton entraînement</li>
+    <li><span class="n">6</span>Composer tes vues</li>
+    <li><span class="n">7</span>L'Atelier : tes séances, sur ta montre</li>
+    <li><span class="n">8</span>Ton coach, et pour les coachs : tes élèves</li>
+    <li><span class="n">9</span>Les Réglages</li>
+    <li><span class="n">10</span>Plusieurs comptes, un seul navigateur</li>
+    <li><span class="n">11</span>Sur ton téléphone</li>
+    <li><span class="n">12</span>Tes données et ta vie privée</li>
+    <li><span class="n">13</span>Questions fréquentes, et nous écrire</li>
+  </ol>
+  <div class="tip"><b>Lire cette notice.</b> Les captures viennent d'un compte de démonstration : coureurs, coach et
+    données sont fictifs. Ton Foulée aura tes séances, ta forme et le logo de ton club.</div>
+</section>
+
+<!-- ====================================================================== 1 -->
+<section class="chapter">
+  <h1><span class="n">1</span>Foulée en ligne, en deux mots</h1>
+  <p class="lead">Foulée rassemble ce que mesure ta montre Garmin (séances, sommeil, variabilité cardiaque, charge
+    d'entraînement…), le range en vues claires et le met en face de tes objectifs et de ton travail. Ton coach te
+    propose des séances : elles partent sur ta montre en un clic.</p>
+  <div class="grid3">
+    <div class="card"><h3>Rien à installer</h3><p>Une adresse, <b>app.foulee-coach.com</b>, sur ordinateur, tablette
+      ou téléphone. Les mises à jour arrivent toutes seules.</p></div>
+    <div class="card"><h3>Ta montre, sans rien faire</h3><p>Une fois ta montre reliée, Garmin envoie tes données à
+      chaque synchro de la montre avec ton téléphone.</p></div>
+    <div class="card"><h3>Gratuit</h3><p>Foulée est l'outil du club : pas d'abonnement, pas de publicité, tes données
+      ne sont ni vendues ni partagées.</p></div>
+  </div>
+  <figure><img src="captures/site-accueil.jpg" alt="" style="max-height:92mm"><figcaption>Le site www.foulee-coach.com : «&nbsp;Ouvrir Foulée en
+    ligne&nbsp;» mène à l'appli, et la notice s'y télécharge.</figcaption></figure>
+  <h2>Ce que tu y trouves</h2>
+  <ul>
+    <li><b>Ta forme du jour</b> : sommeil, VFC, fréquence cardiaque au repos, Body Battery, et un conseil pour la
+      séance du jour.</li>
+    <li><b>Ton entraînement</b> : kilomètres, charge et fraîcheur, zones, records, fractions rapides, renforcement.</li>
+    <li><b>Chaque séance en détail</b> : carte, courbes, tours, effet d'entraînement, temps par zone.</li>
+    <li><b>Tes horaires de travail</b> : si tu travailles en postes, Foulée compare ta récupération d'un poste à
+      l'autre.</li>
+    <li><b>Ton coach</b> : ses séances dans ton calendrier et sur ta montre, ses messages, et ce que tu choisis de
+      lui montrer.</li>
+    <li><b>L'Atelier</b> : construis tes propres séances (échauffement, fractions, retour au calme) et envoie-les sur
+      ta montre.</li>
+  </ul>
+</section>
+
+<!-- ====================================================================== 2 -->
+<section class="chapter">
+  <h1><span class="n">2</span>Créer ton compte et te connecter</h1>
+  <p class="lead">Pour entrer dans Foulée en ligne, il te faut un <b>code d'inscription</b>, donné par ton coach ou par
+    le club. Il sert une seule fois, pendant quelques jours.</p>
+  <div class="side">
+    <figure><img src="captures/inscription.jpg" alt=""><figcaption>La page d'inscription : le lien reçu avec le code
+      la remplit déjà.</figcaption></figure>
+    <div>
+      <h2>S'inscrire</h2>
+      <ol class="steps">
+        <li>Ouvre le lien reçu avec ton code (ou va sur <b>app.foulee-coach.com/inscription</b> et tape le code).</li>
+        <li>Indique ton prénom et ton nom (ce que verra ton coach), puis choisis ton <b>identifiant</b> : c'est lui qui
+          sert à te connecter.</li>
+        <li>Choisis un mot de passe (10 caractères au moins), tape-le deux fois.</li>
+        <li>Coche l'acceptation des conditions d'utilisation et de la politique de confidentialité, puis
+          «&nbsp;Créer mon compte&nbsp;».</li>
+      </ol>
+      <div class="tip"><b>Moins de 15 ans ?</b> Coche «&nbsp;J'ai moins de 15 ans&nbsp;» et donne l'adresse e-mail d'un parent :
+        il reçoit un lien, et ton compte s'ouvre dès qu'il a donné son accord.</div>
+      <p>Selon le choix du club, un nouveau compte peut aussi attendre d'être <b>validé</b> par l'administrateur :
+        la page te le dit, et tu peux te connecter dès qu'il l'a fait.</p>
+    </div>
+  </div>
+  <div class="side rev">
+    <div>
+      <h2>Te connecter</h2>
+      <p>Sur <b>app.foulee-coach.com</b>, ton identifiant et ton mot de passe. Tu restes connecté sur ce navigateur
+        pendant six mois, sauf si tu te déconnectes.</p>
+      <p><b>Mot de passe oublié ?</b> Demande à ton coach ou à l'administrateur du club : il t'en donne un nouveau, que
+        tu changeras ensuite dans <span class="path">Réglages → Club et coach → Coach et élèves</span>.</p>
+      <p><b>Trop d'essais ?</b> Après plusieurs mots de passe faux, la connexion se bloque 15 minutes : c'est une
+        protection contre ceux qui essaient de deviner.</p>
+    </div>
+    <figure><img src="captures/connexion.jpg" alt=""><figcaption>La page de connexion.</figcaption></figure>
+  </div>
+</section>
+
+<!-- ====================================================================== 3 -->
+<section class="chapter">
+  <h1><span class="n">3</span>La mise en route, pas à pas</h1>
+  <p class="lead">À ta première connexion, Foulée te guide en quelques étapes : ta montre, ton historique, ton profil de
+    coureur, ton coach, tes horaires et ton objectif. Compte 5 à 10 minutes. Chaque étape peut se passer et se faire
+    plus tard.</p>
+  <figure><img src="captures/mer-1-bienvenue.jpg" alt=""><figcaption>Bienvenue : le plan de la mise en route. Les ronds
+    en haut montrent où tu en es.</figcaption></figure>
+  <div class="tip"><b>Plus tard ?</b> La mise en route se relance quand tu veux : <span class="path">Réglages →
+    Connexions → Mon compte en ligne → «&nbsp;Relancer la mise en route&nbsp;»</span>.</div>
+
+  <h2>Étape 1 — Ta montre Garmin</h2>
+  <p>C'est l'étape qui compte le plus : une fois ta montre reliée, Garmin envoie tes séances, ton sommeil et ta forme
+    à Foulée à chaque synchro de ta montre, sans que tu aies rien à faire.</p>
+  <ol class="steps">
+    <li>Clique sur <b>«&nbsp;Relier ma montre Garmin&nbsp;»</b> : la page de Garmin s'ouvre dans un nouvel onglet (connecte-toi
+      à ton compte Garmin Connect si besoin).</li>
+    <li>Laisse <b>tous les interrupteurs activés</b> (Activities, Women's Health, Daily Health Stats, Training,
+      Courses), puis <b>«&nbsp;Save&nbsp;»</b>. «&nbsp;Training&nbsp;» et «&nbsp;Courses&nbsp;» permettent d'envoyer des séances sur ta montre.</li>
+    <li>Garmin te demande si tu acceptes de partager tes données avec Foulée : <b>«&nbsp;Accepter&nbsp;»</b>.</li>
+    <li>Une page «&nbsp;Compte Garmin relié&nbsp;» confirme : ferme-la et reviens sur l'onglet de Foulée, la liaison s'affiche
+      toute seule.</li>
+    <li>Coche <b>«&nbsp;Recevoir mes données Garmin&nbsp;»</b> : c'est ton accord pour que tes données arrivent dans Foulée.</li>
+  </ol>
+  <figure><img src="captures/mer-2-montre.jpg" alt=""><figcaption>L'étape «&nbsp;Ta montre&nbsp;» : à droite, les captures de ce
+    que Garmin t'affiche, avec des repères numérotés ; clique sur une capture pour l'agrandir.</figcaption></figure>
+  <div class="tip"><b>«&nbsp;Unverified app&nbsp;» chez Garmin ?</b> C'est normal : Foulée est l'outil du club, pas une appli du
+    commerce vérifiée par Garmin. Tu peux retirer l'accès à tout moment, depuis Foulée ou depuis Garmin Connect.</div>
+
+  <h2>Étape 2 — Ton historique Garmin (facultatif)</h2>
+  <p>Garmin n'envoie à Foulée que ce qui arrive <b>après</b> la liaison de ta montre. Pour retrouver tes anciennes
+    séances et nourrir tes courbes dès le premier jour, Foulée peut lire ton historique avec ta <b>clé API
+    personnelle</b> Garmin. La création de la clé est montrée en 7 captures, directement dans l'étape :</p>
+  <ol class="steps">
+    <li>Sur un ordinateur, connecte-toi à <b>connect.garmin.com</b>, clique sur ta photo en haut à droite, puis
+      «&nbsp;Paramètres&nbsp;».</li>
+    <li>Choisis <b>«&nbsp;Clé API personnelle&nbsp;»</b>, puis <b>«&nbsp;Créer une clé&nbsp;»</b>.</li>
+    <li>Accepte les conditions de Garmin, choisis la durée <b>«&nbsp;1 an&nbsp;»</b>, puis «&nbsp;Créer&nbsp;».</li>
+    <li><b>«&nbsp;Copier&nbsp;»</b> : Garmin ne la montrera plus. Reviens dans Foulée, colle-la (<kbd>Ctrl</kbd>+<kbd>V</kbd>)
+      et clique sur «&nbsp;Tester et enregistrer&nbsp;».</li>
+    <li>Choisis jusqu'où remonter (2 ans conseillés) et lance l'import : il se poursuit même si tu passes à l'étape
+      suivante.</li>
+  </ol>
+  <figure><img src="captures/mer-3-historique.jpg" alt=""><figcaption>L'étape «&nbsp;Ton historique&nbsp;» : le pas-à-pas en
+    images, puis le champ de la clé et la durée de l'import.</figcaption></figure>
+  <div class="tip"><b>Ta clé est à toi seul.</b> Ne la donne à personne, ne la colle nulle part ailleurs. Foulée la
+    garde chiffrée ; une case permet de l'effacer du serveur juste après l'import.</div>
+
+  <h2>Étape 3 — Toi, le coureur</h2>
+  <div class="side">
+    <figure><img src="captures/mer-4-coureur.jpg" alt=""></figure>
+    <div><p>Ton prénom, ta <b>VMA</b> et tes fréquences cardiaques (max et repos). Ce sont elles qui règlent tes
+      allures d'entraînement, tes zones et le calcul de la charge de tes séances.</p>
+      <p>Pas sûr de ta VMA ? Mets une valeur approchée : tu l'affineras dans <span class="path">Réglages → Moi</span>
+      après un test au club.</p></div>
+  </div>
+  <h2>Étape 4 — Ton coach</h2>
+  <div class="side">
+    <figure><img src="captures/mer-5-coach.jpg" alt=""></figure>
+    <div><p>Si tu t'es inscrit avec le code de ton coach, Foulée te le montre simplement. Sinon, réponds
+      <b>«&nbsp;Oui, j'ai un coach&nbsp;»</b> et choisis-le dans la liste des coachs du club : il reçoit ta demande et l'accepte
+      dans sa page «&nbsp;Mes élèves&nbsp;». Dès qu'il a accepté, la page «&nbsp;Mon coach&nbsp;» apparaît dans ta colonne.</p>
+      <p>Pas de coach ? «&nbsp;Non&nbsp;» : Foulée marche très bien sans.</p></div>
+  </div>
+  <h2>Étape 5 — Tes horaires de travail (facultatif)</h2>
+  <div class="side">
+    <figure><img src="captures/mer-6-horaires.jpg" alt=""></figure>
+    <div><p>Tu travailles en postes (2x8, 3x8, 5x8) ou à horaires de bureau ? Choisis ton rythme, règle les heures de tes
+      postes et la semaine en cours : l'aperçu montre les semaines suivantes.</p>
+      <p>Foulée affiche alors ton poste du jour en haut de chaque vue, et la vue «&nbsp;Récup &amp; postes&nbsp;» compare ton
+      sommeil et ta récupération d'un poste à l'autre.</p>
+      <p>Pas d'horaires à suivre ? Décoche la première case, ou passe l'étape.</p></div>
+  </div>
+  <h2>Étape 6 — Ton objectif (facultatif)</h2>
+  <div class="side">
+    <figure><img src="captures/mer-7-objectif.jpg" alt=""></figure>
+    <div><p>Ta prochaine course : nom, date, distance et temps visé. Foulée compte les jours, calcule l'allure à tenir
+      et sa part de ta VMA, et te dit si ta préparation suit.</p></div>
+  </div>
+  <h2>C'est prêt</h2>
+  <div class="side">
+    <figure><img src="captures/mer-8-fin.jpg" alt=""></figure>
+    <div><p>Le récapitulatif montre ce qui est fait (coche verte) et, pour ce que tu as passé, où le faire plus tard.
+      «&nbsp;Ouvrir mon tableau de bord&nbsp;» t'emmène à l'Accueil.</p></div>
+  </div>
+</section>
+
+<!-- ====================================================================== 4 -->
+<section class="chapter">
+  <h1><span class="n">4</span>Te repérer dans Foulée</h1>
+  <figure><img src="captures/accueil.jpg" alt=""><figcaption>L'Accueil : la colonne à gauche, ta forme, ton objectif et
+    ta semaine au centre.</figcaption></figure>
+  <h2>La colonne de gauche</h2>
+  <table>
+    <tr><td>Foulée et le logo du club</td><td>En haut. Un clic sur le logo ouvre «&nbsp;Mon club&nbsp;».</td></tr>
+    <tr><td>Tes vues</td><td>Accueil, Calendrier, Aujourd'hui, Entraînement, Renfo, Séance, Récup &amp; postes,
+      Objectifs (et Withings si tu l'as relié). «&nbsp;Nouvelle vue&nbsp;» en ajoute une à ton goût.</td></tr>
+    <tr><td>Les sites du club</td><td>Club en ligne (l'application du club), le site de l'ACCT et d'autres sites, ouverts
+      dans Foulée.</td></tr>
+    <tr><td>Atelier</td><td>Pour construire tes séances et les envoyer sur ta montre.</td></tr>
+    <tr><td>Mon coach / Mes élèves</td><td>Si tu as un coach, ou si tu es coach. Une pastille rouge compte les messages
+      non lus.</td></tr>
+    <tr><td>Aide et FAQ</td><td>Plus de 150 questions et réponses, avec une recherche.</td></tr>
+    <tr><td>Synchroniser</td><td>Lance une synchro tout de suite (Withings, calendrier, clé Garmin). Au-dessus :
+      l'heure de la dernière.</td></tr>
+    <tr><td>Réglages, thème, bulle</td><td>Les Réglages ; le thème clair ou sombre ; la bulle rouge
+      «&nbsp;Un bug, une idée ?&nbsp;» pour nous écrire.</td></tr>
+  </table>
+  <h2>En haut de chaque vue</h2>
+  <ul>
+    <li><b>La date, ton poste du jour</b> (si tu as réglé tes horaires) et la <b>source</b> des données (Garmin).</li>
+    <li><b>Les pastilles</b> en haut à droite : vert, la connexion va bien (montre, Withings, calendrier) ; rouge, il y
+      a quelque chose à regarder (un clic t'y emmène).</li>
+    <li><b>La période</b> (7 j, 30 j, 90 j, 6 mois, 1 an, 2 ans) pour les vues qui montrent des courbes.</li>
+    <li><b>«&nbsp;Modifier la vue&nbsp;»</b> pour la composer à ton goût (chapitre 6), et sur l'Accueil, <b>ton prénom</b> : le menu
+      des comptes ouverts dans ce navigateur (chapitre 10).</li>
+  </ul>
+</section>
+
+<!-- ====================================================================== 5 -->
+<section class="chapter">
+  <h1><span class="n">5</span>Les vues : ta forme et ton entraînement</h1>
+  <h2>Accueil</h2>
+  <p>Ta <b>forme du jour</b> (FC au repos, VFC de la nuit, durée et score de sommeil, Body Battery, fréquence
+    respiratoire, SpO2) avec un avis de prudence quand la récupération est incomplète, ton <b>objectif</b> (le compte à
+    rebours, l'allure cible, la part de ta VMA) et <b>ta semaine</b> : ce qui est prévu et ce qui est fait.</p>
+  <h2>Aujourd'hui</h2>
+  <div class="side">
+    <figure><img src="captures/vue-aujourdhui.jpg" alt=""></figure>
+    <div><p><b>Ta séance du jour</b> et un conseil selon ta nuit et ta charge («&nbsp;journée facile&nbsp;», «&nbsp;tu peux
+      appuyer&nbsp;»…), la météo, puis la séance faite, avec ton <b>ressenti</b> de 1 à 10 et un mot, que tu peux envoyer à
+      ton coach.</p></div>
+  </div>
+  <h2>Calendrier</h2>
+  <div class="side rev">
+    <div><p>Ton calendrier d'entraînement : les séances prévues (par ton coach ou dans ton calendrier Garmin Connect),
+      celles faites, celles manquées, et tes courses. Semaine, mois ou année ; un clic sur un jour montre le détail.</p>
+      <p>Il apparaît quand tu relies ton calendrier (<span class="path">Réglages → Connexions</span>) ou un coach.</p></div>
+    <figure><img src="captures/vue-calendrier.jpg" alt=""></figure>
+  </div>
+  <h2>Entraînement</h2>
+  <div class="side">
+    <figure><img src="captures/vue-entrainement.jpg" alt=""></figure>
+    <div><p>Les <b>kilomètres par semaine</b>, la <b>charge</b> sur 7 jours, la courbe <b>forme et fatigue</b> (charge
+      chronique, charge aiguë, fraîcheur) et le <b>ratio aigu / chronique</b> : au-dessus de 1,3, tu augmentes vite,
+      attention aux blessures.</p></div>
+  </div>
+  <h2>Séance</h2>
+  <figure><img src="captures/vue-seance-course.jpg" alt=""><figcaption>Une séance en détail : les chiffres clés,
+    l'effet d'entraînement de Garmin (aérobie, anaérobie) comparé à tes séances récentes, le temps par zone de FC et
+    d'allure ; plus bas, la carte, les courbes et les tours.</figcaption></figure>
+  <p>Les flèches et la liste en haut passent d'une séance à l'autre. Pour une séance de renforcement, Foulée montre les
+    exercices, les muscles travaillés et l'équilibre avant / arrière.</p>
+  <figure><img src="captures/seance-fractions.jpg" alt=""><figcaption>«&nbsp;Analyse fraction par fraction&nbsp;» : chaque
+    tour de la séance, avec son temps, son allure, sa FC moyenne, sa zone et la part du tour passée dans cette zone,
+    alignés sur les courbes d'allure et de fréquence cardiaque.</figcaption></figure>
+  <p>Pour une séance de fractionné, l'analyse fraction par fraction montre d'un coup d'œil si tu as tenu tes
+    répétitions : une fraction qui faiblit se voit sur la courbe, et sa zone le confirme.</p>
+  <h2>Renfo</h2>
+  <div class="side">
+    <figure><img src="captures/vue-renfo.jpg" alt=""></figure>
+    <div><p>Ton renforcement musculaire : séances, séries, tonnage, muscles travaillés (la silhouette se colore) et
+      l'équilibre entre l'avant et l'arrière du corps, pour éviter les déséquilibres qui blessent.</p></div>
+  </div>
+  <h2>Récup &amp; postes</h2>
+  <div class="side rev">
+    <div><p>Pour les horaires postés : ton sommeil, l'heure du lever, la VFC, la FC au repos, la Body Battery et le
+      stress, <b>poste par poste</b> (matin, soir, nuit). Tu vois tout de suite quel poste te coûte le plus et ce que ça
+      change pour tes séances.</p></div>
+    <figure><img src="captures/vue-recup-postes.jpg" alt=""></figure>
+  </div>
+  <h2>Objectifs</h2>
+  <div class="side">
+    <figure><img src="captures/vue-objectifs.jpg" alt=""></figure>
+    <div><p>Ton objectif principal et tes objectifs secondaires (une course de préparation, un 10 km pour te tester),
+      tes courses du calendrier, et tes <b>fractions rapides face à l'allure cible</b> : ce que tu tiens déjà, ce qu'il
+      reste à gagner.</p></div>
+  </div>
+  <h2>Withings</h2>
+  <div class="side rev">
+    <div><p>Si tu as une balance, un tensiomètre ou un Sleep Analyzer Withings et que tu l'as relié : poids,
+      composition corporelle, tension et nuits, en courbes.</p></div>
+    <figure><img src="captures/vue-withings.jpg" alt=""></figure>
+  </div>
+</section>
+
+<!-- ====================================================================== 6 -->
+<section class="chapter">
+  <h1><span class="n">6</span>Composer tes vues</h1>
+  <p class="lead">Chaque vue est faite de <b>tuiles</b> : une courbe, un chiffre, un tableau. Tu peux les déplacer, les
+    agrandir, en ajouter et en retirer.</p>
+  <figure><img src="captures/modifier-la-vue.jpg" alt=""><figcaption>«&nbsp;Modifier la vue&nbsp;» : la barre d'outils apparaît
+    en haut ; chaque tuile peut se déplacer et se régler.</figcaption></figure>
+  <ol class="steps">
+    <li>Clique sur <b>«&nbsp;Modifier la vue&nbsp;»</b>, en haut à droite.</li>
+    <li><b>«&nbsp;Ajouter une tuile&nbsp;»</b> : choisis parmi les métriques (sommeil, VFC, allure, charge, poids…) et la forme
+      (courbe, barres, chiffre, tableau).</li>
+    <li>Fais glisser une tuile pour la déplacer ; ses boutons la règlent, l'agrandissent ou la retirent.</li>
+    <li>«&nbsp;Renommer&nbsp;», «&nbsp;Dupliquer&nbsp;», «&nbsp;Exporter&nbsp;» ou «&nbsp;Supprimer la vue&nbsp;» ; «&nbsp;Terminer&nbsp;» enregistre.</li>
+  </ol>
+  <p><b>«&nbsp;Nouvelle vue&nbsp;»</b>, dans la colonne, crée une vue vide ou partie d'un modèle. Une vue exportée se partage
+    avec un autre coureur du club, qui l'importe chez lui.</p>
+</section>
+
+<!-- ====================================================================== 7 -->
+<section class="chapter">
+  <h1><span class="n">7</span>L'Atelier : tes séances, sur ta montre</h1>
+  <figure><img src="captures/atelier.jpg" alt=""><figcaption>L'Atelier : tes séances à gauche, la séance en cours de
+    construction à droite.</figcaption></figure>
+  <ol class="steps">
+    <li><b>«&nbsp;Nouvelle&nbsp;»</b> : donne un nom et un sport.</li>
+    <li>Compose la séance bloc par bloc : <b>échauffement</b>, <b>corps de séance</b> (répétitions, durée ou distance,
+      intensité en % de VMA ou en zone de FC, récupération), <b>retour au calme</b>. Foulée calcule les allures cibles
+      d'après ta VMA.</li>
+    <li>Ajoute une consigne si tu veux, puis <b>«&nbsp;Garder dans mes séances&nbsp;»</b>.</li>
+    <li><b>«&nbsp;Envoyer sur ma montre&nbsp;»</b> : la séance part dans ton calendrier Garmin Connect et sur ta montre à sa
+      prochaine synchro. Sur la montre : Entraînement → Entraînements.</li>
+  </ol>
+  <div class="tip"><b>Ça ne part pas ?</b> L'envoi passe par la liaison de ta montre (chapitre 3, étape 1) avec
+    «&nbsp;Training&nbsp;» activé chez Garmin. Revérifie dans <span class="path">Réglages → Connexions → Mon compte en
+    ligne</span>.</div>
+  <p>Le <b>renfo</b> se construit pareil : exercices, séries, répétitions, charge, temps de repos.</p>
+</section>
+
+<!-- ====================================================================== 8 -->
+<section class="chapter">
+  <h1><span class="n">8</span>Ton coach, et pour les coachs : tes élèves</h1>
+  <h2>«&nbsp;Mon coach&nbsp;»</h2>
+  <figure><img src="captures/calendrier-coach.jpg" alt="" style="max-height:112mm"><figcaption>Ton calendrier, tel que
+    ton coach le voit : ses séances (cadre bleu) passent au vert une fois faites, avec leur profil ; en dessous, ce que
+    ta montre a enregistré.</figcaption></figure>
+  <ul>
+    <li><b>Les séances de ton coach</b> arrivent dans ton calendrier, avec les allures calculées pour toi ; un clic les
+      envoie sur ta montre.</li>
+    <li><b>Messages</b> : le fil du groupe (les annonces du coach à tous), ta conversation avec lui, et un fil sous
+      chaque séance.</li>
+    <li><b>Mon partage</b> : tu choisis ce que ton coach voit, case par case. Rien n'est partagé sans ton accord.</li>
+  </ul>
+  <div class="duo">
+    <figure><img src="captures/mon-coach-messages.jpg" alt=""><figcaption>Messages : le fil du groupe et ta
+      conversation avec ton coach.</figcaption></figure>
+    <figure><img src="captures/mon-coach-partage.jpg" alt=""><figcaption>Mon partage : ce que tu montres à ton coach,
+      et ce qui n'est jamais partagé.</figcaption></figure>
+  </div>
+  <div class="tip"><b>Ce qui part chez ton coach :</b> seulement ce que tu as coché (tes séances des 4 dernières
+    semaines, ton objectif, ta forme…). Une case décochée efface tout de suite la donnée chez lui. Ta clé, ton mot de
+    passe, ton historique ancien et tes autres profils ne sont jamais partagés.</div>
+
+  <h2>Pour les coachs : «&nbsp;Mes élèves&nbsp;»</h2>
+  <figure><img src="captures/mes-eleves.jpg" alt=""><figcaption>«&nbsp;Mes élèves&nbsp;» : la semaine du groupe, une carte par
+    élève (forme, séances, objectif) et les demandes pour rejoindre ton groupe.</figcaption></figure>
+  <ul>
+    <li><b>Une carte par élève</b> : sa semaine, sa forme (ce qu'il partage), son objectif ; «&nbsp;Fiche&nbsp;» pour le détail
+      de ses séances.</li>
+    <li><b>Proposer une séance</b> à un élève, à un groupe de niveau ou à tous : les allures se calculent pour chacun
+      d'après sa VMA, et la séance part sur leur montre.</li>
+    <li><b>Messages</b> : le fil du groupe pour les annonces, une conversation par élève, un fil sous chaque séance.</li>
+    <li><b>Groupes et séances types</b> : range tes élèves par niveau, garde tes séances préférées.</li>
+    <li><b>Inviter un élève</b> : crée un code et donne-le-lui ; ou accepte les demandes des coureurs qui t'ont choisi
+      à leur mise en route.</li>
+  </ul>
+  <figure><img src="captures/mes-eleves-messages.jpg" alt=""><figcaption>Les messages côté coach.</figcaption></figure>
+</section>
+
+<!-- ====================================================================== 9 -->
+<section class="chapter">
+  <h1><span class="n">9</span>Les Réglages</h1>
+  <p class="lead">En bas de la colonne, <b>«&nbsp;Réglages&nbsp;»</b>. Ils sont rangés par thème, avec une recherche en haut.</p>
+  <h2>Moi</h2>
+  <div class="side">
+    <figure><img src="captures/reglages-moi.jpg" alt=""></figure>
+    <div><p>Ta photo (ou celle de ton compte Garmin), ton prénom, ton logo ; ta VMA, tes fréquences cardiaques et la
+      formule de la charge ; tes <b>horaires de travail</b> ; tes zones.</p></div>
+  </div>
+  <h2>Connexions</h2>
+  <figure><img src="captures/reglages-connexions.jpg" alt=""><figcaption>Mon compte en ligne, ta montre Garmin, la clé
+    API (facultative), Withings et le calendrier.</figcaption></figure>
+  <table>
+    <tr><td>Mon compte en ligne</td><td>Ton compte, «&nbsp;Ajouter un compte&nbsp;», «&nbsp;Déconnexion&nbsp;», «&nbsp;Relancer la mise en
+      route&nbsp;».</td></tr>
+    <tr><td>Ta montre Garmin</td><td>Relier ou délier ta montre ; la case «&nbsp;Recevoir mes données Garmin&nbsp;» ; le nombre
+      d'envois reçus ces 7 derniers jours.</td></tr>
+    <tr><td>Clé API Garmin</td><td>Facultative : ton historique, et une synchro complète. Le pas-à-pas en images est
+      sous «&nbsp;Où trouver ma clé ?&nbsp;».</td></tr>
+    <tr><td>Withings</td><td>Suis les étapes à l'écran : une petite appli gratuite à créer chez Withings, ses
+      identifiants à coller, puis l'autorisation.</td></tr>
+    <tr><td>Calendrier</td><td>Colle le lien de publication de ton calendrier Garmin Connect (ou d'un agenda Google ou
+      du club) : tes séances prévues apparaissent dans «&nbsp;Calendrier&nbsp;» et «&nbsp;Ta semaine&nbsp;».</td></tr>
+  </table>
+  <h2>Club et coach</h2>
+  <div class="duo">
+    <figure><img src="captures/reglages-club.jpg" alt=""><figcaption>Mon club et l'application partenaire.</figcaption></figure>
+    <figure><img src="captures/reglages-sites.jpg" alt=""><figcaption>Les sites externes, chacun avec son logo.</figcaption></figure>
+  </div>
+  <ul>
+    <li><b>Mon club</b> : le nom et le logo du club (à côté de «&nbsp;Foulée&nbsp;», sur l'Accueil et la page de ton coach), et
+      ta licence.</li>
+    <li><b>Application partenaire</b> : Club en ligne, ouvert dans Foulée depuis la colonne.</li>
+    <li><b>Sites externes</b> : le site de l'ACCT, la FFA, ta ligue… avec leur logo, choisi dans la même liste que celui
+      du club.</li>
+    <li><b>Coach et élèves</b> : ton coach, «&nbsp;Ce que je partage&nbsp;», «&nbsp;Changer le mot de passe&nbsp;».</li>
+    <li><b>Notifications</b> : sois prévenu sur ton téléphone (appli gratuite ntfy : scanne le QR code) ou par e-mail
+      quand ton coach t'envoie une séance ou t'écrit. Des heures calmes évitent d'être réveillé.</li>
+  </ul>
+  <figure><img src="captures/reglages-notifications.jpg" alt=""><figcaption>Les notifications : ntfy sur ton téléphone,
+    ou l'e-mail ; ce qui te prévient, et les heures calmes.</figcaption></figure>
+  <h2>Application</h2>
+  <p>Le thème (clair, sombre ou comme ton appareil), le rythme de la synchro automatique (toutes les 3 heures par
+    défaut), la sauvegarde de tes réglages et de tes vues (pour les retrouver ou les partager).</p>
+</section>
+
+<!-- ====================================================================== 10 -->
+<section class="chapter">
+  <h1><span class="n">10</span>Plusieurs comptes, un seul navigateur</h1>
+  <div class="side">
+    <div>
+      <p class="lead">Toute la famille court ? Chacun a son compte, sa montre et ses données, et vous passez de l'un à
+        l'autre sans retaper de mot de passe.</p>
+      <ol class="steps">
+        <li>Sur l'Accueil, clique sur ton prénom en haut à droite, puis <b>«&nbsp;Ajouter un compte&nbsp;»</b>.</li>
+        <li>Connecte-toi avec l'identifiant de l'autre personne.</li>
+        <li>Pour passer d'un compte à l'autre : le même menu, un clic sur le prénom.</li>
+      </ol>
+      <p><b>«&nbsp;Déconnexion&nbsp;»</b> ferme seulement le compte affiché ; les autres restent dans le menu. Pour qu'un compte ne
+        soit plus accessible sur ce navigateur, déconnecte-le.</p>
+    </div>
+    <figure><img src="captures/comptes.jpg" alt=""><figcaption>Le menu des comptes ouverts dans ce
+      navigateur.</figcaption></figure>
+  </div>
+
+  <h1 style="margin-top:12mm"><span class="n">11</span>Sur ton téléphone</h1>
+  <div class="side rev">
+    <figure style="max-width:62mm"><img src="captures/telephone-accueil.jpg" alt=""></figure>
+    <div>
+      <p>Foulée s'adapte à l'écran : la colonne se range dans le menu <b>☰</b> en haut à gauche.</p>
+      <h3>L'ajouter à l'écran d'accueil</h3>
+      <ul>
+        <li><b>iPhone (Safari)</b> : bouton Partager, puis «&nbsp;Sur l'écran d'accueil&nbsp;».</li>
+        <li><b>Android (Chrome)</b> : menu ⋮, puis «&nbsp;Ajouter à l'écran d'accueil&nbsp;» ou «&nbsp;Installer l'application&nbsp;».</li>
+      </ul>
+      <p>Foulée s'ouvre alors comme une appli, avec son icône, en plein écran.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== 12 -->
+<section class="chapter">
+  <h1><span class="n">12</span>Tes données et ta vie privée</h1>
+  <ul>
+    <li><b>Tes données sont à toi.</b> Elles servent à t'afficher ta forme et ton entraînement, rien d'autre : pas de
+      publicité, pas de revente, pas de partage avec des tiers.</li>
+    <li><b>Ton accord d'abord.</b> Garmin n'envoie rien sans la case «&nbsp;Recevoir mes données Garmin&nbsp;» ; ton coach ne voit
+      que ce que tu coches dans «&nbsp;Mon partage&nbsp;».</li>
+    <li><b>Délier ta montre</b> (Réglages → Connexions), décocher «&nbsp;Recevoir mes données Garmin&nbsp;» ou retirer l'accès chez
+      Garmin <b>efface</b> ce que Garmin a envoyé : les données de ton espace sont supprimées du serveur.</li>
+    <li><b>Supprimer ton compte</b> : demande-le à l'administrateur du club ; tout ton espace est effacé.</li>
+    <li><b>Ta clé API Garmin</b> est gardée chiffrée et n'est jamais montrée à personne, ni à ton coach.</li>
+    <li>Le détail est dans la <b>politique de confidentialité</b> et les <b>conditions d'utilisation</b>, en lien sur la
+      page de connexion et dans Réglages → Connexions.</li>
+  </ul>
+  <p style="font-size:9pt;color:var(--muted)">Garmin, Garmin Connect et Forerunner sont des marques de Garmin Ltd. ou de
+    ses filiales. Les données affichées avec la mention «&nbsp;Garmin&nbsp;» proviennent de Garmin.</p>
+
+  <h1 style="margin-top:10mm"><span class="n">13</span>Questions fréquentes, et nous écrire</h1>
+  <table>
+    <tr><td>Mes données n'arrivent pas</td><td>Synchronise ta montre avec l'appli Garmin Connect de ton téléphone :
+      Garmin envoie à Foulée juste après. Vérifie la case «&nbsp;Recevoir mes données Garmin&nbsp;» (Réglages → Connexions).</td></tr>
+    <tr><td>Il manque mes anciennes séances</td><td>Garmin n'envoie que ce qui suit la liaison : ajoute ta clé API
+      personnelle et lance l'import de l'historique (chapitre 3, étape 2).</td></tr>
+    <tr><td>La pastille Garmin est rouge</td><td>Clique dessus : la montre n'est pas reliée, ou la case de l'accord n'est
+      pas cochée.</td></tr>
+    <tr><td>Une séance n'est pas sur ma montre</td><td>Synchronise la montre ; puis regarde dans Entraînement →
+      Entraînements, ou dans le calendrier de Garmin Connect.</td></tr>
+    <tr><td>J'ai changé de montre</td><td>Rien à faire : la liaison est celle de ton compte Garmin, pas de la montre.</td></tr>
+    <tr><td>Je ne vois pas «&nbsp;Mon coach&nbsp;»</td><td>Ton coach doit d'abord accepter ta demande (ou inscris-toi avec son
+      code).</td></tr>
+  </table>
+  <div class="tip"><b>Un bug, une idée ?</b> La bulle rouge en bas de la colonne, à côté de «&nbsp;Réglages&nbsp;», ouvre un
+    formulaire : décris ce qui se passe, une capture se joint en un clic. Et toutes les réponses détaillées sont dans
+    <b>Aide et FAQ</b>, avec une recherche.</div>
+</section>
+</body>
+</html>

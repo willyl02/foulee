@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foulée · le tableau de bord des coureurs du club</title>
+<meta name="description" content="Foulée : ta forme, tes séances et ton coach, à partir de ta montre Garmin. En ligne ou installé sur ton ordinateur. Gratuit, sans publicité.">
+<meta name="theme-color" content="#101614">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <img src="/logo.svg" width="36" height="36" alt="">
+    <span class="name">Foulée</span>
+    <nav aria-label="Sur cette page"><a href="#fonctions">Ce que fait Foulée</a><a href="#versions">En ligne ou installé</a><a href="#coach">Avec ton coach</a></nav>
+  </header>
+
+  <div class="hero">
+    <div>
+      <span class="balise" aria-hidden="true"><i></i><i></i></span>
+      <h1>Ta foulée,<br>tes données, <em>ton coach</em>.</h1>
+      <p class="lead">Foulée rassemble ce que mesure ta montre Garmin : forme du jour, sommeil, séances, charge
+        d'entraînement, renfo. Ton coach te propose ses séances, elles partent sur ta montre en un clic.</p>
+      <div class="cta">
+        <a class="btn primary" href="{{APP}}">Ouvrir Foulée en ligne<small>avec ton compte du club</small></a>
+        <a class="btn" href="/notice.pdf">Lire la notice<small>PDF, avec des captures</small></a>
+      </div>
+    </div>
+    <div class="mark" aria-hidden="true">
+      <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#182020"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" fill="#d3263a"/></svg>
+    </div>
+  </div>
+
+  <section id="fonctions">
+    <h2>Ce que fait Foulée</h2>
+    <p class="sub">Les chiffres de ta montre, rangés pour répondre à une question : où j'en suis, et quoi faire aujourd'hui.</p>
+    <div class="grid">
+      <div class="card"><div class="dot" style="--c: var(--green)"></div><h3>La forme du jour</h3><p>Sommeil, VFC, Body Battery, fréquence cardiaque au repos : un coup d'œil le matin pour savoir comment attaquer la journée.</p></div>
+      <div class="card"><div class="dot" style="--c: var(--blue)"></div><h3>Tes séances, décortiquées</h3><p>Chaque fraction avec son allure, sa fréquence cardiaque et sa zone ; tes records, tes allures selon ta VMA.</p></div>
+      <div class="card"><div class="dot" style="--c: var(--orange)"></div><h3>Charge et fatigue</h3><p>La charge de chaque séance, ta forme et ta fatigue sur les dernières semaines, pour arriver frais le jour J.</p></div>
+      <div class="card"><div class="dot"></div><h3>Le renfo, équilibré</h3><p>Muscles travaillés, équilibre avant / arrière, séances de renfo à composer et à envoyer sur ta montre.</p></div>
+      <div class="card"><div class="dot" style="--c: #b48ae8"></div><h3>Tes vues à toi</h3><p>Des tuiles à placer comme tu veux : chaque vue raconte ce qui compte pour ton objectif.</p></div>
+      <div class="card"><div class="dot" style="--c: var(--ink-2)"></div><h3>Le club à portée</h3><p>Le logo et les sites du club dans la colonne, les liens utiles en un clic.</p></div>
+    </div>
+  </section>
+
+  <section id="versions">
+    <h2>En ligne, ou installé sur ton ordinateur</h2>
+    <p class="sub">Le même Foulée, deux façons de s'en servir. Gratuit, sans publicité, dans les deux cas.</p>
+    <div class="two">
+      <div class="card">
+        <span class="tag">En ligne</span>
+        <h3>Rien à installer</h3>
+        <ul>
+          <li>Ouvre-le sur ton téléphone ou ton ordinateur, avec ton compte du club.</li>
+          <li>Relie ta montre une fois : Garmin envoie tes données à chaque synchro.</li>
+          <li>Ton historique aussi, avec ta clé de l'API personnelle de Garmin (facultatif).</li>
+          <li>Withings, ton calendrier, ton coach, et plusieurs comptes pour la famille.</li>
+        </ul>
+        <a class="btn primary" href="{{APP}}">Ouvrir Foulée en ligne</a>
+        <a class="btn" href="/notice.pdf">La notice (PDF)</a>
+        <a class="btn" href="/presentation.pdf">La présentation (PDF)</a>
+      </div>
+      <div class="card">
+        <span class="tag">Installé</span>
+        <h3>Tout chez toi</h3>
+        <ul>
+          <li>Windows ou Mac : tes données restent sur ton ordinateur.</li>
+          <li>Tout ton historique Garmin, avec ta clé de l'API personnelle de Garmin.</li>
+          <li>En plus : Strava, et Claude Desktop pour analyser tes séances.</li>
+        </ul>
+        <a class="btn" href="https://github.com/willyl02/foulee/releases/latest">Télécharger</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="coach">
+    <h2>Avec ton coach</h2>
+    <p class="sub">Ton coach te donne un code d'inscription : ton compte rejoint son groupe.</p>
+    <div class="grid">
+      <div class="card"><div class="dot" style="--c: var(--blue)"></div><h3>Ses séances sur ta montre</h3><p>Avec tes allures à toi, à leur date dans ton calendrier Garmin Connect™.</p></div>
+      <div class="card"><div class="dot" style="--c: var(--green)"></div><h3>Tu choisis ce qu'il voit</h3><p>Case par case : tes séances, ta VMA, ton sommeil… rien ne part sans ton accord.</p></div>
+      <div class="card"><div class="dot" style="--c: var(--orange)"></div><h3>Les messages au bon endroit</h3><p>Une conversation avec ton coach, le fil du groupe, et un fil sous chaque séance.</p></div>
+    </div>
+    <p class="note" style="margin-top:22px">Les données Garmin viennent de Garmin Connect™, avec ton accord. Garmin et Garmin Connect sont des marques de Garmin Ltd. ou de ses filiales ; Foulée est un projet indépendant, ni affilié ni approuvé par Garmin.</p>
+  </section>
+</div>
+<footer>
+  <div class="wrap">
+    <div class="links"><a href="/confidentialite">Confidentialité</a><a href="/conditions">Conditions d'utilisation</a><a href="{{APP}}">Foulée en ligne</a><a href="https://github.com/willyl02/foulee">Code source</a><a href="mailto:{{CONTACT}}">Contact</a></div>
+    Foulée, projet gratuit et sans publicité, pour les coureurs et leurs coachs.
+  </div>
+</footer>
+</body>
+</html>

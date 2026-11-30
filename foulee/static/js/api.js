@@ -33,6 +33,8 @@ async function request(method, path, body) {
     try { data = await response.json(); } catch (e) { /* réponse non JSON */ }
     // Le profil de ce navigateur n'est plus valable (code changé ailleurs…) : retour à « Qui es-tu ? »
     if (response.status === 409 && data?.profil_requis) setTimeout(() => location.reload(), 30);
+    // Foulée en ligne : session expirée ou fermée, retour à la page de connexion
+    if (response.status === 401 && data?.connexion) location.href = data.connexion;
     const detail = data?.detail || `${response.status}`;
     throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }
@@ -63,6 +65,8 @@ export async function putBlob(path, blob) {
     let data = null;
     try { data = await response.json(); } catch (e) { /* réponse non JSON */ }
     if (response.status === 409 && data?.profil_requis) setTimeout(() => location.reload(), 30);
+    // Foulée en ligne : session expirée ou fermée, retour à la page de connexion
+    if (response.status === 401 && data?.connexion) location.href = data.connexion;
     throw new Error(data?.detail || `${response.status}`);
   }
   return response.json();

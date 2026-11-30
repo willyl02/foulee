@@ -228,7 +228,9 @@ def build(days: int = 430, seed: int = 7, *, second_profile: bool = True) -> dic
     return counts
 
 
-def _build_profile(days: int, seed: int) -> dict:
+def _build_profile(days: int, seed: int, *, race_ago: int = 24, prep_ago: int = 3) -> dict:
+    """Un profil simulé sur « days » jours : la course de l'année a eu lieu il y a « race_ago » jours et la
+    préparation du semi a repris il y a « prep_ago » jours (la démo locale montre la récupération d'après course)."""
     path = config.db_path()
     for suffix in ("", "-wal", "-shm"):
         candidate = path.with_name(path.name + suffix)
@@ -239,8 +241,8 @@ def _build_profile(days: int, seed: int) -> dict:
     athlete = Athlete(rng)
     today = date.today()
     start = today - timedelta(days=days)
-    race_day = today - timedelta(days=24)
-    prep_start = today - timedelta(days=3)
+    race_day = today - timedelta(days=race_ago)
+    prep_start = today - timedelta(days=prep_ago)
     settings_patch = {"historique_depuis": start.isoformat(),
                       # un objectif d'exemple, toujours à venir (une vraie installation n'en a pas)
                       "objectif": {"nom": "Semi-marathon (exemple)", "date": (today + timedelta(days=110)).isoformat(),

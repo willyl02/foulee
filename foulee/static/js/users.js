@@ -92,7 +92,7 @@ function askCode(user) {
 export function whoButton(boot) {
   const me = (boot.utilisateurs || []).find((u) => u.courant) || { id: "?", prenom: boot.profil?.prenom_affiche || "Moi" };
   return `<div class="who" data-who>
-      <button class="who-btn" type="button" aria-haspopup="true" aria-expanded="false" data-who-toggle title="Changer de profil">
+      <button class="who-btn" type="button" aria-haspopup="true" aria-expanded="false" data-who-toggle title="${boot.machine === "en_ligne" ? "Changer de compte" : "Changer de profil"}">
         ${avatar(me, 28)}<span class="who-name">${F.escape(me.prenom)}</span>${icon("chevron")}</button>
       <div class="who-menu" data-who-menu hidden></div>
     </div>`;
@@ -105,13 +105,19 @@ export function wireWho(root, boot, { toast }) {
   const menu = box.querySelector("[data-who-menu]");
   const users = boot.utilisateurs || [];
   const principal = boot.utilisateur?.principal;
+  // En ligne : les comptes ouverts dans ce navigateur (chacun le sien, avec sa montre), au lieu des profils du PC
+  const online = boot.machine === "en_ligne";
+  const note = online
+    ? "Ajoute le compte de chaque personne qui utilise ce navigateur (ta famille, par exemple) : tu passeras de l'un à l'autre sans retaper de mot de passe."
+    : principal ? "Tu es seul sur Foulée. Ajoute un profil par personne qui a une montre Garmin : chacun aura ses données, ses vues et ses réglages." : "";
   menu.innerHTML = `
-    <p class="who-title">${users.length > 1 ? "Changer de profil" : "Profils"}</p>
+    <p class="who-title">${online ? (users.length > 1 ? "Changer de compte" : "Comptes") : users.length > 1 ? "Changer de profil" : "Profils"}</p>
     <ul class="who-list">${users.map((u) => `<li><button type="button" class="who-item${u.courant ? " current" : ""}" data-user="${F.escape(u.id)}" ${u.courant ? 'aria-current="true"' : ""}>
         ${avatar(u, 30)}<span class="who-item-name">${F.escape(u.prenom)}${u.principal ? `<small>principal</small>` : ""}</span>
         ${u.courant ? icon("check") : u.code ? `<span class="who-lock" title="Protégé par un code">${icon("lock")}</span>` : ""}</button></li>`).join("")}</ul>
-    ${users.length < 2 ? `<p class="who-note">${principal ? "Tu es seul sur Foulée. Ajoute un profil par personne qui a une montre Garmin : chacun aura ses données, ses vues et ses réglages." : ""}</p>` : ""}
-    ${principal ? `<a class="who-manage" href="#/reglages?section=utilisateurs">${icon("settings")}Gérer les utilisateurs</a>` : ""}`;
+    ${users.length < 2 ? `<p class="who-note">${note}</p>` : ""}
+    ${online ? `<a class="who-manage" href="/connexion?ajout=1">${icon("plus")}Ajouter un compte</a>`
+      : principal ? `<a class="who-manage" href="#/reglages?section=utilisateurs">${icon("settings")}Gérer les utilisateurs</a>` : ""}`;
   const close = (focus = false) => {
     menu.hidden = true;
     toggle.setAttribute("aria-expanded", "false");

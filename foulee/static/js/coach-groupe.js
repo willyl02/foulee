@@ -2,7 +2,7 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
-import { avatar, dayLabel, fail, rget, sessionFigures, sportIcon } from "./coach-ui.js";
+import { avatar, dayLabel, fail, rdel, rget, rpost, sessionFigures, sportIcon } from "./coach-ui.js";
 import { levelChip, levelRange } from "./coach-reglages.js";
 
 const DOW = ["L", "M", "M", "J", "V", "S", "D"];
@@ -87,13 +87,16 @@ export async function renderGroup(ctx) {
     `<a class="btn" href="#/coach/messages?fil=groupe">${icon("club")}Fil du groupe</a><button class="btn btn-primary" type="button" data-invite-top>${icon("plus")}Inviter un élève</button>`)}
     ${ctx.tabs("eleves")}
     <div class="co-page wide">
+      <div data-requests></div>
       <div data-kpis></div>
       <div class="co-order"><span>Ranger</span><div class="segmented small" role="group" aria-label="Ranger les élèves">
         <button type="button" data-order="groupe">par groupe</button><button type="button" data-order="vma">par VMA</button><button type="button" data-order="nom">par nom</button></div>
         <a class="co-order-link" href="#/coach/reglages">${icon("settings")}Groupes de niveau</a></div>
       <div data-students><p class="computed co-wait">Chargement du groupe…</p></div>
       <section class="coach-card" data-invite-card><h2>${icon("key")}Inviter un élève</h2>
-        <p>Crée un code et donne-le à ton élève, avec l'adresse du relais (<b>${F.escape(host)}</b>). Dans Foulée, il va dans Réglages → Coach et élèves → «&nbsp;J'ai un code d'invitation&nbsp;», puis choisit ce qu'il partage avec toi. Un code sert une seule fois et vaut 7 jours.</p>
+        <p>${ctx.boot?.en_ligne?.site
+          ? `Crée un code et donne-le à ton élève : il crée son compte sur <b>${F.escape(ctx.boot.en_ligne.site.replace(/^https?:\/\//, "").replace(/^/, "app."))}/inscription</b> avec ce code (ou, dans la version installée de Foulée, Réglages → Coach et élèves → «&nbsp;J'ai un code d'invitation&nbsp;», avec l'adresse du relais <b>${F.escape(host)}</b>), puis choisit ce qu'il partage avec toi.`
+          : `Crée un code et donne-le à ton élève, avec l'adresse du relais (<b>${F.escape(host)}</b>). Dans Foulée, il va dans Réglages → Coach et élèves → «&nbsp;J'ai un code d'invitation&nbsp;», puis choisit ce qu'il partage avec toi.`} Un code sert une seule fois et vaut 7 jours.</p>
         <div class="inline-actions"><button class="btn btn-primary" type="button" data-invite>${icon("plus")}Créer un code d'invitation</button></div>
         <div data-codes></div></section>
       <details class="coach-card co-manage"><summary><h2>${icon("settings")}Gérer les comptes du groupe</h2></summary><div data-accounts></div></details>
@@ -184,9 +187,29 @@ export async function renderGroup(ctx) {
     await createCode();
   });
 
+  // Les coureurs qui ont choisi ce coach à leur première connexion (Foulée en ligne)
+  const requestsBox = page.querySelector("[data-requests]");
+  const drawRequests = (list = []) => {
+    requestsBox.innerHTML = list.length ? `<section class="coach-card co-requests"><h2>${icon("club")}Demandes pour rejoindre ton groupe</h2>
+      <ul>${list.map((r) => `<li><span><b>${F.escape(r.nom)}</b> <code>${F.escape(r.identifiant)}</code><small>${F.escape(F.relative(r.le))}</small></span>
+        <button class="btn btn-primary btn-small" type="button" data-accept="${r.id}">${icon("check")}Accepter</button>
+        <button class="btn btn-ghost btn-small" type="button" data-refuse="${r.id}" data-name="${F.escape(r.nom)}">Refuser</button></li>`).join("")}</ul>
+      <p class="hint">Accepté, il rejoint ton groupe et choisit ce qu'il partage avec toi. Refusé, il pourra demander à un autre coach.</p></section>` : "";
+    requestsBox.querySelectorAll("[data-accept]").forEach((b) => b.addEventListener("click", async () => {
+      try { const r = await rpost(`demandes/${b.dataset.accept}`); toast(`${r.nom} a rejoint ton groupe.`); await load(); }
+      catch (err) { toast(err.message); }
+    }));
+    requestsBox.querySelectorAll("[data-refuse]").forEach((b) => b.addEventListener("click", async () => {
+      if (!window.confirm(`Refuser la demande de ${b.dataset.name} ?`)) return;
+      try { await rdel(`demandes/${b.dataset.refuse}`); toast("Demande refusée."); await load(); }
+      catch (err) { toast(err.message); }
+    }));
+  };
+
   async function load() {
     try {
       const group = await rget("groupe");
+      drawRequests(group.demandes);
       drawStudents(group.eleves);
       drawCodes(group.invitations);
     } catch (err) {

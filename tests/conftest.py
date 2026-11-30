@@ -50,5 +50,12 @@ def isolated(tmp_path, monkeypatch):
         raise AssertionError("Appel au vrai Garmin pendant les tests")
 
     monkeypatch.setattr(relay_garmin, "transport", no_garmin)
+    # Réglages du service en ligne (page /admin) : relus d'une base à l'autre, rien ne reste en mémoire
+    from foulee.relais import service
+
+    service.forget_cache()
+    monkeypatch.setattr(sync, "disabled_sources", None)
+    monkeypatch.setattr(sync, "interval_floor", None)
     yield tmp_path
     updates.WATCH.forget()
+    service.forget_cache()

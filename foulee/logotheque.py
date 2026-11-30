@@ -1,8 +1,9 @@
 """Logothèque : les logos de club du profil, au choix dans un menu déroulant.
 
-Deux usages, chacun avec son logo choisi dans la même liste :
+Des usages, chacun avec son logo choisi dans la même liste :
 - « club » : « Mon club », le bandeau de l'Accueil (case « accueil ») et la page « Mon coach » ;
-- « partenaire » : l'application partenaire (par défaut Club en ligne), dans la colonne de gauche.
+- « partenaire » : l'application partenaire (par défaut Club en ligne), dans la colonne de gauche ;
+- « site:s1 », « site:s2 »… : chaque site externe, dans la colonne de gauche (sinon le petit globe).
 
 Deux sortes de logos :
 - intégrés : livrés avec Foulée (dossier static/logos), ceux de l'ACCT ;
@@ -10,7 +11,7 @@ Deux sortes de logos :
   marges transparentes retirées, réduits à 500 pixels de côté au plus, sans métadonnées. Le même fichier
   importé deux fois n'apparaît qu'une fois.
 
-Le fichier « logos.json » du dossier garde la liste des importés, les deux choix et la case de l'Accueil. Les
+Le fichier « logos.json » du dossier garde la liste des importés, les choix et la case de l'Accueil. Les
 logos d'avant la 0.8.3b14 (club-logo.png, sites-logos/partenaire.png) y entrent tout seuls à la première lecture.
 """
 
@@ -46,6 +47,8 @@ BUILTIN = (
     {"id": "acct-1904", "nom": "ACCT Château-Thierry (rond, 1904-2024)", "fichier": "acct-1904.png"},
 )
 IMPORTED_ID = re.compile(r"u\d{1,5}")
+SITE_USE = re.compile(r"site:(s\d{1,3})")  # le logo d'un site externe (identifiants de partenaire.py)
+UNKNOWN_USE = "Usage inconnu : « club », « partenaire » ou un site externe."
 _LOCK = threading.RLock()
 
 
@@ -109,7 +112,31 @@ def _legacy(use: str) -> Path:
 
 
 def _empty() -> dict:
-    return {"importes": [], "club": None, "partenaire": None, "accueil": True}
+    return {"importes": [], "club": None, "partenaire": None, "sites": {}, "accueil": True}
+
+
+def _site(use: str) -> str | None:
+    """« site:s1 » → « s1 » ; None pour un autre usage."""
+    found = SITE_USE.fullmatch(use or "")
+    return found.group(1) if found else None
+
+
+def _check_use(use: str) -> None:
+    if use not in USES and not _site(use):
+        raise LogoError(UNKNOWN_USE)
+
+
+def _get(state: dict, use: str) -> str | None:
+    site = _site(use)
+    return state["sites"].get(site) if site else state.get(use)
+
+
+def _put(state: dict, use: str, logo_id: str | None) -> None:
+    site = _site(use)
+    if not site:
+        state[use] = logo_id
+    else:  # "" : le petit globe, choisi exprès (un logo livré par défaut ne revient pas)
+        state["sites"][site] = logo_id or ""
 
 
 def _read() -> dict:
@@ -127,6 +154,9 @@ def _read() -> dict:
                                  if isinstance(x, dict) and IMPORTED_ID.fullmatch(str(x.get("id") or ""))]
             for use in USES:
                 state[use] = saved.get(use) if isinstance(saved.get(use), str) else None
+            sites = saved.get("sites")
+            state["sites"] = {str(k): v for k, v in (sites.items() if isinstance(sites, dict) else [])
+                              if _site(f"site:{k}") and isinstance(v, str)}
             state["accueil"] = saved.get("accueil") is not False
     return state
 
@@ -235,14 +265,21 @@ def listing() -> dict:
              if (BUILTIN_DIR / b["fichier"]).exists()]
     logos += [{"id": x["id"], "nom": x["nom"], "integre": False, "v": version(x["id"])} for x in state["importes"]
               if _file(x["id"]).exists()]
-    return {"logos": logos, **{use: chosen(use, state) for use in USES}, "accueil": state["accueil"], "regles": RULES,
-            "max": MAX_IMPORTED}
+    sites = {site: chosen(f"site:{site}", state) for site in state["sites"]}
+    return {"logos": logos, **{use: chosen(use, state) for use in USES}, "sites": {k: v for k, v in sites.items() if v},
+            "accueil": state["accueil"], "regles": RULES, "max": MAX_IMPORTED}
 
 
 def chosen(use: str, state: dict | None = None) -> str | None:
     state = state or _state()
-    logo_id = state.get(use)
+    logo_id = _get(state, use)
     return logo_id if logo_id and _known(state, logo_id) else None
+
+
+def has_choice(use: str) -> bool:
+    """Un choix a-t-il été fait pour ce site (un logo ou le globe) ? Sinon, un logo livré peut s'y mettre."""
+    site = _site(use)
+    return bool(site) and site in _state()["sites"]
 
 
 def chosen_path(use: str) -> Path | None:
@@ -262,29 +299,28 @@ def home() -> bool:
 
 # ------------------------------------------------------------------ changements
 def add(nom: Any, data: bytes, *, use: str | None = None) -> dict:
-    """Importe un logo nommé (et le choisit pour « club » ou « partenaire » si demandé)."""
-    if use is not None and use not in USES:
-        raise LogoError("Usage inconnu : « club » ou « partenaire ».")
+    """Importe un logo nommé (et le choisit pour « club », « partenaire » ou un site, si demandé)."""
+    if use is not None:
+        _check_use(use)
     name = _clean_name(nom)
     clean, transparent = normalize(data)
     with _LOCK:
         state = _state()
         entry = _store(state, name, clean)
         if use:
-            state[use] = entry["id"]
+            _put(state, use, entry["id"])
         _write(state)
     return {**listing(), "ajoute": entry["id"], "transparent": transparent}
 
 
 def choose(use: str, logo_id: str | None) -> dict:
     """Choisit un logo de la liste pour un usage (None : aucun logo)."""
-    if use not in USES:
-        raise LogoError("Usage inconnu : « club » ou « partenaire ».")
+    _check_use(use)
     with _LOCK:
         state = _state()
         if logo_id and not _known(state, logo_id):
             raise LogoError("Ce logo n'est pas dans la liste.")
-        state[use] = logo_id or None
+        _put(state, use, logo_id or None)
         _write(state)
     return listing()
 
@@ -309,6 +345,7 @@ def remove(logo_id: str) -> dict:
         for use in USES:
             if state[use] == logo_id:
                 state[use] = None
+        state["sites"] = {site: ("" if chosen_id == logo_id else chosen_id) for site, chosen_id in state["sites"].items()}
         _write(state)
         _file(logo_id).unlink(missing_ok=True)
     return listing()
@@ -325,11 +362,13 @@ def export_data() -> dict | None:
         logo_id = chosen(use, state)
         return logo_id if logo_id and _builtin(logo_id) else ref.get(logo_id or "")
 
-    if not items and not any(chosen(use, state) for use in USES) and state["accueil"]:
+    sites = {site: keep(f"site:{site}") for site in state["sites"]}
+    sites = {k: v for k, v in sites.items() if v}
+    if not items and not any(chosen(use, state) for use in USES) and not sites and state["accueil"]:
         return None
     return {"importes": [{"nom": x["nom"], "image": base64.b64encode(_file(x["id"]).read_bytes()).decode("ascii")}
                          for x in items],
-            **{use: keep(use) for use in USES}, "accueil": state["accueil"]}
+            **{use: keep(use) for use in USES}, "sites": sites, "accueil": state["accueil"]}
 
 
 def import_data(data: Any) -> tuple[int, list[str]]:
@@ -345,8 +384,9 @@ def import_data(data: Any) -> tuple[int, list[str]]:
         except (binascii.Error, ValueError, AttributeError) as exc:
             ids.append(None)
             ignored.append(f"logo « {(item or {}).get('nom', '?') if isinstance(item, dict) else '?'} » ({exc})")
-    for use in USES:
-        ref = data.get(use)
+    sites = data.get("sites") if isinstance(data.get("sites"), dict) else {}
+    for use in [*USES, *(f"site:{k}" for k in sites if _site(f"site:{k}"))]:
+        ref = sites.get(_site(use)) if _site(use) else data.get(use)
         target = None
         if isinstance(ref, str) and ref.startswith("importe:") and ref[8:].isdigit() and int(ref[8:]) < len(ids):
             target = ids[int(ref[8:])]

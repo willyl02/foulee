@@ -193,7 +193,7 @@ def test_first_send_links_then_sends_directly(relay, fake):
     lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
     first = propose(relay, sophie, lucas_id)
     assert relay.get("/api/v1/garmin", headers=lucas).json() == {
-        "disponible": True, "relie": False, "relie_le": None, "coach_peut_envoyer": True}
+        "disponible": True, "relie": False, "relie_le": None, "coach_peut_envoyer": True, "donnees": False, "recus": 0}
 
     res = relay.post("/api/v1/garmin/envoyer", headers=lucas, json={"proposition": first, "vma_kmh": 16})
     assert res.status_code == 200 and res.json()["a_relier"] is True

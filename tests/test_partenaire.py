@@ -59,7 +59,15 @@ def test_external_sites_are_cleaned_and_numbered():
 def test_external_sites_reach_the_menu_with_their_logo():
     client = TestClient(create_app())
     headers = {"X-Foulee": "1"}
-    assert client.get("/api/bootstrap").json()["sites_externes"] == []
+    # par défaut : le site du club (l'ACCT), avec son logo livré
+    boot = client.get("/api/bootstrap").json()
+    assert [(x["nom"], x["adresse"]) for x in boot["sites_externes"]] == [("ACCT", "https://ac-chateau-thierry.com/")]
+    assert boot["sites_externes"][0]["logo"] and boot["logotheque"]["sites"] == {"s1": "acct-1904"}
+    # le globe choisi exprès : le logo livré ne revient pas
+    assert client.put("/api/logos/choix", headers=headers, json={"site:s1": None}).json()["sites"] == {}
+    assert client.get("/api/bootstrap").json()["sites_externes"][0]["logo"] is None
+    client.put("/api/settings", headers=headers, json={"sites_externes": []})
+    assert client.get("/api/bootstrap").json()["sites_externes"] == []      # retiré : il ne revient pas
     saved = client.put("/api/settings", headers=headers, json={"sites_externes": [
         {"nom": "FFA", "adresse": "https://www.athle.fr/"}, {"nom": "Ligue", "adresse": "https://ligue.exemple.fr/"}]})
     assert saved.status_code == 200

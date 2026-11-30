@@ -248,7 +248,7 @@ export const FAQ = [
   {
     id: "retours", titre: "Aide, bugs et idées", icone: "help",
     questions: [
-      { id: "signaler", q: "Comment signaler un bug ou proposer une idée ?", r: () => `<p>Le bouton <a href="#/retours">« Un bug, une idée ? Parles-en ! »</a>, en bas de la colonne de gauche (menu ☰ sur téléphone), ouvre un formulaire : un titre, ton message, tes captures d'écran. Foulée met le tout en forme, puis ouvre GitHub pour l'envoyer.</p>` },
+      { id: "signaler", q: "Comment signaler un bug ou proposer une idée ?", r: () => `<p>La petite bulle rouge <a href="#/retours">« Un bug, une idée ? Parles-en ! »</a>, tout en bas de la colonne de gauche à droite de « Réglages » (menu ☰ sur téléphone), ouvre un formulaire : un titre, ton message, tes captures d'écran. Foulée met le tout en forme, puis ouvre GitHub pour l'envoyer.</p>` },
       { id: "github", q: "GitHub et ses « issues », c'est quoi ?", r: (b) => `<p>GitHub est le site où vit le code de Foulée. Son onglet ${ext(`https://github.com/${b.retours?.depot || "willyl02/foulee"}/issues`, "Issues")} (« sujets ») rassemble les bugs signalés et les idées proposées, chacun avec sa discussion. Avant d'écrire, cherche si ton sujet y est déjà : un 👍 ou un commentaire sur un sujet existant aide plus qu'un doublon.</p>` },
       { id: "compte", q: "Faut-il un compte GitHub ?", r: (b) => `<p>Pour écrire un sujet, oui : il est gratuit (github.com → « Sign up »). Pour les lire, non.${b.retours?.email ? " Sans compte, tu peux aussi envoyer ton message par e-mail depuis le formulaire." : ""}</p>` },
     ],
@@ -293,7 +293,8 @@ export function renderHelp(page, boot, { query = "", theme = "", question = "" }
   const all = entries(boot);
   page.innerHTML = `
     <header class="head"><div><h1>Aide et questions fréquentes</h1>
-      <div class="head-sub">${all.length} questions rangées par thème : clique sur une question pour lire la réponse, ou cherche un mot.</div></div></header>
+      <div class="head-sub">${all.length} questions rangées par thème : clique sur une question pour lire la réponse, ou cherche un mot.</div></div>
+      <div class="head-actions"><a class="btn" href="${boot.machine === "en_ligne" ? "/notice.pdf" : "https://www.foulee-coach.com/notice.pdf"}" target="_blank" rel="noopener">${icon("download")}La notice de Foulée en ligne (PDF)</a><a class="btn" href="${boot.machine === "en_ligne" ? "/presentation.pdf" : "https://www.foulee-coach.com/presentation.pdf"}" target="_blank" rel="noopener">${icon("download")}La présentation (PDF)</a></div></header>
     <div class="faq">
       <div class="faq-tools">
         <label class="search-field">${icon("search")}<input type="search" data-search placeholder="Chercher : clé, synchro, zones, VMA, téléphone…" aria-label="Chercher dans l'aide" value="${F.escape(query)}"></label>

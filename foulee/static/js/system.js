@@ -4,8 +4,10 @@ import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { installUpdate, noAnswer as noUpdateAnswer, refreshUpdateAlert, waitFor } from "./maj.js";
+import { isOnline, onlineSections, wireOnline } from "./en-ligne.js";
 import { calendarPanel } from "./settings-calendrier.js";
 import { coachPanel } from "./settings-coach.js";
+import { KEY_STEPS, tutorial, wireTutorials } from "./tuto.js";
 import { notificationsPanel } from "./settings-notifs.js";
 import { stravaPanel } from "./settings-strava.js";
 import { withingsPanel } from "./settings-withings.js";
@@ -25,6 +27,17 @@ function contentText(content) {
 
 // ================================================================ sections
 export function systemSections(boot) {
+  if (isOnline(boot)) {
+    // Foulée en ligne : son compte et sa montre, puis les mêmes connexions que la version installée (sauf Strava,
+    // réservé à la version installée par ses règles) ; rien de la machine
+    const on = (name) => boot.en_ligne?.fonctions?.[name] !== false;  // l'administrateur du club peut en retirer
+    return onlineSections(boot)
+      + (on("cle_garmin") ? section("cle", "Clé API Garmin (facultative)", "La liaison de ta montre (au-dessus) suffit : Garmin envoie tes données tout seul. Ta clé de l'API personnelle de Garmin, en plus, importe tout ton historique et complète chaque synchro, automatique (toutes les 3 heures par défaut) ou lancée avec le bouton « Synchroniser », comme dans la version installée. Elle est rangée sur le serveur, dans un fichier que seul Foulée lit ; « Supprimer » l'efface.") : "")
+      + (on("withings") ? section("withings", "Withings", "Balance, tensiomètre, Sleep Analyzer, montre : relie ton compte Withings et tes mesures arrivent dans Foulée avec la synchro, dans une vue « Withings » qui s'ajoute toute seule.") : "")
+      + (on("calendrier") ? section("calendrier", "Calendrier d'entraînement", "Tes séances prévues et tes courses, depuis ton calendrier Garmin Connect (ou un agenda Google, celui du club…) : colle son lien de publication, et Foulée ajoute une vue «&nbsp;Calendrier&nbsp;» à la colonne et tes séances prévues dans «&nbsp;Ta semaine&nbsp;», face à ce que tu as fait.") : "")
+      + section("coach", "Coach et élèves", "Ton compte en ligne est aussi ton compte sur le relais du club : comme coach, tu invites tes élèves (page «&nbsp;Mes élèves&nbsp;») ; comme élève, tu retrouves ton coach (page «&nbsp;Mon coach&nbsp;»), ses séances et ses messages, et tu choisis ce que tu partages. Les séances de l'Atelier partent sur ta montre par le même chemin.")
+      + (boot.coach ? section("notifications", "Notifications", `Sois prévenu sur ton téléphone ${boot.coach.role === "coach" ? "quand un élève t'écrit" : "quand ton coach t'envoie une séance, la modifie ou l'annule, et quand il t'écrit"} : c'est le relais du club qui envoie, même quand Foulée est fermé.`) : "");
+  }
   const local = boot.acces === "local";
   const parts = [];
   if (local && !boot.demo) {
@@ -72,6 +85,7 @@ function section(name, title, intro) {
 
 export function wireSystem(root, boot, ctx) {
   const find = (name) => root.querySelector(`[data-section="${name}"] [data-body]`);
+  if (isOnline(boot)) wireOnline(root, boot, { toast: ctx.toast, onChange: ctx.onWithings });
   if (find("cle")) keyPanel(find("cle"), boot, ctx);
   if (find("withings")) withingsPanel(find("withings"), boot, { toast: ctx.toast, startSync: ctx.startSync, onChange: ctx.onWithings });
   if (find("strava")) stravaPanel(find("strava"), boot, { toast: ctx.toast, startSync: ctx.startSync, onChange: ctx.onWithings });
@@ -87,7 +101,7 @@ export function wireSystem(root, boot, ctx) {
 }
 
 // ============================================================ clé Garmin
-export async function keyPanel(box, boot, { toast, onSaved, compact = false }) {
+export async function keyPanel(box, boot, { toast, onSaved, compact = false, guide = false }) {
   let info;
   try {
     info = await api.get("/api/cle", null, { fresh: true });
@@ -97,11 +111,10 @@ export async function keyPanel(box, boot, { toast, onSaved, compact = false }) {
   }
   const where = boot.machine === "pc" ? "sur ce PC" : "sur le serveur";
 
+  // Le pas-à-pas en images (déplié d'office à l'accueil et dans la mise en route), puis le champ
   const form = () => `
-    <ol class="steps">
-      <li>Ouvre ${link(info.page_garmin, "la page « API personnelle » de Garmin Connect")}, connecte-toi et crée une clé. Perdue ? Régénère-la : l'ancienne cesse alors de fonctionner.</li>
-      <li>Copie la clé (elle commence par <code>GCDC_</code>), colle-la ci-dessous et valide : Foulée la teste auprès de Garmin avant de l'enregistrer.</li>
-    </ol>
+    ${tutorial(KEY_STEPS, { title: "Où trouver ma clé ? Le pas-à-pas en images", open: guide })}
+    <p class="key-paste">Colle ta clé ici (elle commence par <code>GCDC_</code>) : Foulée la teste auprès de Garmin avant de l'enregistrer.</p>
     <div class="key-row">
       <input type="password" data-key-input autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="GCDC_…" aria-label="Clé API Garmin">
       <button class="btn btn-ghost icon-btn" type="button" data-key-show title="Afficher la clé" aria-label="Afficher la clé" aria-pressed="false">${icon("eye")}</button>
@@ -131,6 +144,7 @@ export async function keyPanel(box, boot, { toast, onSaved, compact = false }) {
   };
 
   const wire = () => {
+    wireTutorials(box, KEY_STEPS);
     box.querySelector("[data-key-edit]")?.addEventListener("click", () => { render(true); box.querySelector("[data-key-input]")?.focus(); });
     box.querySelector("[data-key-cancel]")?.addEventListener("click", () => render(false));
     box.querySelector("[data-key-forget]")?.addEventListener("click", async () => {

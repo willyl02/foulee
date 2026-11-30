@@ -9,6 +9,7 @@ import { renderHelp } from "./faq.js";
 import { renderFeedback } from "./feedback.js";
 import { icon } from "./icons.js";
 import { brandMark, setFavicon } from "./logos.js";
+import { logoURL } from "./logo-choice.js";
 import { startUpdateAlert } from "./maj.js";
 import { renderSettings } from "./settings.js";
 import { coachUnread, renderCoachPage, watchCoach } from "./coach.js";
@@ -17,6 +18,8 @@ import { renderChooser, whoButton, wireWho } from "./users.js";
 import { renderWelcome } from "./welcome.js";
 import { mergeSources, rowSources, sourceText } from "./sources.js";
 import { connPills, wireConn } from "./connections.js";
+import { garminAttribution, isOnline, onboardingReturn, onlineStrip, wireStrip } from "./en-ligne.js";
+import { renderOnboarding } from "./mise-en-route.js";
 import * as A from "./tiles-activity.js";
 import * as G from "./tiles-agenda.js";
 import * as R from "./tiles-renfo.js";
@@ -103,9 +106,11 @@ async function start() {
   state.days = Number(store("foulee-period")) || 90;
   setupChrome();
   // « Une nouvelle version est disponible ! » en haut à droite (GitHub revérifié toutes les 3 heures)
-  startUpdateAlert($("#update-alert"), () => state.boot);
+  if (!isOnline(state.boot)) startUpdateAlert($("#update-alert"), () => state.boot);  // en ligne : le serveur se met à jour seul
   // Premier lancement (ni clé, ni données) : la page d'accueil guide pas à pas
   if (needsWelcome() && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/bienvenue");
+  // Foulée en ligne, première connexion : la mise en route (montre, historique, profil, horaires, objectif)
+  else if (isOnline(state.boot) && !state.boot.en_ligne?.mise_en_route && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/mise-en-route");
   window.addEventListener("hashchange", route);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (themeChoice() === "auto") rerender(); });
   route();
@@ -218,7 +223,7 @@ function setupChrome() {
   $("#settings-btn").innerHTML = `${icon("settings")}Réglages`;
   $("#settings-btn").addEventListener("click", () => { location.hash = "#/reglages"; closeMenu(); });
   $("#help-link").innerHTML = `${icon("help")}<span>Aide et FAQ</span>`;
-  $("#feedback-link").innerHTML = `${icon("feedback")}<span><b>Un bug, une idée ?</b><small>Parles-en !</small></span>`;
+  $("#feedback-link").innerHTML = icon("feedback");  // à droite du thème : la colonne garde sa place pour les vues
   document.querySelectorAll("#help-link, #feedback-link").forEach((link) => link.addEventListener("click", closeMenu));
   $("#menu-btn").innerHTML = icon("menu");
   $("#menu-btn").addEventListener("click", () => $("#rail").classList.toggle("open"));
@@ -236,6 +241,7 @@ function setupChrome() {
 // Bandeau d'information en haut de page : démo, clé refusée ou absente, pas encore de données
 function renderStrip() {
   const b = state.boot;
+  if (isOnline(b)) { $("#demo-strip").innerHTML = onlineStrip(b, noData()); wireStrip($("#demo-strip")); return; }
   const local = b.acces === "local";
   const strip = (kind, text, action = "") => `<div class="demo-strip${kind ? ` ${kind}` : ""}">${icon(kind ? "warning" : "info")}<span>${text}</span>${action}</div>`;
   let html = "";
@@ -307,7 +313,23 @@ function cycleTheme() {
 }
 
 // ================================================================== navigation
+// Le logo du club (Réglages → Mon club, ou celui diffusé par l'administrateur), à droite du titre « Foulée »
+function paintBrandClub() {
+  const lib = state.boot?.logotheque;
+  const entry = lib?.club ? (lib.logos || []).find((x) => x.id === lib.club) : null;
+  document.querySelectorAll("[data-brand-club]").forEach((slot) => {
+    slot.hidden = !entry;
+    if (!entry) { slot.innerHTML = ""; return; }
+    const src = logoURL(entry);
+    if (slot.querySelector("img")?.getAttribute("src") !== src) slot.innerHTML = `<img src="${src}" alt="${F.escape(entry.nom)}">`;
+    slot.title = entry.nom;
+    // Un clic : la vue « Mon club » si elle est dans la colonne, sinon la section « Mon club » des Réglages
+    if (slot.tagName === "A") slot.href = (state.views || []).some((v) => v.id === "club") ? "#/vue/club" : "#/reglages?section=club";
+  });
+}
+
 function renderNav() {
+  paintBrandClub();
   const nav = $("#nav");
   const partner = state.boot?.partenaire?.actif ? state.boot.partenaire : null;
   const sites = (state.boot?.sites_externes || []).filter((x) => x.actif);
@@ -322,6 +344,7 @@ function renderNav() {
     + sites.map((x) => `<a class="nav-item nav-site" href="#/site/${encodeURIComponent(x.id)}" ${location.hash === `#/site/${x.id}` ? 'aria-current="page"' : ""}>${siteIcon(x)}<span>${F.escape(x.nom)}</span></a>`).join("")
     // L'Atelier (composer ses séances) et le coach : ce qu'on prépare, ensemble
     + `<div class="nav-sep" role="separator"></div><a class="nav-item nav-atelier" href="#/atelier" ${location.hash.startsWith("#/atelier") ? 'aria-current="page"' : ""}>${icon("atelier")}<span>Atelier</span></a>`
+    + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin">${icon("settings")}<span>Administration</span></a>` : "")
     + (coach ? `<a class="nav-item nav-coach" href="#/coach" ${location.hash.startsWith("#/coach") ? 'aria-current="page"' : ""}>${icon(coach.role === "coach" ? "club" : "user")}<span>${coachPageLabel(coach)}</span><span class="co-badge nav-badge" data-coach-unread ${coachUnread() ? "" : "hidden"}>${coachUnread()}</span></a>` : "");
   nav.querySelectorAll("[data-id]").forEach((b) => {
     b.addEventListener("click", () => { location.hash = `#/vue/${encodeURIComponent(b.dataset.id)}`; closeMenu(); });
@@ -386,7 +409,7 @@ function wireNavDrag(item) {
 
 function isSettings() { return location.hash.startsWith("#/reglages"); }
 /** Une page qui n'est pas une vue : réglages, bienvenue, aide, retours. */
-function isOtherPage() { return /^#\/(reglages|bienvenue|aide|retours|coach|atelier|partenaire|site\/)/.test(location.hash); }
+function isOtherPage() { return /^#\/(reglages|bienvenue|mise-en-route|aide|retours|coach|atelier|partenaire|site\/)/.test(location.hash); }
 
 function markRailLinks(path) {
   [["#help-link", "/aide"], ["#feedback-link", "/retours"]].forEach(([selector, page]) => {
@@ -398,11 +421,12 @@ function markRailLinks(path) {
 function route() {
   const [path, query] = location.hash.slice(1).split("?");
   const params = new URLSearchParams(query || "");
-  $("#demo-strip").hidden = path === "/bienvenue";  // l'accueil dit déjà tout
+  $("#demo-strip").hidden = path === "/bienvenue" || path === "/mise-en-route";  // l'accueil dit déjà tout
   markRailLinks(path);
   if (path !== "/retours") state.fromHash = location.hash;
   if (path === "/reglages") { showSettings(params.get("section")); return; }
   if (path === "/bienvenue") { showWelcome(); return; }
+  if (path === "/mise-en-route" && isOnline(state.boot)) { showOnboarding(params); return; }
   if (path === "/aide") { showHelp(params); return; }
   if (path === "/retours") { showFeedback(params); return; }
   if (path === "/coach" || path.startsWith("/coach/")) { showCoach(path, params); return; }
@@ -424,7 +448,7 @@ function currentView() { return state.views.find((v) => v.id === state.viewId); 
 
 function rerender() {
   // Formulaires en cours (bienvenue, retours) ou texte sans graphique (aide) : on ne redessine pas
-  if (/^#\/(bienvenue|aide|retours|coach|atelier|partenaire|site\/)/.test(location.hash)) return;
+  if (/^#\/(bienvenue|mise-en-route|aide|retours|coach|atelier|partenaire|site\/)/.test(location.hash)) return;
   if (isSettings()) showSettings(); else renderView();
 }
 
@@ -462,7 +486,7 @@ async function renderView() {
     <header class="head">
       <div class="conn" role="group" aria-label="Connexions">${connPills(state.boot.connexions, connBusy())}</div>
       <div><h1>${F.escape(view.name)}</h1>
-        <div class="head-sub"><span>${F.escape(F.dateLong(todayIso))}</span>${shiftChip()}</div></div>
+        <div class="head-sub"><span>${F.escape(F.dateLong(todayIso))}</span>${shiftChip()}${garminAttribution(state.boot)}</div></div>
       <div class="head-tools">
         ${usesPeriod ? `<div class="segmented" role="group" aria-label="Période affichée">${PERIODS.map(([d, l]) =>
           `<button type="button" data-days="${d}" aria-pressed="${d === state.days}">${l}</button>`).join("")}</div>` : ""}
@@ -905,6 +929,18 @@ function showFeedback(params) {
 }
 
 // =================================================================== réglages
+function showOnboarding(params) {
+  disposePass();
+  state.editing = false;
+  closeMenu();
+  renderNav();
+  renderOnboarding($("#page"), state.boot, {
+    toast, params,
+    refreshBoot: async () => { await refreshBoot(); },
+    onDone: async (where) => { await refreshBoot(); location.hash = where || "#/"; },
+  });
+}
+
 function showWelcome() {
   disposePass();
   state.editing = false;
@@ -942,6 +978,7 @@ function showSettings(section = null) {
       toast("Vues d'origine restaurées.");
     },
   });
+  if (isOnline(state.boot)) $("#page .head")?.insertAdjacentHTML("afterend", onboardingReturn());
 }
 
 // ===================================================================== synchro
@@ -959,11 +996,13 @@ function renderSyncLine(job) {
   bar.hidden = true;
   $("#sync-btn").disabled = false;
   if (state.boot.demo) { line.innerHTML = "Données fictives : la synchro est désactivée en mode démo."; return; }
-  if (!state.boot.cle) {
+  // En ligne, la montre envoie ses données d'elle-même : la clé API n'est qu'un plus (historique)
+  const online = isOnline(state.boot);
+  if (!state.boot.cle && !online) {
     line.innerHTML = state.boot.acces === "local" ? `Aucune clé API : <a href="#/reglages?section=cle">ajoute-la</a>.` : "Aucune clé API enregistrée.";
     return;
   }
-  if (state.boot.cle_refusee) {
+  if (state.boot.cle_refusee && !online) {
     line.innerHTML = `<strong>Synchro en pause</strong><br>Garmin refuse la clé API.`;
     return;
   }

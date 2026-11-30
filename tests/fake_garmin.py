@@ -30,7 +30,8 @@ def make_jwt(lifetime: int = 86400) -> str:
     return f"{enc({'alg': 'none'})}.{enc({'exp': int(time.time()) + lifetime})}.signature"
 
 
-def make_fit(start: dt.datetime, minutes: int = 20, speed: float = 3.2, vo2max: float | None = None) -> bytes:
+def make_fit(start: dt.datetime, minutes: int = 20, speed: float = 3.2, vo2max: float | None = None,
+             effect: tuple[float, float, float] | None = None) -> bytes:
     """Petite séance de course : 1 point par seconde, deux tours ; avec la VO2max estimée par la montre si donnée."""
     enc = Encoder()
     enc.write_mesg({"mesg_num": MN["FILE_ID"], "manufacturer": "garmin", "product": 1, "time_created": start,
@@ -58,7 +59,9 @@ def make_fit(start: dt.datetime, minutes: int = 20, speed: float = 3.2, vo2max: 
         })
     enc.write_mesg({"mesg_num": MN["SESSION"], "timestamp": start + dt.timedelta(seconds=total - 1), "start_time": start,
                     "total_elapsed_time": float(total), "total_timer_time": float(total), "total_distance": total * speed,
-                    "sport": "running", "sub_sport": "generic", "num_laps": 2, "first_lap_index": 0})
+                    "sport": "running", "sub_sport": "generic", "num_laps": 2, "first_lap_index": 0,
+                    **({"total_training_effect": effect[0], "total_anaerobic_training_effect": effect[1],
+                        "training_load_peak": effect[2]} if effect else {})})
     enc.write_mesg({"mesg_num": MN["ACTIVITY"], "timestamp": start + dt.timedelta(seconds=total - 1), "num_sessions": 1,
                     "total_timer_time": float(total)})
     return enc.close()

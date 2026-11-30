@@ -1,0 +1,196 @@
+"""Les captures de la notice, prises sur le Foulée en ligne de démonstration (demo_en_ligne.py).
+
+    python3 scripts/notice/captures.py DOSSIER_DEMO DOSSIER_CAPTURES
+
+Chromium (Playwright) avec app.foulee.test, relais.foulee.test et foulee.test menés au serveur de démo ; chaque
+capture est un JPEG (qualité 84), à 1,5 fois la taille de l'écran pour rester net dans le PDF.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+DEMO, OUT = Path(sys.argv[1]), Path(sys.argv[2])
+ONLY = set(sys.argv[3].split(",")) if len(sys.argv) > 3 else None
+OUT.mkdir(parents=True, exist_ok=True)
+info = json.loads((DEMO / "comptes.json").read_text(encoding="utf-8"))
+PORT, TOKENS = info["port"], info["jetons"]
+APP, SITE = f"http://app.foulee.test:{PORT}", f"http://foulee.test:{PORT}"
+ERRORS = []
+
+
+def context(browser, who=None, *, width=1280, height=860, scale=1.5, others=(), mobile=False):
+    options = {"viewport": {"width": width, "height": height}, "device_scale_factor": scale, "color_scheme": "dark",
+               "locale": "fr-FR", "timezone_id": "Europe/Paris"}
+    if mobile:
+        options.update(is_mobile=True, has_touch=True)
+    ctx = browser.new_context(**options)
+    cookies = []
+    if who:
+        cookies.append({"name": "foulee_compte", "value": TOKENS[who], "domain": "app.foulee.test", "path": "/"})
+    if others:
+        cookies.append({"name": "foulee_autres", "value": ".".join(TOKENS[o] for o in others),
+                        "domain": "app.foulee.test", "path": "/"})
+    if cookies:
+        ctx.add_cookies(cookies)
+    return ctx
+
+
+def page_of(ctx):
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: ERRORS.append(str(e)))
+    return page
+
+
+def shot(page, name, *, full=False, clip=None, element=None):
+    if ONLY and name not in ONLY:
+        return
+    path = OUT / f"{name}.jpg"
+    if element:
+        page.locator(element).first.screenshot(path=str(path), type="jpeg", quality=84)
+    else:
+        page.screenshot(path=str(path), type="jpeg", quality=84, full_page=full, clip=clip)
+    print("capture", name)
+
+
+def go(page, url, wait=2600):
+    page.goto(url)
+    page.wait_for_timeout(wait)
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(args=["--host-resolver-rules=MAP foulee.test 127.0.0.1, MAP *.foulee.test 127.0.0.1",
+                                      "--no-proxy-server"])
+    # Le site et les pages d'accès
+    ctx = context(browser)
+    page = page_of(ctx)
+    go(page, SITE + "/")
+    shot(page, "site-accueil", full=False)
+    go(page, APP + "/connexion", 800)
+    shot(page, "connexion", clip={"x": 300, "y": 0, "width": 680, "height": 640})
+    go(page, APP + "/inscription?code=ABCD-EFGH", 800)
+    shot(page, "inscription", full=True)
+    ctx.close()
+
+    # La mise en route d'un compte neuf (Sam)
+    ctx = context(browser, "sam")
+    page = page_of(ctx)
+    go(page, APP + "/#/mise-en-route", 3000)
+    for name in ("mer-1-bienvenue", "mer-2-montre", "mer-3-historique", "mer-4-coureur", "mer-5-coach",
+                 "mer-6-horaires", "mer-7-objectif", "mer-8-fin"):
+        if name == "mer-5-coach":
+            page.click('[data-yes="1"]')
+            page.wait_for_timeout(300)
+            page.click(".mer-coach >> nth=0")
+            page.wait_for_timeout(300)
+        shot(page, name, full=True)
+        if name != "mer-8-fin":
+            if name == "mer-5-coach":  # la capture suffit : pas de vraie demande
+                page.click('[data-yes="0"]')
+                page.wait_for_timeout(200)
+            page.click(".mer-foot [data-next]")
+            page.wait_for_timeout(2200)
+    ctx.close()
+
+    # Camille : les vues, la séance, l'Atelier, son coach, les Réglages
+    ctx = context(browser, "camille", others=("hugo",))
+    page = page_of(ctx)
+    go(page, APP + "/#/coach/messages", 3000)  # les messages lus : pas de pastille rouge sur les captures
+    go(page, APP + "/#/vue/accueil", 4000)
+    shot(page, "accueil")
+    shot(page, "accueil-complet", full=True)
+    page.click("[data-who-toggle]")
+    page.wait_for_timeout(400)
+    shot(page, "comptes", clip={"x": 820, "y": 0, "width": 460, "height": 360})
+    page.keyboard.press("Escape")
+    views = page.eval_on_selector_all("#nav button.nav-item[data-id]", "els => els.map(e => e.dataset.id)")
+    for view_id in views:
+        if view_id == "accueil":
+            continue
+        page.click(f'#nav button.nav-item[data-id="{view_id}"]')
+        page.wait_for_timeout(3500)
+        shot(page, f"vue-{view_id}")
+        if view_id == "seance":  # une vraie course, avec la carte et les courbes
+            value = page.evaluate("""() => { const o = [...document.querySelectorAll('select option')]
+              .find((x) => /Seuil|VMA|Fraction|Sortie longue/.test(x.textContent)); return o ? o.value : null; }""")
+            if value:
+                page.select_option(f"select:has(option[value='{value}'])", value)
+                page.wait_for_timeout(3500)
+            shot(page, "vue-seance-course")
+            shot(page, "vue-seance-course-complet", full=True)
+            value = page.evaluate("""() => { const o = [...document.querySelectorAll('select option')]
+              .find((x) => /Fractionné|VMA/.test(x.textContent)) || [...document.querySelectorAll('select option')]
+              .find((x) => /×/.test(x.textContent)); return o ? o.value : null; }""")
+            if value:
+                page.select_option(f"select:has(option[value='{value}'])", value)
+                page.wait_for_timeout(3500)
+            card = page.evaluate_handle("""() => { const h = [...document.querySelectorAll('h2, h3, .tile-title, header *')]
+              .find((x) => /fraction par fraction/i.test(x.textContent));
+              return h ? h.closest('.tile, section, article, .card') : null; }""")
+            if card and card.as_element() and (not ONLY or "seance-fractions" in ONLY):
+                card.as_element().scroll_into_view_if_needed()
+                page.wait_for_timeout(800)
+                card.as_element().screenshot(path=str(OUT / "seance-fractions.jpg"), type="jpeg", quality=88)
+                print("capture seance-fractions")
+    go(page, APP + "/#/vue/accueil", 3000)
+    page.click("[data-edit]")
+    page.wait_for_timeout(800)
+    shot(page, "modifier-la-vue")
+    page.click("[data-edit]")
+    go(page, APP + "/#/coach", 4000)
+    shot(page, "mon-coach")
+    cal = page.locator("details.co-cal").first
+    if cal.count() and (not ONLY or "calendrier-coach" in ONLY):
+        cal.screenshot(path=str(OUT / "calendrier-coach.jpg"), type="jpeg", quality=88)
+        print("capture calendrier-coach")
+    for route, name in (("#/coach/messages", "mon-coach-messages"), ("#/coach/partage", "mon-coach-partage")):
+        go(page, APP + "/" + route, 3000)
+        shot(page, name)
+    for route, name, wait in (("#/atelier", "atelier", 3500), ("#/aide", "aide", 2000),
+                              ("#/reglages?section=en-ligne", "reglages-connexions", 3000),
+                              ("#/reglages?section=profil", "reglages-moi", 3000),
+                              ("#/reglages?section=horaires", "reglages-horaires", 3000),
+                              ("#/reglages?section=coach", "reglages-coach", 3000),
+                              ("#/reglages?section=notifications", "reglages-notifications", 3000),
+                              ("#/reglages?section=sites", "reglages-sites", 3000),
+                              ("#/reglages?section=partenaire", "reglages-partenaire", 3000),
+                              ("#/reglages?section=club", "reglages-club", 3000)):
+        go(page, APP + "/" + route, wait)
+        shot(page, name)
+    ctx.close()
+
+    # Alex, la coach : « Mes élèves »
+    ctx = context(browser, "alex")
+    page = page_of(ctx)
+    go(page, APP + "/#/coach", 4500)
+    shot(page, "mes-eleves")
+    shot(page, "mes-eleves-complet", full=True)
+    go(page, APP + "/#/coach/messages", 3000)
+    shot(page, "mes-eleves-messages")
+    ctx.close()
+
+    # L'Accueil en grand, en sombre et en clair (la présentation)
+    for scheme, name in (("dark", "accueil-hd"), ("light", "accueil-clair")):
+        ctx = context(browser, "camille", scale=2)
+        if scheme == "light":
+            ctx.close()
+            ctx = browser.new_context(viewport={"width": 1280, "height": 860}, device_scale_factor=2, color_scheme="light",
+                                      locale="fr-FR", timezone_id="Europe/Paris")
+            ctx.add_cookies([{"name": "foulee_compte", "value": TOKENS["camille"], "domain": "app.foulee.test", "path": "/"}])
+        page = page_of(ctx)
+        go(page, APP + "/#/coach/messages", 2500)
+        go(page, APP + "/#/vue/accueil", 4000)
+        shot(page, name)
+        ctx.close()
+
+    # Sur un téléphone
+    ctx = context(browser, "camille", width=390, height=844, scale=2.5, mobile=True)
+    page = page_of(ctx)
+    go(page, APP + "/#/vue/accueil", 4000)
+    shot(page, "telephone-accueil")
+    ctx.close()
+    browser.close()
+
+print("ERREURS:", ERRORS[:10])

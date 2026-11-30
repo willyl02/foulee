@@ -37,7 +37,7 @@ import requests
 
 from .. import garmin_training, vault
 from ..workout_fit import WorkoutError
-from . import store
+from . import espaces, store
 
 log = logging.getLogger("foulee.relais.garmin")
 
@@ -272,6 +272,22 @@ def _api(method: str, path: str, access: str, body: Any = None) -> tuple[int, An
                  headers={"Authorization": f"Bearer {access}", "Accept": "application/json"}, body=body)
 
 
+def _user_api(method: str, name: str, access: str) -> tuple[int, Any]:
+    """Les adresses « utilisateur » de Garmin (id, permissions, registration) : /wellness-api/rest/user/…, en
+    service, sinon /partner-gateway/rest/user/…, celles de la note OAuth2 de 2026."""
+    status, data = _api(method, f"/wellness-api/rest/user/{name}", access)
+    if status in (404, 410):
+        status, data = _api(method, f"/partner-gateway/rest/user/{name}", access)
+    return status, data
+
+
+def permissions_list(data: Any) -> list[str] | None:
+    """Les autorisations du coureur : une liste, ou {"permissions": [...]} selon l'adresse qui a répondu."""
+    if isinstance(data, dict):
+        data = data.get("permissions")
+    return [str(p) for p in data] if isinstance(data, list) else None
+
+
 # --------------------------------------------------------------- autorisation
 def _verifier() -> str:
     return secrets.token_urlsafe(72)[:96]  # 43 à 128 caractères : lettres, chiffres, « - » et « _ »
@@ -345,22 +361,24 @@ def complete(conn: sqlite3.Connection, state: str | None, code: str | None, erro
     account_id = pending["compte_id"]
     tokens = _token_request({"grant_type": "authorization_code", "code": code,
                              "code_verifier": pending["verificateur"], "redirect_uri": redirect_uri(_settings())})
-    status, data = _api("GET", "/wellness-api/rest/user/id", tokens["access"])
+    status, data = _user_api("GET", "id", tokens["access"])
     user = str((data or {}).get("userId") or "") if isinstance(data, dict) else ""
     if status >= 400 or not user:
         raise GarminError(f"Garmin n'a pas donné ton identifiant (HTTP {status}) : réessaie dans un instant.", 502)
-    status, granted = _api("GET", "/wellness-api/rest/user/permissions", tokens["access"])
-    if status < 400 and isinstance(granted, list) and PERMISSION not in granted:
-        _api("DELETE", "/wellness-api/rest/user/registration", tokens["access"])
+    status, data = _user_api("GET", "permissions", tokens["access"])
+    granted = permissions_list(data) if status < 400 else None
+    if granted is not None and PERMISSION not in granted:
+        _user_api("DELETE", "registration", tokens["access"])
         return {"ok": False, "titre": "Autorisation incomplète",
                 "texte": "Garmin n'a pas donné à Foulée le droit d'ajouter des entraînements à ton compte. "
                          "Recommence depuis « Envoyer sur ma montre », et laisse cochée l'autorisation des "
                          "entraînements (« Workout import ») sur la page de Garmin."}
     # Un compte Garmin ne se relie qu'à un seul compte du relais : l'ancien lien est remplacé
     conn.execute("DELETE FROM garmin_liens WHERE garmin_user = ? AND compte_id != ?", (user, account_id))
-    conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le) VALUES (?,?,?,?) "
+    conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, autorisations) VALUES (?,?,?,?,?) "
                  "ON CONFLICT(compte_id) DO UPDATE SET garmin_user = excluded.garmin_user, jetons = excluded.jetons, "
-                 "relie_le = excluded.relie_le", (account_id, user, _seal(tokens), store.now()))
+                 "relie_le = excluded.relie_le, autorisations = excluded.autorisations",
+                 (account_id, user, _seal(tokens), store.now(), json.dumps(granted) if granted is not None else None))
     conn.commit()
     log.info("Compte %s relié à Garmin", account_id)
     done = {"ok": True, "titre": "Compte Garmin relié",
@@ -394,10 +412,12 @@ def unlink(conn: sqlite3.Connection, account_id: int) -> None:
     if tokens and configured():
         try:
             access = _access(conn, account_id)
-            _api("DELETE", "/wellness-api/rest/user/registration", access)
+            _user_api("DELETE", "registration", access)
         except (GarminError, NeedLink) as exc:
             log.info("Retrait chez Garmin impossible pour %s : %s", account_id, exc)
     forget(conn, account_id)
+    conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))  # délier = ne plus rien garder
+    espaces.erase(account_id)
     log.info("Compte %s délié de Garmin", account_id)
 
 
@@ -542,8 +562,11 @@ def decorate(conn: sqlite3.Connection, student_id: int, items: list[dict]) -> No
 
 def status(conn: sqlite3.Connection, account: sqlite3.Row) -> dict:
     row = link_row(conn, account["id"])
+    received = conn.execute("SELECT COUNT(*) AS n FROM garmin_recus WHERE compte_id = ?",
+                            (account["id"],)).fetchone()["n"]
     return {"disponible": configured(), "relie": row is not None, "relie_le": row["relie_le"] if row else None,
-            "coach_peut_envoyer": bool(row["coach_peut_envoyer"]) if row else True}
+            "coach_peut_envoyer": bool(row["coach_peut_envoyer"]) if row else True,
+            "donnees": bool(row and row["donnees"]), "recus": received}
 
 
 def student_flags(conn: sqlite3.Connection, student_id: int) -> dict:
@@ -554,6 +577,30 @@ def student_flags(conn: sqlite3.Connection, student_id: int) -> dict:
 
 def set_coach_allowed(conn: sqlite3.Connection, account_id: int, allowed: bool) -> None:
     conn.execute("UPDATE garmin_liens SET coach_peut_envoyer = ? WHERE compte_id = ?", (int(allowed), account_id))
+
+
+DATA_PERMISSIONS = ("HEALTH_EXPORT", "ACTIVITY_EXPORT")
+
+
+def check_permissions(conn: sqlite3.Connection, account_id: int) -> list[str]:
+    """Ce que le coureur a permis à Foulée chez Garmin, demandé à Garmin (et gardé dans son lien)."""
+    status, data = _user_api("GET", "permissions", _access(conn, account_id))
+    granted = permissions_list(data) if status < 400 else None
+    if granted is None:
+        raise GarminError(f"Garmin n'a pas donné les autorisations (HTTP {status}).", 502)
+    conn.execute("UPDATE garmin_liens SET autorisations = ? WHERE compte_id = ?", (json.dumps(granted), account_id))
+    return granted
+
+
+def set_data_consent(conn: sqlite3.Connection, account_id: int, accepted: bool) -> None:
+    """« Recevoir mes données Garmin » (désactivé par défaut) : sans cet accord, ce que Garmin pousse pour le coureur
+    est jeté à l'arrivée. Le retirer efface tout ce qui avait été reçu."""
+    if link_row(conn, account_id) is None:
+        raise store.RelayError("Relie d'abord ton compte Garmin Connect.")
+    conn.execute("UPDATE garmin_liens SET donnees = ? WHERE compte_id = ?", (int(accepted), account_id))
+    if not accepted:
+        conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))
+        espaces.erase(account_id)
 
 
 def student_send(conn: sqlite3.Connection, student: sqlite3.Row, proposal_id: int, vma: Any) -> dict:

@@ -1,0 +1,136 @@
+// Foulée en ligne (app.<domaine>, voir enligne.py) : la rubrique « Mon compte en ligne » des Réglages (compte,
+// montre Garmin, accord pour recevoir ses données), le bandeau du haut, et la mention « Garmin [modèle] » qu'exige
+// Garmin sous le titre de chaque vue qui montre ses données.
+import * as api from "./api.js";
+import * as F from "./format.js";
+import { WATCH_STEPS, tutorial, wireTutorials } from "./tuto.js";
+import { icon } from "./icons.js";
+
+export const isOnline = (boot) => boot?.machine === "en_ligne";
+
+/** Sous le titre d'une vue : la source des données (« Garmin Forerunner 970 »), visible, jamais en infobulle. */
+export function garminAttribution(boot) {
+  if (!isOnline(boot)) return "";
+  return `<span class="garmin-attr">Données : ${F.escape(boot.en_ligne?.appareil || "Garmin")}</span>`;
+}
+
+/** Le bandeau du haut, en ligne : ce qu'il reste à faire pour recevoir ses données. */
+const SEEN = "foulee-annonce-fermee";
+
+/** L'annonce du club (page d'administration), tant que ce navigateur ne l'a pas fermée. */
+function announcement(boot) {
+  const a = boot.en_ligne?.annonce;
+  let closed = null;
+  try { closed = localStorage.getItem(SEEN); } catch (e) { /* navigation privée : elle reste affichée */ }
+  if (!a || closed === a.id) return "";
+  return `<div class="demo-strip club-news">${icon("club")}<span><b>Le club :</b> ${F.escape(a.texte)}</span>
+    ${a.lien ? `<a class="btn btn-ghost" href="${F.escape(a.lien)}" target="_blank" rel="noopener">${icon("external")}Voir</a>` : ""}
+    <button class="btn btn-ghost icon-btn" type="button" data-annonce-off="${F.escape(a.id)}" title="Fermer l'annonce" aria-label="Fermer l'annonce">${icon("close")}</button></div>`;
+}
+
+/** Le bandeau du haut, en ligne : l'annonce du club, la maintenance (vue par l'administrateur), puis la montre. */
+export function onlineStrip(boot, empty) {
+  return (boot.en_ligne?.maintenance ? `<div class="demo-strip alert">${icon("warning")}<span>Maintenance en cours : Foulée en ligne est fermé aux autres comptes.</span><a class="btn btn-ghost" href="/admin">Administration</a></div>` : "")
+    + announcement(boot) + watchStrip(boot, empty);
+}
+
+/** Ferme l'annonce affichée dans ce navigateur (bouton × du bandeau). */
+export function wireStrip(box) {
+  box.querySelector("[data-annonce-off]")?.addEventListener("click", (e) => {
+    try { localStorage.setItem(SEEN, e.currentTarget.dataset.annonceOff); } catch (err) { /* rien à retenir */ }
+    e.currentTarget.closest(".club-news")?.remove();
+  });
+}
+
+function watchStrip(boot, empty) {
+  const g = boot.en_ligne?.garmin || {};
+  const go = (text) => `<a class="btn btn-ghost" href="#/reglages?section=en-ligne">${text}</a>`;
+  const strip = (kind, text, action) => `<div class="demo-strip${kind ? ` ${kind}` : ""}">${icon(kind ? "warning" : "info")}<span>${text}</span>${action || ""}</div>`;
+  if (!g.disponible) return strip("alert", "La liaison avec Garmin n'est pas encore branchée sur ce serveur.");
+  if (!g.relie) return strip("", "Relie ta montre Garmin : tes données arriveront à chaque synchro.", go("Relier ma montre"));
+  if (!g.donnees) return strip("", "Ta montre est reliée : autorise la réception de tes données pour les voir ici.", go("Autoriser"));
+  if (empty) return strip("", "C'est prêt : tes données arriveront à la prochaine synchro de ta montre (appli Garmin Connect ouverte).");
+  return "";
+}
+
+export function onlineSections() {
+  return `<section data-section="en-ligne"><h2>Mon compte en ligne</h2>
+    <p class="intro">Ton compte du club, ta montre Garmin, et ce que Foulée reçoit de Garmin.</p>
+    <div data-body><p class="computed">Chargement…</p></div></section>`;
+}
+
+/** La montre Garmin du compte : relier, « Recevoir mes données Garmin », délier (Réglages et mise en route). */
+export function watchPanel(box, { toast, onChange, guide = false }) {
+  const paint = async () => {
+    let g;
+    try { g = (await api.get("/api/en-ligne/moi", null, { fresh: true })).garmin || {}; } catch (err) {
+      box.innerHTML = `<p class="computed warn">${icon("warning")}<span>${F.escape(err.message)}</span></p>`;
+      return;
+    }
+    if (!g.disponible) {
+      box.innerHTML = `<p class="computed">${icon("info")}<span>La liaison avec Garmin n'est pas encore branchée sur ce serveur.</span></p>`;
+    } else if (!g.relie) {
+      box.innerHTML = `<p>Relie ton compte Garmin Connect : tu te connectes chez Garmin, sur le site de Garmin, et tu cliques sur « Accepter ». Laisse toutes les cases cochées : elles permettent de recevoir tes activités et tes données de santé, et d'envoyer des séances sur ta montre.</p>
+        <div class="inline-actions"><button class="btn btn-primary" type="button" data-link>${icon("watch")}Relier ma montre Garmin</button>
+        <button class="btn btn-ghost" type="button" data-refresh hidden>${icon("check")}J'ai accepté chez Garmin</button></div>
+        ${tutorial(WATCH_STEPS, { title: "Ce que Garmin va t'afficher", open: guide })}`;
+      wireTutorials(box, WATCH_STEPS);
+    } else {
+      box.innerHTML = `<p class="computed ok">${icon("watch")}<span>Montre Garmin reliée${g.relie_le ? ` depuis le ${F.escape(F.dateLong(g.relie_le.slice(0, 10), { weekday: false }))}` : ""}.</span></p>
+        <label class="co-check ol-consent"><input type="checkbox" data-consent ${g.donnees ? "checked" : ""}>
+          <span><b>Recevoir mes données Garmin</b> : séances, journée, sommeil, fréquence cardiaque et VFC, poids… Ce sont des données de santé : elles ne servent qu'à ton tableau de bord (et à ce que tu choisis de partager avec ton coach), jamais à une IA ni à quelqu'un d'autre. Décocher efface tout ce qui a été reçu.</span></label>
+        ${g.donnees ? `<p class="hint">${F.int(g.recus || 0)} envoi(s) de Garmin ces 7 derniers jours. Tes données arrivent à chaque synchro de ta montre, à partir du jour où tu l'as reliée.</p>` : ""}
+        <div class="inline-actions"><button class="btn btn-ghost" type="button" data-unlink>${icon("close")}Délier ma montre</button></div>`;
+    }
+    box.querySelector("[data-link]")?.addEventListener("click", async () => {
+      try {
+        const res = await api.post("/api/en-ligne/garmin/relier", {});
+        window.open(res.adresse, "_blank", "noopener");
+        box.querySelector("[data-refresh]").hidden = false;
+        // Retour sur l'onglet de Foulée après « Accepter » chez Garmin : la liaison s'affiche toute seule
+        const back = () => { if (document.visibilityState === "visible" && box.isConnected) { document.removeEventListener("visibilitychange", back); paint(); onChange?.(); } };
+        document.addEventListener("visibilitychange", back);
+      } catch (err) { toast(err.message, true); }
+    });
+    box.querySelector("[data-refresh]")?.addEventListener("click", () => { paint(); onChange?.(); });
+    box.querySelector("[data-consent]")?.addEventListener("change", async (e) => {
+      const on = e.target.checked;
+      if (!on && !window.confirm("Ne plus recevoir tes données Garmin ? Tout ce qui a été reçu est effacé de Foulée.")) { e.target.checked = true; return; }
+      try { await api.put("/api/en-ligne/garmin/donnees", { accepte: on }); toast(on ? "C'est noté : tes données arriveront à la prochaine synchro." : "Réception arrêtée, données effacées."); paint(); onChange?.(); }
+      catch (err) { e.target.checked = !on; toast(err.message, true); }
+    });
+    box.querySelector("[data-unlink]")?.addEventListener("click", async () => {
+      if (!window.confirm("Délier ta montre ? Garmin n'enverra plus rien, et tes données Garmin sont effacées de Foulée.")) return;
+      try { await api.del("/api/en-ligne/garmin"); toast("Montre déliée."); paint(); onChange?.(); } catch (err) { toast(err.message, true); }
+    });
+  };
+  paint();
+}
+
+export function wireOnline(root, boot, { toast, onChange }) {
+  const box = root.querySelector('[data-section="en-ligne"] [data-body]');
+  if (!box) return;
+  const roles = { coach: "coach", eleve: "élève", solo: "sans coach" };
+  const me = boot.en_ligne?.compte || {};
+  const site = boot.en_ligne?.site || "";
+  box.innerHTML = `<div class="ol-account"><div><b>${F.escape(me.nom)}</b><br><span class="hint">${F.escape(me.identifiant)} · ${F.escape(roles[me.role] || me.role)}</span></div>
+      <div class="inline-actions">${me.admin ? `<a class="btn" href="/admin">${icon("settings")}Administration</a>` : ""}<a class="btn btn-ghost" href="/connexion?ajout=1">${icon("plus")}Ajouter un compte</a><a class="btn btn-ghost" href="/deconnexion" title="Les autres comptes ouverts dans ce navigateur restent dans le menu de l'Accueil">${icon("close")}Déconnexion</a></div></div>
+    <h3 class="ol-sub">Ta montre Garmin</h3><div data-watch></div>
+    <h3 class="ol-sub">Mise en route</h3>
+    <p class="hint">La visite guidée du début : ta montre, ton historique Garmin, ton profil de coureur, tes horaires, ton objectif.</p>
+    <div class="inline-actions"><a class="btn" href="#/mise-en-route?depuis=debut">${icon("reset")}Relancer la mise en route</a></div>
+    <p class="hint"><a href="/notice.pdf" target="_blank" rel="noopener">La notice (PDF)</a> · <a href="${F.escape(site)}/confidentialite" target="_blank" rel="noopener">Politique de confidentialité</a> · <a href="${F.escape(site)}/conditions" target="_blank" rel="noopener">Conditions d'utilisation</a></p>`;
+  watchPanel(box.querySelector("[data-watch]"), { toast, onChange });
+}
+
+const BACK = "foulee-mise-en-route";
+
+/** Les Réglages ouverts depuis la mise en route : un rappel pour y revenir (étape suivante). */
+export function onboardingReturn() {
+  let step = null;
+  try { step = sessionStorage.getItem(BACK); } catch (e) { /* rien */ }
+  if (step === null) return "";
+  return `<div class="callout mer-back"><b>Mise en route</b><p>Une fois ce réglage fait, reprends là où tu en étais.</p>
+    <div class="inline-actions"><a class="btn btn-primary" href="#/mise-en-route?etape=${encodeURIComponent(step)}">${icon("right")}Continuer la mise en route</a></div></div>`;
+}
+export function setOnboardingReturn(step) { try { if (step === null) sessionStorage.removeItem(BACK); else sessionStorage.setItem(BACK, String(step)); } catch (e) { /* rien */ } }

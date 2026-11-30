@@ -1,0 +1,222 @@
+"""Les réglages du service en ligne, choisis par l'administrateur (page /admin) : ils valent pour tous les comptes.
+
+Gardés dans la base du relais (table « meta », clé « service »), en JSON ; chaque valeur est contrôlée à l'écriture
+et relue avec ses valeurs par défaut (un réglage absent ou illisible reprend la sienne).
+
+- Réglages du club pour tous : ce qui part dans les nouveaux comptes et avec « Diffuser » (application partenaire,
+  sites externes, club, logos).
+- Inscriptions : ouvertes ou fermées, validation de chaque nouveau compte par l'administrateur, durée des codes,
+  codes créés par les coachs eux-mêmes.
+- Fonctions proposées en ligne : clé API Garmin personnelle, Withings, calendrier d'entraînement.
+- Synchro automatique des espaces : en marche ou non, délai minimal entre deux synchros d'un même compte.
+- Annonce du club : un bandeau en haut de l'Accueil de tous, jusqu'à une date.
+- Maintenance : seul l'administrateur entre ; les autres voient un message (la réception Garmin continue).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from datetime import date
+from typing import Any
+from urllib.parse import urlsplit
+
+KEY = "service"
+SHARED = ("partenaire", "sites_externes", "club", "logos")   # ce que « Diffuser » peut envoyer
+FEATURES = ("cle_garmin", "withings", "calendrier")          # fonctions que l'administrateur peut retirer
+SYNC_FLOOR = (30, 720)                                       # délai minimal choisi : de 30 minutes à 12 heures
+CODE_DAYS = (1, 30)
+MAX_TEXT = 300
+MAX_MAINTENANCE = 300
+
+DEFAULTS: dict[str, Any] = {
+    "diffusion": list(SHARED),
+    "inscriptions": True,
+    "validation": False,
+    "codes_jours": 7,
+    "coachs_invitent": True,
+    "cle_garmin": True,
+    "withings": True,
+    "calendrier": True,
+    "synchro_auto": True,
+    "synchro_min": 30,
+    "annonce": None,
+    "maintenance": False,
+    "message_maintenance": "",
+}
+
+
+class ServiceError(ValueError):
+    """Réglage refusé, expliqué en français."""
+
+
+# Relus à chaque requête de l'appli en ligne (maintenance, fonctions) : gardés quelques secondes en mémoire
+_CACHE: dict[str, Any] = {}
+_LOCK = threading.Lock()
+CACHE_SECONDS = 10
+
+
+def _read(conn: sqlite3.Connection) -> dict:
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (KEY,)).fetchone()
+    try:
+        saved = json.loads(row["value"]) if row else {}
+    except (TypeError, ValueError):
+        saved = {}
+    return saved if isinstance(saved, dict) else {}
+
+
+def get(conn: sqlite3.Connection) -> dict:
+    """Tous les réglages, chacun contrôlé (une valeur abîmée reprend sa valeur par défaut)."""
+    saved = _read(conn)
+    out = dict(DEFAULTS)
+    for key, value in saved.items():
+        if key not in DEFAULTS:
+            continue
+        try:
+            out[key] = _clean(key, value)
+        except ServiceError:
+            pass
+    return out
+
+
+def cached(conn_factory) -> dict:
+    """Les réglages, relus au plus toutes les 10 secondes (``conn_factory`` : store.session)."""
+    with _LOCK:
+        if _CACHE.get("at", 0) > time.monotonic() - CACHE_SECONDS and "value" in _CACHE:
+            return _CACHE["value"]
+    with conn_factory() as conn:
+        value = get(conn)
+    with _LOCK:
+        _CACHE.update(at=time.monotonic(), value=value)
+    return value
+
+
+def forget_cache() -> None:
+    with _LOCK:
+        _CACHE.clear()
+
+
+def update(conn: sqlite3.Connection, payload: dict) -> dict:
+    """Change les réglages donnés (les autres ne bougent pas) ; ServiceError si une valeur est refusée."""
+    if not isinstance(payload, dict):
+        raise ServiceError("Réglages illisibles.")
+    saved = _read(conn)
+    for key, value in payload.items():
+        if key not in DEFAULTS:
+            raise ServiceError(f"Réglage inconnu : {key}.")
+        saved[key] = _clean(key, value)
+    conn.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                 (KEY, json.dumps(saved, ensure_ascii=False)))
+    forget_cache()
+    return get(conn)
+
+
+def _bool(value: Any, label: str) -> bool:
+    if not isinstance(value, bool):
+        raise ServiceError(f"{label} : oui ou non.")
+    return value
+
+
+def _int(value: Any, bounds: tuple[int, int], label: str) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ServiceError(f"{label} : un nombre.") from None
+    if not bounds[0] <= number <= bounds[1]:
+        raise ServiceError(f"{label} : entre {bounds[0]} et {bounds[1]}.")
+    return number
+
+
+def _text(value: Any, limit: int, label: str) -> str:
+    text = " ".join(str(value or "").split())
+    if len(text) > limit:
+        raise ServiceError(f"{label} : {limit} caractères au plus.")
+    return text
+
+
+def _clean(key: str, value: Any) -> Any:
+    if key == "diffusion":
+        if not isinstance(value, list) or any(item not in SHARED for item in value):
+            raise ServiceError("Diffusion : application partenaire, sites externes, club ou logos.")
+        return [item for item in SHARED if item in value]
+    if key == "codes_jours":
+        return _int(value, CODE_DAYS, "Durée des codes d'inscription (jours)")
+    if key == "synchro_min":
+        return _int(value, SYNC_FLOOR, "Délai minimal de la synchro automatique (minutes)")
+    if key == "annonce":
+        return _announcement(value)
+    if key == "message_maintenance":
+        return _text(value, MAX_MAINTENANCE, "Message de maintenance")
+    return _bool(value, {"inscriptions": "Inscriptions ouvertes", "validation": "Validation des nouveaux comptes",
+                         "coachs_invitent": "Codes créés par les coachs", "cle_garmin": "Clé API Garmin personnelle",
+                         "withings": "Withings", "calendrier": "Calendrier d'entraînement",
+                         "synchro_auto": "Synchro automatique", "maintenance": "Maintenance"}[key])
+
+
+def _announcement(value: Any) -> dict | None:
+    """{"texte", "lien" (facultatif, https), "jusqu_au" (facultatif, AAAA-MM-JJ)} ; None ou texte vide : pas d'annonce.
+    Chaque nouvelle annonce a son identifiant : celle qu'un coureur a fermée ne revient pas, la suivante si."""
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict):
+        raise ServiceError("Annonce illisible.")
+    text = _text(value.get("texte"), MAX_TEXT, "Annonce")
+    if not text:
+        return None
+    link = str(value.get("lien") or "").strip()
+    if link:
+        refused = ServiceError("Lien de l'annonce : une adresse https://…")
+        if "://" not in link:
+            if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:(?!\d)", link):  # « javascript:… », « mailto:… »
+                raise refused
+            link = "https://" + link
+        parts = urlsplit(link)
+        if (parts.scheme != "https" or not re.fullmatch(r"[A-Za-z0-9.-]+(:\d{1,5})?", parts.netloc or "")
+                or any(c.isspace() for c in link) or len(link) > 500):
+            raise refused
+        link = parts.geturl()
+    until = str(value.get("jusqu_au") or "").strip() or None
+    if until:
+        try:
+            date.fromisoformat(until)
+        except ValueError:
+            raise ServiceError("Date de fin de l'annonce illisible.") from None
+    ident = str(value.get("id") or "")
+    if not (ident.startswith("a") and ident[1:].isalnum() and len(ident) <= 20):
+        ident = "a" + secrets.token_hex(4)
+    return {"id": ident, "texte": text, "lien": link or None, "jusqu_au": until}
+
+
+def active_announcement(settings: dict, today: date | None = None) -> dict | None:
+    item = settings.get("annonce")
+    if not item:
+        return None
+    if item.get("jusqu_au") and item["jusqu_au"] < (today or date.today()).isoformat():  # noqa: DTZ011 (jour du club)
+        return None
+    return item
+
+
+def enabled(settings: dict, feature: str) -> bool:
+    return bool(settings.get(feature, True))
+
+
+# Les adresses de l'interface que ferme chaque fonction retirée
+FEATURE_PATHS = {
+    "cle_garmin": ("/api/cle",),
+    "withings": ("/api/withings", "/withings/"),
+    "calendrier": ("/api/calendrier",),
+}
+FEATURE_SOURCES = {"cle_garmin": "garmin", "withings": "withings", "calendrier": "calendrier"}
+
+
+def closed_path(settings: dict, path: str) -> bool:
+    return any(path.startswith(prefix) for feature, prefixes in FEATURE_PATHS.items()
+               if not enabled(settings, feature) for prefix in prefixes)
+
+
+def disabled_sources(settings: dict) -> set[str]:
+    return {source for feature, source in FEATURE_SOURCES.items() if not enabled(settings, feature)}

@@ -21,12 +21,11 @@
 <body>
   <div class="app" id="app">
     <aside class="rail" id="rail" aria-label="Navigation">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28" class="logo"><rect width="32" height="32" rx="7" fill="#182020"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" fill="#d3263a"/></svg></span><span class="brand-name">Foulée</span></div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28" class="logo"><rect width="32" height="32" rx="7" fill="#182020"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" fill="#d3263a"/></svg></span><span class="brand-name">Foulée</span><a class="brand-club" data-brand-club href="#/reglages?section=club" hidden></a></div>
       <nav class="nav" id="nav" aria-label="Vues"></nav>
       <div class="rail-foot">
         <nav class="rail-help" aria-label="Aide et retours">
           <a class="nav-item" id="help-link" href="#/aide">Aide et FAQ</a>
-          <a class="rail-feedback" id="feedback-link" href="#/retours">Un bug, une idée ? Parles-en !</a>
         </nav>
         <div class="sync-line" id="sync-line" aria-live="polite"></div>
         <div class="progress" id="sync-progress" hidden><span></span></div>
@@ -34,13 +33,14 @@
         <div class="rail-actions">
           <button class="btn btn-ghost" id="settings-btn" type="button"></button>
           <button class="btn btn-ghost icon-btn" id="theme-btn" type="button"></button>
+          <a class="btn btn-ghost icon-btn rail-feedback" id="feedback-link" href="#/retours" title="Un bug, une idée ? Parles-en !" aria-label="Un bug, une idée ? Parles-en !"></a>
         </div>
       </div>
     </aside>
     <div class="main" id="main">
       <div class="topbar">
         <button class="btn btn-ghost icon-btn" id="menu-btn" type="button" aria-label="Ouvrir le menu"></button>
-        <span class="brand-mark" data-size="24" aria-hidden="true"><svg viewBox="0 0 32 32" width="24" height="24" class="logo"><rect width="32" height="32" rx="7" fill="#182020"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" fill="#d3263a"/></svg></span><span class="brand-name">Foulée</span>
+        <span class="brand-mark" data-size="24" aria-hidden="true"><svg viewBox="0 0 32 32" width="24" height="24" class="logo"><rect width="32" height="32" rx="7" fill="#182020"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" fill="#d3263a"/></svg></span><span class="brand-name">Foulée</span><span class="brand-club" data-brand-club hidden></span>
         <div class="conn" role="group" aria-label="Connexions"></div>
       </div>
       <div id="demo-strip"></div>

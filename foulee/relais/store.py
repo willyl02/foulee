@@ -166,10 +166,40 @@ CREATE TABLE IF NOT EXISTS garmin_envois (
     vma_kmh         REAL,
     erreur          TEXT
 );
+-- Ce que Garmin pousse (Health et Activity API, voir garmin_recus.py), pour les seuls comptes qui l'ont accepté
+-- (garmin_liens.donnees) : un résumé par clé, remplacé par sa version plus complète, chiffré comme les jetons
+-- Moins de 15 ans (version en ligne) : le compte reste fermé jusqu'à l'accord d'un parent, par un lien envoyé par e-mail
+CREATE TABLE IF NOT EXISTS accords_parentaux (
+    compte_id   INTEGER PRIMARY KEY REFERENCES comptes(id) ON DELETE CASCADE,
+    courriel    TEXT NOT NULL,
+    empreinte   TEXT NOT NULL UNIQUE,     -- empreinte du jeton du lien (le jeton lui-même n'est jamais gardé)
+    cree_le     TEXT NOT NULL,
+    accepte_le  TEXT
+);
+CREATE TABLE IF NOT EXISTS garmin_recus (
+    id         INTEGER PRIMARY KEY,
+    compte_id  INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    type       TEXT NOT NULL,
+    cle        TEXT NOT NULL,
+    jour       TEXT,
+    contenu    TEXT NOT NULL,
+    recu_le    TEXT NOT NULL,
+    UNIQUE (compte_id, type, cle)
+);
 """
 
+# Colonnes ajoutées après coup aux tables existantes : (table, colonne, définition)
+COLUMNS = [
+    ("garmin_liens", "donnees", "INTEGER NOT NULL DEFAULT 0"),   # accord pour recevoir ses données Garmin
+    ("garmin_liens", "autorisations", "TEXT"),                    # ce que le coureur a permis chez Garmin (JSON)
+    ("invitations", "role", "TEXT NOT NULL DEFAULT 'eleve'"),     # code élève (d'un coach) ou code coach (de l'admin)
+    ("comptes", "a_valider", "INTEGER NOT NULL DEFAULT 0"),        # attend la validation de l'administrateur (service.py)
+    ("comptes", "coach_demande", "INTEGER"),                       # le coach qu'il demande à rejoindre (mise en route)
+    ("comptes", "coach_demande_le", "TEXT"),
+]
+
 SCHEMA_VERSION = 1
-INVITATION_DAYS = 7
+INVITATION_DAYS = 7         # par défaut : l'administrateur règle la durée des codes (service.py)
 SESSION_DAYS = 180          # une session non utilisée pendant 6 mois expire
 MIN_PASSWORD = 10
 IDENT_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
@@ -247,6 +277,21 @@ def _allow_solo(conn: sqlite3.Connection) -> None:
     _SOLO_READY.add(path)
 
 
+_COLUMNS_READY: set[str] = set()
+
+
+def _add_columns(conn: sqlite3.Connection) -> None:
+    """Les colonnes venues après la création de la base (« CREATE TABLE IF NOT EXISTS » ne les ajoute pas)."""
+    path = str(db_path())
+    if path in _COLUMNS_READY:
+        return
+    for table, column, definition in COLUMNS:
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    _COLUMNS_READY.add(path)
+
+
 @contextmanager
 def session() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(db_path(), timeout=10)
@@ -256,6 +301,7 @@ def session() -> Iterator[sqlite3.Connection]:
     try:
         conn.executescript(SCHEMA)
         _allow_solo(conn)
+        _add_columns(conn)
         conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
         yield conn
         conn.commit()
@@ -325,6 +371,8 @@ def account_dict(row: sqlite3.Row, conn: sqlite3.Connection | None = None) -> di
     data = {"id": row["id"], "identifiant": row["identifiant"], "nom": row["nom"], "role": row["role"],
             "admin": bool(row["admin"]), "actif": bool(row["actif"]), "cree_le": row["cree_le"],
             "derniere_connexion": row["derniere_connexion"]}
+    if "a_valider" in row.keys() and row["a_valider"]:  # noqa: SIM118 (sqlite3.Row : « in » lit les valeurs)
+        data["a_valider"] = True
     if conn is not None and row["role"] == "eleve" and row["coach_id"]:
         coach = conn.execute("SELECT nom, identifiant FROM comptes WHERE id = ?", (row["coach_id"],)).fetchone()
         data["coach"] = {"nom": coach["nom"], "identifiant": coach["identifiant"]} if coach else None
@@ -358,11 +406,15 @@ def authenticate(conn: sqlite3.Connection, ident: str, password: str) -> sqlite3
     return row
 
 
-def set_password(conn: sqlite3.Connection, account_id: int, password: str, *, keep: str | None = None) -> None:
-    """Nouveau mot de passe ; toutes les sessions du compte sont fermées (sauf celle qui fait le changement)."""
+def set_password(conn: sqlite3.Connection, account_id: int, password: str, *,
+                 keep: str | tuple[str, ...] | None = None) -> None:
+    """Nouveau mot de passe ; toutes les sessions du compte sont fermées (sauf celle qui fait le changement ; en
+    ligne, aussi celle de l'espace du compte, qui le relie au relais)."""
     conn.execute("UPDATE comptes SET mot_de_passe = ? WHERE id = ?", (hash_password(validate_password(password)),
                                                                        account_id))
-    conn.execute("DELETE FROM sessions WHERE compte_id = ? AND empreinte != ?", (account_id, keep or ""))
+    kept = [keep] if isinstance(keep, str) else [k for k in (keep or ()) if k]
+    marks = ",".join("?" * len(kept)) or "''"
+    conn.execute(f"DELETE FROM sessions WHERE compte_id = ? AND empreinte NOT IN ({marks})", (account_id, *kept))
 
 
 def set_active(conn: sqlite3.Connection, account_id: int, active: bool) -> None:
@@ -374,9 +426,12 @@ def set_active(conn: sqlite3.Connection, account_id: int, active: bool) -> None:
 def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
     """Efface le compte et tout ce qui s'y rattache (sessions, invitations, ce qu'il a partagé, ses conversations ;
     pour un coach, ses élèves et tout son groupe). Chacun est d'abord délié de Garmin, chez Garmin aussi."""
-    from . import garmin
+    from . import espaces, garmin
 
+    students = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE coach_id = ?", (account_id,))]
     garmin.unlink_all(conn, account_id)
+    for gone in [account_id, *students]:
+        espaces.erase(gone)  # sa base Foulée sur le serveur, s'il en avait une
     conn.execute("DELETE FROM messages WHERE fil = ? OR fil LIKE ?", (f"eleve-{account_id}", f"seance-{account_id}-%"))
     conn.execute("DELETE FROM comptes WHERE id = ?", (account_id,))
 
@@ -445,17 +500,25 @@ def clean_code(code: str | None) -> str:
     return f"{value[:4]}-{value[4:]}" if len(value) == 8 else ""
 
 
-def create_invitation(conn: sqlite3.Connection, coach_id: int) -> dict:
+def create_invitation(conn: sqlite3.Connection, coach_id: int, role: str = "eleve") -> dict:
+    """Un code à usage unique. Code élève : l'élève rejoint le groupe de ``coach_id``. Code coach (créé par
+    l'administrateur, ``coach_id`` = lui) : le compte créé est un compte coach. Code « solo » (de l'administrateur) :
+    un coureur sans coach, qui choisira le sien à la première connexion."""
+    if role not in ("eleve", "coach", "solo"):
+        raise RelayError("Sorte de code inconnue.")
     conn.execute("DELETE FROM invitations WHERE utilisee_par IS NULL AND expire_le < ?", (now(),))
     pending = conn.execute("SELECT COUNT(*) FROM invitations WHERE coach_id = ? AND utilisee_par IS NULL",
                            (coach_id,)).fetchone()[0]
     if pending >= 30:
         raise RelayError("Déjà 30 codes en attente : annule ceux qui ne servent plus.")
+    from . import service
+
     code = new_code()
-    expiry = (local_now() + timedelta(days=INVITATION_DAYS)).replace(microsecond=0).isoformat(sep=" ")
-    conn.execute("INSERT INTO invitations(code, coach_id, cree_le, expire_le) VALUES (?,?,?,?)",
-                 (code, coach_id, now(), expiry))
-    return {"code": code, "cree_le": now(), "expire_le": expiry}
+    days = service.get(conn)["codes_jours"]  # réglée par l'administrateur (7 jours par défaut)
+    expiry = (local_now() + timedelta(days=days)).replace(microsecond=0).isoformat(sep=" ")
+    conn.execute("INSERT INTO invitations(code, coach_id, cree_le, expire_le, role) VALUES (?,?,?,?,?)",
+                 (code, coach_id, now(), expiry, role))
+    return {"code": code, "cree_le": now(), "expire_le": expiry, "role": role}
 
 
 def invitations(conn: sqlite3.Connection, coach_id: int) -> list[dict]:
@@ -504,10 +567,19 @@ def _invitation(conn: sqlite3.Connection, code: str) -> sqlite3.Row:
     return row
 
 
+def invitation_kind(conn: sqlite3.Connection, code: str) -> dict:
+    """Ce qu'ouvre un code valable : {"role", "coach"} (pour la page d'inscription en ligne)."""
+    row = _invitation(conn, code)
+    coach = conn.execute("SELECT nom FROM comptes WHERE id = ?", (row["coach_id"],)).fetchone()
+    return {"role": row["role"], "coach": coach["nom"] if coach and row["role"] == "eleve" else None}
+
+
 def attach(conn: sqlite3.Connection, account_id: int, code: str) -> dict:
     """Un compte sans coach rejoint un coach avec son code d'invitation : il devient élève (même identifiant, même
     mot de passe, sa montre reste reliée)."""
     row = _invitation(conn, code)
+    if row["role"] != "eleve":
+        raise RelayError("Ce code crée un compte : il ne sert pas à rejoindre le groupe d'un coach.")
     conn.execute("UPDATE comptes SET role = 'eleve', coach_id = ? WHERE id = ? AND role = 'solo'",
                  (row["coach_id"], account_id))
     conn.execute("UPDATE invitations SET utilisee_par = ?, utilisee_le = ? WHERE code = ?", (account_id, now(), row["code"]))
@@ -517,8 +589,129 @@ def attach(conn: sqlite3.Connection, account_id: int, code: str) -> dict:
 def join(conn: sqlite3.Connection, *, code: str, ident: str, name: str, password: str) -> dict:
     """Crée le compte élève avec un code d'invitation valable (à usage unique)."""
     row = _invitation(conn, code)
-    account = create_account(conn, ident=ident, name=name, password=password, role="eleve",
-                             coach_id=row["coach_id"])
+    if row["role"] == "coach":
+        account = create_account(conn, ident=ident, name=name, password=password, role="coach")
+    elif row["role"] == "solo":  # code du club, sans coach : il choisira son coach à la première connexion
+        account = create_account(conn, ident=ident, name=name, password=password, role="solo")
+    else:
+        account = create_account(conn, ident=ident, name=name, password=password, role="eleve",
+                                 coach_id=row["coach_id"])
     conn.execute("UPDATE invitations SET utilisee_par = ?, utilisee_le = ? WHERE code = ?",
                  (account["id"], now(), row["code"]))
+    from . import service
+
+    if service.get(conn)["validation"]:  # l'administrateur valide chaque nouveau compte
+        conn.execute("UPDATE comptes SET actif = 0, a_valider = 1 WHERE id = ?", (account["id"],))
+        account = {**account, "actif": False, "a_valider": True}
     return account
+
+
+# ---------------------------------------------------------------- demandes pour rejoindre un coach
+def coaches(conn: sqlite3.Connection) -> list[dict]:
+    """Les coachs qu'un coureur peut choisir : comptes coach ouverts, sans les administrateurs du relais."""
+    rows = conn.execute("SELECT id, nom FROM comptes WHERE role = 'coach' AND actif = 1 AND admin = 0 "
+                        "ORDER BY nom COLLATE NOCASE")
+    return [{"id": r["id"], "nom": r["nom"]} for r in rows]
+
+
+def coach_choice(conn: sqlite3.Connection, account_id: int) -> dict:
+    """Pour la mise en route : son coach s'il en a un, sa demande en attente, sinon la liste des coachs."""
+    row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account_id,)).fetchone()
+    if row is None:
+        raise RelayError("Compte introuvable.")
+    mine = conn.execute("SELECT id, nom FROM comptes WHERE id = ?", (row["coach_id"],)).fetchone() \
+        if row["role"] == "eleve" and row["coach_id"] else None
+    asked = conn.execute("SELECT id, nom FROM comptes WHERE id = ? AND role = 'coach' AND actif = 1",
+                         (row["coach_demande"],)).fetchone() if row["coach_demande"] and not mine else None
+    return {"role": row["role"], "mon_coach": dict(mine) if mine else None,
+            "demande": {**dict(asked), "le": row["coach_demande_le"]} if asked else None,
+            "coachs": [] if row["role"] == "coach" or mine else coaches(conn)}
+
+
+def ask_coach(conn: sqlite3.Connection, account_id: int, coach_id: int) -> dict:
+    """Demande à rejoindre le groupe d'un coach ; il l'accepte (ou non) dans « Mes élèves »."""
+    choice = coach_choice(conn, account_id)
+    if choice["role"] == "coach":
+        raise RelayError("Un compte coach ne rejoint pas le groupe d'un autre coach.")
+    if choice["mon_coach"]:
+        raise RelayError("Tu as déjà un coach.")
+    target = next((c for c in choice["coachs"] if c["id"] == coach_id), None)
+    if target is None:
+        raise RelayError("Ce coach n'est pas dans la liste.")
+    conn.execute("UPDATE comptes SET coach_demande = ?, coach_demande_le = ? WHERE id = ?", (coach_id, now(), account_id))
+    return target
+
+
+def cancel_coach_request(conn: sqlite3.Connection, account_id: int) -> None:
+    conn.execute("UPDATE comptes SET coach_demande = NULL, coach_demande_le = NULL WHERE id = ?", (account_id,))
+
+
+def coach_requests(conn: sqlite3.Connection, coach_id: int) -> list[dict]:
+    """Les coureurs qui demandent à rejoindre ce coach (« Mes élèves »)."""
+    rows = conn.execute("SELECT id, nom, identifiant, coach_demande_le FROM comptes WHERE coach_demande = ? AND actif = 1 "
+                        "AND role IN ('solo', 'eleve') ORDER BY coach_demande_le", (coach_id,))
+    return [{"id": r["id"], "nom": r["nom"], "identifiant": r["identifiant"], "le": r["coach_demande_le"]} for r in rows]
+
+
+def answer_coach_request(conn: sqlite3.Connection, coach_id: int, student_id: int, accept: bool) -> dict:
+    """Le coach accepte (le coureur devient son élève) ou refuse la demande."""
+    row = conn.execute("SELECT * FROM comptes WHERE id = ? AND coach_demande = ? AND role IN ('solo', 'eleve')",
+                       (student_id, coach_id)).fetchone()
+    if row is None:
+        raise RelayError("Cette demande n'existe plus.")
+    if accept:
+        conn.execute("UPDATE comptes SET role = 'eleve', coach_id = ?, coach_demande = NULL, coach_demande_le = NULL "
+                     "WHERE id = ?", (coach_id, student_id))
+    else:
+        cancel_coach_request(conn, student_id)
+    return {"id": student_id, "nom": row["nom"], "accepte": accept}
+
+
+def waiting_validation(conn: sqlite3.Connection, account_id: int) -> bool:
+    row = conn.execute("SELECT a_valider FROM comptes WHERE id = ?", (account_id,)).fetchone()
+    return bool(row and row["a_valider"])
+
+
+def validate(conn: sqlite3.Connection, account_id: int) -> bool:
+    """L'administrateur valide le compte ; il s'ouvre, sauf s'il attend encore l'accord d'un parent. Renvoie True s'il
+    est ouvert."""
+    conn.execute("UPDATE comptes SET a_valider = 0 WHERE id = ?", (account_id,))
+    if parent_pending(conn, account_id):
+        return False
+    conn.execute("UPDATE comptes SET actif = 1 WHERE id = ?", (account_id,))
+    return True
+
+
+# ------------------------------------------------- accord parental (moins de 15 ans)
+def ask_parent(conn: sqlite3.Connection, account_id: int, address: str) -> str:
+    """Le compte reste fermé jusqu'à l'accord du parent ; renvoie le jeton du lien (gardé en empreinte seulement)."""
+    token = secrets.token_urlsafe(32)
+    conn.execute("UPDATE comptes SET actif = 0 WHERE id = ?", (account_id,))
+    conn.execute("INSERT INTO accords_parentaux(compte_id, courriel, empreinte, cree_le) VALUES (?,?,?,?) "
+                 "ON CONFLICT(compte_id) DO UPDATE SET courriel = excluded.courriel, empreinte = excluded.empreinte, "
+                 "cree_le = excluded.cree_le, accepte_le = NULL", (account_id, address, _fingerprint(token), now()))
+    return token
+
+
+def parent_request(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row | None:
+    """La demande d'accord derrière un lien (None : lien inconnu)."""
+    if not token:
+        return None
+    return conn.execute("""SELECT p.*, c.nom, c.identifiant FROM accords_parentaux p JOIN comptes c ON c.id = p.compte_id
+                           WHERE p.empreinte = ?""", (_fingerprint(token),)).fetchone()
+
+
+def parent_accept(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row | None:
+    row = parent_request(conn, token)
+    if row is None:
+        return None
+    if row["accepte_le"] is None:
+        conn.execute("UPDATE accords_parentaux SET accepte_le = ? WHERE compte_id = ?", (now(), row["compte_id"]))
+        # ouvert, sauf si l'administrateur doit encore le valider
+        conn.execute("UPDATE comptes SET actif = 1 WHERE id = ? AND a_valider = 0", (row["compte_id"],))
+    return parent_request(conn, token)
+
+
+def parent_pending(conn: sqlite3.Connection, account_id: int) -> bool:
+    row = conn.execute("SELECT accepte_le FROM accords_parentaux WHERE compte_id = ?", (account_id,)).fetchone()
+    return row is not None and row["accepte_le"] is None

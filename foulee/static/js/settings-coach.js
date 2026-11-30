@@ -32,8 +32,8 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         <a class="btn" href="#/coach">${icon(a.role === "coach" ? "club" : "user")}${coachPageLabel(a)}</a>
         ${a.role === "eleve" ? `<a class="btn btn-ghost" href="#/coach/partage">${icon("edit")}Ce que je partage</a><button class="btn btn-ghost" type="button" data-push>${icon("sync")}Envoyer maintenant</button>` : ""}
         ${info.local ? `<button class="btn btn-ghost" type="button" data-pw>${icon("lock")}Changer le mot de passe</button>` : ""}
-        <button class="btn btn-ghost" type="button" data-logout>${icon("power")}Se déconnecter</button>
-        ${a.role === "eleve" && info.local ? `<button class="btn btn-ghost btn-danger" type="button" data-leave>${icon("trash")}Quitter le groupe</button>` : ""}
+        ${info.en_ligne ? "" : `<button class="btn btn-ghost" type="button" data-logout>${icon("power")}Se déconnecter</button>`}
+        ${a.role === "eleve" && info.local && !info.en_ligne ? `<button class="btn btn-ghost btn-danger" type="button" data-leave>${icon("trash")}Quitter le groupe</button>` : ""}
       </div>
       ${a.role === "eleve" ? sameClub() : ""}
       <div data-extra></div>
@@ -57,8 +57,8 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         <a class="btn" href="#/atelier">${icon("atelier")}Ouvrir l'Atelier</a>
         <button class="btn btn-ghost" type="button" data-attach>${icon("club")}J'ai maintenant un coach</button>
         ${info.local ? `<button class="btn btn-ghost" type="button" data-pw>${icon("lock")}Changer le mot de passe</button>` : ""}
-        <button class="btn btn-ghost" type="button" data-logout>${icon("power")}Se déconnecter</button>
-        ${info.local ? `<button class="btn btn-ghost btn-danger" type="button" data-leave>${icon("trash")}Supprimer mon compte</button>` : ""}
+        ${info.en_ligne ? "" : `<button class="btn btn-ghost" type="button" data-logout>${icon("power")}Se déconnecter</button>`}
+        ${info.local && !info.en_ligne ? `<button class="btn btn-ghost btn-danger" type="button" data-leave>${icon("trash")}Supprimer mon compte</button>` : ""}
       </div>
       <div data-extra></div>
       <p class="hint" data-status aria-live="polite"></p>`;
@@ -91,6 +91,8 @@ export async function coachPanel(box, boot, { toast, onChange }) {
     if (info.relie) {
       box.innerHTML = linked();
       wireLinked();
+    } else if (info.en_ligne) {
+      box.innerHTML = `<p class="computed">Ton compte en ligne se relie tout seul au relais du club : recharge la page dans un instant.</p>`;
     } else if (!info.local) {
       box.innerHTML = `<p class="computed">Pas encore relié. La connexion au relais se fait depuis ${where} où tourne Foulée, ou par Tailscale : un mot de passe ne doit pas circuler en clair sur le réseau de la maison.</p>`;
     } else {
@@ -156,7 +158,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         onChange?.();
       } catch (err) { status.textContent = err.message; }
     }));
-    box.querySelector("[data-logout]").addEventListener("click", async () => {
+    box.querySelector("[data-logout]")?.addEventListener("click", async () => {
       if (!window.confirm("Se déconnecter du relais ? Tu pourras te reconnecter avec ton identifiant et ton mot de passe.")) return;
       try {
         info = await api.del("/api/coach");

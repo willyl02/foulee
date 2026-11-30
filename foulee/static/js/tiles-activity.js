@@ -188,8 +188,32 @@ export const seance_resume = {
       </div>
       <div class="figures">${keyFigures(a, { extra: true })}</div>
     </div>`;
+    growToFit(body, body.querySelector(".summary"));
   },
 };
+
+/** Trop de chiffres pour la hauteur choisie (écran étroit, séance très complète) : la tuile grandit d'une ligne
+ * plutôt que de couper le bas, et reprend sa hauteur quand la place revient. */
+function growToFit(body, inner) {
+  const tile = body.closest(".tile");
+  if (!tile || !inner) return;
+  tile.dataset.h0 ??= tile.style.getPropertyValue("--h") || "1";  // la hauteur choisie, avant tout agrandissement
+  const base = Number(tile.dataset.h0) || 1;
+  const fit = () => {
+    if (!tile.isConnected || tile.closest(".editing") || !inner.children.length) return;
+    const kids = [...inner.children];
+    const height = Math.max(...kids.map((k) => k.offsetTop + k.offsetHeight)) - Math.min(...kids.map((k) => k.offsetTop));
+    const row = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--row")) || 140;
+    const gap = parseFloat(getComputedStyle(tile.parentElement).rowGap) || 16;
+    const frame = tile.offsetHeight - body.offsetHeight;  // en-tête et marges de la tuile
+    const rows = Math.max(base, Math.ceil((frame + height + gap) / (row + gap)));
+    if (rows !== Number(tile.style.getPropertyValue("--h"))) {
+      tile.style.gridRow = `span ${rows}`;
+      tile.style.setProperty("--h", rows);
+    }
+  };
+  new ResizeObserver(() => requestAnimationFrame(fit)).observe(inner);
+}
 
 // ------------------------------------------------------------- séance : temps par zone
 export const seance_zones = {
