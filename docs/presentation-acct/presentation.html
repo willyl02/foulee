@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Foulée — pour les membres de l'ACCT</title>
+<style>
+@font-face { font-family: Barlow; font-weight: 400; src: url(fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 500; src: url(fonts/barlow-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; src: url(fonts/barlow-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 700; src: url(fonts/barlow-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; src: url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2"); }
+@page { size: 297mm 210mm; margin: 0; }
+:root { --red: #d3263a; --bg: #111717; --panel: #182020; --hair: #273232; --ink: #eef2f2; --ink2: #b9c4c4; --muted: #8a9696; --green: #2fb56a; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font: 400 12.5pt/1.45 Barlow, sans-serif; color: var(--ink); background: var(--bg); }
+.slide { width: 297mm; height: 210mm; padding: 16mm 18mm 14mm; position: relative; overflow: hidden; break-after: page;
+  background: radial-gradient(120% 90% at 100% 0%, #1d2a2a 0%, var(--bg) 55%); display: flex; flex-direction: column; }
+.slide:last-child { break-after: auto; }
+h1, h2 { font-family: "Barlow Semi Condensed", Barlow, sans-serif; font-weight: 600; margin: 0; line-height: 1.04; }
+h2 { font-size: 30pt; margin-bottom: 2mm; }
+h2 em, h1 em { font-style: normal; color: var(--red); }
+.kicker { font-size: 10.5pt; letter-spacing: .14em; text-transform: uppercase; color: var(--red); font-weight: 700; margin-bottom: 3mm; }
+.sub { color: var(--ink2); font-size: 13.5pt; max-width: 120mm; margin: 0 0 6mm; }
+.shot { border-radius: 3.5mm; border: 0.35mm solid #2c3838; box-shadow: 0 5mm 16mm rgba(0,0,0,.55); display: block; }
+.row { display: grid; grid-template-columns: 84mm 1fr; gap: 10mm; flex: 1; min-height: 0; align-items: center; }
+.points { list-style: none; padding: 0; margin: 0; display: grid; gap: 4.5mm; }
+.points li { display: grid; grid-template-columns: 9mm 1fr; gap: 3mm; align-items: start; }
+.points .ic { width: 9mm; height: 9mm; border-radius: 2.5mm; background: rgba(211,38,58,.16); color: var(--red); display: grid; place-items: center; font-weight: 700; }
+.points b { display: block; font-size: 13.5pt; color: #fff; font-weight: 600; }
+.points span { color: var(--ink2); font-size: 11.5pt; }
+.foot { position: absolute; left: 18mm; right: 18mm; bottom: 7mm; display: flex; justify-content: space-between; color: var(--muted); font-size: 9pt; }
+.brand { display: inline-flex; align-items: center; gap: 2.5mm; font: 600 13pt Barlow; color: #fff; }
+.brand svg { width: 7mm; height: 7mm; }
+.frame { position: relative; height: 100%; display: flex; align-items: center; justify-content: center; }
+.frame .shot { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 212mm; }
+.frame.duo .back { top: 0; transform: none; width: 206mm; }
+.frame.duo .front { top: auto; bottom: 0; left: -6mm; transform: none; width: 150mm; z-index: 2; box-shadow: 0 6mm 18mm rgba(0,0,0,.7); }
+.frame.cal { justify-content: flex-start; }
+.frame.cal .shot { position: static; transform: none; width: auto; height: 100%; max-height: 156mm; max-width: 100%; }
+
+/* 1. couverture */
+.cover { padding: 20mm 20mm 16mm; }
+.cover .logos { display: flex; align-items: center; gap: 6mm; }
+.cover .logos svg { width: 20mm; height: 20mm; }
+.cover .logos img { height: 20mm; border-radius: 50%; background: #fff; padding: 1mm; }
+.cover h1 { font-size: 50pt; margin: 14mm 0 5mm; max-width: 125mm; position: relative; z-index: 2; }
+.cover .sub { font-size: 16pt; max-width: 112mm; position: relative; z-index: 2; }
+.cover .hero { position: absolute; width: 158mm; }
+.cover .hero.light { right: -42mm; top: 16mm; border-color: #d9dfdf; box-shadow: 0 4mm 14mm rgba(0,0,0,.45); }
+.cover .hero.dark { right: -14mm; top: 58mm; z-index: 2; }
+.cover .phone { position: absolute; left: 150mm; bottom: 10mm; width: 40mm; border-radius: 6mm; border: 1mm solid #2c3838; z-index: 3; }
+.badges { display: flex; gap: 3mm; flex-wrap: wrap; margin-top: auto; }
+.badge { border: 0.35mm solid var(--hair); background: rgba(255,255,255,.04); border-radius: 20mm; padding: 2mm 5mm; font-weight: 600; font-size: 11pt; }
+.badge.red { background: var(--red); border-color: var(--red); }
+
+/* 5. et aussi */
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; flex: 1; min-height: 0; margin-top: 3mm; }
+.tile { background: var(--panel); border: 0.35mm solid var(--hair); border-radius: 3.5mm; overflow: hidden; display: flex; flex-direction: column; }
+.tile img { width: 100%; height: 42mm; object-fit: cover; object-position: 0 0; display: block; border-bottom: 0.35mm solid var(--hair); }
+.tile div { padding: 3mm 4mm; }
+.tile b { display: block; color: #fff; font-size: 12.5pt; }
+.tile span { color: var(--ink2); font-size: 10.5pt; line-height: 1.35; display: block; }
+
+/* 6. démarrer */
+.start { display: grid; grid-template-columns: 1fr 70mm; gap: 14mm; flex: 1; align-items: center; }
+.steps { display: grid; gap: 6mm; }
+.step { display: grid; grid-template-columns: 14mm 1fr; gap: 5mm; align-items: center; }
+.step .n { width: 14mm; height: 14mm; border-radius: 50%; background: var(--red); color: #fff; font: 700 18pt Barlow; display: grid; place-items: center; }
+.step b { display: block; font-size: 16pt; color: #fff; }
+.step span { color: var(--ink2); }
+.qr { background: #fff; border-radius: 5mm; padding: 5mm; text-align: center; color: #111717; }
+.qr img { width: 100%; display: block; }
+.qr b { display: block; margin-top: 2mm; font-size: 13pt; }
+.promise { margin-top: 8mm; display: flex; gap: 3mm; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+
+<!-- 1 -->
+<section class="slide cover">
+  <div class="logos">
+    <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1c2626"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" fill="#d3263a"/></svg>
+    <img src="logos/acct-1904.png" alt="ACCT">
+  </div>
+  <h1>Foulée,<br>ta montre<br>Garmin<br><em>enfin lisible.</em></h1>
+  <p class="sub">Ta forme, tes séances et ton coach, réunis au même endroit. Dans ton navigateur, rien à installer.</p>
+  <img class="shot hero light" src="captures/accueil-clair.jpg" alt="">
+  <img class="shot hero dark" src="captures/accueil-hd.jpg" alt="">
+  <img class="shot phone" src="captures/telephone-accueil.jpg" alt="">
+  <div class="badges"><span class="badge red">Gratuit pour les membres de l'ACCT</span><span class="badge">app.foulee-coach.com</span></div>
+</section>
+
+<!-- 2 -->
+<section class="slide">
+  <div class="kicker">Chaque matin</div>
+  <h2>Ta forme <em>en un coup d'œil</em></h2>
+  <div class="row">
+    <ul class="points">
+      <li><span class="ic">1</span><div><b>Repos ou on y va ?</b><span>Sommeil, VFC, FC au repos, Body Battery : Foulée lit ta nuit et te dit si c'est une journée facile ou si tu peux appuyer.</span></div></li>
+      <li><span class="ic">2</span><div><b>Ton objectif, jour après jour</b><span>Le compte à rebours de ta course, l'allure à tenir, sa part de ta VMA.</span></div></li>
+      <li><span class="ic">3</span><div><b>Ta semaine</b><span>Ce que ton coach a prévu, ce que tu as fait, ce qu'il reste.</span></div></li>
+      <li><span class="ic">4</span><div><b>Ton club à un clic</b><span>Club en ligne et le site de l'ACCT s'ouvrent depuis la colonne de gauche.</span></div></li>
+    </ul>
+    <div class="frame"><img class="shot" src="captures/accueil-hd.jpg" alt=""></div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Captures d'un compte de démonstration</span></div>
+</section>
+
+<!-- 3 -->
+<section class="slide">
+  <div class="kicker">Après chaque sortie</div>
+  <h2>Chaque séance <em>décortiquée</em></h2>
+  <div class="row">
+    <ul class="points">
+      <li><span class="ic">1</span><div><b>Chaque fraction à la loupe</b><span>Temps, allure, fréquence cardiaque et zone de chaque répétition, alignés sur tes courbes : tu vois tout de suite si tu as tenu.</span></div></li>
+      <li><span class="ic">2</span><div><b>Ce que la séance t'a apporté</b><span>L'effet d'entraînement de Garmin, comparé à tes séances des 4 dernières semaines.</span></div></li>
+      <li><span class="ic">3</span><div><b>Tes zones, sans calcul</b><span>Le temps passé dans chaque zone de fréquence cardiaque et d'allure, réglées sur ta VMA.</span></div></li>
+    </ul>
+    <div class="frame duo"><img class="shot back" src="captures/vue-seance-course.jpg" alt=""><img class="shot front" src="captures/seance-fractions.jpg" alt=""></div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Carte, courbes, tours et renforcement : tout est là</span></div>
+</section>
+
+<!-- 4 -->
+<section class="slide">
+  <div class="kicker">Avec ton coach</div>
+  <h2>Ses séances <em>sur ta montre</em>, en un clic</h2>
+  <div class="row">
+    <ul class="points">
+      <li><span class="ic">1</span><div><b>Tes allures, calculées pour toi</b><span>Ton coach propose une séance au groupe : Foulée la règle sur ta VMA et elle arrive dans ton calendrier.</span></div></li>
+      <li><span class="ic">2</span><div><b>Directement sur ta Garmin</b><span>Un clic, et la séance t'attend sur ta montre : plus besoin de retenir les fractions.</span></div></li>
+      <li><span class="ic">3</span><div><b>Ta semaine, d'un coup d'œil</b><span>Chaque séance faite passe au vert, avec son profil : ton coach suit ton entraînement sans avoir à te demander.</span></div></li>
+      <li><span class="ic">4</span><div><b>Échanger, partager</b><span>Les annonces du groupe, ta conversation avec ton coach, et toi seul choisis ce qu'il voit.</span></div></li>
+    </ul>
+    <div class="frame cal"><img class="shot" src="captures/calendrier-coach.jpg" alt=""></div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Et pour les coachs : la semaine de tout le groupe sur une page</span></div>
+</section>
+
+<!-- 5 -->
+<section class="slide">
+  <div class="kicker">Et aussi</div>
+  <h2>Tout ton entraînement, <em>au même endroit</em></h2>
+  <div class="grid">
+    <div class="tile"><img src="captures/vue-entrainement.jpg" alt=""><div><b>Entraînement</b><span>Kilomètres, charge, forme et fatigue semaine après semaine.</span></div></div>
+    <div class="tile"><img src="captures/vue-recup-postes.jpg" alt=""><div><b>Récup &amp; postes</b><span>En horaires postés ? Ta récupération comparée d'un poste à l'autre.</span></div></div>
+    <div class="tile"><img src="captures/atelier.jpg" alt=""><div><b>L'Atelier</b><span>Construis tes propres séances et envoie-les sur ta montre.</span></div></div>
+    <div class="tile"><img src="captures/vue-renfo.jpg" alt=""><div><b>Renfo</b><span>Les muscles travaillés et l'équilibre avant / arrière.</span></div></div>
+    <div class="tile"><img src="captures/vue-objectifs.jpg" alt=""><div><b>Objectifs</b><span>Tes fractions rapides face à l'allure de ta prochaine course.</span></div></div>
+    <div class="tile"><img src="captures/comptes.jpg" alt="" style="object-position:50% 30%"><div><b>Toute la famille</b><span>Un compte par coureur, sur ordinateur et téléphone.</span></div></div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="slide">
+  <div class="kicker">Pour commencer</div>
+  <h2>Prêt <em>en 5 minutes</em></h2>
+  <div class="start">
+    <div>
+      <div class="steps">
+        <div class="step"><span class="n">1</span><div><b>Demande ton code</b><span>à ton coach ou au club.</span></div></div>
+        <div class="step"><span class="n">2</span><div><b>Crée ton compte</b><span>sur app.foulee-coach.com, ou scanne le QR code.</span></div></div>
+        <div class="step"><span class="n">3</span><div><b>Relie ta montre Garmin</b><span>guidé en images, deux clics chez Garmin. C'est tout : tes données arrivent toutes seules.</span></div></div>
+      </div>
+      <div class="promise"><span class="badge">Gratuit</span><span class="badge">Sans publicité</span><span class="badge">Tes données restent à toi</span><span class="badge">La notice : foulee-coach.com/notice.pdf</span></div>
+    </div>
+    <div class="qr"><img src="qr.svg" alt="QR code vers app.foulee-coach.com"><b>app.foulee-coach.com</b></div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Garmin est une marque de Garmin Ltd. ou de ses filiales.</span></div>
+</section>
+</body>
+</html>

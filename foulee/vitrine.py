@@ -49,12 +49,23 @@ def render(name: str) -> str:
 
 
 NOTICE = SITE_DIR / "notice-foulee-en-ligne.pdf"
+PRESENTATION = SITE_DIR / "presentation-foulee-acct.pdf"
+
+
+def _pdf(path: Path, name: str) -> FileResponse:
+    """Un PDF ouvert dans le navigateur (et enregistré sous un nom clair)."""
+    return FileResponse(path, media_type="application/pdf", filename=name, content_disposition_type="inline",
+                        headers={"Cache-Control": "public, max-age=3600"})
 
 
 def notice_response() -> FileResponse:
-    """La notice en PDF, ouverte dans le navigateur (et enregistrée sous un nom clair)."""
-    return FileResponse(NOTICE, media_type="application/pdf", filename="Notice Foulée en ligne.pdf",
-                        content_disposition_type="inline", headers={"Cache-Control": "public, max-age=3600"})
+    """La notice de Foulée en ligne (docs/notice, construite par scripts/notice/pdf.py)."""
+    return _pdf(NOTICE, "Notice Foulée en ligne.pdf")
+
+
+def presentation_response() -> FileResponse:
+    """La présentation pour les membres de l'ACCT (docs/presentation-acct, construite par scripts/notice/pdf.py)."""
+    return _pdf(PRESENTATION, "Foulée, présentation pour les membres de l'ACCT.pdf")
 
 
 def create_site_app() -> FastAPI:
@@ -92,8 +103,11 @@ def create_site_app() -> FastAPI:
 
     @app.get("/notice.pdf")
     def notice() -> FileResponse:
-        """La notice de Foulée en ligne (docs/notice, construite par scripts/notice/pdf.py)."""
         return notice_response()
+
+    @app.get("/presentation.pdf")
+    def presentation() -> FileResponse:
+        return presentation_response()
 
     @app.get("/robots.txt", response_class=PlainTextResponse)
     def robots() -> str:

@@ -294,7 +294,7 @@ export function renderHelp(page, boot, { query = "", theme = "", question = "" }
   page.innerHTML = `
     <header class="head"><div><h1>Aide et questions fréquentes</h1>
       <div class="head-sub">${all.length} questions rangées par thème : clique sur une question pour lire la réponse, ou cherche un mot.</div></div>
-      <div class="head-actions"><a class="btn" href="${boot.machine === "en_ligne" ? "/notice.pdf" : "https://www.foulee-coach.com/notice.pdf"}" target="_blank" rel="noopener">${icon("download")}La notice de Foulée en ligne (PDF)</a></div></header>
+      <div class="head-actions"><a class="btn" href="${boot.machine === "en_ligne" ? "/notice.pdf" : "https://www.foulee-coach.com/notice.pdf"}" target="_blank" rel="noopener">${icon("download")}La notice de Foulée en ligne (PDF)</a><a class="btn" href="${boot.machine === "en_ligne" ? "/presentation.pdf" : "https://www.foulee-coach.com/presentation.pdf"}" target="_blank" rel="noopener">${icon("download")}La présentation (PDF)</a></div></header>
     <div class="faq">
       <div class="faq-tools">
         <label class="search-field">${icon("search")}<input type="search" data-search placeholder="Chercher : clé, synchro, zones, VMA, téléphone…" aria-label="Chercher dans l'aide" value="${F.escape(query)}"></label>

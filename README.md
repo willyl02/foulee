@@ -933,7 +933,9 @@ avec les informations utiles.
 l'appli) se reconstruit après un changement d'interface : `docs/notice/notice.html` pour le texte,
 `scripts/notice/demo_en_ligne.py` (un Foulée en ligne de démonstration, comptes et données fictifs),
 `scripts/notice/captures.py` (les captures, avec Playwright) et `scripts/notice/pdf.py` (le PDF). Voir l'en-tête de
-chaque script.
+chaque script. **La présentation pour les membres de l'ACCT** (6 pages en paysage, servie en `/presentation.pdf`)
+part des mêmes captures : `docs/presentation-acct/presentation.html`, puis
+`scripts/notice/pdf.py … foulee/site/presentation-foulee-acct.pdf --sans-pied --largeur=2200`.
 
 ```
 foulee/

@@ -432,8 +432,10 @@ def test_several_accounts_in_one_browser_switch_like_local_profiles(server):
 
 def test_the_notice_downloads_from_the_site_and_the_app(server):
     for host in ("foulee.test", "www.foulee.test", "app.foulee.test"):
-        res = browser(server, host).get("/notice.pdf")                 # sans compte, même en maintenance
-        assert res.status_code == 200 and res.headers["content-type"] == "application/pdf", host
-        assert res.content.startswith(b"%PDF") and "inline" in res.headers["content-disposition"]
+        for path in ("/notice.pdf", "/presentation.pdf"):
+            res = browser(server, host).get(path)                       # sans compte, même en maintenance
+            assert res.status_code == 200 and res.headers["content-type"] == "application/pdf", (host, path)
+            assert res.content.startswith(b"%PDF") and "inline" in res.headers["content-disposition"]
     assert "/notice.pdf" in browser(server, "foulee.test").get("/").text
+    assert "/presentation.pdf" in browser(server, "foulee.test").get("/").text
     assert "/notice.pdf" in browser(server).get("/connexion").text

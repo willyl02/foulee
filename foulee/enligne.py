@@ -1212,12 +1212,19 @@ est créé. Le club valide chaque nouveau compte : il s'ouvrira dès que l'admin
 
         return notice_response()
 
+    @app.get("/presentation.pdf")
+    def presentation():
+        from .vitrine import presentation_response
+
+        return presentation_response()
+
     # Maintenance : seul l'administrateur entre (la réception Garmin, sur relais., continue)
     @app.middleware("http")
     async def maintenance(request: Request, call_next):
         path = request.url.path
         if (not service_settings()["maintenance"] or path in ("/connexion", "/deconnexion")
-                or path.startswith(("/static/", "/polices/")) or path in ("/manifest.webmanifest", "/sw.js", "/notice.pdf")):
+                or path.startswith(("/static/", "/polices/"))
+                or path in ("/manifest.webmanifest", "/sw.js", "/notice.pdf", "/presentation.pdf")):
             return await call_next(request)
         account = account_of(request)
         if account is not None and account.get("admin"):
