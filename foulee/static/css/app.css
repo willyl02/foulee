@@ -2519,6 +2519,7 @@ a.co-pl:hover { box-shadow: inset 3px 0 0 var(--good), 0 0 0 1px var(--base); }
 .co-levels-pick > span { color: var(--muted); font-size: 13px; }
 .co-order { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .co-order > span { color: var(--muted); font-size: 13.5px; }
+.co-order-link:not([hidden]) + .co-order-link { margin-left: 0; }
 .co-order-link { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13.5px; text-decoration: none; }
 .co-order-link svg { width: 15px; height: 15px; }
 .co-order-link:hover { color: var(--ink); text-decoration: underline; }
@@ -3073,3 +3074,5 @@ a.brand-club:hover img { filter: brightness(1.08); }
 .mer-install h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 16px; }
 .mer-install h3 svg { width: 20px; height: 20px; color: var(--muted); }
 .mer-install .hint { margin: 0 0 8px; }
+
+.co-group-tabs .lv-pick small { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
