@@ -6,7 +6,7 @@ version stable une fois éprouvées.
 
 ## 0.8.4 — 30 novembre 2026
 
-- **Foulée en ligne** : Foulée sans rien installer, sur app.foulee-coach.com, avec un compte du club. Garmin y envoie
+- **Foulée en ligne** : Foulée sans rien installer, sur app.foulee-coach.com, avec un compte Foulée. Garmin y envoie
   tes données à chaque synchro de la montre ; ton historique arrive avec ta clé de l'API personnelle ; Withings, ton
   calendrier, ton coach et les notifications y sont comme dans la version installée (Strava et Claude Desktop restent
   propres à la version installée). Sa **notice** (PDF, avec des captures) et une **présentation** courte se

@@ -55,7 +55,7 @@ function watchStrip(boot, empty) {
 
 export function onlineSections() {
   return `<section data-section="en-ligne"><h2>Mon compte en ligne</h2>
-    <p class="intro">Ton compte du club, ta montre Garmin, et ce que Foulée reçoit de Garmin.</p>
+    <p class="intro">Ton compte Foulée, ta montre Garmin, et ce que Foulée reçoit de Garmin.</p>
     <div data-body><p class="computed">Chargement…</p></div></section>`;
 }
 

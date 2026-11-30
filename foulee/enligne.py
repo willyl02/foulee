@@ -458,7 +458,7 @@ def login_page(message: str = "", ident: str = "", status: int = 200, *, adding:
     head = ("<h1>Ajouter un compte</h1><p class=\"hint\">Celui d'une autre personne qui utilise ce navigateur (ta famille, "
             "par exemple). Les comptes déjà ouverts restent dans le menu en haut à droite de l'Accueil : tu passes de "
             "l'un à l'autre sans retaper de mot de passe.</p>" if adding
-            else "<h1>Connexion</h1><p class=\"hint\">Avec l'identifiant et le mot de passe de ton compte du club.</p>")
+            else "<h1>Connexion</h1><p class=\"hint\">Avec l'identifiant et le mot de passe de ton compte Foulée.</p>")
     back = '<p class="hint"><a href="/#/vue/accueil">Annuler</a></p>' if adding else ""
     return page("Connexion", f"""<div class="card">{head}
 {f'<p class="msg">{esc(message)}</p>' if message else ''}
@@ -953,7 +953,7 @@ est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'i
             if account.get("a_valider"):
                 log.info("Inscription en ligne de %s : validation de l'administrateur attendue", account["identifiant"])
                 return page("Inscription", f"""<div class="card"><h1>Presque fini</h1><p class="msg ok">Ton compte
-est créé. Le club valide chaque nouveau compte : il s'ouvrira dès que l'administrateur l'aura validé.</p>
+est créé. L'administrateur de Foulée valide chaque nouveau compte : il s'ouvrira dès que l'administrateur l'aura validé.</p>
 <p>Ensuite, connecte-toi avec ton identifiant « {esc(account['identifiant'])} ».</p>
 <a class="btn" href="/connexion">Connexion</a></div>""")
             token = store.open_session(conn, account["id"], "navigateur (en ligne)")
