@@ -4,6 +4,23 @@ Les versions « bêta » (par exemple 0.4.0b1) sont des avant-premières : elles
 sur le canal bêta (Réglages → Application → Mises à jour → « Recevoir les versions bêta »), puis sortent en
 version stable une fois éprouvées.
 
+## 0.8.4 — 30 novembre 2026
+
+- **Foulée en ligne** : Foulée sans rien installer, sur app.foulee-coach.com, avec un compte du club. Garmin y envoie
+  tes données à chaque synchro de la montre ; ton historique arrive avec ta clé de l'API personnelle ; Withings, ton
+  calendrier, ton coach et les notifications y sont comme dans la version installée (Strava et Claude Desktop restent
+  propres à la version installée). Sa **notice** (PDF, avec des captures) et une **présentation** courte se
+  téléchargent sur www.foulee-coach.com et depuis Aide et FAQ.
+- **La clé API Garmin, pas à pas en images** : à la première ouverture et dans Réglages → Connexions, chaque écran de
+  Garmin Connect annoté, agrandissable d'un clic.
+- **Le logo de ton club** à droite du titre « Foulée », dans la colonne de gauche : un clic ouvre « Mon club ».
+- **Sites externes** : un logo au choix pour chacun, dans la même liste que Club en ligne ; le site de l'ACCT est
+  proposé d'office.
+- **Colonne plus légère** : « Un bug, une idée ? » devient un bouton, à côté de celui du thème.
+- **Coachs** : les demandes des coureurs qui veulent rejoindre ton groupe s'affichent dans « Mes élèves », à accepter
+  ou refuser.
+- **Séance** : les chiffres du résumé ne sont plus coupés (VO2max) ; sur un écran étroit, la tuile s'agrandit.
+
 ## 0.8.3 — 23 novembre 2026
 
 La version stable qui réunit les bêtas 0.8.3 ; le détail de chacune est dans l'historique des versions (CHANGELOG.md sur GitHub).
