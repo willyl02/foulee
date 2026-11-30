@@ -46,7 +46,6 @@ with store.session() as conn:
         code = store.create_invitation(conn, alex["id"])["code"]
         runners[ident] = store.join(conn, code=code, ident=ident, name=name, password=PASSWORD)
     sam = store.create_account(conn, ident="sam", name="Sam Laurent", password=PASSWORD, role="solo")
-    store.set_tester(conn, runners["camille"]["id"], True)  # Camille voit les nouveautés en test (le connecteur Claude)
     for ident in ("camille", "hugo", "lena"):
         conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees, autorisations) "
                      "VALUES (?, ?, 'x', ?, 1, ?)", (runners[ident]["id"], f"g-{ident}", store.now(),

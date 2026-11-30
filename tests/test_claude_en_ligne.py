@@ -1,6 +1,6 @@
 """Le connecteur Claude de Foulée en ligne : l'OAuth de bout en bout (inscription de Claude, « Autoriser », jetons),
-les outils sur l'espace du seul compte du jeton, la bêta légère (testeurs, nouveauté fermée ou ouverte à tous), la
-déconnexion depuis les Réglages."""
+les outils sur l'espace du seul compte du jeton, le connecteur retiré par l'administrateur, la déconnexion depuis les
+Réglages ; et la bêta légère (testeurs, nouveautés en test)."""
 
 import base64
 import hashlib
@@ -144,8 +144,6 @@ def test_a_member_authorizes_claude_and_the_tools_read_his_space(server):
 
 
 def test_each_token_reads_only_its_own_account(server):
-    with store.session() as conn:
-        service.update(conn, {"claude": "tous"})
     for ident, name in (("admin.club", "William"), ("jason", "Jason")):
         login(server, ident).get("/api/bootstrap")   # l'espace se crée à la première visite
         with espaces.using(account_id(ident)), db.session() as conn:
@@ -160,27 +158,38 @@ def test_each_token_reads_only_its_own_account(server):
     assert "erreur" in refused
 
 
-def test_testers_only_until_the_admin_opens_it(server):
+def test_open_to_all_and_the_admin_can_withdraw_it(server):
     jason = login(server, "jason")
-    assert jason.get("/api/bootstrap").json()["en_ligne"]["nouveautes"] == {"claude": False}
+    boot = jason.get("/api/bootstrap").json()["en_ligne"]
+    assert boot["fonctions"]["claude"] is True and boot["nouveautes"] == {}   # proposé à tous, plus « en test »
+    client, _, tokens = connect(server, "jason")
+    assert tool(client, tokens["access_token"], "statut")["utilisateur"] == "Jason"
+    # retiré par l'administrateur : plus aucun jeton n'est accepté, la page « Autoriser » le dit
+    admin = login(server, "admin.club")
+    assert admin.put("/api/en-ligne/admin/service", json={"claude": False}).json()["service"]["claude"] is False
+    assert rpc(client, tokens["access_token"], "tools/list").status_code == 401
+    assert jason.get("/api/en-ligne/claude").json()["ouvert"] is False
     page, _ = start(jason, register(jason).json()["client_id"])
     closed = jason.get(page)
-    assert closed.status_code == 403 and "réserve pour l'instant" in closed.text
+    assert closed.status_code == 403 and "retiré le connecteur Claude" in closed.text
     demande = parse_qs(urlsplit(page).query)["demande"][0]
     denied = jason.post("/claude/autoriser", data={"demande": demande, "choix": "oui"})
     assert parse_qs(urlsplit(denied.headers["location"]).query)["error"] == ["access_denied"]
-    # l'administrateur le coche « testeur » : la nouveauté s'ouvre pour lui
+    assert admin.put("/api/en-ligne/admin/service", json={"claude": "tous"}).status_code == 400
+
+
+def test_light_beta_testers_and_previews(server):
+    """La bêta légère : le bouton « Testeur », et une nouveauté en test fermée, réservée aux testeurs (et à
+    l'administrateur) ou ouverte à tous."""
     admin = login(server, "admin.club")
-    assert admin.get("/api/bootstrap").json()["en_ligne"]["nouveautes"] == {"claude": True}  # toujours testeur
     assert admin.put(f"/api/en-ligne/admin/comptes/{account_id('jason')}", json={"testeur": True}).status_code == 200
-    assert next(c for c in admin.get("/api/en-ligne/admin").json()["comptes"] if c["identifiant"] == "jason")["testeur"]
-    assert jason.get("/api/bootstrap").json()["en_ligne"]["nouveautes"] == {"claude": True}
-    client, _, tokens = connect(server, "jason")
-    assert tool(client, tokens["access_token"], "statut")["utilisateur"] == "Jason"
-    # fermé par l'administrateur : plus aucun jeton n'est accepté
-    assert admin.put("/api/en-ligne/admin/service", json={"claude": "non"}).json()["service"]["claude"] == "non"
-    assert rpc(client, tokens["access_token"], "tools/list").status_code == 401
-    assert admin.put("/api/en-ligne/admin/service", json={"claude": "peut-etre"}).status_code == 400
+    jason = next(c for c in admin.get("/api/en-ligne/admin").json()["comptes"] if c["identifiant"] == "jason")
+    assert jason["testeur"] is True
+    member, tester, chief = {"admin": False}, {"testeur": True}, {"admin": True}
+    for level, expected in (("non", (False, False, False)), ("testeurs", (False, True, True)),
+                            ("tous", (True, True, True))):
+        settings = {"essai": level}
+        assert tuple(service.open_to(settings, "essai", who) for who in (member, tester, chief)) == expected, level
 
 
 def test_tokens_rotate_and_the_member_can_disconnect(server):
@@ -253,6 +262,6 @@ def test_the_consent_form_refuses_other_sites(server):
 def test_admin_page_and_settings_offer_it(server):
     admin = login(server, "admin.club")
     page = admin.get("/admin").text
-    assert 'data-svc="claude" data-text="1"' in page and "Nouveautés en test" in page
+    assert 'data-svc="claude"' in page and "Aucune nouveauté en test" in page
     assert "data-tester" in page
     assert claude_en_ligne.online_instructions().count("Foulée en ligne") >= 1

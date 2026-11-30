@@ -799,17 +799,19 @@ coachs du club (sans les administrateurs) et envoie une demande, que le coach ac
 le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
 
 **La bêta de Foulée en ligne, en léger** : une seule instance, et des « nouveautés en test » (page `/admin`, carte du
-même nom) fermées, réservées aux testeurs ou ouvertes à tous. Un compte devient testeur par le bouton « Testeur » de la
-liste des comptes ; l'administrateur l'est toujours. L'interface lit `en_ligne.nouveautes` dans `/api/bootstrap`.
+même nom ; `PREVIEWS` dans `foulee/relais/service.py`) fermées, réservées aux testeurs ou ouvertes à tous. Un compte
+devient testeur par le bouton « Testeur » de la liste des comptes ; l'administrateur l'est toujours. L'interface lit
+`en_ligne.nouveautes` dans `/api/bootstrap`. Une nouveauté validée rejoint les fonctions proposées en ligne (comme le
+connecteur Claude, le 30 novembre 2026) ; aucune en test pour l'instant.
 
-**Le connecteur Claude en ligne** (nouveauté en test : `foulee/claude_en_ligne.py`) : les outils du connecteur de
+**Le connecteur Claude en ligne** (`foulee/claude_en_ligne.py`, proposé à tous, retirable dans `/admin`) : les outils du connecteur de
 Claude Desktop, servis en MCP sur `https://app.<domaine>/mcp`, chacun sur l'espace du seul compte qui a autorisé
 Claude (sauf les profils et la synchro, propres à la version installée). Le membre ajoute Foulée comme connecteur
 personnalisé dans Claude (claude.ai, l'appli de bureau ou du téléphone), puis « Se connecter » : OAuth 2.1 avec
 inscription dynamique (seules les adresses de retour de Claude sont acceptées : claude.ai, claude.com, et
 `localhost` pour Claude Code), page « Autoriser » de Foulée (`/claude/autoriser`, avec la connexion au besoin), jetons
 d'une heure et de renouvellement de 90 jours changés à chaque renouvellement, gardés en empreinte dans la base du
-relais. Réglages → Application → Claude donne l'adresse et retire les connexions ; fermé par l'administrateur, plus
+relais. Réglages → Application → Claude donne l'adresse et retire les connexions ; retiré par l'administrateur, plus
 aucun jeton ne passe.
 
 **Installer Foulée** (Réglages → Application, et la fin de la mise en route) : l'appli web s'installe comme une

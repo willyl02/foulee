@@ -724,6 +724,10 @@ def _select(key: str, title: str, hint: str, options: list[tuple[int | str, str]
     return f"""<label class="sw"><div><b>{title}</b><span>{hint}</span></div><select data-svc="{key}"{text}>{choices}</select></label>"""
 
 
+# Les nouveautés en test de la carte du même nom (relais/service.py, PREVIEWS) : (titre, explication)
+PREVIEW_LABELS: dict[str, tuple[str, str]] = {}
+
+
 def admin_page(account: dict) -> HTMLResponse:
     parts = "".join(f"""<label class="sw"><input type="checkbox" data-part="{key}" data-label="{esc(label)}"><div><b>{label}</b>
 <span>{hint}</span></div></label>""" for key, label, hint in (
@@ -731,6 +735,9 @@ def admin_page(account: dict) -> HTMLResponse:
         ("sites_externes", "Les sites externes", "La FFA, la ligue, un site de course… avec leur place dans la colonne."),
         ("club", "Le club", "Nom, adresse, contacts du club (« Mon club ») ; la licence de chacun ne bouge pas."),
         ("logos", "Les logos", "La logothèque : logos importés et choix du club, de l'application partenaire et des sites.")))
+    levels = [("non", "Fermée"), ("testeurs", "Testeurs seulement"), ("tous", "Ouverte à tous")]
+    previews = ("".join(_select(key, *PREVIEW_LABELS[key], levels) for key in service.PREVIEWS)
+                or '<p class="hint"><b>Aucune nouveauté en test pour l’instant.</b></p>')
     sync_choices = [(30, "30 minutes"), (60, "1 heure"), (120, "2 heures"), (180, "3 heures"), (360, "6 heures"),
                     (720, "12 heures")]
     return page("Administration", f"""{ADMIN_STYLE}<div class="card"><h1>Administration</h1>
@@ -772,6 +779,7 @@ Chacun peut le fermer ; une nouvelle annonce réapparaît.</p>
 {_switch("cle_garmin", "Clé API Garmin personnelle", "Pour importer tout son historique et compléter la synchro. Retirée : les clés enregistrées sont effacées des espaces.")}
 {_switch("withings", "Withings", "Balance, tensiomètre, Sleep Analyzer : chacun relie son compte Withings.")}
 {_switch("calendrier", "Calendrier d'entraînement", "Le calendrier Garmin Connect (ou un agenda) de chacun, relu à chaque synchro.")}
+{_switch("claude", "Le connecteur Claude", "Claude (claude.ai, l'appli de bureau, le téléphone) lit les données Foulée de ceux qui l'autorisent, compte par compte. Retiré : plus aucune connexion de Claude ne passe.")}
 <p class="hint">Une fonction retirée disparaît des Réglages et de la mise en route de tous ; les montres continuent
 d'envoyer leurs données.</p></div>
 <div class="card"><h2>Synchro automatique</h2>
@@ -780,8 +788,9 @@ d'envoyer leurs données.</p></div>
 </div>
 <div class="card"><h2>Nouveautés en test</h2>
 <p class="hint">La bêta de Foulée en ligne : une nouveauté réservée aux testeurs n'apparaît que pour eux (bouton
-« Testeur » dans la liste des comptes) et pour toi ; ouverte à tous quand tu l'as validée.</p>
-{_select("claude", "Le connecteur Claude", "Claude (claude.ai, l'appli de bureau, le téléphone) lit les données Foulée de ceux qui l'autorisent, compte par compte.", [("non", "Fermé"), ("testeurs", "Testeurs seulement"), ("tous", "Ouvert à tous")])}
+« Testeur » dans la liste des comptes) et pour toi ; ouverte à tous quand tu l'as validée, elle rejoint les fonctions
+proposées en ligne.</p>
+{previews}
 </div>
 <div class="card"><h2>Maintenance <span class="hint" id="mt-etat"></span></h2>
 {_switch("maintenance", "Fermer Foulée en ligne pour maintenance", "Seul l'administrateur entre ; les autres voient ton message. La réception des données Garmin continue.")}

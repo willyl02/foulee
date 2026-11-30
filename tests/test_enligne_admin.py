@@ -127,7 +127,7 @@ def test_features_can_be_withdrawn(server, monkeypatch):
         vault.set_key("GCDC_cle-de-test")
     admin_set(server, withings=False, cle_garmin=False, calendrier=False)
     boot = jason.get("/api/bootstrap").json()
-    assert boot["en_ligne"]["fonctions"] == {"cle_garmin": False, "withings": False, "calendrier": False}
+    assert boot["en_ligne"]["fonctions"] == {"cle_garmin": False, "withings": False, "calendrier": False, "claude": True}
     with espaces.using(account_id("jason")):
         assert not vault.has_key()                                        # la clé ne reste pas sur le serveur
     for path in ("/api/withings", "/api/cle", "/api/calendrier/statut"):

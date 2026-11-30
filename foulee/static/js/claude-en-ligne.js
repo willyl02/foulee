@@ -13,7 +13,6 @@ export function claudeOnlinePanel(box, { toast }) {
     catch (err) { box.innerHTML = `<p class="computed">${F.escape(err.message)}</p>`; return; }
     const list = info.connexions || [];
     box.innerHTML = `
-      ${info.testeur ? `<p class="callout"><b>En test</b> : le connecteur est réservé pour l'instant aux testeurs du club. Tes retours sont les bienvenus (bouton « Un bug, une idée ? »).</p>` : ""}
       <ol class="steps-list">
         <li>Dans Claude (claude.ai, l'appli de bureau ou du téléphone) : <b>Personnaliser → Connecteurs</b> (selon la
           version : Paramètres → Connecteurs), bouton <b>+</b>, puis <b>« Ajouter un connecteur personnalisé »</b>.</li>

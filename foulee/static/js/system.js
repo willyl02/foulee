@@ -39,8 +39,8 @@ export function systemSections(boot) {
       + (on("calendrier") ? section("calendrier", "Calendrier d'entraînement", "Tes séances prévues et tes courses, depuis ton calendrier Garmin Connect (ou un agenda Google, celui du club…) : colle son lien de publication, et Foulée ajoute une vue «&nbsp;Calendrier&nbsp;» à la colonne et tes séances prévues dans «&nbsp;Ta semaine&nbsp;», face à ce que tu as fait.") : "")
       + section("coach", "Coach et élèves", "Ton compte en ligne est aussi ton compte sur le relais du club : comme coach, tu invites tes élèves (page «&nbsp;Mes élèves&nbsp;») ; comme élève, tu retrouves ton coach (page «&nbsp;Mon coach&nbsp;»), ses séances et ses messages, et tu choisis ce que tu partages. Les séances de l'Atelier partent sur ta montre par le même chemin.")
       + (boot.coach ? section("notifications", "Notifications", `Sois prévenu sur ton téléphone ${boot.coach.role === "coach" ? "quand un élève t'écrit" : "quand ton coach t'envoie une séance, la modifie ou l'annule, et quand il t'écrit"} : c'est le relais du club qui envoie, même quand Foulée est fermé.`) : "")
-      // le connecteur Claude : une nouveauté en test, ouverte par l'administrateur aux testeurs ou à tous
-      + (boot.en_ligne?.nouveautes?.claude ? section("claude-en-ligne", "Claude", "Pose tes questions à Claude sur tes séances, ta forme, ton sommeil ou tes allures : il lit tes données Foulée, celles de ton compte seulement, une fois que tu l'as autorisé.") : "")
+      // le connecteur Claude (l'administrateur du club peut le retirer)
+      + (on("claude") ? section("claude-en-ligne", "Claude", "Pose tes questions à Claude sur tes séances, ta forme, ton sommeil ou tes allures : il lit tes données Foulée, celles de ton compte seulement, une fois que tu l'as autorisé.") : "")
       + section("installer", "Installer Foulée", "Foulée comme une application, sur cet ordinateur ou ce téléphone : rien à télécharger, c'est ton navigateur qui l'installe.");
   }
   const local = boot.acces === "local";

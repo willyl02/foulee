@@ -13,8 +13,8 @@ OAuth 2.1, servi par le SDK MCP (/.well-known/…, /register, /authorize, /token
 - jeton d'accès d'une heure, jeton de renouvellement de 90 jours changé à chaque renouvellement ; tous gardés en
   empreinte (SHA-256) dans la base du relais. Réglages → Claude montre les connexions et les retire.
 
-L'administrateur ouvre le connecteur aux testeurs ou à tous (relais/service.py, « claude ») : fermé, ou retiré à un
-compte, plus aucun jeton n'est accepté.
+L'administrateur peut retirer le connecteur (relais/service.py, « claude », proposé d'office) : retiré, ou le compte
+bloqué, plus aucun jeton n'est accepté.
 """
 
 from __future__ import annotations
@@ -84,7 +84,8 @@ def allowed_redirect(uri: str) -> bool:
 
 
 def open_to(account: dict | None) -> bool:
-    return service.open_to(service.cached(store.session), "claude", account)
+    """Le connecteur est-il ouvert à ce compte ? (actif, et le connecteur proposé par l'administrateur)"""
+    return account is not None and service.enabled(service.cached(store.session), "claude")
 
 
 def online_instructions() -> str:
@@ -406,9 +407,8 @@ connexion depuis Claude.</p></div>""")
         return response
 
     def closed_page(ident: str) -> HTMLResponse:
-        return enligne.page("Claude", f"""<div class="card"><h1>Pas encore ouvert à ton compte</h1>
-<p>Le connecteur Claude de Foulée est en test : l'administrateur du club le réserve pour l'instant à quelques
-testeurs.</p>
+        return enligne.page("Claude", f"""<div class="card"><h1>Connecteur Claude fermé</h1>
+<p>L'administrateur du club a retiré le connecteur Claude de Foulée en ligne.</p>
 <form method="post" action="/claude/autoriser"><input type="hidden" name="demande" value="{enligne.esc(ident)}">
 <button type="submit" name="choix" value="non">Revenir à Claude</button></form></div>""", status=403)
 
@@ -446,7 +446,7 @@ testeurs.</p>
     @app.get("/api/en-ligne/claude")
     def claude_state(request: Request) -> dict[str, Any]:
         account = enligne._need(request)  # noqa: SLF001 (même appli)
-        return {"ouvert": open_to(account), "testeur": service.is_tester(account), "adresse": f"{origin()}/mcp",
+        return {"ouvert": open_to(account), "adresse": f"{origin()}/mcp",
                 "connexions": connections(account["id"])}
 
     @app.delete("/api/en-ligne/claude")
