@@ -240,9 +240,14 @@ def test_the_consent_form_refuses_other_sites(server):
     client = login(server, "admin.club")
     page, _ = start(client, register(client).json()["client_id"])
     demande = parse_qs(urlsplit(page).query)["demande"][0]
+    assert client.get(page).headers["referrer-policy"] == "same-origin"   # le formulaire part avec son origine
+    for headers in ({"Origin": "https://evil.example"}, {"Sec-Fetch-Site": "cross-site", "Origin": "null"}):
+        res = client.post("/claude/autoriser", data={"demande": demande, "choix": "oui"}, headers=headers)
+        assert res.status_code == 403 and "ne vient pas de Foulée" in res.text
+    # « Origin: null » d'un navigateur discret, depuis la page même : accepté (Chrome avec « no-referrer »)
     res = client.post("/claude/autoriser", data={"demande": demande, "choix": "oui"},
-                      headers={"Origin": "https://evil.example"})
-    assert res.status_code == 403
+                      headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"})
+    assert res.status_code == 303 and "code=" in res.headers["location"]
 
 
 def test_admin_page_and_settings_offer_it(server):

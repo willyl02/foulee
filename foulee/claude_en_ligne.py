@@ -30,7 +30,7 @@ from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import (AccessToken, AuthorizationCode, AuthorizationParams, RefreshToken,
@@ -391,13 +391,19 @@ def install(app: FastAPI) -> None:
 <li>Il pourra lire tes séances, ta forme, ton sommeil, tes objectifs, ton calendrier et tes réglages, et créer des vues
 ou changer des réglages quand tu le lui demandes.</li>
 <li>Il ne voit que ton compte : ni les autres membres, ni ton mot de passe, ni ta clé Garmin.</li>
-<li>Tu le déconnectes quand tu veux : Réglages → Claude.</li></ul>
+<li>Tu le déconnectes quand tu veux : Réglages → Application → Claude.</li></ul>
 <p class="hint">Retour vers : <b>{enligne.esc(where)}</b></p>
 <form method="post" action="/claude/autoriser"><input type="hidden" name="demande" value="{enligne.esc(ident)}">
 <button class="primary" type="submit" name="choix" value="oui">Autoriser</button>
 <button type="submit" name="choix" value="non" style="margin-top:8px">Refuser</button></form>
 <p class="hint">Pas le bon compte ? Choisis-le dans Foulée (menu en haut à droite de l'Accueil), puis relance la
 connexion depuis Claude.</p></div>""")
+
+    def same_origin(response: HTMLResponse) -> HTMLResponse:
+        # Les pages de Foulée en ligne ne donnent aucun référent (« no-referrer ») : le navigateur enverrait alors
+        # « Origin: null » avec le formulaire. Ici, le référent reste sur le site (jamais vers Claude).
+        response.headers["Referrer-Policy"] = "same-origin"
+        return response
 
     def closed_page(ident: str) -> HTMLResponse:
         return enligne.page("Claude", f"""<div class="card"><h1>Pas encore ouvert à ton compte</h1>
@@ -419,14 +425,18 @@ testeurs.</p>
         if account is None:
             return RedirectResponse(f"/connexion?suite=/claude/autoriser?demande={demande}", status_code=303)
         if not open_to(account):
-            return closed_page(demande)
-        return consent_page(account, found, demande)
+            return same_origin(closed_page(demande))
+        return same_origin(consent_page(account, found, demande))
 
     @app.post("/claude/autoriser")
     def consent_answer(request: Request, demande: str = Form(""), choix: str = Form("non")):
+        # Un formulaire posté depuis un autre site est refusé. Le cookie de session (SameSite=Lax) n'y serait de toute
+        # façon pas joint ; « Origin: null » (navigateur discret sur le référent) n'est pas une preuve d'un autre site.
         sent_from = request.headers.get("origin")
-        if sent_from and sent_from != enligne.origin(request):
-            raise HTTPException(403, "Formulaire venu d'un autre site.")
+        if (request.headers.get("sec-fetch-site") == "cross-site"
+                or (sent_from and sent_from != "null" and sent_from != enligne.origin(request))):
+            return enligne.page("Claude", """<div class="card"><h1>Formulaire refusé</h1>
+<p>Ce formulaire ne vient pas de Foulée. Retourne dans Claude et relance la connexion.</p></div>""", status=403)
         account = enligne.account_of(request)
         target = answer(demande, account, accept=choix == "oui" and account is not None)
         if target is None:
