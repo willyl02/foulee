@@ -48,6 +48,15 @@ def render(name: str) -> str:
     return text
 
 
+NOTICE = SITE_DIR / "notice-foulee-en-ligne.pdf"
+
+
+def notice_response() -> FileResponse:
+    """La notice en PDF, ouverte dans le navigateur (et enregistrée sous un nom clair)."""
+    return FileResponse(NOTICE, media_type="application/pdf", filename="Notice Foulée en ligne.pdf",
+                        content_disposition_type="inline", headers={"Cache-Control": "public, max-age=3600"})
+
+
 def create_site_app() -> FastAPI:
     app = FastAPI(title="Foulée", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -80,6 +89,11 @@ def create_site_app() -> FastAPI:
         if "/" in name or not name.endswith(".woff2") or not path.is_file():
             return PlainTextResponse("Introuvable.", status_code=404)
         return FileResponse(path, media_type="font/woff2", headers={**HEADERS, "Cache-Control": "public, max-age=86400"})
+
+    @app.get("/notice.pdf")
+    def notice() -> FileResponse:
+        """La notice de Foulée en ligne (docs/notice, construite par scripts/notice/pdf.py)."""
+        return notice_response()
 
     @app.get("/robots.txt", response_class=PlainTextResponse)
     def robots() -> str:

@@ -93,7 +93,7 @@ def page(title: str, body: str, *, wide: bool = False, script: str = "", status:
 <style>{STYLE}</style></head><body><main class="{'wide' if wide else ''}">
 <div class="brand">{LOGO.format(s=40)}<span>Foulée</span><small>en ligne</small></div>
 {body}
-<footer>Foulée {html.escape(__version__)} · <a href="{site_url('/confidentialite')}">Confidentialité</a> ·
+<footer>Foulée {html.escape(__version__)} · <a href="/notice.pdf" target="_blank">La notice (PDF)</a> · <a href="{site_url('/confidentialite')}">Confidentialité</a> ·
 <a href="{site_url('/conditions')}">Conditions d'utilisation</a></footer></main>{script}</body></html>"""
     response = HTMLResponse(text, status_code=status)
     response.headers["Cache-Control"] = "no-store"
@@ -1205,12 +1205,19 @@ est créé. Le club valide chaque nouveau compte : il s'ouvrira dès que l'admin
         log.info("Mot de passe changé par %s", account["identifiant"])
         return {"ok": True}
 
+    # La notice (la même que sur le site) : ouverte à tous, même sans compte
+    @app.get("/notice.pdf")
+    def notice():
+        from .vitrine import notice_response
+
+        return notice_response()
+
     # Maintenance : seul l'administrateur entre (la réception Garmin, sur relais., continue)
     @app.middleware("http")
     async def maintenance(request: Request, call_next):
         path = request.url.path
         if (not service_settings()["maintenance"] or path in ("/connexion", "/deconnexion")
-                or path.startswith(("/static/", "/polices/")) or path in ("/manifest.webmanifest", "/sw.js")):
+                or path.startswith(("/static/", "/polices/")) or path in ("/manifest.webmanifest", "/sw.js", "/notice.pdf")):
             return await call_next(request)
         account = account_of(request)
         if account is not None and account.get("admin"):

@@ -119,7 +119,7 @@ export function wireOnline(root, boot, { toast, onChange }) {
     <h3 class="ol-sub">Mise en route</h3>
     <p class="hint">La visite guidée du début : ta montre, ton historique Garmin, ton profil de coureur, tes horaires, ton objectif.</p>
     <div class="inline-actions"><a class="btn" href="#/mise-en-route?depuis=debut">${icon("reset")}Relancer la mise en route</a></div>
-    <p class="hint"><a href="${F.escape(site)}/confidentialite" target="_blank" rel="noopener">Politique de confidentialité</a> · <a href="${F.escape(site)}/conditions" target="_blank" rel="noopener">Conditions d'utilisation</a></p>`;
+    <p class="hint"><a href="/notice.pdf" target="_blank" rel="noopener">La notice (PDF)</a> · <a href="${F.escape(site)}/confidentialite" target="_blank" rel="noopener">Politique de confidentialité</a> · <a href="${F.escape(site)}/conditions" target="_blank" rel="noopener">Conditions d'utilisation</a></p>`;
   watchPanel(box.querySelector("[data-watch]"), { toast, onChange });
 }
 

@@ -1,0 +1,125 @@
+"""Un Foulée en ligne de démonstration, pour les captures de la notice (scripts/notice/captures.py).
+
+Tout est fictif et vit dans des dossiers temporaires : un administrateur, une coach (Alex), trois coureurs de son
+groupe (Camille, avec 14 mois de données simulées, Hugo et Léna) et un compte neuf (Sam) pour la mise en route.
+
+    uv run python scripts/notice/demo_en_ligne.py DOSSIER [PORT]
+
+Écrit DOSSIER/comptes.json (les jetons de session, pour les captures) puis sert l'appli sur 127.0.0.1:PORT ; les
+adresses app.foulee.test, relais.foulee.test et foulee.test y mènent (« --host-resolver-rules » de Chromium).
+"""
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+from datetime import date, timedelta
+
+os.environ["FOULEE_DATA"] = tempfile.mkdtemp(prefix="foulee-notice-")
+os.environ["FOULEE_SECRETS"] = tempfile.mkdtemp(prefix="foulee-notice-secrets-")
+os.environ["FOULEE_DOMAINE"] = "foulee.test"
+
+import requests
+import uvicorn
+
+from foulee import db, demo, logotheque
+from foulee.enligne import create_online_app, start_server
+from foulee.relais import espaces, garmin, hotes, store
+from foulee.relais.app import create_relay_app
+from foulee.vitrine import create_site_app
+
+OUT = sys.argv[1]
+PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8798
+PASSWORD = "un-mot-de-passe-de-demo"
+APP = f"http://127.0.0.1:{PORT}"
+
+garmin.save_app("11111111-2222-3333-4444-555555555555", "secret-de-demo", "relais.foulee.test")
+with store.session() as conn:
+    admin = store.create_account(conn, ident="admin", name="Administrateur du club", password=PASSWORD, role="coach",
+                                 admin=True)
+    alex = store.create_account(conn, ident="alex", name="Alex Moreau", password=PASSWORD, role="coach")
+    runners = {}
+    for ident, name in (("camille", "Camille Roux"), ("hugo", "Hugo Petit"), ("lena", "Léna Durand")):
+        code = store.create_invitation(conn, alex["id"])["code"]
+        runners[ident] = store.join(conn, code=code, ident=ident, name=name, password=PASSWORD)
+    sam = store.create_account(conn, ident="sam", name="Sam Laurent", password=PASSWORD, role="solo")
+    for ident in ("camille", "hugo", "lena"):
+        conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees, autorisations) "
+                     "VALUES (?, ?, 'x', ?, 1, ?)", (runners[ident]["id"], f"g-{ident}", store.now(),
+                                                     json.dumps(["ACTIVITY_EXPORT", "HEALTH_EXPORT", "WORKOUT_IMPORT"])))
+    tokens = {ident: store.open_session(conn, account["id"], "notice")
+              for ident, account in (("admin", admin), ("alex", alex), ("sam", sam), *runners.items())}
+
+# Les espaces : Camille a 14 mois de montre, de Withings et de calendrier ; Hugo et Léna quelques mois
+for ident, days, seed, vma in (("camille", 430, 7, 15.2), ("hugo", 150, 11, 16.4), ("lena", 150, 13, 13.8)):
+    account = runners[ident]
+    with espaces.using(account["id"]):
+        demo._build_profile(days, seed)
+        if ident == "camille":
+            demo._build_withings(days, seed)
+            demo._build_calendar(seed)
+        logotheque.choose("club", "acct-1904")
+        with db.session() as conn:
+            db.set_setting(conn, "profil", {"prenom": account["nom"].split()[0]})
+            db.set_setting(conn, "vma_kmh", vma)
+            db.set_meta(conn, "mise_en_route", "vu")
+            db.set_meta(conn, "club_modele", store.now())
+
+app = hotes.Dispatch(create_relay_app(), create_online_app, create_site_app)
+start_server(app.app_for("app"), "127.0.0.1", PORT)
+server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
+threading.Thread(target=server.run, daemon=True).start()
+while not server.started:
+    time.sleep(0.2)
+
+
+def call(who: str, method: str, path: str, host: str = "app.foulee.test", **kwargs):
+    headers = {"Host": host, "X-Foulee": "1", **kwargs.pop("headers", {})}
+    session = requests.Session()
+    session.trust_env = False  # 127.0.0.1 : sans proxy
+    res = session.request(method, APP + path, headers=headers, cookies={"foulee_compte": tokens[who]}, timeout=120, **kwargs)
+    res.raise_for_status()
+    return res.json() if res.content else {}
+
+
+# Les élèves partagent avec leur coach (séances, objectif, forme)
+for ident in runners:
+    call(ident, "GET", "/api/bootstrap")
+    call(ident, "PUT", "/api/coach/accord", json={"seances": True, "objectif": True, "gps": False, "masquer": True,
+                                                   "sante": True, "poids": False, "zones": True})
+# La coach propose des séances et écrit
+alex_bearer = {"Authorization": f"Bearer {tokens['alex']}"}
+call("alex", "GET", "/api/bootstrap")
+today = date.today()  # noqa: DTZ011 (le jour local)
+ids = [runners[i]["id"] for i in ("camille", "hugo", "lena")]
+for offset, payload in ((1, {"titre": "Seuil 3 × 10 min", "sport": "course", "consigne": "Régulier, sans finir à bloc.",
+                             "blocs": [{"genre": "echauffement", "duree_min": 20, "pct_vma": 65},
+                                       {"genre": "corps", "nom": "Seuil", "repetitions": 3, "duree_min": 10,
+                                        "pct_vma": 88, "recup_min": 2, "recup_texte": "trot"},
+                                       {"genre": "calme", "duree_min": 10}]}),
+                        (3, {"titre": "Footing + lignes droites", "sport": "course", "consigne": "Facile, en aisance.",
+                             "blocs": [{"genre": "corps", "duree_min": 45, "pct_vma": 65},
+                                       {"genre": "corps", "nom": "Lignes droites", "repetitions": 6, "distance_m": 100,
+                                        "pct_vma": 100, "recup_min": 1}]}),
+                        (5, {"titre": "Sortie longue", "sport": "course", "consigne": "Au feeling, boire régulièrement.",
+                             "blocs": [{"genre": "corps", "duree_min": 80, "pct_vma": 68}]})):
+    call("alex", "POST", "/api/v1/propositions", host="relais.foulee.test", headers=alex_bearer,
+         json={"eleves": ids, "date": (today + timedelta(days=offset)).isoformat(), **payload})
+for ident, text in (("camille", "Belle séance de seuil hier, les allures étaient pile dans la cible. On garde ce rythme."),):
+    call("alex", "POST", f"/api/v1/fils/eleve-{runners[ident]['id']}", host="relais.foulee.test", headers=alex_bearer,
+         json={"texte": text})
+call("alex", "POST", "/api/v1/fils/groupe", host="relais.foulee.test", headers=alex_bearer,
+     json={"texte": "Sortie longue dimanche 9 h au parc, départ du parking du stade."})
+camille_bearer = {"Authorization": f"Bearer {tokens['camille']}"}
+call("camille", "POST", f"/api/v1/fils/eleve-{runners['camille']['id']}", host="relais.foulee.test",
+     headers=camille_bearer, json={"texte": "Merci ! Les jambes tournaient bien, je serai là dimanche."})
+for ident in runners:
+    call(ident, "POST", "/api/coach/echange")
+
+with open(os.path.join(OUT, "comptes.json"), "w", encoding="utf-8") as handle:
+    json.dump({"port": PORT, "jetons": tokens, "ids": {k: v["id"] for k, v in runners.items()}}, handle)
+print("prêt", flush=True)
+while True:
+    time.sleep(3600)

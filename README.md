@@ -929,6 +929,12 @@ avec les informations utiles.
 
 ## 14. Faire évoluer Foulée
 
+**La notice de Foulée en ligne** (`foulee/site/notice-foulee-en-ligne.pdf`, servie en `/notice.pdf` sur le site et
+l'appli) se reconstruit après un changement d'interface : `docs/notice/notice.html` pour le texte,
+`scripts/notice/demo_en_ligne.py` (un Foulée en ligne de démonstration, comptes et données fictifs),
+`scripts/notice/captures.py` (les captures, avec Playwright) et `scripts/notice/pdf.py` (le PDF). Voir l'en-tête de
+chaque script.
+
 ```
 foulee/
   garmin/          connecteur Garmin : client (rythme, reprises), parseurs, synchro, diagnostic

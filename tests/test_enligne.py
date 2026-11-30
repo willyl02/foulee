@@ -428,3 +428,12 @@ def test_several_accounts_in_one_browser_switch_like_local_profiles(server):
     assert family.get("/deconnexion").headers["location"] == "/connexion"
     assert family.get("/api/views").status_code == 401
     assert "Ajouter un compte" in login(server, "jason").get("/connexion?ajout=1").text
+
+
+def test_the_notice_downloads_from_the_site_and_the_app(server):
+    for host in ("foulee.test", "www.foulee.test", "app.foulee.test"):
+        res = browser(server, host).get("/notice.pdf")                 # sans compte, même en maintenance
+        assert res.status_code == 200 and res.headers["content-type"] == "application/pdf", host
+        assert res.content.startswith(b"%PDF") and "inline" in res.headers["content-disposition"]
+    assert "/notice.pdf" in browser(server, "foulee.test").get("/").text
+    assert "/notice.pdf" in browser(server).get("/connexion").text
