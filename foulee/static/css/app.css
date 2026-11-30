@@ -3051,3 +3051,9 @@ dialog.tuto-big p { margin: 10px 0 0; text-align: center; color: var(--ink-2); }
 .co-requests li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
 .co-requests li > span { margin-right: auto; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .co-requests small { color: var(--muted); }
+
+/* Le logo du club, à droite du titre « Foulée » */
+.brand-club { display: inline-flex; align-items: center; margin-left: auto; height: 34px; max-width: 96px; }
+.brand-club[hidden] { display: none; }
+.brand-club img { display: block; height: 100%; width: auto; max-width: 100%; object-fit: contain; border-radius: 6px; }
+a.brand-club:hover img { filter: brightness(1.08); }

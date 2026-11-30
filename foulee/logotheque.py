@@ -135,10 +135,8 @@ def _put(state: dict, use: str, logo_id: str | None) -> None:
     site = _site(use)
     if not site:
         state[use] = logo_id
-    elif logo_id:
-        state["sites"][site] = logo_id
-    else:
-        state["sites"].pop(site, None)
+    else:  # "" : le petit globe, choisi exprès (un logo livré par défaut ne revient pas)
+        state["sites"][site] = logo_id or ""
 
 
 def _read() -> dict:
@@ -278,6 +276,12 @@ def chosen(use: str, state: dict | None = None) -> str | None:
     return logo_id if logo_id and _known(state, logo_id) else None
 
 
+def has_choice(use: str) -> bool:
+    """Un choix a-t-il été fait pour ce site (un logo ou le globe) ? Sinon, un logo livré peut s'y mettre."""
+    site = _site(use)
+    return bool(site) and site in _state()["sites"]
+
+
 def chosen_path(use: str) -> Path | None:
     logo_id = chosen(use)
     return path(logo_id) if logo_id else None
@@ -341,7 +345,7 @@ def remove(logo_id: str) -> dict:
         for use in USES:
             if state[use] == logo_id:
                 state[use] = None
-        state["sites"] = {site: chosen_id for site, chosen_id in state["sites"].items() if chosen_id != logo_id}
+        state["sites"] = {site: ("" if chosen_id == logo_id else chosen_id) for site, chosen_id in state["sites"].items()}
         _write(state)
         _file(logo_id).unlink(missing_ok=True)
     return listing()

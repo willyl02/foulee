@@ -9,6 +9,7 @@ import { renderHelp } from "./faq.js";
 import { renderFeedback } from "./feedback.js";
 import { icon } from "./icons.js";
 import { brandMark, setFavicon } from "./logos.js";
+import { logoURL } from "./logo-choice.js";
 import { startUpdateAlert } from "./maj.js";
 import { renderSettings } from "./settings.js";
 import { coachUnread, renderCoachPage, watchCoach } from "./coach.js";
@@ -312,7 +313,21 @@ function cycleTheme() {
 }
 
 // ================================================================== navigation
+// Le logo du club (Réglages → Mon club, ou celui diffusé par l'administrateur), à droite du titre « Foulée »
+function paintBrandClub() {
+  const lib = state.boot?.logotheque;
+  const entry = lib?.club ? (lib.logos || []).find((x) => x.id === lib.club) : null;
+  document.querySelectorAll("[data-brand-club]").forEach((slot) => {
+    slot.hidden = !entry;
+    if (!entry) { slot.innerHTML = ""; return; }
+    const src = logoURL(entry);
+    if (slot.querySelector("img")?.getAttribute("src") !== src) slot.innerHTML = `<img src="${src}" alt="${F.escape(entry.nom)}">`;
+    slot.title = entry.nom;
+  });
+}
+
 function renderNav() {
+  paintBrandClub();
   const nav = $("#nav");
   const partner = state.boot?.partenaire?.actif ? state.boot.partenaire : null;
   const sites = (state.boot?.sites_externes || []).filter((x) => x.actif);

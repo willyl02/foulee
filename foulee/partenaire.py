@@ -112,6 +112,7 @@ def resolve_sites(value: Any) -> list[dict]:
         return []
     for site in sites:
         _into_library(site)
+        _default_logo(site)
     return [{**site, "logo": logo_version(site["id"])} for site in sites]
 
 
@@ -126,6 +127,19 @@ def _into_library(site: dict) -> None:
     except (OSError, logotheque.LogoError):
         return  # illisible : il reste où il est, le site garde son logo
     legacy.unlink(missing_ok=True)
+
+
+# Les sites connus reçoivent leur logo livré avec Foulée, tant que personne n'en a choisi un autre (ni le globe)
+DEFAULT_LOGOS = {"https://ac-chateau-thierry.com/": "acct-1904"}
+
+
+def _default_logo(site: dict) -> None:
+    builtin = DEFAULT_LOGOS.get(site["adresse"])
+    if builtin and not logotheque.has_choice(_use(site["id"])) and not (_logo_dir() / f"{site['id']}.png").exists():
+        try:
+            logotheque.choose(_use(site["id"]), builtin)
+        except (OSError, logotheque.LogoError):
+            pass
 
 
 def _use(site_id: str) -> str:
