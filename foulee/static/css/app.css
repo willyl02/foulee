@@ -3058,3 +3058,18 @@ dialog.tuto-big p { margin: 10px 0 0; text-align: center; color: var(--ink-2); }
 .brand-club[hidden] { display: none; }
 .brand-club img { display: block; height: 100%; width: auto; max-width: 100%; object-fit: contain; border-radius: 6px; }
 a.brand-club:hover img { filter: brightness(1.08); }
+
+/* Foulée en ligne : Réglages → Claude (claude-en-ligne.js) et « Installer Foulée » (installer.js) */
+.steps-list { margin: 0 0 12px; padding-left: 22px; display: grid; gap: 8px; max-width: 78ch; font-size: 14.5px; }
+.copy-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: 4px; }
+.copy-line code { padding: 3px 8px; border-radius: 6px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair);
+  font-size: 13.5px; user-select: all; word-break: break-all; }
+.claude-links { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; max-width: 78ch; }
+.claude-links li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--hair); }
+.claude-links li > span { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.claude-links li > span svg { width: 18px; height: 18px; color: var(--muted); }
+.mer-install { margin-top: 18px; padding: 14px 16px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--hair); }
+.mer-install h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 16px; }
+.mer-install h3 svg { width: 20px; height: 20px; color: var(--muted); }
+.mer-install .hint { margin: 0 0 8px; }

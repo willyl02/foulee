@@ -156,7 +156,9 @@ with sync_playwright() as p:
                               ("#/reglages?section=notifications", "reglages-notifications", 3000),
                               ("#/reglages?section=sites", "reglages-sites", 3000),
                               ("#/reglages?section=partenaire", "reglages-partenaire", 3000),
-                              ("#/reglages?section=club", "reglages-club", 3000)):
+                              ("#/reglages?section=club", "reglages-club", 3000),
+                              ("#/reglages?section=claude-en-ligne", "reglages-claude", 3000),
+                              ("#/reglages?section=installer", "reglages-installer", 3000)):
         go(page, APP + "/" + route, wait)
         shot(page, name)
     ctx.close()

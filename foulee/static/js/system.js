@@ -11,6 +11,8 @@ import { KEY_STEPS, tutorial, wireTutorials } from "./tuto.js";
 import { notificationsPanel } from "./settings-notifs.js";
 import { stravaPanel } from "./settings-strava.js";
 import { withingsPanel } from "./settings-withings.js";
+import { claudeOnlinePanel } from "./claude-en-ligne.js";
+import { installPanel } from "./installer.js";
 
 const CLAUDE_DOWNLOAD = "https://claude.ai/download";
 const GITHUB_TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new";
@@ -36,7 +38,10 @@ export function systemSections(boot) {
       + (on("withings") ? section("withings", "Withings", "Balance, tensiomètre, Sleep Analyzer, montre : relie ton compte Withings et tes mesures arrivent dans Foulée avec la synchro, dans une vue « Withings » qui s'ajoute toute seule.") : "")
       + (on("calendrier") ? section("calendrier", "Calendrier d'entraînement", "Tes séances prévues et tes courses, depuis ton calendrier Garmin Connect (ou un agenda Google, celui du club…) : colle son lien de publication, et Foulée ajoute une vue «&nbsp;Calendrier&nbsp;» à la colonne et tes séances prévues dans «&nbsp;Ta semaine&nbsp;», face à ce que tu as fait.") : "")
       + section("coach", "Coach et élèves", "Ton compte en ligne est aussi ton compte sur le relais du club : comme coach, tu invites tes élèves (page «&nbsp;Mes élèves&nbsp;») ; comme élève, tu retrouves ton coach (page «&nbsp;Mon coach&nbsp;»), ses séances et ses messages, et tu choisis ce que tu partages. Les séances de l'Atelier partent sur ta montre par le même chemin.")
-      + (boot.coach ? section("notifications", "Notifications", `Sois prévenu sur ton téléphone ${boot.coach.role === "coach" ? "quand un élève t'écrit" : "quand ton coach t'envoie une séance, la modifie ou l'annule, et quand il t'écrit"} : c'est le relais du club qui envoie, même quand Foulée est fermé.`) : "");
+      + (boot.coach ? section("notifications", "Notifications", `Sois prévenu sur ton téléphone ${boot.coach.role === "coach" ? "quand un élève t'écrit" : "quand ton coach t'envoie une séance, la modifie ou l'annule, et quand il t'écrit"} : c'est le relais du club qui envoie, même quand Foulée est fermé.`) : "")
+      // le connecteur Claude : une nouveauté en test, ouverte par l'administrateur aux testeurs ou à tous
+      + (boot.en_ligne?.nouveautes?.claude ? section("claude-en-ligne", "Claude", "Pose tes questions à Claude sur tes séances, ta forme, ton sommeil ou tes allures : il lit tes données Foulée, celles de ton compte seulement, une fois que tu l'as autorisé.") : "")
+      + section("installer", "Installer Foulée", "Foulée comme une application, sur cet ordinateur ou ce téléphone : rien à télécharger, c'est ton navigateur qui l'installe.");
   }
   const local = boot.acces === "local";
   const parts = [];
@@ -94,6 +99,8 @@ export function wireSystem(root, boot, ctx) {
   if (find("notifications")) notificationsPanel(find("notifications"), { toast: ctx.toast });
   if (find("dossier")) folderPanel(find("dossier"), boot, ctx);
   if (find("claude")) claudePanel(find("claude"), ctx);
+  if (find("claude-en-ligne")) claudeOnlinePanel(find("claude-en-ligne"), { toast: ctx.toast });
+  if (find("installer")) installPanel(find("installer"), { toast: ctx.toast });
   if (find("app")) appPanel(find("app"), ctx);
   if (find("telephone")) phonePanel(find("telephone"), ctx);
   if (find("lan")) lanPanel(find("lan"), ctx);

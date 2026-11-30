@@ -8,6 +8,7 @@ import { appIconSVG } from "./logos.js";
 import { setOnboardingReturn, watchPanel } from "./en-ligne.js";
 import { scheduleEditor } from "./settings-schedule.js";
 import { keyPanel } from "./system.js";
+import { installPanel } from "./installer.js";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SINCE = [[182, "6 mois"], [365, "1 an"], [730, "2 ans (conseillé)"], [1825, "5 ans"], ["date", "Depuis une date précise…"]];
@@ -267,7 +268,7 @@ const BODIES = {
     };
   },
 
-  fin(body, { done, steps }) {
+  fin(body, { done, steps, toast }) {
     const where = { montre: "Réglages → Connexions", historique: "Réglages → Connexions → Clé API Garmin",
       coureur: "Réglages → Moi", coach: "Mise en route (Réglages → Connexions → Mon compte en ligne)", horaires: "Réglages → Moi → Horaires de travail", objectif: "Objectifs (colonne de gauche)" };
     const list = steps.slice(1, -1).map((s) => {
@@ -275,6 +276,10 @@ const BODIES = {
       return `<li class="${ok ? "ok" : ""}">${icon(ok ? "check" : s.icone)}<span><b>${F.escape(s.titre)}</b>${ok ? "" : `<small>Plus tard : ${F.escape(where[s.id] || "les Réglages")}</small>`}</span></li>`;
     }).join("");
     body.innerHTML = `<p class="mer-lead">Tout est en place. Tes données arrivent à chaque synchro de ta montre ; tes vues se composent comme tu veux (« Modifier la vue »).</p>
-      <ul class="mer-recap">${list}</ul>`;
+      <ul class="mer-recap">${list}</ul>
+      <div class="mer-install"><h3>${icon("laptop")}Foulée comme une application</h3>
+        <p class="hint">Sa propre fenêtre, sans barre d'adresse, et son icône sur le bureau ou l'écran d'accueil.</p>
+        <div data-install></div></div>`;
+    installPanel(body.querySelector("[data-install]"), { toast, compact: true });
   },
 };
