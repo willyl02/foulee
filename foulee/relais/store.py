@@ -186,6 +186,42 @@ CREATE TABLE IF NOT EXISTS garmin_recus (
     recu_le    TEXT NOT NULL,
     UNIQUE (compte_id, type, cle)
 );
+
+-- Le connecteur Claude de Foulée en ligne (claude_en_ligne.py) : les clients inscrits par Claude (OAuth, inscription
+-- dynamique), les demandes en attente du « Autoriser » du membre, les codes d'autorisation et les jetons, tous gardés
+-- en empreinte. Un « lot » est une connexion de Claude : il traverse le renouvellement des jetons.
+CREATE TABLE IF NOT EXISTS claude_clients (
+    client_id  TEXT PRIMARY KEY,
+    infos      TEXT NOT NULL,
+    cree_le    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS claude_demandes (
+    empreinte  TEXT PRIMARY KEY,
+    client_id  TEXT NOT NULL,
+    params     TEXT NOT NULL,
+    expire     REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS claude_codes (
+    empreinte  TEXT PRIMARY KEY,
+    compte_id  INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    client_id  TEXT NOT NULL,
+    params     TEXT NOT NULL,
+    expire     REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS claude_jetons (
+    empreinte  TEXT PRIMARY KEY,
+    compte_id  INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    client_id  TEXT NOT NULL,
+    genre      TEXT NOT NULL CHECK (genre IN ('acces', 'renouvellement')),
+    lot        TEXT NOT NULL,
+    scopes     TEXT NOT NULL,
+    resource   TEXT,
+    expire     REAL NOT NULL,
+    depuis     TEXT NOT NULL,
+    vu_le      TEXT
+);
+CREATE INDEX IF NOT EXISTS claude_jetons_compte ON claude_jetons(compte_id);
+CREATE INDEX IF NOT EXISTS claude_jetons_lot ON claude_jetons(lot);
 """
 
 # Colonnes ajoutées après coup aux tables existantes : (table, colonne, définition)
@@ -196,6 +232,7 @@ COLUMNS = [
     ("comptes", "a_valider", "INTEGER NOT NULL DEFAULT 0"),        # attend la validation de l'administrateur (service.py)
     ("comptes", "coach_demande", "INTEGER"),                       # le coach qu'il demande à rejoindre (mise en route)
     ("comptes", "coach_demande_le", "TEXT"),
+    ("comptes", "testeur", "INTEGER NOT NULL DEFAULT 0"),          # voit les nouveautés en test (service.py)
 ]
 
 SCHEMA_VERSION = 1
@@ -371,8 +408,10 @@ def account_dict(row: sqlite3.Row, conn: sqlite3.Connection | None = None) -> di
     data = {"id": row["id"], "identifiant": row["identifiant"], "nom": row["nom"], "role": row["role"],
             "admin": bool(row["admin"]), "actif": bool(row["actif"]), "cree_le": row["cree_le"],
             "derniere_connexion": row["derniere_connexion"]}
-    if "a_valider" in row.keys() and row["a_valider"]:  # noqa: SIM118 (sqlite3.Row : « in » lit les valeurs)
+    keys = row.keys()
+    if "a_valider" in keys and row["a_valider"]:
         data["a_valider"] = True
+    data["testeur"] = bool(row["testeur"]) if "testeur" in keys else False
     if conn is not None and row["role"] == "eleve" and row["coach_id"]:
         coach = conn.execute("SELECT nom, identifiant FROM comptes WHERE id = ?", (row["coach_id"],)).fetchone()
         data["coach"] = {"nom": coach["nom"], "identifiant": coach["identifiant"]} if coach else None
@@ -390,6 +429,11 @@ def create_account(conn: sqlite3.Connection, *, ident: str, name: str, password:
         "INSERT INTO comptes(identifiant, nom, role, admin, coach_id, mot_de_passe, cree_le) VALUES (?,?,?,?,?,?,?)",
         (ident, name, role, int(admin), coach_id, hash_password(password), now()))
     return account_dict(conn.execute("SELECT * FROM comptes WHERE id = ?", (cur.lastrowid,)).fetchone(), conn)
+
+
+def set_tester(conn: sqlite3.Connection, account_id: int, on: bool) -> None:
+    """Testeur : voit les nouveautés que l'administrateur réserve aux testeurs (relais/service.py)."""
+    conn.execute("UPDATE comptes SET testeur = ? WHERE id = ?", (int(bool(on)), account_id))
 
 
 def find(conn: sqlite3.Connection, ident: str) -> sqlite3.Row | None:

@@ -15,6 +15,7 @@ import html
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from typing import Any
@@ -391,6 +392,9 @@ def boot(account: dict, conn) -> dict:
                      # choisis par l'administrateur pour tous (relais/service.py)
                      "fonctions": {name: service.enabled(settings, name) for name in service.FEATURES},
                      "annonce": service.active_announcement(settings),
+                     # nouveautés en test : ouvertes à ce compte ou non (testeurs, ou tous)
+                     "testeur": service.is_tester(account),
+                     "nouveautes": {name: service.open_to(settings, name, account) for name in service.PREVIEWS},
                      "maintenance": bool(settings["maintenance"])},
     }
 
@@ -443,7 +447,14 @@ def _cookie(response, token: str) -> None:
 
 
 # ------------------------------------------------------------------- pages
-def login_page(message: str = "", ident: str = "", status: int = 200, *, adding: bool = False) -> HTMLResponse:
+def next_page(value: str | None) -> str:
+    """Où aller après la connexion : seulement la page « Autoriser Claude » (claude_en_ligne.py), jamais ailleurs."""
+    value = (value or "").strip()
+    return value if re.fullmatch(r"/claude/autoriser\?demande=[A-Za-z0-9_-]{16,64}", value) else ""
+
+
+def login_page(message: str = "", ident: str = "", status: int = 200, *, adding: bool = False,
+               suite: str = "") -> HTMLResponse:
     head = ("<h1>Ajouter un compte</h1><p class=\"hint\">Celui d'une autre personne qui utilise ce navigateur (ta famille, "
             "par exemple). Les comptes déjà ouverts restent dans le menu en haut à droite de l'Accueil : tu passes de "
             "l'un à l'autre sans retaper de mot de passe.</p>" if adding
@@ -451,7 +462,7 @@ def login_page(message: str = "", ident: str = "", status: int = 200, *, adding:
     back = '<p class="hint"><a href="/#/vue/accueil">Annuler</a></p>' if adding else ""
     return page("Connexion", f"""<div class="card">{head}
 {f'<p class="msg">{esc(message)}</p>' if message else ''}
-<form method="post" action="/connexion">{'<input type="hidden" name="ajout" value="1">' if adding else ''}
+<form method="post" action="/connexion">{'<input type="hidden" name="ajout" value="1">' if adding else ''}{f'<input type="hidden" name="suite" value="{esc(suite)}">' if suite else ''}
 <label>Identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" required></label>
 <label>Mot de passe<input type="password" name="mot_de_passe" autocomplete="current-password" required></label>
 <button class="primary" type="submit">Se connecter</button></form></div>{back}
@@ -615,13 +626,14 @@ async function load() {
     <button class="small danger" data-drop="${esc(c.code)}">Annuler</button></div></td></tr>`).join("")
     : `<tr><td colspan="4" class="hint">Aucun code en attente.</td></tr>`;
   $("#comptes").innerHTML = state.comptes.map((c) => `<tr><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
-    <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br><span class="hint">de ${esc(c.coach.nom)}</span>` : ""}</td>
+    <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${c.testeur ? '<span class="chip good">testeur</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br><span class="hint">de ${esc(c.coach.nom)}</span>` : ""}</td>
     <td>${c.actif ? '<span class="chip good">actif</span>' : c.a_valider ? '<span class="chip warn">à valider</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}${c.a_valider && c.parent_en_attente ? '<br><span class="chip warn">accord parental attendu</span>' : ""}</td>
     <td>${c.garmin ? `<span class="chip good">montre reliée</span>${c.donnees ? ' <span class="chip good">données reçues</span>' : ""}` : '<span class="hint">—</span>'}</td>
     <td class="hint">${esc((c.derniere_connexion || "jamais").slice(0, 16))}</td>
     <td><div class="actions">${c.moi ? '<span class="hint">toi</span>' : `
       ${c.a_valider ? `<button class="small" data-validate="${c.id}">Valider</button>` : `<button class="small" data-active="${c.id}" data-value="${c.actif ? 0 : 1}">${c.actif ? "Bloquer" : "Rouvrir"}</button>`}
       ${c.role !== "coach" ? `<button class="small" data-role="${c.id}" data-value="coach">Passer coach</button>` : ""}
+      <button class="small" data-tester="${c.id}" data-value="${c.testeur ? 0 : 1}">${c.testeur ? "Retirer des testeurs" : "Testeur"}</button>
       <button class="small" data-password="${c.id}">Nouveau mot de passe</button>
       <button class="small danger" data-delete="${c.id}" data-name="${esc(c.nom)}">Supprimer</button>`}</div></td></tr>`).join("");
 }
@@ -642,7 +654,7 @@ document.addEventListener("change", (e) => {
   if (!key || el.dataset.manual) return;
   if (key === "maintenance" && el.checked && !confirm("Fermer Foulée en ligne à tous sauf toi ? La réception des données Garmin continue.")) { el.checked = false; return; }
   if (key === "cle_garmin" && !el.checked && !confirm("Retirer la clé API Garmin personnelle ? Les clés enregistrées sont effacées des espaces à leur prochaine visite.")) { el.checked = true; return; }
-  const value = el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? Number(el.value) : el.value;
+  const value = el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? (el.dataset.text ? el.value : Number(el.value)) : el.value;
   saveService({ [key]: value });
 });
 document.addEventListener("click", async (e) => {
@@ -668,6 +680,7 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.drop) { await call("DELETE", `/api/en-ligne/admin/codes/${b.dataset.drop}`); say("Code annulé.", true); }
     else if (b.dataset.validate) { const r = await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.validate}`, { valider: true }); say(r.ouvert ? "Compte validé et ouvert." : "Compte validé : il s'ouvrira avec l'accord de son parent.", true); }
     else if (b.dataset.active) { await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.active}`, { actif: b.dataset.value === "1" }); say("C'est fait.", true); }
+    else if (b.dataset.tester) { await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.tester}`, { testeur: b.dataset.value === "1" }); say(b.dataset.value === "1" ? "Testeur : il voit les nouveautés réservées aux testeurs." : "Il ne voit plus les nouveautés en test.", true); }
     else if (b.dataset.role) { if (!confirm("En faire un compte coach ? Il quitte son groupe.")) return; await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.role}`, { role: "coach" }); say("C'est un compte coach.", true); }
     else if (b.dataset.password) { if (!confirm("Lui donner un nouveau mot de passe ? Ses sessions se ferment.")) return; const r = await call("POST", `/api/en-ligne/admin/comptes/${b.dataset.password}/mot-de-passe`); say(`Nouveau mot de passe, à lui transmettre (il ne s'affichera plus) : ${r.mot_de_passe}`, true); }
     else if (b.dataset.delete) { if (!confirm(`Supprimer le compte de ${b.dataset.name} et tout ce qu'il contient ? C'est définitif.`)) return; await call("DELETE", `/api/en-ligne/admin/comptes/${b.dataset.delete}`); say("Compte supprimé.", true); }
@@ -705,9 +718,10 @@ def _switch(key: str, title: str, hint: str) -> str:
     return f"""<label class="sw"><input type="checkbox" data-svc="{key}"><div><b>{title}</b><span>{hint}</span></div></label>"""
 
 
-def _select(key: str, title: str, hint: str, options: list[tuple[int, str]]) -> str:
+def _select(key: str, title: str, hint: str, options: list[tuple[int | str, str]]) -> str:
     choices = "".join(f'<option value="{v}">{esc(label)}</option>' for v, label in options)
-    return f"""<label class="sw"><div><b>{title}</b><span>{hint}</span></div><select data-svc="{key}">{choices}</select></label>"""
+    text = ' data-text="1"' if any(isinstance(v, str) for v, _ in options) else ""
+    return f"""<label class="sw"><div><b>{title}</b><span>{hint}</span></div><select data-svc="{key}"{text}>{choices}</select></label>"""
 
 
 def admin_page(account: dict) -> HTMLResponse:
@@ -764,6 +778,11 @@ d'envoyer leurs données.</p></div>
 {_switch("synchro_auto", "Synchro automatique des comptes", "Withings, calendrier et clé Garmin gardée, au rythme choisi par chacun. Les données des montres arrivent de toute façon (Garmin les envoie).")}
 {_select("synchro_min", "Délai minimal pour tous", "Ménage le serveur : personne ne synchronise plus souvent, quel que soit son réglage.", sync_choices)}
 </div>
+<div class="card"><h2>Nouveautés en test</h2>
+<p class="hint">La bêta de Foulée en ligne : une nouveauté réservée aux testeurs n'apparaît que pour eux (bouton
+« Testeur » dans la liste des comptes) et pour toi ; ouverte à tous quand tu l'as validée.</p>
+{_select("claude", "Le connecteur Claude", "Claude (claude.ai, l'appli de bureau, le téléphone) lit les données Foulée de ceux qui l'autorisent, compte par compte.", [("non", "Fermé"), ("testeurs", "Testeurs seulement"), ("tous", "Ouvert à tous")])}
+</div>
 <div class="card"><h2>Maintenance <span class="hint" id="mt-etat"></span></h2>
 {_switch("maintenance", "Fermer Foulée en ligne pour maintenance", "Seul l'administrateur entre ; les autres voient ton message. La réception des données Garmin continue.")}
 <label>Message affiché<textarea id="mt-texte" data-svc="message_maintenance" data-manual="1" maxlength="300" placeholder="Foulée en ligne est en maintenance : reviens dans un moment."></textarea></label>
@@ -780,35 +799,38 @@ def create_online_app() -> FastAPI:
     throttle = Throttle()
 
     @app.get("/connexion", response_class=HTMLResponse)
-    def login_form(request: Request, ajout: int = 0):
+    def login_form(request: Request, ajout: int = 0, suite: str = ""):
+        nxt = next_page(suite)
         if account_of(request) and not ajout:
-            return RedirectResponse("/", status_code=303)
-        return login_page(adding=bool(ajout) and account_of(request) is not None)
+            return RedirectResponse(nxt or "/", status_code=303)
+        return login_page(adding=bool(ajout) and account_of(request) is not None, suite=nxt)
 
     @app.post("/connexion", response_class=HTMLResponse)
-    def login(request: Request, identifiant: str = Form(""), mot_de_passe: str = Form(""), ajout: int = Form(0)):
+    def login(request: Request, identifiant: str = Form(""), mot_de_passe: str = Form(""), ajout: int = Form(0),
+              suite: str = Form("")):
         ident = identifiant.strip().lower()[:64]
         keys = (f"ip:{client_ip(request)}", f"id:{ident}")
         adding = bool(ajout)
+        nxt = next_page(suite)
         if throttle.blocked(*keys):
-            return login_page("Trop d'essais : réessaie dans 15 minutes.", ident, 429, adding=adding)
+            return login_page("Trop d'essais : réessaie dans 15 minutes.", ident, 429, adding=adding, suite=nxt)
         with store.session() as conn:
             row = store.authenticate(conn, ident, mot_de_passe)
             if row is None:
                 throttle.failure(*keys)
-                return login_page("Identifiant ou mot de passe incorrect.", ident, 401, adding=adding)
+                return login_page("Identifiant ou mot de passe incorrect.", ident, 401, adding=adding, suite=nxt)
             if not row["actif"]:
                 waiting = store.parent_pending(conn, row["id"])
                 message = ("Ton compte attend l'accord de ton parent : il a reçu un e-mail avec un lien." if waiting
                            else "Ton compte attend la validation de l'administrateur du club." if row["a_valider"]
                            else "Ce compte est bloqué : vois avec ton coach ou le club.")
-                return login_page(message, ident, 403, adding=adding)
+                return login_page(message, ident, 403, adding=adding, suite=nxt)
             if service_settings()["maintenance"] and not row["admin"]:
-                return login_page(maintenance_text(), ident, 503, adding=adding)
+                return login_page(maintenance_text(), ident, 503, adding=adding, suite=nxt)
             throttle.success(*keys)
             token = store.open_session(conn, row["id"], "navigateur (en ligne)")
             account_id = row["id"]
-        response = RedirectResponse("/#/vue/accueil" if adding else "/", status_code=303)
+        response = RedirectResponse(nxt or ("/#/vue/accueil" if adding else "/"), status_code=303)
         open_in_browser(request, response, account_id, token)
         log.info("Connexion en ligne de %s", ident)
         return response
@@ -1161,6 +1183,8 @@ est créé. Le club valide chaque nouveau compte : il s'ouvrira dès que l'admin
                 if payload["actif"] is True:  # rouvrir par l'administrateur vaut aussi pour un accord parental reçu ailleurs
                     conn.execute("UPDATE accords_parentaux SET accepte_le = COALESCE(accepte_le, ?) WHERE compte_id = ?",
                                  (store.now(), row["id"]))
+            if "testeur" in payload:
+                store.set_tester(conn, row["id"], payload["testeur"] is True)
             if payload.get("role") == "coach" and row["role"] != "coach":
                 conn.execute("UPDATE comptes SET role = 'coach', coach_id = NULL WHERE id = ?", (row["id"],))
             if payload.get("valider") is True:
@@ -1233,6 +1257,11 @@ est créé. Le club valide chaque nouveau compte : il s'ouvrira dès que l'admin
             return JSONResponse({"detail": maintenance_text()}, status_code=503)
         return page("Maintenance", f"""<div class="card"><h1>Maintenance</h1><p>{esc(maintenance_text())}</p>
 <p class="hint"><a href="/connexion">Connexion</a></p></div>""", status=503)
+
+    # Le connecteur Claude (MCP et OAuth, la page « Autoriser », Réglages → Claude)
+    from . import claude_en_ligne
+
+    claude_en_ligne.install(app)
 
     # Tout le reste : l'interface de Foulée, sur l'espace du compte
     inner = web.create_app(online=account_of)
