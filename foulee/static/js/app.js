@@ -323,6 +323,8 @@ function paintBrandClub() {
     const src = logoURL(entry);
     if (slot.querySelector("img")?.getAttribute("src") !== src) slot.innerHTML = `<img src="${src}" alt="${F.escape(entry.nom)}">`;
     slot.title = entry.nom;
+    // Un clic : la vue « Mon club » si elle est dans la colonne, sinon la section « Mon club » des Réglages
+    if (slot.tagName === "A") slot.href = (state.views || []).some((v) => v.id === "club") ? "#/vue/club" : "#/reglages?section=club";
   });
 }
 

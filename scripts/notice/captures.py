@@ -97,6 +97,7 @@ with sync_playwright() as p:
     # Camille : les vues, la séance, l'Atelier, son coach, les Réglages
     ctx = context(browser, "camille", others=("hugo",))
     page = page_of(ctx)
+    go(page, APP + "/#/coach/messages", 3000)  # les messages lus : pas de pastille rouge sur les captures
     go(page, APP + "/#/vue/accueil", 4000)
     shot(page, "accueil")
     shot(page, "accueil-complet", full=True)
@@ -119,6 +120,20 @@ with sync_playwright() as p:
                 page.wait_for_timeout(3500)
             shot(page, "vue-seance-course")
             shot(page, "vue-seance-course-complet", full=True)
+            value = page.evaluate("""() => { const o = [...document.querySelectorAll('select option')]
+              .find((x) => /Fractionné|VMA/.test(x.textContent)) || [...document.querySelectorAll('select option')]
+              .find((x) => /×/.test(x.textContent)); return o ? o.value : null; }""")
+            if value:
+                page.select_option(f"select:has(option[value='{value}'])", value)
+                page.wait_for_timeout(3500)
+            card = page.evaluate_handle("""() => { const h = [...document.querySelectorAll('h2, h3, .tile-title, header *')]
+              .find((x) => /fraction par fraction/i.test(x.textContent));
+              return h ? h.closest('.tile, section, article, .card') : null; }""")
+            if card and card.as_element() and (not ONLY or "seance-fractions" in ONLY):
+                card.as_element().scroll_into_view_if_needed()
+                page.wait_for_timeout(800)
+                card.as_element().screenshot(path=str(OUT / "seance-fractions.jpg"), type="jpeg", quality=88)
+                print("capture seance-fractions")
     go(page, APP + "/#/vue/accueil", 3000)
     page.click("[data-edit]")
     page.wait_for_timeout(800)
@@ -126,6 +141,10 @@ with sync_playwright() as p:
     page.click("[data-edit]")
     go(page, APP + "/#/coach", 4000)
     shot(page, "mon-coach")
+    cal = page.locator("details.co-cal").first
+    if cal.count() and (not ONLY or "calendrier-coach" in ONLY):
+        cal.screenshot(path=str(OUT / "calendrier-coach.jpg"), type="jpeg", quality=88)
+        print("capture calendrier-coach")
     for route, name in (("#/coach/messages", "mon-coach-messages"), ("#/coach/partage", "mon-coach-partage")):
         go(page, APP + "/" + route, 3000)
         shot(page, name)
@@ -151,6 +170,20 @@ with sync_playwright() as p:
     go(page, APP + "/#/coach/messages", 3000)
     shot(page, "mes-eleves-messages")
     ctx.close()
+
+    # L'Accueil en grand, en sombre et en clair (la présentation)
+    for scheme, name in (("dark", "accueil-hd"), ("light", "accueil-clair")):
+        ctx = context(browser, "camille", scale=2)
+        if scheme == "light":
+            ctx.close()
+            ctx = browser.new_context(viewport={"width": 1280, "height": 860}, device_scale_factor=2, color_scheme="light",
+                                      locale="fr-FR", timezone_id="Europe/Paris")
+            ctx.add_cookies([{"name": "foulee_compte", "value": TOKENS["camille"], "domain": "app.foulee.test", "path": "/"}])
+        page = page_of(ctx)
+        go(page, APP + "/#/coach/messages", 2500)
+        go(page, APP + "/#/vue/accueil", 4000)
+        shot(page, name)
+        ctx.close()
 
     # Sur un téléphone
     ctx = context(browser, "camille", width=390, height=844, scale=2.5, mobile=True)

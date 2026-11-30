@@ -11,6 +11,7 @@ adresses app.foulee.test, relais.foulee.test et foulee.test y mènent (« --host
 
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -56,7 +57,8 @@ with store.session() as conn:
 for ident, days, seed, vma in (("camille", 430, 7, 15.2), ("hugo", 150, 11, 16.4), ("lena", 150, 13, 13.8)):
     account = runners[ident]
     with espaces.using(account["id"]):
-        demo._build_profile(days, seed)
+        # en pleine préparation de semi : fractionné, seuil et sortie longue ces dernières semaines
+        demo._build_profile(days, seed, race_ago=48, prep_ago=26)
         if ident == "camille":
             demo._build_withings(days, seed)
             demo._build_calendar(seed)
@@ -64,6 +66,8 @@ for ident, days, seed, vma in (("camille", 430, 7, 15.2), ("hugo", 150, 11, 16.4
         with db.session() as conn:
             db.set_setting(conn, "profil", {"prenom": account["nom"].split()[0]})
             db.set_setting(conn, "vma_kmh", vma)
+            # l'application du club dans la colonne, comme chez les membres
+            db.set_setting(conn, "partenaire", {"actif": True, "nom": "Club en ligne", "adresse": "https://app.clubenligne.fr/"})
             db.set_meta(conn, "mise_en_route", "vu")
             db.set_meta(conn, "club_modele", store.now())
 
@@ -115,6 +119,34 @@ call("alex", "POST", "/api/v1/fils/groupe", host="relais.foulee.test", headers=a
 camille_bearer = {"Authorization": f"Bearer {tokens['camille']}"}
 call("camille", "POST", f"/api/v1/fils/eleve-{runners['camille']['id']}", host="relais.foulee.test",
      headers=camille_bearer, json={"texte": "Merci ! Les jambes tournaient bien, je serai là dimanche."})
+# Les séances que la coach avait proposées à Camille ces trois dernières semaines, et qu'elle a faites : le calendrier
+# les montre en vert, avec leur esquisse (la montre nomme la séance comme celle envoyée)
+WARM, COOL = {"genre": "echauffement", "duree_min": 15, "pct_vma": 65}, {"genre": "calme", "duree_min": 10}
+
+
+def blocks_for(name: str) -> list[dict]:
+    if m := re.match(r"Fractionné (\d+) × (\d+) m", name):
+        return [WARM, {"genre": "corps", "nom": "VMA", "repetitions": int(m[1]), "distance_m": int(m[2]),
+                       "pct_vma": 100, "recup_min": 2 if int(m[2]) > 500 else 1}, COOL]
+    if m := re.match(r"Seuil (\d+) × (\d+) km", name):
+        return [WARM, {"genre": "corps", "nom": "Seuil", "repetitions": int(m[1]), "distance_m": int(m[2]) * 1000,
+                       "pct_vma": 88, "recup_min": 2}, COOL]
+    if name.startswith("Côtes"):
+        return [WARM, {"genre": "corps", "nom": "Côtes", "repetitions": 8, "duree_min": 1, "pct_vma": 90,
+                       "recup_min": 1}, COOL]
+    if name.startswith(("Sortie longue", "Trail")):
+        return [{"genre": "corps", "duree_min": 90, "pct_vma": 68}]
+    return [{"genre": "corps", "duree_min": 45, "pct_vma": 65}]
+
+
+with espaces.using(runners["camille"]["id"]), db.session(readonly=True) as conn:
+    done = conn.execute("SELECT date, name FROM activities WHERE date >= ? AND date < ? AND sport IN "
+                        "('course', 'trail') ORDER BY date", ((today - timedelta(days=24)).isoformat(),
+                                                             today.isoformat())).fetchall()
+for row in done:
+    call("alex", "POST", "/api/v1/propositions", host="relais.foulee.test", headers=alex_bearer,
+         json={"eleves": [runners["camille"]["id"]], "date": row["date"], "titre": row["name"] or "Footing",
+               "sport": "course", "blocs": blocks_for(row["name"] or "")})
 for ident in runners:
     call(ident, "POST", "/api/coach/echange")
 
