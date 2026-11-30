@@ -70,13 +70,27 @@ with sync_playwright() as p:
     shot(page, "site-accueil", full=False)
     go(page, APP + "/connexion", 800)
     shot(page, "connexion", clip={"x": 300, "y": 0, "width": 680, "height": 640})
-    go(page, APP + "/inscription?code=ABCD-EFGH", 800)
+    # l'inscription : le formulaire rempli, puis le code reçu par e-mail
+    go(page, APP + f"/inscription?code={info.get('code', 'ABCD-EFGH')}", 800)
+    for field, value in (("nom", "Inès Martin"), ("email", "ines.martin@exemple.fr"), ("identifiant", "ines.martin"),
+                         ("mot_de_passe", "un-mot-de-passe-de-demo"), ("mot_de_passe2", "un-mot-de-passe-de-demo")):
+        page.fill(f'input[name="{field}"]', value)
+    page.check('input[name="conditions"]')
     shot(page, "inscription", full=True)
+    shot(page, "inscription-carte", element="main > .card")   # la notice : la carte seule, plus lisible
+    if "code" in info:
+        page.click("form button.primary")
+        page.wait_for_timeout(1200)
+        page.fill('input[name="code_email"]', "482 913")
+        shot(page, "inscription-code", full=True)
+        shot(page, "inscription-code-carte", element="main > .card")
     ctx.close()
 
     # La mise en route d'un compte neuf (Sam)
     ctx = context(browser, "sam")
     page = page_of(ctx)
+    go(page, APP + "/#/reglages?section=calendrier", 3000)   # un calendrier pas encore relié
+    shot(page, "reglages-calendrier")
     go(page, APP + "/#/mise-en-route", 3000)
     for name in ("mer-1-bienvenue", "mer-2-montre", "mer-3-historique", "mer-4-coureur", "mer-5-coach",
                  "mer-6-horaires", "mer-7-objectif", "mer-8-fin"):

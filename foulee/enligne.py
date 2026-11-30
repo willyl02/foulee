@@ -25,7 +25,7 @@ from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from . import __version__, config, desktop, web
-from .relais import courriel, espaces, garmin, service, store
+from .relais import courriel, espaces, garmin, notifs, service, store
 from .relais.app import Throttle, client_ip
 
 log = logging.getLogger("foulee.enligne")
@@ -58,6 +58,7 @@ main.wide { max-width: 1100px; }
 .card { background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; padding: 22px; margin-bottom: 18px; }
 h1 { font-size: 22px; margin: 0 0 6px; } h2 { font-size: 18px; margin: 0 0 12px; }
 p.hint, .hint { color: var(--muted); font-size: 14px; }
+p.field-hint { margin: 6px 0 0; font-size: 13px; }
 label { display: block; margin: 14px 0 0; font-size: 14px; color: var(--ink-2); }
 input[type=text], input[type=password], input[type=email], select { width: 100%; margin-top: 6px; padding: 11px 12px;
   border-radius: 10px; border: 1px solid var(--hair); background: var(--surface-2); color: var(--ink); font: inherit; }
@@ -479,6 +480,9 @@ def signup_page(code: str = "", message: str = "", values: dict | None = None, s
 <form method="post" action="/inscription">
 <label>Code d'inscription<input type="text" name="code" value="{esc(code)}" autocapitalize="characters" required></label>
 <label>Prénom et nom (vus par ton coach)<input type="text" name="nom" value="{esc(v.get('nom'))}" required></label>
+<label>Ton adresse e-mail<input type="email" name="email" value="{esc(v.get('email'))}" autocomplete="email" autocapitalize="off" spellcheck="false" required></label>
+<p class="hint field-hint">Un code à six chiffres y part pour la confirmer. Ensuite, Foulée t'y prévient quand ton coach
+ajoute, modifie ou annule une séance, et quand il t'écrit (à couper quand tu veux, dans les réglages).</p>
 <label>Identifiant (pour te connecter)<input type="text" name="identifiant" value="{esc(v.get('identifiant'))}" autocapitalize="off" autocomplete="username" required></label>
 <label>Mot de passe (10 caractères au moins)<input type="password" name="mot_de_passe" autocomplete="new-password" required></label>
 <label>Le même, pour confirmer<input type="password" name="mot_de_passe2" autocomplete="new-password" required></label>
@@ -491,6 +495,22 @@ s'ouvrira dès qu'il aura cliqué<input type="email" name="parent" value="{esc(v
 <a href="{site_url('/confidentialite')}" target="_blank">politique de confidentialité</a>.</span></label>
 <button class="primary" type="submit">Créer mon compte</button></form></div>
 <p class="hint">Déjà un compte ? <a href="/connexion">Connexion</a>.</p>""", status=status)
+
+
+def verify_page(token: str, address: str, code: str, message: str = "", status: int = 200, *, sent: bool = False) -> HTMLResponse:
+    """Inscription, deuxième temps : le code reçu par e-mail. Le compte n'existe qu'une fois l'adresse confirmée."""
+    note = (f'<p class="msg">{esc(message)}</p>' if message
+            else '<p class="msg ok">Nouveau code envoyé : seul le dernier compte.</p>' if sent else "")
+    return page("Inscription", f"""<div class="card"><h1>Vérifie ton e-mail</h1>
+<p>Un code à six chiffres vient de partir à <b>{esc(address)}</b>. Tape-le ici pour créer ton compte.</p>
+<p class="hint">Il vaut {store.SIGNUP_MINUTES} minutes. Rien reçu ? Regarde dans les indésirables (ou « Promotions »).</p>
+{note}
+<form method="post" action="/inscription/verifier"><input type="hidden" name="jeton" value="{esc(token)}">
+<label>Code reçu par e-mail<input type="text" name="code_email" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required autofocus></label>
+<button class="primary" type="submit">Créer mon compte</button></form>
+<form method="post" action="/inscription/renvoyer"><input type="hidden" name="jeton" value="{esc(token)}">
+<button type="submit">Renvoyer un code</button></form></div>
+<p class="hint">Mauvaise adresse ? <a href="/inscription?code={quote(code)}">Recommence l'inscription</a>.</p>""", status=status)
 
 
 def parent_page(row, token: str, done: bool = False) -> HTMLResponse:
@@ -904,11 +924,54 @@ def create_online_app() -> FastAPI:
             return closed_signup_page()
         return signup_page(code)
 
+    def signup_mail(address: str, pin: str) -> None:
+        courriel.send(address, f"Foulée : ton code {pin}",
+                      f"Ton code de vérification : {pin}\n\nTape-le sur la page d'inscription de Foulée pour créer ton "
+                      f"compte. Il vaut {store.SIGNUP_MINUTES} minutes.\n\nTu n'as rien demandé ? Ignore cet e-mail : "
+                      "sans le code, aucun compte n'est créé.",
+                      footer="E-mail envoyé par Foulée, à la suite d'une inscription avec cette adresse.")
+
+    def signup_done(request: Request, conn, account: dict, address: str, parent_address: str | None, *,
+                    verified: bool, retry):
+        """Le compte vient d'être créé : l'adresse dans ses notifications, l'accord du parent s'il le faut, sinon la
+        session. `retry(message, status)` : la page à remontrer si l'e-mail pour le parent ne part pas."""
+        notifs.signup_email(conn, account["id"], address, verified=verified)
+        if parent_address:
+            token = store.ask_parent(conn, account["id"], parent_address)
+            link = f"{origin(request)}/accord-parent?jeton={token}"
+            try:
+                courriel.send(parent_address, "Foulée : l'accord d'un parent",
+                              f"Bonjour,\n\n{account['nom']} a créé un compte sur Foulée, l'outil d'entraînement de "
+                              f"son club, et indiqué avoir moins de {MINOR_AGE} ans. Son compte s'ouvrira avec votre "
+                              f"accord :\n\n{link}\n\nSi vous n'êtes pas au courant, ignorez simplement cet e-mail : "
+                              "le compte restera fermé.")
+            except courriel.MailError as exc:
+                conn.rollback()
+                return retry(f"L'e-mail pour ton parent n'est pas parti : {exc}", 502)
+            log.info("Inscription en ligne de %s : accord parental demandé", account["identifiant"])
+            also = " et que le club l'aura validé" if account.get("a_valider") else ""
+            return page("Inscription", f"""<div class="card"><h1>Presque fini</h1><p class="msg ok">Ton compte
+est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'il aura donné son accord{also}.</p>
+<p>Ensuite, connecte-toi avec ton identifiant « {esc(account['identifiant'])} ».</p>
+<a class="btn" href="/connexion">Connexion</a></div>""")
+        if account.get("a_valider"):
+            log.info("Inscription en ligne de %s : validation de l'administrateur attendue", account["identifiant"])
+            return page("Inscription", f"""<div class="card"><h1>Presque fini</h1><p class="msg ok">Ton compte
+est créé. L'administrateur de Foulée valide chaque nouveau compte : il s'ouvrira dès que l'administrateur l'aura validé.</p>
+<p>Ensuite, connecte-toi avec ton identifiant « {esc(account['identifiant'])} ».</p>
+<a class="btn" href="/connexion">Connexion</a></div>""")
+        token = store.open_session(conn, account["id"], "navigateur (en ligne)")
+        conn.commit()  # le compte est enregistré avant d'ouvrir son espace (une autre connexion à la base)
+        log.info("Inscription en ligne de %s", account["identifiant"])
+        response = RedirectResponse("/#/reglages?section=en-ligne", status_code=303)
+        open_in_browser(request, response, account["id"], token)
+        return response
+
     @app.post("/inscription", response_class=HTMLResponse)
     def signup(request: Request, code: str = Form(""), nom: str = Form(""), identifiant: str = Form(""),
-               mot_de_passe: str = Form(""), mot_de_passe2: str = Form(""), moins15: str = Form(""),
-               parent: str = Form(""), conditions: str = Form("")):
-        values = {"nom": nom, "identifiant": identifiant, "moins15": bool(moins15), "parent": parent}
+               email: str = Form(""), mot_de_passe: str = Form(""), mot_de_passe2: str = Form(""),
+               moins15: str = Form(""), parent: str = Form(""), conditions: str = Form("")):
+        values = {"nom": nom, "identifiant": identifiant, "email": email, "moins15": bool(moins15), "parent": parent}
         if not service_settings()["inscriptions"]:
             return closed_signup_page()
         keys = (f"ip:{client_ip(request)}",)
@@ -919,48 +982,78 @@ def create_online_app() -> FastAPI:
                                values, 400)
         if mot_de_passe != mot_de_passe2:
             return signup_page(code, "Les deux mots de passe ne sont pas identiques.", values, 400)
+        address = courriel.valid_address(email)
+        if not address:
+            return signup_page(code, "Indique ton adresse e-mail : un code y part pour la confirmer.", values, 400)
         parent_address = courriel.valid_address(parent) if moins15 else None
         if moins15 and not parent_address:
             return signup_page(code, "Indique l'e-mail d'un parent : il doit donner son accord.", values, 400)
         if moins15 and not courriel.ready():
             return signup_page(code, "Le serveur ne sait pas encore envoyer d'e-mails : l'inscription des moins de "
                                      f"{MINOR_AGE} ans attend. Préviens ton coach.", values, 503)
+        if not courriel.ready():
+            # relais sans service d'envoi : le compte se crée tout de suite, l'adresse se confirmera dans les réglages
+            with store.session() as conn:
+                try:
+                    account = store.join(conn, code=code, ident=identifiant, name=nom, password=mot_de_passe)
+                except store.RelayError as exc:
+                    if "invitation" in str(exc):
+                        throttle.failure(*keys)
+                    return signup_page(code, str(exc), values, 400)
+                return signup_done(request, conn, account, address, None, verified=False,
+                                   retry=lambda message, status: signup_page(code, message, values, status))
         with store.session() as conn:
             try:
-                account = store.join(conn, code=code, ident=identifiant, name=nom, password=mot_de_passe)
+                token, pin = store.signup_hold(conn, code=code, ident=identifiant, name=nom, password=mot_de_passe,
+                                               email=address, parent=parent_address)
             except store.RelayError as exc:
                 if "invitation" in str(exc):
                     throttle.failure(*keys)
                 return signup_page(code, str(exc), values, 400)
-            if parent_address:
-                token = store.ask_parent(conn, account["id"], parent_address)
-                link = f"{origin(request)}/accord-parent?jeton={token}"
-                try:
-                    courriel.send(parent_address, "Foulée : l'accord d'un parent",
-                                  f"Bonjour,\n\n{account['nom']} a créé un compte sur Foulée, l'outil d'entraînement de "
-                                  f"son club, et indiqué avoir moins de {MINOR_AGE} ans. Son compte s'ouvrira avec votre "
-                                  f"accord :\n\n{link}\n\nSi vous n'êtes pas au courant, ignorez simplement cet e-mail : "
-                                  "le compte restera fermé.")
-                except courriel.MailError as exc:
-                    conn.rollback()
-                    return signup_page(code, f"L'e-mail pour ton parent n'est pas parti : {exc}", values, 502)
-                log.info("Inscription en ligne de %s : accord parental demandé", account["identifiant"])
-                also = " et que le club l'aura validé" if account.get("a_valider") else ""
-                return page("Inscription", f"""<div class="card"><h1>Presque fini</h1><p class="msg ok">Ton compte
-est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'il aura donné son accord{also}.</p>
-<p>Ensuite, connecte-toi avec ton identifiant « {esc(account['identifiant'])} ».</p>
-<a class="btn" href="/connexion">Connexion</a></div>""")
-            if account.get("a_valider"):
-                log.info("Inscription en ligne de %s : validation de l'administrateur attendue", account["identifiant"])
-                return page("Inscription", f"""<div class="card"><h1>Presque fini</h1><p class="msg ok">Ton compte
-est créé. L'administrateur de Foulée valide chaque nouveau compte : il s'ouvrira dès que l'administrateur l'aura validé.</p>
-<p>Ensuite, connecte-toi avec ton identifiant « {esc(account['identifiant'])} ».</p>
-<a class="btn" href="/connexion">Connexion</a></div>""")
-            token = store.open_session(conn, account["id"], "navigateur (en ligne)")
-        log.info("Inscription en ligne de %s", account["identifiant"])
-        response = RedirectResponse("/#/reglages?section=en-ligne", status_code=303)
-        open_in_browser(request, response, account["id"], token)
-        return response
+        try:
+            signup_mail(address, pin)
+        except courriel.MailError as exc:
+            with store.session() as conn:
+                conn.execute("DELETE FROM inscriptions_attente WHERE empreinte = ?", (store._fingerprint(token),))
+            return signup_page(code, f"L'e-mail n'est pas parti à {address} : {exc}. Vérifie l'adresse.", values, 502)
+        log.info("Inscription en ligne de %s : code envoyé pour confirmer l'adresse", identifiant.strip().lower())
+        return verify_page(token, address, code)
+
+    @app.post("/inscription/verifier", response_class=HTMLResponse)
+    def signup_verify(request: Request, jeton: str = Form(""), code_email: str = Form("")):
+        """Le code reçu : cinq essais par code, cinq codes par heure (store.signup_confirm, signup_resend)."""
+        with store.session() as conn:
+            pending = store.signup_pending(conn, jeton)
+            if pending is None:
+                return page("Inscription", """<div class="card"><h1>Inscription expirée</h1><p>Le code ne vaut que
+30 minutes : recommence l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommencer</a></div>""",
+                            status=410)
+
+            def retry(message: str, status: int) -> HTMLResponse:
+                return verify_page(jeton, pending["email"], pending["code"], message, status)
+
+            try:
+                account, asked = store.signup_confirm(conn, jeton, code_email)
+            except store.RelayError as exc:
+                return retry(str(exc), 400)
+            return signup_done(request, conn, account, asked["email"], asked["parent"], verified=True, retry=retry)
+
+    @app.post("/inscription/renvoyer", response_class=HTMLResponse)
+    def signup_resend(jeton: str = Form("")):
+        with store.session() as conn:
+            pending = store.signup_pending(conn, jeton)
+            if pending is None:
+                return page("Inscription", """<div class="card"><h1>Inscription expirée</h1><p>Recommence
+l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommencer</a></div>""", status=410)
+            try:
+                address, pin = store.signup_resend(conn, jeton)
+            except store.RelayError as exc:
+                return verify_page(jeton, pending["email"], pending["code"], str(exc), 429)
+        try:
+            signup_mail(address, pin)
+        except courriel.MailError as exc:
+            return verify_page(jeton, address, pending["code"], f"L'e-mail n'est pas parti : {exc}", 502)
+        return verify_page(jeton, address, pending["code"], sent=True)
 
     @app.get("/accord-parent", response_class=HTMLResponse)
     def parent_form(jeton: str = ""):

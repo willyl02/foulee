@@ -27,7 +27,7 @@ import uvicorn
 
 from foulee import db, demo, logotheque
 from foulee.enligne import create_online_app, start_server
-from foulee.relais import espaces, garmin, hotes, store
+from foulee.relais import courriel, espaces, garmin, hotes, store
 from foulee.relais.app import create_relay_app
 from foulee.vitrine import create_site_app
 
@@ -35,6 +35,16 @@ OUT = sys.argv[1]
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8798
 PASSWORD = "un-mot-de-passe-de-demo"
 APP = f"http://127.0.0.1:{PORT}"
+
+
+def fake_send(to, subject, text, **kwargs):
+    """Pas de vrai service d'envoi : l'e-mail est écrit dans DOSSIER/courriels.txt (le code de l'inscription)."""
+    with open(os.path.join(OUT, "courriels.txt"), "a", encoding="utf-8") as handle:
+        handle.write(f"{to}\t{subject}\n")
+
+
+courriel.ready = lambda: True  # l'inscription demande alors le code reçu par e-mail
+courriel.send = fake_send
 
 garmin.save_app("11111111-2222-3333-4444-555555555555", "secret-de-demo", "relais.foulee.test")
 with store.session() as conn:
@@ -46,6 +56,7 @@ with store.session() as conn:
         code = store.create_invitation(conn, alex["id"])["code"]
         runners[ident] = store.join(conn, code=code, ident=ident, name=name, password=PASSWORD)
     sam = store.create_account(conn, ident="sam", name="Sam Laurent", password=PASSWORD, role="solo")
+    signup_code = store.create_invitation(conn, alex["id"])["code"]  # l'inscription des captures
     for ident in ("camille", "hugo", "lena"):
         conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees, autorisations) "
                      "VALUES (?, ?, 'x', ?, 1, ?)", (runners[ident]["id"], f"g-{ident}", store.now(),
@@ -151,7 +162,8 @@ for ident in runners:
     call(ident, "POST", "/api/coach/echange")
 
 with open(os.path.join(OUT, "comptes.json"), "w", encoding="utf-8") as handle:
-    json.dump({"port": PORT, "jetons": tokens, "ids": {k: v["id"] for k, v in runners.items()}}, handle)
+    json.dump({"port": PORT, "jetons": tokens, "ids": {k: v["id"] for k, v in runners.items()}, "code": signup_code},
+              handle)
 print("prêt", flush=True)
 while True:
     time.sleep(3600)

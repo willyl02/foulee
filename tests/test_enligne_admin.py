@@ -86,8 +86,8 @@ def test_signups_can_be_closed_and_accounts_validated(server):
                                                        "mot_de_passe": PASSWORD})
     assert closed.status_code == 403 and "fermées" in closed.json()["detail"]
     admin_set(server, inscriptions=True, validation=True)
-    form = {"code": code, "nom": "Léa", "identifiant": "lea", "mot_de_passe": PASSWORD, "mot_de_passe2": PASSWORD,
-            "conditions": "1"}
+    form = {"code": code, "nom": "Léa", "identifiant": "lea", "email": "lea@exemple.fr", "mot_de_passe": PASSWORD,
+            "mot_de_passe2": PASSWORD, "conditions": "1"}
     assert "validé" in browser(server).post("/inscription", data=form).text
     refused = browser(server).post("/connexion", data={"identifiant": "lea", "mot_de_passe": PASSWORD})
     assert refused.status_code == 403 and "validation" in refused.text

@@ -2,13 +2,14 @@
 compte, ce qui reste fermé, l'inscription avec un code (élève, coach, moins de 15 ans) et l'administration."""
 
 import json
+import re
 
 import pytest
 from fastapi.testclient import TestClient
 
 from foulee import db, web
 from foulee.enligne import COOKIE, create_online_app
-from foulee.relais import courriel, espaces, garmin, hotes, store
+from foulee.relais import courriel, espaces, garmin, hotes, notifs, store
 from foulee.relais.app import create_relay_app
 from foulee.vitrine import create_site_app
 
@@ -162,8 +163,11 @@ def test_admin_codes_signup_and_accounts(server, monkeypatch):
     state = admin.get("/api/en-ligne/admin").json()
     assert {c["role"] for c in state["codes"]} == {"eleve", "coach"}
 
-    form = {"nom": "Lucas B.", "identifiant": "lucas", "mot_de_passe": PASSWORD, "mot_de_passe2": PASSWORD}
+    form = {"nom": "Lucas B.", "identifiant": "lucas", "email": "lucas@exemple.fr", "mot_de_passe": PASSWORD,
+            "mot_de_passe2": PASSWORD}
     visitor = browser(server)
+    assert visitor.post("/inscription", data={**form, "code": student_code, "conditions": "1", "email": "pas-une-adresse"}
+                        ).status_code == 400                                     # e-mail obligatoire
     assert visitor.post("/inscription", data={**form, "code": student_code}).status_code == 400   # conditions
     res = visitor.post("/inscription", data={**form, "code": student_code, "conditions": "1"})
     assert res.status_code == 303 and COOKIE in res.cookies
@@ -171,6 +175,9 @@ def test_admin_codes_signup_and_accounts(server, monkeypatch):
     with store.session() as conn:
         lucas = store.find(conn, "lucas")
         assert lucas["role"] == "eleve" and lucas["coach_id"] == jason_id
+        # relais sans service d'envoi : le compte s'ouvre tout de suite, l'adresse attend d'être confirmée
+        assert notifs.settings(conn, lucas["id"])["email"] == {"actif": False, "adresse": "lucas@exemple.fr",
+                                                               "verifiee_le": None}
     res = browser(server).post("/inscription", data={**form, "identifiant": "nadia", "nom": "Nadia",
                                                      "code": coach_code, "conditions": "1"})
     assert res.status_code == 303
@@ -201,12 +208,16 @@ def test_under_15_needs_a_parent(server, monkeypatch):
     monkeypatch.setattr(courriel, "send", lambda to, subject, text, **kw: sent.append((to, text)))
     admin = login(server, ADMIN)
     code = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("jason")}).json()["code"]
-    form = {"code": code, "nom": "Ruben", "identifiant": "ruben", "mot_de_passe": PASSWORD,
+    form = {"code": code, "nom": "Ruben", "identifiant": "ruben", "email": "ruben@exemple.fr", "mot_de_passe": PASSWORD,
             "mot_de_passe2": PASSWORD, "conditions": "1", "moins15": "1"}
     assert browser(server).post("/inscription", data=form).status_code == 400            # e-mail du parent manquant
     res = browser(server).post("/inscription", data={**form, "parent": "parent@exemple.fr"})
-    assert res.status_code == 200 and "Presque fini" in res.text and COOKIE not in res.cookies
+    assert res.status_code == 200 and "Vérifie ton e-mail" in res.text                  # d'abord son adresse
     ((to, text),) = sent
+    assert to == "ruben@exemple.fr"
+    res = browser(server).post("/inscription/verifier", data={"jeton": form_token(res.text), "code_email": pin(text)})
+    assert res.status_code == 200 and "Presque fini" in res.text and COOKIE not in res.cookies
+    ((to, text),) = sent[1:]
     assert to == "parent@exemple.fr" and "https://app.foulee.test/accord-parent?jeton=" in text
     token = text.split("jeton=")[1].split()[0]
     refused = browser(server).post("/connexion", data={"identifiant": "ruben", "mot_de_passe": PASSWORD})
@@ -219,6 +230,101 @@ def test_under_15_needs_a_parent(server, monkeypatch):
     assert done.status_code == 200 and "est ouvert" in done.text
     login(server, "ruben")
     assert browser(server).get("/accord-parent", params={"jeton": "inconnu"}).status_code == 404
+
+
+def form_token(text):
+    return re.search(r'name="jeton" value="([^"]+)"', text).group(1)
+
+
+def pin(text):
+    return re.search(r"\b(\d{6})\b", text).group(1)
+
+
+def test_signup_confirms_the_email_first(server, monkeypatch):
+    sent = []
+    monkeypatch.setattr(courriel, "ready", lambda: True)
+    monkeypatch.setattr(courriel, "send", lambda to, subject, text, **kw: sent.append((to, subject, text)))
+    admin = login(server, ADMIN)
+    code = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("jason")}).json()["code"]
+    assert 'name="email"' in browser(server).get("/inscription", params={"code": code}).text
+    form = {"code": code, "nom": "Léa M.", "identifiant": "lea", "email": "Lea@Exemple.fr", "mot_de_passe": PASSWORD,
+            "mot_de_passe2": PASSWORD, "conditions": "1"}
+    taken = browser(server).post("/inscription", data={**form, "identifiant": "jason"})
+    assert taken.status_code == 400 and "déjà pris" in taken.text and not sent    # vérifié avant l'envoi du code
+    res = browser(server).post("/inscription", data=form)
+    assert res.status_code == 200 and "Vérifie ton e-mail" in res.text and COOKIE not in res.cookies
+    ((to, subject, text),) = sent
+    first, token = pin(text), form_token(res.text)
+    assert subject == f"Foulée : ton code {first}" and to.lower() == "lea@exemple.fr"
+    with store.session() as conn:                       # rien n'est créé, le code d'inscription reste libre
+        assert store.find(conn, "lea") is None
+        assert conn.execute("SELECT utilisee_par FROM invitations WHERE code = ?", (code,)).fetchone()[0] is None
+        row = conn.execute("SELECT donnees FROM inscriptions_attente").fetchone()
+        assert PASSWORD not in row["donnees"] and token not in row["donnees"]   # mot de passe chiffré
+    wrong = "000000" if first != "000000" else "111111"
+    res = browser(server).post("/inscription/verifier", data={"jeton": token, "code_email": wrong})
+    assert res.status_code == 400 and "4 essais restants" in res.text
+    # un nouveau code : l'ancien ne vaut plus
+    res = browser(server).post("/inscription/renvoyer", data={"jeton": token})
+    assert res.status_code == 200 and "Nouveau code envoyé" in res.text
+    second = pin(sent[-1][2])
+    if second != first:
+        assert browser(server).post("/inscription/verifier", data={"jeton": token, "code_email": first}).status_code == 400
+    res = browser(server).post("/inscription/verifier", data={"jeton": token, "code_email": f"{second[:3]} {second[3:]}"})
+    assert res.status_code == 303 and COOKIE in res.cookies
+    with store.session() as conn:
+        lea = store.find(conn, "lea")
+        assert lea["role"] == "eleve" and store.check_password(PASSWORD, lea["mot_de_passe"])
+        email = notifs.settings(conn, lea["id"])["email"]
+        assert email["actif"] and email["verifiee_le"] and email["adresse"].lower() == "lea@exemple.fr"
+        assert conn.execute("SELECT utilisee_par FROM invitations WHERE code = ?", (code,)).fetchone()[0] == lea["id"]
+        assert conn.execute("SELECT COUNT(*) FROM inscriptions_attente").fetchone()[0] == 0
+    login(server, "lea")
+    again = browser(server).post("/inscription/verifier", data={"jeton": token, "code_email": second})
+    assert again.status_code == 410 and "expirée" in again.text
+
+
+def test_signup_code_limits(server, monkeypatch):
+    sent = []
+    monkeypatch.setattr(courriel, "ready", lambda: True)
+    monkeypatch.setattr(courriel, "send", lambda to, subject, text, **kw: sent.append(text))
+    admin = login(server, ADMIN)
+    code = admin.post("/api/en-ligne/admin/codes", json={"role": "solo"}).json()["code"]
+    form = {"code": code, "nom": "Tom", "identifiant": "tom", "email": "tom@exemple.fr", "mot_de_passe": PASSWORD,
+            "mot_de_passe2": PASSWORD, "conditions": "1"}
+    token = form_token(browser(server).post("/inscription", data=form).text)
+    good = pin(sent[-1])
+    wrong = "000000" if good != "000000" else "111111"
+    for left in (4, 3, 2, 1):
+        assert f"{left} essai" in browser(server).post("/inscription/verifier",
+                                                       data={"jeton": token, "code_email": wrong}).text
+    assert "Demande un nouveau code" in browser(server).post("/inscription/verifier",
+                                                              data={"jeton": token, "code_email": wrong}).text
+    res = browser(server).post("/inscription/verifier", data={"jeton": token, "code_email": good})
+    assert res.status_code == 400 and "Trop d&#x27;essais" in res.text   # même le bon code, après cinq essais
+    for _ in range(4):                                                      # cinq codes par heure (le premier compte)
+        assert browser(server).post("/inscription/renvoyer", data={"jeton": token}).status_code == 200
+    assert "Trop de codes" in browser(server).post("/inscription/renvoyer", data={"jeton": token}).text
+    # une demande expire au bout de 30 minutes
+    with store.session() as conn:
+        conn.execute("UPDATE inscriptions_attente SET expire_le = '2000-01-01 00:00:00'")
+    res = browser(server).post("/inscription/verifier", data={"jeton": token, "code_email": pin(sent[-1])})
+    assert res.status_code == 410
+    assert browser(server).post("/inscription/verifier", data={"jeton": "inconnu", "code_email": "123456"}).status_code == 410
+    # cinq demandes par heure avec un même code (la première a expiré : elle ne compte plus)
+    for n in range(5):
+        assert browser(server).post("/inscription", data={**form, "identifiant": f"tom{n}"}).status_code == 200
+    assert "Trop d&#x27;inscriptions" in browser(server).post("/inscription", data={**form, "identifiant": "tom9"}).text
+    with store.session() as conn:
+        conn.execute("DELETE FROM inscriptions_attente")
+    # l'e-mail qui ne part pas : rien n'est gardé
+    def broken(*args, **kwargs):
+        raise courriel.MailError("adresse refusée")
+    monkeypatch.setattr(courriel, "send", broken)
+    res = browser(server).post("/inscription", data={**form, "identifiant": "tom2"})
+    assert res.status_code == 502 and "adresse refusée" in res.text
+    with store.session() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM inscriptions_attente WHERE expire_le > '2001'").fetchone()[0] == 0
 
 
 def test_online_garmin_watch(server, monkeypatch):
