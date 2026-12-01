@@ -12,14 +12,16 @@ import time
 from urllib.parse import urlsplit
 
 
-_CACHE: dict = {"at": 0.0, "value": None}
+_CACHE: dict = {"at": None, "value": None}
 
 
 def domain() -> str | None:
     forced = (os.environ.get("FOULEE_DOMAINE") or "").strip().lower().rstrip(".")
     if forced:
         return forced
-    if time.monotonic() - _CACHE["at"] < 60:  # l'adresse du relais change rarement : relue chaque minute au plus
+    # « at » vide : rien de lu. Pas 0.0 : time.monotonic() part du démarrage de la machine, et une machine de test
+    # tout juste démarrée (GitHub Actions) prenait le cache vide pour une lecture de moins d'une minute.
+    if _CACHE["at"] is not None and time.monotonic() - _CACHE["at"] < 60:  # l'adresse du relais change rarement : relue chaque minute au plus
         return _CACHE["value"]
     from . import garmin
 
@@ -31,7 +33,7 @@ def domain() -> str | None:
 
 
 def forget() -> None:
-    _CACHE.update(at=0.0, value=None)
+    _CACHE.update(at=None, value=None)
 
 
 def host_of(scope: dict) -> str:

@@ -545,3 +545,14 @@ def test_the_notice_downloads_from_the_site_and_the_app(server):
     assert "/notice.pdf" in browser(server, "foulee.test").get("/").text
     assert "/presentation.pdf" in browser(server, "foulee.test").get("/").text
     assert "/notice.pdf" in browser(server).get("/connexion").text
+
+
+def test_domain_read_on_a_freshly_booted_machine(monkeypatch):
+    """time.monotonic() part du démarrage : une machine allumée depuis moins d'une minute (GitHub Actions) ne doit pas
+    prendre le cache vide pour une lecture récente."""
+    monkeypatch.delenv("FOULEE_DOMAINE", raising=False)
+    monkeypatch.setattr(hotes.time, "monotonic", lambda: 12.0)
+    garmin.save_app("11111111-2222-3333-4444-555555555555", "secret-de-test", "relais.foulee.test")
+    hotes.forget()
+    assert hotes.domain() == "foulee.test"
+    hotes.forget()
