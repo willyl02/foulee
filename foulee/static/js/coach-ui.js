@@ -177,7 +177,7 @@ export function traceSvg(points, { width = 520, height = 300 } = {}) {
 export function tabs(role, active, { unread = 0 } = {}) {
   const items = role === "coach"
     ? [["eleves", "#/coach", "club", "Mes élèves"], ["messages", "#/coach/messages", "chat", "Messages"], ["proposer", "#/coach/proposer", "plus", "Proposer une séance"],
-      ["reglages", "#/coach/reglages", "settings", "Groupes et séances types"]]
+      ["reglages", "#/coach/reglages", "settings", "Groupes et séances types"], ["organigramme", "#/coach/organigramme", "orgchart", "Organigramme"]]
     : [["coach", "#/coach", "user", "Mon coach"], ["messages", "#/coach/messages", "chat", "Messages"], ["partage", "#/coach/partage", "lock", "Mon partage"],
       ["zones", "#/coach/zones", "heart", "Mes zones FC"]];
   return `<nav class="co-tabs" aria-label="Coach et élèves">${items.map(([id, href, ic, label]) => `<a href="${href}" class="co-tab" ${id === active ? 'aria-current="page"' : ""}>

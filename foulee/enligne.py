@@ -797,6 +797,20 @@ $("#kind").addEventListener("change", () => { $("#coach-field").hidden = $("#kin
 $("#cmd-compte")?.addEventListener("change", paintCommands);
 try { showTab(localStorage.getItem("foulee-admin-comptes") === "org" ? "org" : "liste"); } catch (e) { showTab("liste"); }
 load().catch((err) => say(err.message));
+// « Revenir en haut » : le même bouton rond que dans l'appli, dès qu'on a bien descendu
+(() => {
+  const up = document.createElement("button");
+  up.type = "button"; up.className = "to-top"; up.hidden = true;
+  up.title = "Revenir en haut de la page"; up.setAttribute("aria-label", "Revenir en haut de la page");
+  up.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
+  up.addEventListener("click", () => window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+  document.body.append(up);
+  let ticking = false;
+  window.addEventListener("scroll", () => {
+    if (ticking) return; ticking = true;
+    requestAnimationFrame(() => { ticking = false; up.hidden = window.scrollY < 700; });
+  }, { passive: true });
+})();
 </script>"""
 
 ADMIN_STYLE = """<style>
@@ -883,6 +897,12 @@ tr.flash td { animation: flash 1.6s ease-out; }
 .cmd p b { color: var(--ink); font-weight: 600; }
 .cmd-for { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .cmd-for select { width: auto; margin: 0; }
+.to-top { position: fixed; right: 22px; bottom: 22px; z-index: 40; display: grid; place-items: center; width: 44px; height: 44px;
+  margin: 0; padding: 0; border-radius: 50%; border: 0; background: #e8efec; color: #111615; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); cursor: pointer; }
+.to-top svg { width: 20px; height: 20px; }
+.to-top:hover { opacity: .9; }
+.to-top[hidden] { display: none; }
+@media (max-width: 640px) { .to-top { right: 14px; bottom: 14px; width: 40px; height: 40px; } }
 </style>"""
 
 

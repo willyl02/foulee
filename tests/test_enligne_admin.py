@@ -243,6 +243,7 @@ def test_accounts_org_chart_and_server_commands(server):
     assert 'data-tab="org"' in page and 'id="org"' in page and "function paintOrg" in page
     assert "Commandes du serveur" in page and "sudo foulee relais groupes" in page
     assert "{ROOT}" not in page and "scripts/mettre-a-jour-serveur.sh" in page   # le vrai dossier de Foulée
+    assert 'className = "to-top"' in page                                    # « revenir en haut »
     # l'organigramme se dessine avec ce que la page reçoit déjà : chaque élève y retrouve son coach
     data = login(server, ADMIN).get("/api/en-ligne/admin").json()
     assert all("identifiant" in c and "role" in c for c in data["comptes"])

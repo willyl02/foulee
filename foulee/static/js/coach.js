@@ -6,6 +6,7 @@
 //   #/coach/messages?fil=…        la messagerie (les deux)
 //   #/coach/proposer              proposer une séance (coach) ; ?groupe=<id>, ?modele=<id> (&edition=1 : le modifier)
 //   #/coach/reglages              groupes de niveau, VMA des élèves, bibliothèque de séances types (coach)
+//   #/coach/organigramme          le coach, ses groupes de niveau et ses élèves, et la règle des VMA (coach)
 //   #/coach/partage               ce que je partage avec mon coach (élève)
 //   #/coach/zones                 mes zones FC : celles de ma montre, celles de Foulée (élève)
 // Le relevé des nouveautés (toutes les minutes) met à jour le badge de la colonne et prévient d'un message.
@@ -17,6 +18,7 @@ import { renderStudent, renderSession } from "./coach-fiche.js";
 import { renderMessages } from "./coach-messages.js";
 import { renderEditor } from "./coach-proposer.js";
 import { renderCoachSettings } from "./coach-reglages.js";
+import { renderOrgChart } from "./coach-organigramme.js";
 import { renderMyCoach, renderAccord, renderMyZones } from "./coach-eleve.js";
 
 // ------------------------------------------------------------ relevé
@@ -113,6 +115,7 @@ export async function renderCoachPage(page, boot, { toast, onUnlinked, path = "/
       } else if (parts[0] === "messages") await renderMessages(ctx);
       else if (parts[0] === "proposer") await renderEditor(ctx);
       else if (parts[0] === "reglages") await renderCoachSettings(ctx);
+      else if (parts[0] === "organigramme") await renderOrgChart(ctx);
       else await renderGroup(ctx);
     } else if (parts[0] === "seance" && parts[1]) await renderSession(ctx, null, parts.slice(1).join("/"));
     else if (parts[0] === "messages") await renderMessages(ctx);
