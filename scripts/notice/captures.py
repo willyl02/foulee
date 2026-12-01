@@ -92,7 +92,7 @@ with sync_playwright() as p:
     go(page, APP + "/#/reglages?section=calendrier", 3000)   # un calendrier pas encore relié
     shot(page, "reglages-calendrier")
     go(page, APP + "/#/mise-en-route", 3000)
-    for name in ("mer-1-bienvenue", "mer-2-montre", "mer-3-historique", "mer-4-coureur", "mer-5-coach",
+    for name in ("mer-1-bienvenue", "mer-2-montre", "mer-3-historique", "mer-3b-calendrier", "mer-4-coureur", "mer-5-coach",
                  "mer-6-horaires", "mer-7-objectif", "mer-8-fin"):
         if name == "mer-5-coach":
             page.click('[data-yes="1"]')

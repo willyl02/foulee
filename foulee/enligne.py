@@ -466,9 +466,38 @@ def login_page(message: str = "", ident: str = "", status: int = 200, *, adding:
 <form method="post" action="/connexion">{'<input type="hidden" name="ajout" value="1">' if adding else ''}{f'<input type="hidden" name="suite" value="{esc(suite)}">' if suite else ''}
 <label>Identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" required></label>
 <label>Mot de passe<input type="password" name="mot_de_passe" autocomplete="current-password" required></label>
-<button class="primary" type="submit">Se connecter</button></form></div>{back}
+<button class="primary" type="submit">Se connecter</button></form>
+{'' if adding else '<p class="hint"><a href="/mot-de-passe-oublie">Mot de passe oublié ?</a></p>'}</div>{back}
 <p class="hint">Pas encore de compte ? Il te faut un code d'inscription, donné par ton coach ou par le club :
 <a href="/inscription">je m'inscris</a>.</p>""", status=status)
+
+
+def forgot_page(message: str = "", ident: str = "", status: int = 200) -> HTMLResponse:
+    """« Mot de passe oublié », premier temps : l'identifiant."""
+    return page("Mot de passe oublié", f"""<div class="card"><h1>Mot de passe oublié</h1>
+<p class="hint">Un code à six chiffres part à l'adresse e-mail confirmée de ton compte (celle de l'inscription, ou des
+réglages de notifications).</p>
+{f'<p class="msg">{esc(message)}</p>' if message else ''}
+<form method="post" action="/mot-de-passe-oublie">
+<label>Ton identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" required autofocus></label>
+<button class="primary" type="submit">Recevoir un code</button></form></div>
+<p class="hint"><a href="/connexion">Retour à la connexion</a></p>""", status=status)
+
+
+def reset_page(token: str, message: str = "", status: int = 200) -> HTMLResponse:
+    """« Mot de passe oublié », deuxième temps : le code reçu et le nouveau mot de passe. Même page que le compte
+    existe ou non : elle ne dit pas si un identifiant est pris."""
+    return page("Mot de passe oublié", f"""<div class="card"><h1>Nouveau mot de passe</h1>
+<p>Si ce compte a une adresse e-mail confirmée, un code à six chiffres vient d'y partir. Il vaut
+{store.RESET_MINUTES} minutes ; regarde aussi dans les indésirables.</p>
+{f'<p class="msg">{esc(message)}</p>' if message else ''}
+<form method="post" action="/mot-de-passe-oublie/changer"><input type="hidden" name="jeton" value="{esc(token)}">
+<label>Code reçu par e-mail<input type="text" name="code_email" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required autofocus></label>
+<label>Nouveau mot de passe (10 caractères au moins)<input type="password" name="mot_de_passe" autocomplete="new-password" required></label>
+<label>Le même, pour confirmer<input type="password" name="mot_de_passe2" autocomplete="new-password" required></label>
+<button class="primary" type="submit">Changer mon mot de passe</button></form></div>
+<p class="hint">Rien reçu ? Ton compte n'a peut-être pas encore d'adresse confirmée : l'administrateur de Foulée
+peut remettre ton mot de passe. <a href="/mot-de-passe-oublie">Redemander un code</a>.</p>""", status=status)
 
 
 def signup_page(code: str = "", message: str = "", values: dict | None = None, status: int = 200) -> HTMLResponse:
@@ -833,6 +862,70 @@ def create_online_app() -> FastAPI:
         if account_of(request) and not ajout:
             return RedirectResponse(nxt or "/", status_code=303)
         return login_page(adding=bool(ajout) and account_of(request) is not None, suite=nxt)
+
+    @app.get("/mot-de-passe-oublie", response_class=HTMLResponse)
+    def forgot_form():
+        if not courriel.ready():
+            return page("Mot de passe oublié", """<div class="card"><h1>Mot de passe oublié</h1><p>L'administrateur
+de Foulée remet ton mot de passe : préviens-le, ou ton coach.</p><a class="btn" href="/connexion">Connexion</a></div>""")
+        return forgot_page()
+
+    @app.post("/mot-de-passe-oublie", response_class=HTMLResponse)
+    def forgot(request: Request, identifiant: str = Form("")):
+        keys = (f"ip:{client_ip(request)}",)
+        if throttle.blocked(*keys):
+            return forgot_page("Trop d'essais : réessaie dans 15 minutes.", identifiant, 429)
+        if not courriel.ready():
+            return forgot_form()
+        address = None
+        with store.session() as conn:
+            row = store.find(conn, identifiant)
+            if row is not None and row["actif"]:
+                mail = notifs.settings(conn, row["id"]).get("email") or {}
+                if mail.get("verifiee_le") and mail.get("adresse"):
+                    address = mail["adresse"]
+            token, pin = store.reset_request(conn, row["id"] if address else None)
+        if pin and address:
+            try:
+                courriel.send(address, f"Foulée : ton code {pin}",
+                              f"Ton code pour changer le mot de passe de ton compte « {row['identifiant']} » : {pin}\n\n"
+                              f"Il vaut {store.RESET_MINUTES} minutes.\n\nTu n'as rien demandé ? Ignore cet e-mail : "
+                              "sans le code, ton mot de passe ne change pas.",
+                              footer="E-mail envoyé par Foulée, à la suite d'une demande « Mot de passe oublié ».")
+                log.info("Mot de passe oublié : code envoyé pour %s", row["identifiant"])
+            except courriel.MailError as exc:
+                log.warning("Mot de passe oublié : l'e-mail pour %s n'est pas parti (%s)", row["identifiant"], exc)
+        return reset_page(token)
+
+    @app.post("/mot-de-passe-oublie/changer", response_class=HTMLResponse)
+    def forgot_change(request: Request, jeton: str = Form(""), code_email: str = Form(""),
+                      mot_de_passe: str = Form(""), mot_de_passe2: str = Form("")):
+        keys = (f"ip:{client_ip(request)}",)
+        if throttle.blocked(*keys):
+            return reset_page(jeton, "Trop d'essais : réessaie dans 15 minutes.", 429)
+        if mot_de_passe != mot_de_passe2:
+            return reset_page(jeton, "Les deux mots de passe ne sont pas identiques.", 400)
+        with store.session() as conn:
+            try:
+                account = store.reset_confirm(conn, jeton, code_email, mot_de_passe)
+            except store.RelayError as exc:
+                if "Code incorrect" in str(exc):
+                    throttle.failure(*keys)
+                return reset_page(jeton, str(exc), 400)
+            mail = (notifs.settings(conn, account["id"]).get("email") or {}).get("adresse")
+        claude_en_ligne.disconnect(account["id"])  # un compte peut-être pris : Claude se reconnectera
+        log.info("Mot de passe changé par e-mail pour %s", account["identifiant"])
+        if mail:
+            try:
+                courriel.send(mail, "Foulée : ton mot de passe a changé",
+                              f"Le mot de passe de ton compte « {account['identifiant']} » vient d'être changé, avec le "
+                              "code envoyé à cette adresse. Toutes tes sessions ont été fermées.\n\nCe n'était pas "
+                              "toi ? Préviens tout de suite l'administrateur de Foulée.")
+            except courriel.MailError:
+                pass
+        return page("Mot de passe oublié", f"""<div class="card"><h1>C'est fait</h1><p class="msg ok">Ton mot de passe
+est changé. Par sécurité, tu es déconnecté partout (y compris de Claude s'il était relié).</p>
+<a class="btn" href="/connexion">Se connecter</a></div>""")
 
     @app.post("/connexion", response_class=HTMLResponse)
     def login(request: Request, identifiant: str = Form(""), mot_de_passe: str = Form(""), ajout: int = Form(0),

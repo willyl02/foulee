@@ -175,8 +175,11 @@ td:first-child { font-weight: 600; white-space: nowrap; }
       <h2>Te connecter</h2>
       <p>Sur <b>app.foulee-coach.com</b>, ton identifiant et ton mot de passe. Tu restes connecté sur ce navigateur
         pendant six mois, sauf si tu te déconnectes.</p>
-      <p><b>Mot de passe oublié ?</b> Demande à ton coach ou à l'administrateur du club : il t'en donne un nouveau, que
-        tu changeras ensuite dans <span class="path">Réglages → Club et coach → Coach et élèves</span>.</p>
+      <p><b>Mot de passe oublié ?</b> Le lien <b>«&nbsp;Mot de passe oublié ?&nbsp;»</b> de la page de connexion : ton
+        identifiant, puis le code à six chiffres reçu à ton adresse e-mail confirmée, et ton nouveau mot de passe. Par
+        sécurité, tu es ensuite déconnecté partout. Pas d'adresse confirmée ? L'administrateur de Foulée te donne un
+        nouveau mot de passe, que tu changes ensuite dans <span class="path">Réglages → Club et coach → Coach et
+        élèves</span>.</p>
       <p><b>Trop d'essais ?</b> Après plusieurs mots de passe faux, la connexion se bloque 15 minutes : c'est une
         protection contre ceux qui essaient de deviner.</p>
     </div>
@@ -187,8 +190,8 @@ td:first-child { font-weight: 600; white-space: nowrap; }
 <!-- ====================================================================== 3 -->
 <section class="chapter">
   <h1><span class="n">3</span>La mise en route, pas à pas</h1>
-  <p class="lead">À ta première connexion, Foulée te guide en quelques étapes : ta montre, ton historique, ton profil de
-    coureur, ton coach, tes horaires et ton objectif. Compte 5 à 10 minutes. Chaque étape peut se passer et se faire
+  <p class="lead">À ta première connexion, Foulée te guide en quelques étapes : ta montre, ton historique, ton calendrier,
+    ton profil de coureur, ton coach, tes horaires et ton objectif. Compte 5 à 10 minutes. Chaque étape peut se passer et se faire
     plus tard.</p>
   <figure><img src="captures/mer-1-bienvenue.jpg" alt=""><figcaption>Bienvenue : le plan de la mise en route. Les ronds
     en haut montrent où tu en es.</figcaption></figure>
@@ -232,7 +235,21 @@ td:first-child { font-weight: 600; white-space: nowrap; }
   <div class="tip"><b>Ta clé est à toi seul.</b> Ne la donne à personne, ne la colle nulle part ailleurs. Foulée la
     garde chiffrée ; une case permet de l'effacer du serveur juste après l'import.</div>
 
-  <h2>Étape 3 — Toi, le coureur</h2>
+  <h2>Étape 3 — Ton calendrier Garmin (facultatif)</h2>
+  <div class="side">
+    <figure><img src="captures/mer-3b-calendrier.jpg" alt=""></figure>
+    <div><p>Tes séances programmées dans Garmin Connect (plans d'entraînement, séances prévues) et tes courses arrivent
+      dans Foulée, à côté de celles de ton coach. Il suffit de coller une fois le lien de publication de ton calendrier :
+      Foulée le relit ensuite tout seul.</p>
+      <ol class="steps">
+        <li>Sur un ordinateur, ouvre ton <b>calendrier Garmin Connect</b> (le site, pas l'appli du téléphone).</li>
+        <li>Les <b>trois points</b> en haut à droite, puis <b>«&nbsp;Publier le calendrier&nbsp;»</b> ; copie le lien proposé.</li>
+        <li>Colle-le dans Foulée et clique sur <b>«&nbsp;Lire et enregistrer&nbsp;»</b>.</li>
+      </ol>
+      <p>Plus tard : <span class="path">Réglages → Connexions → Calendrier</span>.</p></div>
+  </div>
+
+  <h2>Étape 4 — Toi, le coureur</h2>
   <div class="side">
     <figure><img src="captures/mer-4-coureur.jpg" alt=""></figure>
     <div><p>Ton prénom, ta <b>VMA</b> et tes fréquences cardiaques (max et repos). Ce sont elles qui règlent tes
@@ -240,7 +257,7 @@ td:first-child { font-weight: 600; white-space: nowrap; }
       <p>Pas sûr de ta VMA ? Mets une valeur approchée : tu l'affineras dans <span class="path">Réglages → Moi</span>
       après un test au club.</p></div>
   </div>
-  <h2>Étape 4 — Ton coach</h2>
+  <h2>Étape 5 — Ton coach</h2>
   <div class="side">
     <figure><img src="captures/mer-5-coach.jpg" alt=""></figure>
     <div><p>Si tu t'es inscrit avec le code de ton coach, Foulée te le montre simplement. Sinon, réponds
@@ -248,7 +265,7 @@ td:first-child { font-weight: 600; white-space: nowrap; }
       dans sa page «&nbsp;Mes élèves&nbsp;». Dès qu'il a accepté, la page «&nbsp;Mon coach&nbsp;» apparaît dans ta colonne.</p>
       <p>Pas de coach ? «&nbsp;Non&nbsp;» : Foulée marche très bien sans.</p></div>
   </div>
-  <h2>Étape 5 — Tes horaires de travail (facultatif)</h2>
+  <h2>Étape 6 — Tes horaires de travail (facultatif)</h2>
   <div class="side">
     <figure><img src="captures/mer-6-horaires.jpg" alt=""></figure>
     <div><p>Tu travailles en postes (2x8, 3x8, 5x8) ou à horaires de bureau ? Choisis ton rythme, règle les heures de tes
@@ -257,7 +274,7 @@ td:first-child { font-weight: 600; white-space: nowrap; }
       sommeil et ta récupération d'un poste à l'autre.</p>
       <p>Pas d'horaires à suivre ? Décoche la première case, ou passe l'étape.</p></div>
   </div>
-  <h2>Étape 6 — Ton objectif (facultatif)</h2>
+  <h2>Étape 7 — Ton objectif (facultatif)</h2>
   <div class="side">
     <figure><img src="captures/mer-7-objectif.jpg" alt=""></figure>
     <div><p>Ta prochaine course : nom, date, distance et temps visé. Foulée compte les jours, calcule l'allure à tenir

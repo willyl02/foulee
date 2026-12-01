@@ -785,7 +785,9 @@ le compte du relais, inscription avec un code (élève ou coach, créé par l'ad
 e-mail confirmée par un code à six chiffres avant la création du compte (table `inscriptions_attente` : mot de passe
 en empreinte, 30 minutes, cinq essais par code, cinq codes par heure ; l'adresse devient celle des notifications par
 e-mail, activées d'office ; sans service d'envoi sur le relais, le compte se crée tout de suite et l'adresse attend
-d'être confirmée dans les réglages), accord d'un parent par e-mail avant 15 ans, page `/admin` pour l'administrateur. Comme la version installée (sauf Strava, qui
+d'être confirmée dans les réglages), « Mot de passe oublié » par un code envoyé à l'adresse confirmée (table
+`mots_de_passe_oublies` ; même réponse que l'identifiant existe ou non, sessions et connexions Claude fermées après
+le changement), accord d'un parent par e-mail avant 15 ans, page `/admin` pour l'administrateur. Comme la version installée (sauf Strava, qui
 reste réservé à celle-ci) : clé API Garmin facultative (historique, synchro complète), Withings, calendrier, bouton
 « Synchroniser » et synchro automatique de chaque espace au rythme choisi dans ses Réglages, coach et élèves
 (« Mes élèves », « Mon coach », messages, séances sur la montre) et notifications : le compte en ligne est le compte

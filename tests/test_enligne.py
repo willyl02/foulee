@@ -556,3 +556,44 @@ def test_domain_read_on_a_freshly_booted_machine(monkeypatch):
     hotes.forget()
     assert hotes.domain() == "foulee.test"
     hotes.forget()
+
+
+def test_forgotten_password_by_email(server, monkeypatch):
+    sent = []
+    monkeypatch.setattr(courriel, "ready", lambda: True)
+    monkeypatch.setattr(courriel, "send", lambda to, subject, text, **kw: sent.append((to, subject, text)))
+    assert "Mot de passe oublié" in browser(server).get("/connexion").text
+    with store.session() as conn:
+        jason = store.find(conn, "jason")["id"]
+        notifs.signup_email(conn, jason, "jason@exemple.fr", verified=True)
+    old = login(server, "jason")                        # une session ouverte, qui sera fermée
+    # un identifiant inconnu, ou un compte sans adresse confirmée : la même page, rien n'est envoyé
+    for ident in ("personne", ADMIN):
+        res = browser(server).post("/mot-de-passe-oublie", data={"identifiant": ident})
+        assert res.status_code == 200 and "Nouveau mot de passe" in res.text
+    assert not sent
+    res = browser(server).post("/mot-de-passe-oublie", data={"identifiant": "Jason"})
+    ((to, subject, text),) = sent
+    token, code = form_token(res.text), pin(text)
+    assert to == "jason@exemple.fr" and code in subject
+    new = "un-tout-nouveau-mot-de-passe"
+    form = {"jeton": token, "code_email": code, "mot_de_passe": new, "mot_de_passe2": new}
+    assert browser(server).post("/mot-de-passe-oublie/changer", data={**form, "mot_de_passe2": "autre"}).status_code == 400
+    assert browser(server).post("/mot-de-passe-oublie/changer", data={**form, "mot_de_passe": "court",
+                                                                      "mot_de_passe2": "court"}).status_code == 400
+    wrong = "000000" if code != "000000" else "111111"
+    res = browser(server).post("/mot-de-passe-oublie/changer", data={**form, "code_email": wrong})
+    assert res.status_code == 400 and "4 essais restants" in res.text
+    res = browser(server).post("/mot-de-passe-oublie/changer", data=form)
+    assert res.status_code == 200 and "C'est fait" in res.text
+    assert sent[-1][1] == "Foulée : ton mot de passe a changé"
+    assert old.get("/api/en-ligne/boot").status_code in (401, 303)      # l'ancienne session est fermée
+    with store.session() as conn:
+        assert store.check_password(new, store.find(conn, "jason")["mot_de_passe"])
+    again = browser(server).post("/mot-de-passe-oublie/changer", data=form)
+    assert again.status_code == 400 and "expiré" in again.text           # le code ne sert qu'une fois
+    # cinq codes par heure et par compte, puis plus rien ne part (la page ne change pas)
+    count = len(sent)
+    for _ in range(6):
+        browser(server).post("/mot-de-passe-oublie", data={"identifiant": "jason"})
+    assert len(sent) == count + 5

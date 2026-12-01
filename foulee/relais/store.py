@@ -235,6 +235,16 @@ CREATE TABLE IF NOT EXISTS inscriptions_attente (
     expire_le   TEXT NOT NULL,
     cree_le     TEXT NOT NULL
 );
+
+-- « Mot de passe oublié » (appli en ligne) : un code à six chiffres envoyé à l'adresse confirmée du compte.
+CREATE TABLE IF NOT EXISTS mots_de_passe_oublies (
+    empreinte   TEXT PRIMARY KEY,      -- du jeton du formulaire
+    compte_id   INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    code        TEXT NOT NULL,         -- empreinte du code à six chiffres
+    essais      INTEGER NOT NULL DEFAULT 0,
+    expire_le   TEXT NOT NULL,
+    cree_le     TEXT NOT NULL
+);
 """
 
 # Colonnes ajoutées après coup aux tables existantes : (table, colonne, définition)
@@ -873,3 +883,57 @@ def signup_confirm(conn: sqlite3.Connection, token: str | None, pin: str | None)
                    hashed=data["mot_de_passe"])
     conn.execute("DELETE FROM inscriptions_attente WHERE empreinte = ?", (row["empreinte"],))
     return account, {"email": data["email"], "parent": data.get("parent")}
+
+
+# ------------------------------------------------- « mot de passe oublié » : un code à l'adresse confirmée
+RESET_MINUTES = 30
+RESET_TRIES = 5
+RESET_CODES_PER_HOUR = 5
+
+
+def _reset_digest(token: str, pin: str) -> str:
+    return hashlib.sha256(f"foulee-mot-de-passe:{token}:{pin}".encode()).hexdigest()
+
+
+def reset_request(conn: sqlite3.Connection, account_id: int | None) -> tuple[str, str | None]:
+    """Renvoie (jeton du formulaire, code à envoyer). Code None : compte inconnu, fermé, ou trop de codes demandés
+    dans l'heure ; la page répond pareil (on ne dit pas si un identifiant existe)."""
+    token = secrets.token_urlsafe(24)
+    conn.execute("DELETE FROM mots_de_passe_oublies WHERE expire_le < ?", (now(),))
+    if account_id is None:
+        return token, None
+    hour_ago = (local_now() - timedelta(hours=1)).replace(microsecond=0).isoformat(sep=" ")
+    recent = conn.execute("SELECT COUNT(*) FROM mots_de_passe_oublies WHERE compte_id = ? AND cree_le > ?",
+                          (account_id, hour_ago)).fetchone()[0]
+    if recent >= RESET_CODES_PER_HOUR:
+        return token, None
+    pin = _new_pin()
+    expiry = (local_now() + timedelta(minutes=RESET_MINUTES)).replace(microsecond=0).isoformat(sep=" ")
+    conn.execute("INSERT INTO mots_de_passe_oublies(empreinte, compte_id, code, essais, expire_le, cree_le) "
+                 "VALUES (?,?,?,0,?,?)", (_fingerprint(token), account_id, _reset_digest(token, pin), expiry, now()))
+    return token, pin
+
+
+def reset_confirm(conn: sqlite3.Connection, token: str | None, pin: str | None, password: str) -> sqlite3.Row:
+    """Le code reçu et le nouveau mot de passe : le mot de passe change, toutes les sessions du compte se ferment.
+    Un code faux compte un essai (enregistré avant le refus) ; cinq essais au plus."""
+    validate_password(password)
+    row = conn.execute("SELECT * FROM mots_de_passe_oublies WHERE empreinte = ?",
+                       (_fingerprint(token or ""),)).fetchone() if token else None
+    if row is None or row["expire_le"] < now():
+        raise RelayError("Code incorrect ou expiré : demande un nouveau code.")
+    if row["essais"] >= RESET_TRIES:
+        raise RelayError("Trop d'essais : demande un nouveau code.")
+    typed = re.sub(r"\D", "", pin or "")
+    if not hmac.compare_digest(_reset_digest(token, typed), row["code"]):
+        conn.execute("UPDATE mots_de_passe_oublies SET essais = essais + 1 WHERE empreinte = ?", (row["empreinte"],))
+        conn.commit()
+        left = RESET_TRIES - row["essais"] - 1
+        raise RelayError(f"Code incorrect ({left} essai{'s' if left > 1 else ''} restant{'s' if left > 1 else ''})."
+                         if left else "Code incorrect. Demande un nouveau code.")
+    account = conn.execute("SELECT * FROM comptes WHERE id = ?", (row["compte_id"],)).fetchone()
+    if account is None or not account["actif"]:
+        raise RelayError("Ce compte est fermé : vois avec l'administrateur de Foulée.")
+    set_password(conn, account["id"], password)
+    conn.execute("DELETE FROM mots_de_passe_oublies WHERE compte_id = ?", (account["id"],))
+    return account
