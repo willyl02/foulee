@@ -801,7 +801,25 @@ Garmin, Withings, calendrier), synchro automatique et délai minimal, annonce du
 maintenance (seul l'administrateur entre ; la réception Garmin continue), et montre l'état du serveur, les comptes
 en liste ou en organigramme (chaque coach et ses élèves), et les commandes usuelles de la VM, expliquées et à copier
 (`foulee/relais/commandes.py` ; la page ne les exécute pas, un test vérifie que le rappel SSH n'en cite aucune
-d'autre). Un code
+d'autre).
+
+**Le serveur et les sauvegardes, dans `/admin`** (`static/js/admin-serveur.js`, `static/css/admin-serveur.css`) : un
+schéma animé de qui parle à qui (membres, Cloudflare, VM du relais, GitHub, Brevo, ntfy, Withings, Garmin, la version
+installée en fin de vie, Proxmox à venir), en largeur ou en hauteur au téléphone, avec des pastilles d'état relues
+toutes les 5 secondes ; dessous, la supervision de la VM (`foulee/relais/supervision.py`,
+`GET /api/en-ligne/admin/supervision`) : processeur (et temps volé par l'hyperviseur), mémoire, disques, réseau, le
+processus du relais, la taille des données, le service `cloudflared`, ses connexions (`/ready` de ses métriques, sur
+127.0.0.1) et l'adresse publique vue de l'extérieur (relais, app, www : code et délai, gardés une minute). Les
+**sauvegardes** (`foulee/relais/sauvegarde.py`, dossier `sauvegardes` des données, 0700) : complètes ou partielles —
+base du relais, réglages du service, espaces des membres, secrets (chiffrés AES-GCM par un mot de passe de
+l'administrateur, clé Scrypt) — en `.zip` à télécharger ; les bases SQLite sont copiées par l'API de sauvegarde, sans
+arrêter le relais. La restauration (tout ou partie, et pour les espaces, tous les membres ou certains) demande de taper
+RESTAURER, fait d'abord une sauvegarde de sécurité, passe en maintenance le temps du travail, refuse une sauvegarde
+d'une version plus récente, et vérifie le mot de passe des secrets avant de toucher à quoi que ce soit. Une archive
+téléchargée peut être renvoyée (100 Mo au plus derrière Cloudflare). Les sauvegardes automatiques viendront avec
+Proxmox (`create(..., origin="auto")`).
+
+Un code
 « coureur qui choisira son coach » ouvre un compte sans coach : à la mise en route, l'étape « Ton coach » propose les
 coachs du club (sans les administrateurs) et envoie une demande, que le coach accepte ou refuse dans « Mes élèves ». Le nom du responsable et l'hébergeur affichés sur
 le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.

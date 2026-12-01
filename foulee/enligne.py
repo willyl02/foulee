@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import time
 from typing import Any
 from urllib.parse import quote
@@ -929,7 +930,7 @@ def _commands_card() -> str:
     groups = "".join(f"""<details{' open' if i == 0 else ''}><summary>{esc(g['titre'])}<span>{esc(g['aide'])}</span></summary>
 {''.join(f'<div class="cmd"><code data-cmd="{esc(c["commande"])}">{esc(c["commande"])}</code><button type="button" data-copy-cmd>Copier</button><p><b>{esc(c["titre"])}.</b>{(" " + esc(c["aide"])) if c["aide"] else ""}</p></div>' for c in g['commandes'])}</details>"""
                      for i, g in enumerate(commandes.groups()))
-    return f"""<div class="card" style="margin-top:18px"><h2>Commandes du serveur</h2>
+    return f"""<div class="card" id="carte-commandes" style="margin-top:18px"><h2>Commandes du serveur</h2>
 <p class="hint">Les commandes usuelles de la VM du relais, à taper dans une session SSH (ou la console de la VM dans
 Proxmox). La page ne les exécute pas : un terminal dans le navigateur donnerait la main sur le serveur à quiconque
 volerait ta session. « Copier », puis colle dans ta session (clic droit, ou Ctrl+Maj+V).</p>
@@ -959,8 +960,21 @@ def admin_page(account: dict) -> HTMLResponse:
     return page("Administration", f"""{ADMIN_STYLE}<div class="card"><h1>Administration</h1>
 <p class="hint">Connecté en tant que {esc(account['nom'])}. <a href="/">Retour à Foulée</a> · <a href="/deconnexion">Déconnexion</a></p>
 <p id="msg" class="msg" hidden></p></div>
-<div class="card"><h2>État du serveur</h2><div class="stats" id="etat"></div></div>
-<div class="card"><h2>Créer un code d'inscription</h2>
+<link rel="stylesheet" href="/static/css/admin-serveur.css?v={esc(__version__)}">
+<nav class="admin-nav" aria-label="Sections de la page"><a href="#serveur">Serveur</a><a href="#carte-codes">Codes</a>
+<a href="#reglages">Réglages</a><a href="#sauvegardes">Sauvegardes</a><a href="#carte-comptes">Comptes</a>
+<a href="#carte-commandes">Commandes</a></nav>
+<div class="card" id="serveur"><h2>État du serveur</h2><div class="stats" id="etat"></div>
+<div class="sv-head"><h3>Le schéma</h3><span class="hint">Qui parle à qui : les membres, Cloudflare, la VM du relais et
+ses voisins. Les pastilles sont relues en direct.</span></div>
+<div class="sc-wrap" id="schema"></div>
+<p class="sc-legend"><span><i class="ok"></i>en marche</span><span><i class="warn"></i>à surveiller</span>
+<span><i class="bad"></i>en panne ou injoignable</span><span><i class="unknown"></i>pas d'information</span>
+<span><i class="soon"></i>à venir</span><span>Pointillés estompés : la version installée, en fin de vie.</span></p>
+<div class="sv-head"><h3><span class="live" aria-hidden="true"></span>Supervision de la VM</h3>
+<span class="hint" id="sv-heure">lecture…</span><button type="button" class="small" id="sv-pause">Pause</button></div>
+<div class="sv" id="supervision"></div></div>
+<div class="card" id="carte-codes"><h2>Créer un code d'inscription</h2>
 <div class="row"><label>Sorte de compte<select id="kind"><option value="eleve">Élève (rejoint le groupe d'un coach)</option>
 <option value="solo">Coureur qui choisira son coach (à la première connexion)</option>
 <option value="coach">Coach</option></select></label>
@@ -984,7 +998,7 @@ Chacun peut le fermer ; une nouvelle annonce réapparaît.</p>
 <label>Jusqu'au (facultatif)<input type="date" id="an-fin"></label></div>
 <div class="inline"><button class="primary" style="width:auto" id="an-publier" type="button">Publier l'annonce</button>
 <button id="an-retirer" type="button" hidden>Retirer l'annonce</button></div></div>
-<div class="grid2">
+<div class="grid2" id="reglages">
 <div class="card"><h2>Inscriptions</h2>
 {_switch("inscriptions", "Inscriptions ouvertes", "Avec un code (page d'inscription en ligne, ou « J'ai un code » dans la version installée). Fermées : plus aucun nouveau compte, même avec un code.")}
 {_switch("validation", "Valider chaque nouveau compte", "Le compte reste fermé jusqu'à ce que tu cliques « Valider » dans la liste des comptes (en plus de l'accord parental avant 15 ans).")}
@@ -1018,7 +1032,12 @@ proposées en ligne.</p>
 <label>Message affiché<textarea id="mt-texte" data-svc="message_maintenance" data-manual="1" maxlength="300" placeholder="Foulée en ligne est en maintenance : reviens dans un moment."></textarea></label>
 <div class="inline"><button id="mt-message" type="button">Enregistrer le message</button></div></div>
 </div>
-<div class="card" style="margin-top:18px"><div class="tabs-head"><h2>Comptes</h2>
+<div class="card" id="sauvegardes" style="margin-top:18px"><h2>Sauvegardes</h2>
+<p class="hint">Une sauvegarde complète, ou une partie seulement : la base du relais (comptes, coachs, codes,
+messages), les réglages du service, les espaces des membres (leurs données), les secrets. Elle se télécharge chez toi ;
+la restauration remet tout ou partie d'une sauvegarde, après en avoir fait une de sécurité.</p>
+<div id="bk"><p class="hint">Chargement…</p></div></div>
+<div class="card" id="carte-comptes" style="margin-top:18px"><div class="tabs-head"><h2>Comptes</h2>
 <div class="seg" role="group" aria-label="Affichage des comptes"><button type="button" data-tab="liste" aria-pressed="true">Liste</button>
 <button type="button" data-tab="org" aria-pressed="false">Organigramme</button></div></div>
 <div class="scroll" data-pane="liste"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
@@ -1027,7 +1046,7 @@ proposées en ligne.</p>
 <p class="org-legend"><span><i></i>actif</span><span><i class="wait"></i>à valider ou accord parental attendu</span>
 <span><i class="off"></i>bloqué</span><span>Un clic sur un compte l'ouvre dans la liste.</span></p></div></div>
 {_commands_card()}""",
-                wide=True, script=ADMIN_SCRIPT)
+                wide=True, script=ADMIN_SCRIPT + f'<script type="module" src="/static/js/admin-serveur.js?v={esc(__version__)}"></script>')
 
 
 # ---------------------------------------------------------------------- app
@@ -1504,6 +1523,100 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
     def signup_link(request: Request, code: str) -> str:
         return f"{origin(request)}/inscription?code={code}"
+
+    # ------------------------------------------------- supervision et sauvegardes (page d'administration)
+    @app.get("/api/en-ligne/admin/supervision")
+    def admin_supervision(request: Request) -> dict:
+        from .relais import supervision
+
+        _admin(request)
+        return supervision.snapshot()
+
+    def backups_state() -> dict:
+        from .relais import sauvegarde
+
+        with store.session() as conn:
+            accounts = [{"id": r["id"], "nom": r["nom"], "identifiant": r["identifiant"]}
+                        for r in conn.execute("SELECT id, nom, identifiant FROM comptes ORDER BY nom")]
+        return {"sauvegardes": sauvegarde.listing(), "travail": sauvegarde.job(),
+                "parties": [{"cle": k, "nom": v, "aide": sauvegarde.PART_HELP[k]} for k, v in sauvegarde.PARTS.items()],
+                "comptes": accounts, "libre": shutil.disk_usage(sauvegarde.folder()).free,
+                "dossier": str(sauvegarde.folder()), "suggestion": sauvegarde.new_secret_hint(),
+                "mot_de_passe_min": sauvegarde.MIN_PASSPHRASE}
+
+    def backup_call(action):
+        from .relais import sauvegarde
+
+        try:
+            return action()
+        except sauvegarde.BackupError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    @app.get("/api/en-ligne/admin/sauvegardes")
+    def backups(request: Request) -> dict:
+        _admin(request)
+        return backups_state()
+
+    @app.post("/api/en-ligne/admin/sauvegardes")
+    def backup_create(request: Request, payload: dict) -> dict:
+        from .relais import sauvegarde
+
+        me_ = _admin(request)
+        backup_call(lambda: sauvegarde.start_backup(payload.get("parties"), payload.get("mot_de_passe") or None))
+        log.info("Sauvegarde lancée par %s : %s", me_["identifiant"], ", ".join(payload.get("parties") or []))
+        return backups_state()
+
+    @app.get("/api/en-ligne/admin/sauvegardes/fichier/{name}")
+    def backup_download(request: Request, name: str):
+        from fastapi.responses import FileResponse
+
+        from .relais import sauvegarde
+
+        me_ = _admin(request)
+        path = backup_call(lambda: sauvegarde.path_of(name))
+        log.info("Sauvegarde %s téléchargée par %s", name, me_["identifiant"])
+        return FileResponse(path, media_type="application/zip", filename=name,
+                            headers={"Cache-Control": "no-store"})
+
+    @app.delete("/api/en-ligne/admin/sauvegardes/fichier/{name}")
+    def backup_delete(request: Request, name: str) -> dict:
+        from .relais import sauvegarde
+
+        me_ = _admin(request)
+        backup_call(lambda: sauvegarde.delete(name))
+        log.info("Sauvegarde %s supprimée par %s", name, me_["identifiant"])
+        return backups_state()
+
+    @app.post("/api/en-ligne/admin/sauvegardes/fichier/{name}/restaurer")
+    def backup_restore(request: Request, name: str, payload: dict) -> dict:
+        from .relais import sauvegarde
+
+        me_ = _admin(request)
+        if payload.get("confirmation") != "RESTAURER":
+            raise HTTPException(400, "Tape RESTAURER pour confirmer : ce qui est restauré remplace l'état actuel.")
+        accounts = payload.get("comptes")
+        if accounts is not None and not (isinstance(accounts, list) and all(isinstance(a, int) for a in accounts)):
+            raise HTTPException(400, "Comptes illisibles.")
+        backup_call(lambda: sauvegarde.start_restore(name, payload.get("parties"), accounts=accounts,
+                                                     passphrase=payload.get("mot_de_passe") or None))
+        log.warning("Restauration de %s lancée par %s : %s", name, me_["identifiant"],
+                    ", ".join(payload.get("parties") or []))
+        return backups_state()
+
+    @app.put("/api/en-ligne/admin/sauvegardes/envoi")
+    async def backup_upload(request: Request, nom: str = "") -> dict:
+        """Une archive envoyée depuis l'ordinateur de l'administrateur (corps brut ; 100 Mo au plus chez Cloudflare)."""
+        import asyncio
+
+        from .relais import sauvegarde
+
+        me_ = _admin(request)
+        body = await request.body()
+        if len(body) > 2_000_000_000:
+            raise HTTPException(413, "Archive trop grosse.")
+        name = await asyncio.to_thread(lambda: backup_call(lambda: sauvegarde.receive([body], nom)))
+        log.info("Sauvegarde %s envoyée par %s", name, me_["identifiant"])
+        return {**backups_state(), "recue": name}
 
     @app.get("/api/en-ligne/admin")
     def admin_state(request: Request) -> dict:
