@@ -268,12 +268,104 @@ def club_settings(source: int, parts: list[str] | None = None) -> dict:
     return values
 
 
-def apply_club(conn, target: int, source: int, values: dict | None = None, parts: list[str] | None = None) -> bool:
-    """Copie les réglages du club du compte modèle dans l'espace du compte ``target`` (connexion ouverte sur sa
-    base) : ce que l'administrateur diffuse parmi application partenaire, sites externes, club, logos. Renvoie False
-    s'il n'y a rien à copier."""
+def _site_key(address) -> str:
+    """Une adresse de site, pour reconnaître le même site chez deux comptes (https, www et / final mis à part)."""
+    text = str(address or "").strip().lower().rstrip("/")
+    for prefix in ("https://", "http://", "www."):
+        text = text.removeprefix(prefix)
+    return text
+
+
+def merge_sites(mine, club) -> tuple[list[dict], dict[str, str]]:
+    """Les sites du club ajoutés à ceux du compte, sans rien lui retirer : un site déjà là (même adresse) prend le nom
+    du club et garde sa place ; les autres arrivent à la suite, sous un identifiant libre (8 sites au plus). Renvoie
+    aussi, pour chaque site du club, l'identifiant qu'il a chez le compte (pour son logo)."""
+    from . import partenaire
+
+    result = [dict(site) for site in (mine or [])]
+    mapping: dict[str, str] = {}
+    for site in club or []:
+        same = next((s for s in result if _site_key(s.get("adresse")) == _site_key(site.get("adresse"))), None)
+        if same is not None:
+            same["nom"] = site["nom"]
+            mapping[site["id"]] = same["id"]
+            continue
+        if len(result) >= partenaire.MAX_SITES:
+            continue
+        taken, new_id, counter = {s["id"] for s in result}, site["id"], 1
+        while new_id in taken:
+            new_id, counter = f"s{counter}", counter + 1
+        result.append({**site, "id": new_id})
+        mapping[site["id"]] = new_id
+    return result, mapping
+
+
+def _read_logos(path) -> dict:
+    import json
+
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def merge_logos(source: int, target: int, sites: dict[str, str]) -> None:
+    """La logothèque du club ajoutée à celle du compte : ses logos importés arrivent à côté des siens (renumérotés
+    s'il le faut, un même fichier n'entre qu'une fois), les choix du club (club, application partenaire, sites du
+    club) s'appliquent, ceux du compte pour ses propres sites restent, et sa case « Accueil » ne bouge pas."""
+    import json
     import shutil
 
+    origin, dest = espaces.folder(source) / "logos", espaces.folder(target) / "logos"
+    if origin.is_dir():
+        dest.mkdir(parents=True, exist_ok=True)
+        club, mine = _read_logos(origin / "logos.json"), _read_logos(dest / "logos.json")
+        imported = [dict(x) for x in mine.get("importes") or [] if isinstance(x, dict)]
+        used = {str(x.get("id")) for x in imported}
+        renamed: dict[str, str] = {}
+        for item in club.get("importes") or []:
+            if not isinstance(item, dict) or not (origin / f"{item.get('id')}.png").exists():
+                continue
+            same = next((x for x in imported if item.get("empreinte") and x.get("empreinte") == item.get("empreinte")), None)
+            if same is not None:
+                renamed[str(item["id"])] = str(same["id"])
+                continue
+            number = 1
+            while f"u{number}" in used:
+                number += 1
+            new_id = f"u{number}"
+            used.add(new_id)
+            shutil.copyfile(origin / f"{item['id']}.png", dest / f"{new_id}.png")
+            imported.append({**item, "id": new_id})
+            renamed[str(item["id"])] = new_id
+        state = {**mine, "importes": imported}
+        for use in ("club", "partenaire"):
+            if isinstance(club.get(use), str):
+                state[use] = renamed.get(club[use], club[use])
+        own_sites = dict(mine.get("sites") or {}) if isinstance(mine.get("sites"), dict) else {}
+        for site_id, logo in (club.get("sites") or {}).items() if isinstance(club.get("sites"), dict) else ():
+            if site_id in sites and isinstance(logo, str):
+                own_sites[sites[site_id]] = renamed.get(logo, logo)
+        state["sites"] = own_sites
+        state["accueil"] = mine["accueil"] if "accueil" in mine else club.get("accueil", True)
+        tmp = dest / "logos.json.tmp"
+        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(dest / "logos.json")
+    origin, dest = espaces.folder(source) / "sites-logos", espaces.folder(target) / "sites-logos"
+    if origin.is_dir():      # les logos d'avant la logothèque : l'application partenaire et les sites du club
+        dest.mkdir(parents=True, exist_ok=True)
+        for path in origin.glob("*.png"):
+            name = "partenaire" if path.stem == "partenaire" else sites.get(path.stem)
+            if name:
+                shutil.copyfile(path, dest / f"{name}.png")
+
+
+def apply_club(conn, target: int, source: int, values: dict | None = None, parts: list[str] | None = None) -> bool:
+    """Ajoute les réglages du club du compte modèle à ceux du compte ``target`` (connexion ouverte sur sa base), sans
+    les remplacer : ce que l'administrateur diffuse parmi application partenaire, sites externes, club, logos. Les
+    sites du club s'ajoutent aux siens, le club et l'application partenaire complètent les siens, les logos du club
+    rejoignent sa logothèque. Renvoie False s'il n'y a rien à copier."""
     from . import db
 
     if target == source:
@@ -283,15 +375,27 @@ def apply_club(conn, target: int, source: int, values: dict | None = None, parts
     logos = "logos" in parts and any((espaces.folder(source) / name).is_dir() for name in CLUB_FOLDERS)
     if not values and not logos:
         return False
+    current = db.get_settings(conn)
+    club_sites = values.get("sites_externes")
+    if club_sites is None and logos:      # seulement les logos : ceux des sites que le compte a déjà (même adresse)
+        club_sites = club_settings(source, ["sites_externes"]).get("sites_externes")
+        _, mapping = merge_sites(current.get("sites_externes"), club_sites)
+        own = {s["id"] for s in current.get("sites_externes") or []}
+        mapping = {k: v for k, v in mapping.items() if v in own}
+    else:
+        mapping = {}
     for key, value in values.items():
+        mine = current.get(key)
         if key == "club":
-            mine = (db.get_settings(conn).get("club") or {})
-            value = {**value, **({"licence": mine["licence"]} if mine.get("licence") else {})}
+            mine = mine if isinstance(mine, dict) else {}
+            value = {**mine, **value, **({"licence": mine["licence"]} if mine.get("licence") else {})}
+        elif key == "partenaire" and isinstance(mine, dict) and isinstance(value, dict):
+            value = {**mine, **value}
+        elif key == "sites_externes":
+            value, mapping = merge_sites(mine, value)
         db.set_setting(conn, key, value)
-    for name in CLUB_FOLDERS if logos else ():
-        origin = espaces.folder(source) / name
-        if origin.is_dir():
-            shutil.copytree(origin, espaces.folder(target) / name, dirs_exist_ok=True)
+    if logos:
+        merge_logos(source, target, mapping)
     db.set_meta(conn, "club_modele", store.now())
     return True
 

@@ -597,3 +597,31 @@ def test_forgotten_password_by_email(server, monkeypatch):
     for _ in range(6):
         browser(server).post("/mot-de-passe-oublie", data={"identifiant": "jason"})
     assert len(sent) == count + 5
+
+
+def test_club_settings_are_merged_not_replaced(server):
+    """« Diffuser » ajoute les sites et les logos du club à ceux de l'élève : rien de ce qu'il avait ne disparaît."""
+    import json
+
+    admin, jason = login(server, ADMIN), login(server, "jason")
+    club_sites = [{"id": "s1", "nom": "FFA", "adresse": "https://www.athle.fr/"},
+                  {"id": "s2", "nom": "Ligue", "adresse": "https://ligue.example.org/"}]
+    assert admin.put("/api/settings", json={"sites_externes": club_sites}).status_code == 200
+    mine = [{"id": "s1", "nom": "Strava", "adresse": "https://www.strava.com/"},
+            {"id": "s2", "nom": "athle", "adresse": "http://athle.fr"}]
+    assert jason.put("/api/settings", json={"sites_externes": mine}).status_code == 200
+    folder = {who: espaces.folder(account_id(who)) / "logos" for who in (ADMIN, "jason")}
+    for who, name in ((ADMIN, "club"), ("jason", "perso")):
+        folder[who].mkdir(parents=True, exist_ok=True)
+        (folder[who] / "u1.png").write_bytes(name.encode())
+    (folder[ADMIN] / "logos.json").write_text(json.dumps({"importes": [{"id": "u1", "nom": "Club", "empreinte": "c"}],
+                                                          "club": "u1", "sites": {"s2": "u1"}, "accueil": True}))
+    (folder["jason"] / "logos.json").write_text(json.dumps({"importes": [{"id": "u1", "nom": "Moi", "empreinte": "p"}],
+                                                            "club": None, "sites": {"s1": "u1"}, "accueil": False}))
+    assert admin.post("/api/en-ligne/admin/club", json={"quoi": ["sites_externes", "logos"]}).status_code == 200
+    sites = jason.get("/api/settings").json()["sites_externes"]
+    assert [(s["id"], s["nom"]) for s in sites] == [("s1", "Strava"), ("s2", "FFA"), ("s3", "Ligue")]
+    state = json.loads((folder["jason"] / "logos.json").read_text())
+    assert [x["id"] for x in state["importes"]] == ["u1", "u2"]                        # le sien garde sa place
+    assert (folder["jason"] / "u1.png").read_bytes() == b"perso" and (folder["jason"] / "u2.png").read_bytes() == b"club"
+    assert state["club"] == "u2" and state["sites"] == {"s1": "u1", "s3": "u2"} and state["accueil"] is False

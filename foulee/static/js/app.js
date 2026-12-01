@@ -2,7 +2,7 @@
 import "./installer.js";  // écoute dès le chargement l'offre d'installation de Chrome et Edge
 import * as api from "./api.js";
 import { renderAtelier } from "./atelier.js";
-import { renderPartnerPage, siteIcon } from "./appli-externe.js";
+import { opensInTab, renderPartnerPage, siteIcon } from "./appli-externe.js";
 import * as C from "./charts.js";
 import * as E from "./editor.js";
 import * as F from "./format.js";
@@ -362,8 +362,13 @@ function renderNav() {
       ${icon(v.icon)}<span>${F.escape(v.name)}</span></button>`).join("")
     + `<button class="nav-item nav-add" type="button" data-new>${icon("plus")}<span>Nouvelle vue</span></button>`
     + (partner || sites.length ? `<div class="nav-sep" role="separator"></div>` : "")
-    + (partner ? `<a class="nav-item nav-partner" href="#/partenaire" ${location.hash.startsWith("#/partenaire") ? 'aria-current="page"' : ""}>${siteIcon(partner, "partenaire")}<span>${F.escape(partner.nom)}</span></a>` : "")
-    + sites.map((x) => `<a class="nav-item nav-site" href="#/site/${encodeURIComponent(x.id)}" ${location.hash === `#/site/${x.id}` ? 'aria-current="page"' : ""}>${siteIcon(x)}<span>${F.escape(x.nom)}</span></a>`).join("")
+    // Un site qui s'ouvre dans un nouvel onglet : le lien y mène directement
+    + (partner ? (opensInTab(partner)
+      ? `<a class="nav-item nav-partner" href="${F.escape(partner.adresse)}" target="_blank" rel="noopener">${siteIcon(partner, "partenaire")}<span>${F.escape(partner.nom)}</span>${icon("external")}</a>`
+      : `<a class="nav-item nav-partner" href="#/partenaire" ${location.hash.startsWith("#/partenaire") ? 'aria-current="page"' : ""}>${siteIcon(partner, "partenaire")}<span>${F.escape(partner.nom)}</span></a>`) : "")
+    + sites.map((x) => opensInTab(x)
+      ? `<a class="nav-item nav-site" href="${F.escape(x.adresse)}" target="_blank" rel="noopener">${siteIcon(x)}<span>${F.escape(x.nom)}</span>${icon("external")}</a>`
+      : `<a class="nav-item nav-site" href="#/site/${encodeURIComponent(x.id)}" ${location.hash === `#/site/${x.id}` ? 'aria-current="page"' : ""}>${siteIcon(x)}<span>${F.escape(x.nom)}</span></a>`).join("")
     // L'Atelier (composer ses séances) et le coach : ce qu'on prépare, ensemble
     + `<div class="nav-sep" role="separator"></div><a class="nav-item nav-atelier" href="#/atelier" ${location.hash.startsWith("#/atelier") ? 'aria-current="page"' : ""}>${icon("atelier")}<span>Atelier</span></a>`
     + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin">${icon("settings")}<span>Administration</span></a>` : "")

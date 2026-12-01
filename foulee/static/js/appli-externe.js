@@ -12,6 +12,18 @@ function host(url) {
   try { return new URL(url).host; } catch (e) { return url; }
 }
 
+// Des sites refusent d'être ouverts dans le cadre d'une autre page, ou n'y gardent pas la connexion : le navigateur
+// ne leur rend pas leurs cookies quand ils sont dans le cadre d'un autre site (app.foulee-coach.com), et Google
+// refuse d'afficher sa page de connexion dans un cadre. Ceux-là s'ouvrent toujours dans un nouvel onglet.
+const FRAME_REFUSED = ["garmin.com", "google.com", "strava.com", "facebook.com", "instagram.com", "apple.com", "live.com", "microsoft.com"];
+export function refusesFrame(url) {
+  let h = "";
+  try { h = new URL(url).hostname.toLowerCase(); } catch (e) { return false; }
+  return FRAME_REFUSED.some((d) => h === d || h.endsWith(`.${d}`));
+}
+/** Le site s'ouvre-t-il dans un nouvel onglet (réglage « Dans un nouvel onglet », ou site qui refuse le cadre) ? */
+export const opensInTab = (app) => !!app && (!!app.onglet || refusesFrame(app.adresse));
+
 /** Le logo d'un site externe ou de l'application partenaire (id « partenaire »), ou le globe. */
 export function siteIcon(site, id = site?.id) {
   return site?.logo ? `<img class="site-logo" src="/api/sites/${encodeURIComponent(id)}/logo?v=${site.logo}" alt="" width="18" height="18">` : icon("globe");
@@ -29,6 +41,15 @@ export function renderPartnerPage(page, boot, { keep, siteId = null }) {
       <p class="co-empty">Ce site n'est plus dans le menu : <a href="#/reglages?section=sites">Réglages → Sites externes</a>.</p>`
       : `<header class="head"><div><h1>Application partenaire</h1></div></header>
       <p class="co-empty">Elle n'est pas activée : <a href="#/reglages?section=partenaire">Réglages → Application partenaire</a>.</p>`;
+    return;
+  }
+  if (opensInTab(app)) {
+    page.innerHTML = `<header class="head"><div><h1><span class="site-title-logo">${siteId ? siteIcon(site) : siteIcon(app, "partenaire")}</span>${F.escape(app.nom)}</h1>
+      <div class="head-sub"><span>${F.escape(host(app.adresse))}</span></div></div></header>
+      <div class="xa-tab"><p>${refusesFrame(app.adresse)
+        ? `${F.escape(host(app.adresse))} refuse de s'ouvrir à l'intérieur de Foulée, ou n'y garde pas ta connexion (sécurité du navigateur) : il s'ouvre dans un nouvel onglet, où tu te connectes normalement.`
+        : "Ce site est réglé pour s'ouvrir dans un nouvel onglet."}</p>
+      <a class="btn btn-primary" href="${F.escape(app.adresse)}" target="_blank" rel="noopener">${icon("external")}Ouvrir ${F.escape(app.nom)}</a></div>`;
     return;
   }
   page.innerHTML = `
@@ -81,10 +102,10 @@ export function partnerPanel(box, boot, { toast, onChange, logos = logoLibrary(b
       <a class="btn" data-try href="${F.escape(app.adresse || "")}" target="_blank" rel="noopener">${icon("external")}Essayer l'adresse</a>
       <button class="btn btn-ghost" type="button" data-default>${icon("reset")}Remettre Club en ligne</button>
     </div>
-    <p class="hint">Si la connexion au site ne tient pas dans Foulée (certains sites refusent d'être ouverts dans une autre application), le bouton « Ouvrir dans le navigateur » de la page l'ouvre à part.</p>`;
+    <label class="check"><input type="checkbox" data-k="onglet" ${app.onglet ? "checked" : ""}><span>S'ouvre dans un nouvel onglet<span class="hint">À cocher si la connexion ne tient pas dans Foulée : le navigateur ne garde pas toujours la connexion d'un site ouvert à l'intérieur d'un autre. Garmin, Google et Strava s'ouvrent toujours à part.</span></span></label>`;
   const input = (k) => box.querySelector(`[data-k=${k}]`);
   const save = async (message) => {
-    const body = { actif: box.querySelector("[data-on]").checked, nom: input("nom").value.trim(), adresse: input("adresse").value.trim() };
+    const body = { actif: box.querySelector("[data-on]").checked, nom: input("nom").value.trim(), adresse: input("adresse").value.trim(), onglet: input("onglet").checked };
     try {
       const res = await api.put("/api/settings", { partenaire: body });
       const saved = res.reglages.partenaire;
@@ -98,6 +119,7 @@ export function partnerPanel(box, boot, { toast, onChange, logos = logoLibrary(b
   box.querySelector("[data-on]").addEventListener("change", (e) => save(e.target.checked
     ? `« ${input("nom").value.trim() || "Club en ligne"} » s'ajoute dans la colonne de gauche.` : "Application partenaire retirée du menu."));
   box.querySelector("[data-save]").addEventListener("click", () => save());
+  input("onglet").addEventListener("change", () => save());
   box.querySelector("[data-default]").addEventListener("click", () => {
     input("nom").value = "Club en ligne";
     input("adresse").value = "https://app.clubenligne.fr/";
@@ -118,7 +140,7 @@ export function partnerPanel(box, boot, { toast, onChange, logos = logoLibrary(b
 export function sitesPanel(box, boot, { toast, onChange, logos = logoLibrary(boot) }) {
   let sites = (boot.sites_externes || []).map((x) => ({ ...x }));
   const send = async (list, message) => {
-    const res = await api.put("/api/settings", { sites_externes: list.map(({ id, nom, adresse, actif }) => ({ id, nom, adresse, actif })) });
+    const res = await api.put("/api/settings", { sites_externes: list.map(({ id, nom, adresse, actif, onglet }) => ({ id, nom, adresse, actif, onglet })) });
     const kept = res.reglages.sites_externes || [];
     sites = kept.map((x) => ({ ...x, logo: sites.find((old) => old.id === x.id)?.logo || null }));
     if (message) toast(message);
@@ -134,6 +156,7 @@ export function sitesPanel(box, boot, { toast, onChange, logos = logoLibrary(boo
         <input type="text" inputmode="url" data-k="adresse" maxlength="500" value="${F.escape(x.adresse)}" aria-label="Adresse" spellcheck="false" autocomplete="off">
         <div class="site-actions">
           <label class="check"><input type="checkbox" data-k="actif" ${x.actif ? "checked" : ""}><span>Dans la colonne de gauche</span></label>
+          <label class="check" ${refusesFrame(x.adresse) ? 'title="Ce site refuse de s\'ouvrir à l\'intérieur de Foulée : toujours à part"' : ""}><input type="checkbox" data-k="onglet" ${opensInTab(x) ? "checked" : ""} ${refusesFrame(x.adresse) ? "disabled" : ""}><span>Nouvel onglet</span></label>
           <a class="btn btn-small btn-ghost" href="${F.escape(x.adresse)}" target="_blank" rel="noopener">${icon("external")}Essayer</a>
           <span class="site-move">
             <button class="btn btn-small btn-ghost icon-btn" type="button" data-up ${i === 0 ? "disabled" : ""} title="Monter" aria-label="Monter">${icon("moveup")}</button>
@@ -151,7 +174,7 @@ export function sitesPanel(box, boot, { toast, onChange, logos = logoLibrary(boo
         <label class="field xa-url"><span>Adresse</span><input type="text" inputmode="url" data-new="adresse" maxlength="500" placeholder="https://www.athle.fr/" spellcheck="false" autocomplete="off"></label>
       </div>
       <div class="inline-actions" ${sites.length >= 8 ? "hidden" : ""}><button class="btn btn-primary" type="button" data-add>${icon("plus")}Ajouter le site</button></div>
-      <p class="hint">Le logo de chaque site se choisit dans la même liste que celui du club et de l'application partenaire ; « Importer un logo… » en ajoute un. Sans logo, le petit globe. Huit sites au plus.</p>`;
+      <p class="hint">« Nouvel onglet » : pour un site où la connexion ne tient pas dans Foulée (le navigateur ne garde pas toujours la connexion d'un site ouvert à l'intérieur d'un autre). Garmin, Google et Strava s'ouvrent toujours à part. Le logo de chaque site se choisit dans la même liste que celui du club et de l'application partenaire ; « Importer un logo… » en ajoute un. Sans logo, le petit globe. Huit sites au plus.</p>`;
     const add = box.querySelector("[data-add]");
     if (add) add.addEventListener("click", () => {
       const nom = box.querySelector("[data-new=nom]").value.trim();
@@ -164,9 +187,10 @@ export function sitesPanel(box, boot, { toast, onChange, logos = logoLibrary(boo
       const index = sites.findIndex((x) => x.id === id);
       const current = sites[index];
       const field = (k) => li.querySelector(`[data-k=${k}]`);
-      const edited = () => sites.map((x) => x.id === id ? { ...x, nom: field("nom").value.trim(), adresse: field("adresse").value.trim(), actif: field("actif").checked } : x);
+      const edited = () => sites.map((x) => x.id === id ? { ...x, nom: field("nom").value.trim(), adresse: field("adresse").value.trim(), actif: field("actif").checked, onglet: field("onglet").checked } : x);
       field("nom").addEventListener("change", () => save(edited(), "Enregistré."));
       field("adresse").addEventListener("change", () => save(edited(), "Enregistré."));
+      field("onglet").addEventListener("change", (e) => save(edited(), e.target.checked ? `« ${current.nom} » s'ouvrira dans un nouvel onglet.` : `« ${current.nom} » s'ouvrira dans Foulée.`));
       field("actif").addEventListener("change", (e) => save(edited(), e.target.checked ? `« ${current.nom} » revient dans la colonne de gauche.` : `« ${current.nom} » retiré de la colonne de gauche.`));
       li.querySelector("[data-up]").addEventListener("click", () => {
         const list = [...sites];

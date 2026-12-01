@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from . import config, logotheque
 
-DEFAULT = {"actif": False, "nom": "Club en ligne", "adresse": "https://app.clubenligne.fr/"}
+DEFAULT = {"actif": False, "nom": "Club en ligne", "adresse": "https://app.clubenligne.fr/", "onglet": False}
 MAX_NAME = 30
 MAX_URL = 500
 
@@ -53,7 +53,7 @@ def clean(value: Any) -> dict | None:
         raise PartnerError("Application partenaire : réglage illisible.")
     name = " ".join(str(value.get("nom") or "").split())[:MAX_NAME] or DEFAULT["nom"]
     url = _url(value.get("adresse") or DEFAULT["adresse"], "Application partenaire")
-    return {"actif": bool(value.get("actif")), "nom": name, "adresse": url}
+    return {"actif": bool(value.get("actif")), "nom": name, "adresse": url, "onglet": bool(value.get("onglet"))}
 
 
 def resolve(value: Any) -> dict:
@@ -100,7 +100,7 @@ def clean_sites(value: Any) -> list[dict] | None:
             site_id = f"s{counter}"
         seen.add(site_id)
         sites.append({"id": site_id, "nom": name, "adresse": _url(item.get("adresse"), f"« {name} »", "https://www.athle.fr/"),
-                      "actif": bool(item.get("actif", True))})
+                      "actif": bool(item.get("actif", True)), "onglet": bool(item.get("onglet"))})
     return sites
 
 

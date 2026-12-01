@@ -3163,3 +3163,9 @@ a.brand-club:hover img { filter: brightness(1.08); }
 .eol-actions span { color: var(--muted); font-size: 14px; }
 @media (max-width: 640px) { .eol { padding: 16px; } .eol h2 { font-size: 20px; } }
 .eol-only > .demo-strip { display: none; }
+
+/* Site externe ouvert dans un nouvel onglet (appli-externe.js, opensInTab) */
+.nav-item[target="_blank"] > svg:last-child { width: 13px; height: 13px; margin-left: auto; opacity: .55; }
+.xa-tab { max-width: 640px; padding: 20px 22px; border: 1px solid var(--hair); border-radius: 14px; background: var(--surface); }
+.xa-tab p { margin: 0 0 14px; line-height: 1.55; color: var(--ink-2); }
+.xa-tab .btn { text-decoration: none; }
