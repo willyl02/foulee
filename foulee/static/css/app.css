@@ -3149,3 +3149,17 @@ a.brand-club:hover img { filter: brightness(1.08); }
   .oc-col::after, .oc-cols.single .oc-col::after { left: -19px; top: 29px; bottom: -14px; height: auto; border-left-color: var(--hair); }
   .oc-col:last-child::after { display: none; }
 }
+
+/* Version installée : la fin du suivi, Foulée en ligne prend le relais (app.js, endOfLife) */
+.eol { margin: 16px 0 8px; padding: 22px 24px; border: 2px solid var(--gr-red); border-radius: 16px;
+  background: linear-gradient(135deg, rgba(211, 38, 58, .14), rgba(211, 38, 58, .04)); color: var(--ink); }
+.eol-head { display: flex; align-items: center; gap: 12px; }
+.eol-head svg { width: 30px; height: 30px; color: var(--gr-red); flex: none; }
+.eol h2 { margin: 0; font-size: 24px; line-height: 1.2; }
+.eol p { margin: 12px 0 8px; font-size: 16px; line-height: 1.55; }
+.eol ol { margin: 0 0 14px; padding-left: 22px; font-size: 15px; line-height: 1.55; display: grid; gap: 6px; }
+.eol-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.eol-actions .btn { font-size: 16px; padding: 10px 18px; text-decoration: none; }
+.eol-actions span { color: var(--muted); font-size: 14px; }
+@media (max-width: 640px) { .eol { padding: 16px; } .eol h2 { font-size: 20px; } }
+.eol-only > .demo-strip { display: none; }

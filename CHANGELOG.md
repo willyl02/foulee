@@ -4,6 +4,14 @@ Les versions « bêta » (par exemple 0.4.0b1) sont des avant-premières : elles
 sur le canal bêta (Réglages → Application → Mises à jour → « Recevoir les versions bêta »), puis sortent en
 version stable une fois éprouvées.
 
+## 0.8.6b1 — 1er décembre 2026 (bêta)
+
+- **La version installée (Windows, Mac) n'est plus suivie** : un grand encadré, en haut de chaque page, l'annonce.
+  **Foulée en ligne** (app.foulee-coach.com) prend pleinement le relais : crée ton compte avec le code de ton coach,
+  relie ta montre, puis désinstalle cette version (l'encadré explique comment). C'est sa dernière mise à jour.
+- **Administration de Foulée en ligne** : le schéma animé du serveur, la supervision de la VM et de Cloudflare, les
+  sauvegardes (complètes ou partielles, à télécharger) et leur restauration ; les messages flottent en bas de l'écran.
+
 ## 0.8.5 — 1er décembre 2026
 
 - **Claude, aussi en ligne** : le connecteur Claude de Foulée en ligne sert sur claude.ai, l'appli de bureau et le

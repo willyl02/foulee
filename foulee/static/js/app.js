@@ -239,6 +239,27 @@ function setupChrome() {
   renderSyncLine();
 }
 
+// La version installée n'est plus suivie : Foulée en ligne prend le relais. Un grand encadré, en haut de chaque page.
+const ONLINE_URL = "https://app.foulee-coach.com";
+function endOfLife() {
+  const mac = /Mac/i.test(navigator.userAgent);
+  const remove = mac
+    ? "Dans le Finder, ouvre Applications et glisse Foulée dans la corbeille."
+    : "Paramètres de Windows → Applications → Applications installées → Foulée → Désinstaller. Windows te demande alors si tu veux effacer aussi tes données de ce PC.";
+  return `<section class="eol" role="alert">
+    <div class="eol-head">${icon("warning")}<h2>Cette version de Foulée n'est plus suivie</h2></div>
+    <p><b>Foulée en ligne prend pleinement le relais</b> : tes séances, ta santé, tes vues et Claude, depuis ton navigateur
+      ou ton téléphone, sans rien installer. Cette version installée ne recevra plus de mise à jour ni de correction.</p>
+    <ol>
+      <li><b>Crée ton compte en ligne</b> avec le code d'inscription que te donne ton coach, puis relie ta montre :
+        Foulée en ligne reprend tout seul ton historique Garmin.</li>
+      <li><b>Désinstalle ensuite cette version</b>. ${remove}</li>
+    </ol>
+    <div class="eol-actions"><a class="btn btn-primary" href="${ONLINE_URL}" target="_blank" rel="noopener">Ouvrir Foulée en ligne</a>
+      <span>${ONLINE_URL.replace("https://", "")}</span></div>
+  </section>`;
+}
+
 // Bandeau d'information en haut de page : démo, clé refusée ou absente, pas encore de données
 function renderStrip() {
   const b = state.boot;
@@ -262,7 +283,7 @@ function renderStrip() {
   } else if (noData()) {
     html = strip("", "Pas encore de données : lance le premier import.", `<a class="btn btn-ghost" href="#/bienvenue">Premier import</a>`);
   }
-  $("#demo-strip").innerHTML = html;
+  $("#demo-strip").innerHTML = endOfLife() + html;
   $("#demo-strip [data-demo-off]")?.addEventListener("click", async () => {
     try {
       await api.post("/api/demo", { actif: false });
@@ -422,7 +443,9 @@ function markRailLinks(path) {
 function route() {
   const [path, query] = location.hash.slice(1).split("?");
   const params = new URLSearchParams(query || "");
-  $("#demo-strip").hidden = path === "/bienvenue" || path === "/mise-en-route";  // l'accueil dit déjà tout
+  const welcome = path === "/bienvenue" || path === "/mise-en-route";   // l'accueil dit déjà tout…
+  $("#demo-strip").hidden = welcome && isOnline(state.boot);
+  $("#demo-strip").classList.toggle("eol-only", welcome);               // …sauf la fin du suivi de la version installée
   markRailLinks(path);
   if (path !== "/retours") state.fromHash = location.hash;
   if (path === "/reglages") { showSettings(params.get("section")); return; }

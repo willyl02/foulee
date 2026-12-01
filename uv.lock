@@ -371,7 +371,7 @@ wheels = [
 
 [[package]]
 name = "foulee"
-version = "0.8.5"
+version = "0.8.6b1"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
