@@ -801,15 +801,35 @@ Garmin, Withings, calendrier), synchro automatique et délai minimal, annonce du
 maintenance (seul l'administrateur entre ; la réception Garmin continue), et montre l'état du serveur, les comptes
 en liste ou en organigramme (chaque coach et ses élèves), et les commandes usuelles de la VM, expliquées et à copier
 (`foulee/relais/commandes.py` ; la page ne les exécute pas, un test vérifie que le rappel SSH n'en cite aucune
-d'autre). Un code
+d'autre).
+
+**Le serveur et les sauvegardes, dans `/admin`** (`static/js/admin-serveur.js`, `static/css/admin-serveur.css`) : un
+schéma animé de qui parle à qui (membres, Cloudflare, VM du relais, GitHub, Brevo, ntfy, Withings, Garmin, la version
+installée en fin de vie, Proxmox à venir), en largeur ou en hauteur au téléphone, avec des pastilles d'état relues
+toutes les 5 secondes ; dessous, la supervision de la VM (`foulee/relais/supervision.py`,
+`GET /api/en-ligne/admin/supervision`) : processeur (et temps volé par l'hyperviseur), mémoire, disques, réseau, le
+processus du relais, la taille des données, le service `cloudflared`, ses connexions (`/ready` de ses métriques, sur
+127.0.0.1) et l'adresse publique vue de l'extérieur (relais, app, www : code et délai, gardés une minute). Les
+**sauvegardes** (`foulee/relais/sauvegarde.py`, dossier `sauvegardes` des données, 0700) : complètes ou partielles —
+base du relais, réglages du service, espaces des membres, secrets (chiffrés AES-GCM par un mot de passe de
+l'administrateur, clé Scrypt) — en `.zip` à télécharger ; les bases SQLite sont copiées par l'API de sauvegarde, sans
+arrêter le relais. La restauration (tout ou partie, et pour les espaces, tous les membres ou certains) demande de taper
+RESTAURER, fait d'abord une sauvegarde de sécurité, passe en maintenance le temps du travail, refuse une sauvegarde
+d'une version plus récente, et vérifie le mot de passe des secrets avant de toucher à quoi que ce soit. Une archive
+téléchargée peut être renvoyée (100 Mo au plus derrière Cloudflare). Les sauvegardes automatiques viendront avec
+Proxmox (`create(..., origin="auto")`).
+
+Un code
 « coureur qui choisira son coach » ouvre un compte sans coach : à la mise en route, l'étape « Ton coach » propose les
 coachs du club (sans les administrateurs) et envoie une demande, que le coach accepte ou refuse dans « Mes élèves ». Le nom du responsable et l'hébergeur affichés sur
 le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
 
 **La bêta de Foulée en ligne, en léger** : une seule instance, et des « nouveautés en test » (page `/admin`, carte du
-même nom ; `PREVIEWS` dans `foulee/relais/service.py`) fermées, réservées aux testeurs ou ouvertes à tous. Un compte
-devient testeur par le bouton « Testeur » de la liste des comptes ; l'administrateur l'est toujours. L'interface lit
-`en_ligne.nouveautes` dans `/api/bootstrap`. Une nouveauté validée rejoint les fonctions proposées en ligne (comme le
+même nom ; `PREVIEWS` dans `foulee/relais/service.py`) fermées, réservées aux testeurs ou ouvertes à tous. Chaque
+compte choisit lui-même la bêta (Réglages → Application → Version bêta, `PUT /api/en-ligne/beta`) ; l'administrateur
+voit ce choix (colonne « Version » de la liste des comptes), peut le changer, et l'est toujours. L'interface lit
+`en_ligne.nouveautes` dans `/api/bootstrap`. La **version du serveur** (bêta ou stable) se choisit aussi dans `/admin`
+(carte « Bêta ») : écrite dans `DONNEES/canal-maj`, elle passe avant `FOULEE_CANAL` pour la mise à jour automatique. Une nouveauté validée rejoint les fonctions proposées en ligne (comme le
 connecteur Claude, le 30 novembre 2026) ; aucune en test pour l'instant.
 
 **Le connecteur Claude en ligne** (`foulee/claude_en_ligne.py`, proposé à tous, retirable dans `/admin`) : les outils du connecteur de
@@ -898,16 +918,15 @@ Pour développer : `uv sync`, puis `uv run pytest` (tests) et `uv run foulee web
   `foulee/__init__.py` : une bêta s'écrit `0.5.0b1`, `0.5.0b2`…, la version stable
   `0.5.0`. Ses nouveautés vont en tête de `CHANGELOG.md` : ce sont elles que Foulée
   affiche avant la mise à jour.
-- Une bêta poussée sur `beta`, ou une version stable poussée sur `main` (en général en
-  fusionnant `beta`), déclenche GitHub Actions (`.github/workflows/windows.yml`) : tests
-  sous Windows, construction de `Foulee-Setup-<version>.exe` (`packaging/build.ps1`),
-  essai de bout en bout sur un Windows propre (installation, relance, Claude, mise à
-  jour par-dessus, désinstallation : `packaging/smoke-test.ps1`), puis publication de la
-  version, avec son étiquette `v<version>` et ses empreintes SHA-256.
-- Tant que la version est déjà publiée, un envoi ne déclenche qu'une petite
-  vérification (pas de minutes Windows consommées). Lancé à la main (Actions →
-  Windows → Run workflow), l'enchaînement construit et essaie l'installateur sans rien
-  publier : il reste téléchargeable dans les artefacts de l'exécution.
+- **Depuis la 0.8.6, la version installée n'est plus suivie** : Foulée en ligne prend le relais, et
+  l'application l'annonce en haut de chaque page. Pousser une version ne construit donc plus rien pour Windows et
+  Mac : les serveurs (relais, Foulée en ligne) suivent `main` et `beta` directement, et seuls les tests Linux
+  tournent.
+- Le workflow `.github/workflows/windows.yml` reste lançable à la main (Actions → Windows et Mac → Run workflow), sur
+  la branche de la version : tests sous Windows et macOS, `Foulee-Setup-<version>.exe` (`packaging/build.ps1`) et
+  les `.dmg`, leurs essais de bout en bout, puis publication de la version (étiquette `v<version>`, empreintes
+  SHA-256) si elle n'existe pas encore — une bêta depuis `beta`, une version stable depuis `main`. Sinon, il
+  construit sans publier : les fichiers restent dans les artefacts de l'exécution.
 
 ## 12. Dépannage
 

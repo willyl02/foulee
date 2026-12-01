@@ -9,8 +9,12 @@ et relue avec ses valeurs par défaut (un réglage absent ou illisible reprend l
   codes créés par les coachs eux-mêmes.
 - Fonctions proposées en ligne : clé API Garmin personnelle, Withings, calendrier d'entraînement, connecteur Claude.
 - Synchro automatique des espaces : en marche ou non, délai minimal entre deux synchros d'un même compte.
-- Nouveautés en test (la bêta légère) : chacune fermée, réservée aux testeurs (case « testeur » des comptes ;
-  l'administrateur l'est toujours) ou ouverte à tous. Une nouveauté validée passe dans les fonctions (le connecteur
+- Version du serveur : bêta ou stable (canal des mises à jour automatiques, scripts/maj_serveur.py), ou celle de
+  /etc/default/foulee (FOULEE_CANAL) tant que l'administrateur n'a rien choisi. Le choix est aussi écrit dans
+  DONNEES/canal-maj, que la mise à jour (root) lit sans ouvrir la base.
+- Nouveautés en test (la bêta légère) : chacune fermée, réservée aux testeurs ou ouverte à tous. Testeur : chaque
+  compte le choisit dans ses Réglages (« Version bêta »), l'administrateur le voit et peut le changer ; il l'est
+  toujours lui-même. Une nouveauté validée passe dans les fonctions (le connecteur
   Claude, claude_en_ligne.py, le 30 novembre 2026). Aucune en test pour l'instant.
 - Annonce du club : un bandeau en haut de l'Accueil de tous, jusqu'à une date.
 - Maintenance : seul l'administrateur entre ; les autres voient un message (la réception Garmin continue).
@@ -19,12 +23,14 @@ et relue avec ses valeurs par défaut (un réglage absent ou illisible reprend l
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 import sqlite3
 import threading
 import time
 from datetime import date
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -53,7 +59,10 @@ DEFAULTS: dict[str, Any] = {
     "maintenance": False,
     "message_maintenance": "",
     "claude": True,
+    "canal": "",          # version du serveur : "beta", "stable", ou "" (celle de /etc/default/foulee)
 }
+CHANNELS = ("beta", "stable")
+CHANNEL_FILE = "canal-maj"
 
 
 class ServiceError(ValueError):
@@ -121,6 +130,25 @@ def update(conn: sqlite3.Connection, payload: dict) -> dict:
     return get(conn)
 
 
+def write_channel(folder: Path, value: str) -> None:
+    """Le canal choisi, pour la mise à jour automatique (root, qui ne doit pas ouvrir la base du relais)."""
+    target = folder / CHANNEL_FILE
+    if value in CHANNELS:
+        temp = target.with_suffix(".tmp")
+        temp.write_text(value + "\n", encoding="utf-8")
+        temp.replace(target)
+    else:
+        target.unlink(missing_ok=True)
+
+
+def server_channel(settings: dict) -> tuple[str, str]:
+    """(canal suivi, d'où il vient : "administration" ou "serveur")."""
+    if settings.get("canal") in CHANNELS:
+        return settings["canal"], "administration"
+    value = os.environ.get("FOULEE_CANAL")
+    return (value if value in CHANNELS else "stable"), "serveur"
+
+
 def _bool(value: Any, label: str) -> bool:
     if not isinstance(value, bool):
         raise ServiceError(f"{label} : oui ou non.")
@@ -157,6 +185,10 @@ def _clean(key: str, value: Any) -> Any:
         return _announcement(value)
     if key == "message_maintenance":
         return _text(value, MAX_MAINTENANCE, "Message de maintenance")
+    if key == "canal":
+        if value not in ("", *CHANNELS):
+            raise ServiceError("Version du serveur : bêta (beta) ou stable (stable).")
+        return value
     if key in PREVIEWS:
         if value not in PREVIEW_LEVELS:
             raise ServiceError("Nouveauté en test : fermée (non), réservée aux testeurs (testeurs) ou ouverte à tous (tous).")

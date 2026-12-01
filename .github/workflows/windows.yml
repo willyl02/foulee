@@ -4,23 +4,13 @@
 # puis publication sur GitHub. L'application Mac n'est pas signée par Apple (signature « ad hoc ») : macOS
 # demande une autorisation au premier lancement.
 #
-# Publier = changer le numéro de version (foulee/__init__.py, pyproject.toml, CHANGELOG.md) :
-# - une bêta (0.5.0b1, a ou rc aussi) poussée sur la branche beta devient une pré-version ;
-# - une version finale (0.5.0) poussée sur main devient la version stable.
-# Tant que la version publiée existe déjà, un envoi ne coûte qu'une petite vérification.
+# Depuis la 0.8.6, la version installée n'est plus suivie (Foulée en ligne prend le relais) : plus de construction
+# automatique à chaque version. Le workflow reste lançable à la main (Actions → Windows et Mac → Run workflow), sur
+# la branche de la version à publier : une bêta (0.8.6b1) depuis beta devient une pré-version, une version finale
+# (0.8.6) depuis main la version stable.
 name: Windows et Mac
 
 on:
-  push:
-    branches: [main, beta]
-    paths:
-      - "foulee/**"
-      - "packaging/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - ".python-version"
-      - "CHANGELOG.md"
-      - ".github/workflows/windows.yml"
   workflow_dispatch:
 
 permissions:

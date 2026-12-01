@@ -211,3 +211,27 @@ def test_the_club_relay_uses_its_own_service_and_channel(project, monkeypatch):
     assert done["statut"] == "termine" and done["canal"] == "beta"
     assert (install / "relais-ok").exists() and not (install / "services-ok").exists()
     assert calls.read_text().strip() == "restart foulee-relais.service"
+
+
+def test_relay_channel_chosen_in_the_admin_page_comes_first(tmp_path, monkeypatch):
+    """Le relais : la version choisie dans sa page d'administration (fichier canal-maj) passe avant FOULEE_CANAL."""
+    import importlib.util
+
+    from foulee.relais import service
+
+    spec = importlib.util.spec_from_file_location("maj_serveur", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    data = tmp_path / "relais"
+    data.mkdir()
+    monkeypatch.setenv("FOULEE_DATA", str(data))
+    monkeypatch.setenv("FOULEE_CANAL", "beta")
+    assert module.configured_channel() == "beta"
+    service.write_channel(data, "stable")
+    assert (data / "canal-maj").read_text().strip() == "stable" and module.configured_channel() == "stable"
+    assert service.server_channel({"canal": "stable"}) == ("stable", "administration")
+    service.write_channel(data, "")                     # « celle de la configuration du serveur »
+    assert not (data / "canal-maj").exists() and module.configured_channel() == "beta"
+    assert service.server_channel({"canal": ""}) == ("beta", "serveur")
+    (data / "canal-maj").write_text("n'importe quoi\n")
+    assert module.configured_channel() == "beta"

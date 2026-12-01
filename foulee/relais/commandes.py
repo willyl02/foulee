@@ -41,10 +41,22 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
          "pas."),
         ("journalctl -u foulee-relais-maj -n 30", "La dernière mise à jour automatique",
          "Pour voir si celle de la nuit est passée, et vers quelle version."),
-        ("grep FOULEE_CANAL /etc/default/foulee", "Le canal suivi",
-         "« beta » ou « stable ». Pour en changer : sudo nano /etc/default/foulee, modifie la ligne, puis mets à jour."),
+        ("grep FOULEE_CANAL /etc/default/foulee", "Le canal de la configuration du serveur",
+         "« beta » ou « stable ». Celui choisi dans la carte « Bêta » de cette page passe avant (fichier "
+         "/var/lib/foulee/canal-maj) ; sans choix, c'est celui-ci."),
         ("sudo systemctl restart foulee-relais", "Relancer le relais",
          "Quelques secondes de coupure. Les données envoyées par Garmin pendant ce temps reviennent ensuite."),
+    ]),
+    ("Sauvegardes", "Elles se font et se restaurent dans la carte « Sauvegardes » de cette page ; SSH sert pour les "
+     "archives de plus de 100 Mo, que Cloudflare ne laisse pas passer.", [
+        ("sudo ls -lh /var/lib/foulee/sauvegardes", "Les sauvegardes gardées sur le serveur",
+         "Les mêmes que dans la carte « Sauvegardes », avec leur taille."),
+        ("sudo install -o $USER -m 600 /var/lib/foulee/sauvegardes/NOM.zip ~/", "Préparer une grosse sauvegarde à récupérer",
+         "Remplace NOM.zip par son nom : la copie, à toi, va dans ton dossier sur la VM. Ensuite, depuis ton PC : "
+         "scp UTILISATEUR@ADRESSE-DE-LA-VM:NOM.zip . (puis efface la copie de la VM : rm ~/NOM.zip)."),
+        ("sudo install -o foulee -m 600 ~/NOM.zip /var/lib/foulee/sauvegardes/", "Remettre une grosse sauvegarde sur le serveur",
+         "Après l'avoir envoyée depuis ton PC (scp NOM.zip UTILISATEUR@ADRESSE-DE-LA-VM:) : elle apparaît dans la "
+         "carte « Sauvegardes », d'où tu la restaures. Son nom doit rester foulee-sauvegarde-….zip."),
     ]),
     ("Comptes", "Tout cela se fait aussi sur cette page ; en SSH, c'est le recours si la page ne répond plus.", [
         ("sudo foulee relais comptes", "Tous les comptes", "Coachs et élèves, avec leur dernière connexion."),

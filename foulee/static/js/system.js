@@ -12,6 +12,7 @@ import { notificationsPanel } from "./settings-notifs.js";
 import { stravaPanel } from "./settings-strava.js";
 import { withingsPanel } from "./settings-withings.js";
 import { claudeOnlinePanel } from "./claude-en-ligne.js";
+import { betaOnlinePanel } from "./beta-en-ligne.js";
 import { installPanel } from "./installer.js";
 
 const CLAUDE_DOWNLOAD = "https://claude.ai/download";
@@ -41,7 +42,8 @@ export function systemSections(boot) {
       + (boot.coach ? section("notifications", "Notifications", `Sois prévenu sur ton téléphone ${boot.coach.role === "coach" ? "quand un élève t'écrit" : "quand ton coach t'envoie une séance, la modifie ou l'annule, et quand il t'écrit"} : c'est le relais du club qui envoie, même quand Foulée est fermé.`) : "")
       // le connecteur Claude (l'administrateur du club peut le retirer)
       + (on("claude") ? section("claude-en-ligne", "Claude", "Pose tes questions à Claude sur tes séances, ta forme, ton sommeil ou tes allures : il lit tes données Foulée, celles de ton compte seulement, une fois que tu l'as autorisé.") : "")
-      + section("installer", "Installer Foulée", "Foulée comme une application, sur cet ordinateur ou ce téléphone : rien à télécharger, c'est ton navigateur qui l'installe.");
+      + section("installer", "Installer Foulée", "Foulée comme une application, sur cet ordinateur ou ce téléphone : rien à télécharger, c'est ton navigateur qui l'installe.")
+      + section("beta", "Version bêta", "Essaie les nouveautés avant tout le monde : celles que l'administrateur met à l'essai n'apparaissent d'abord qu'à ceux qui ont choisi la bêta.");
   }
   const local = boot.acces === "local";
   const parts = [];
@@ -101,6 +103,7 @@ export function wireSystem(root, boot, ctx) {
   if (find("claude")) claudePanel(find("claude"), ctx);
   if (find("claude-en-ligne")) claudeOnlinePanel(find("claude-en-ligne"), { toast: ctx.toast });
   if (find("installer")) installPanel(find("installer"), { toast: ctx.toast });
+  if (find("beta")) betaOnlinePanel(find("beta"), boot, { toast: ctx.toast, refresh: ctx.onWithings });
   if (find("app")) appPanel(find("app"), ctx);
   if (find("telephone")) phonePanel(find("telephone"), ctx);
   if (find("lan")) lanPanel(find("lan"), ctx);
