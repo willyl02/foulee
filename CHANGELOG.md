@@ -4,6 +4,26 @@ Les versions « bêta » (par exemple 0.4.0b1) sont des avant-premières : elles
 sur le canal bêta (Réglages → Application → Mises à jour → « Recevoir les versions bêta »), puis sortent en
 version stable une fois éprouvées.
 
+## 0.8.5 — 1er décembre 2026
+
+- **Claude, aussi en ligne** : le connecteur Claude de Foulée en ligne sert sur claude.ai, l'appli de bureau et le
+  téléphone. Tu l'ajoutes dans ton compte Claude, tu l'autorises sur une page de Foulée, et tu le retires quand tu
+  veux (Réglages → Application → Claude). Claude ne voit que ton compte.
+- **Installer Foulée comme une application** (Chrome, Edge, Android, iPhone) : sa fenêtre, son icône sur le bureau ou
+  l'écran d'accueil (Réglages → Application, et à la fin de la mise en route).
+- **Inscription** : ton adresse e-mail, confirmée par un code à six chiffres ; Foulée t'y prévient quand ton coach
+  ajoute, modifie ou annule une séance, et quand il t'écrit. **Mot de passe oublié ?** sur la page de connexion : un
+  code par e-mail suffit.
+- **Mise en route** : une étape facultative pour relier ton calendrier Garmin.
+- **Coachs** : **« Une séance par groupe »** (un onglet par groupe de niveau, un seul envoi pour tous) et un onglet
+  **Organigramme** : tes groupes de VMA, leurs élèves du plus rapide au plus lent, et la règle des VMA.
+- **Administration de Foulée en ligne** : les comptes en organigramme, les commandes du serveur expliquées et à
+  copier, les nouveautés réservées aux testeurs, et un bouton pour revenir en haut.
+- **Corrections** : en ligne, Réglages → Calendrier montre bien le champ pour coller son lien ; on parle de « compte
+  Foulée » (le compte est à Foulée, pas au club).
+- **Présentation** (10 pages, avec l'organigramme du coach et l'inscription pas à pas) et **notice** à jour, à
+  télécharger sur www.foulee-coach.com et depuis Aide et FAQ.
+
 ## 0.8.4 — 30 novembre 2026
 
 - **Foulée en ligne** : Foulée sans rien installer, sur app.foulee-coach.com, avec un compte Foulée. Garmin y envoie
