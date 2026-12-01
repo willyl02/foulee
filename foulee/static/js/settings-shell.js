@@ -14,7 +14,7 @@ export const THEMES = [
   { id: "club", label: "Club et coach", icon: "club", hint: "Mon club, application partenaire, sites externes, coach, notifications",
     sections: ["club", "partenaire", "sites", "coach", "notifications"] },
   { id: "application", label: "Application", icon: "settings", hint: "Utilisateurs, sauvegarde, données, mises à jour",
-    sections: ["utilisateurs", "sauvegarde", "dossier", "claude", "claude-en-ligne", "installer", "app", "telephone", "lan", "maj", "installation", "distant", "apropos"] },
+    sections: ["utilisateurs", "sauvegarde", "dossier", "claude", "claude-en-ligne", "installer", "beta", "app", "telephone", "lan", "maj", "installation", "distant", "apropos"] },
 ];
 const KEY = "foulee-reglages-theme";
 const NARROW = "(max-width: 860px)";
@@ -42,7 +42,7 @@ export function settingsShell(shell, { section = null } = {}) {
   const has = (id) => sections.some((s) => s.dataset.section === id);
   const hintOf = (t) => (t.id === "connexions" && !has("strava") ? t.hint.replace("Strava, ", "")
     // en ligne : rien de la machine, seulement Claude et l'installation de l'appli
-    : t.id === "application" && !has("maj") ? (has("claude-en-ligne") ? "Sauvegarde, Claude, installer Foulée" : "Sauvegarde, installer Foulée, à propos")
+    : t.id === "application" && !has("maj") ? (has("claude-en-ligne") ? "Sauvegarde, Claude, installer Foulée, bêta" : "Sauvegarde, installer Foulée, à propos")
     : t.hint);
   side.innerHTML = `
     <label class="st-search">${icon("search")}<input type="search" placeholder="Rechercher un réglage" aria-label="Rechercher dans les réglages" data-search></label>

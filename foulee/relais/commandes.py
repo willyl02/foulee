@@ -41,8 +41,9 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
          "pas."),
         ("journalctl -u foulee-relais-maj -n 30", "La dernière mise à jour automatique",
          "Pour voir si celle de la nuit est passée, et vers quelle version."),
-        ("grep FOULEE_CANAL /etc/default/foulee", "Le canal suivi",
-         "« beta » ou « stable ». Pour en changer : sudo nano /etc/default/foulee, modifie la ligne, puis mets à jour."),
+        ("grep FOULEE_CANAL /etc/default/foulee", "Le canal de la configuration du serveur",
+         "« beta » ou « stable ». Celui choisi dans la carte « Bêta » de cette page passe avant (fichier "
+         "/var/lib/foulee/canal-maj) ; sans choix, c'est celui-ci."),
         ("sudo systemctl restart foulee-relais", "Relancer le relais",
          "Quelques secondes de coupure. Les données envoyées par Garmin pendant ce temps reviennent ensuite."),
     ]),

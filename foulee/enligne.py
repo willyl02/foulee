@@ -395,6 +395,9 @@ def boot(account: dict, conn) -> dict:
                      "annonce": service.active_announcement(settings),
                      # nouveautés en test : ouvertes à ce compte ou non (testeurs, ou tous)
                      "testeur": service.is_tester(account),
+                     "canal": service.server_channel(settings)[0],
+                     "en_test": [PREVIEW_LABELS.get(name, (name,))[0] for name in service.PREVIEWS
+                                 if settings.get(name) == "testeurs"],
                      "nouveautes": {name: service.open_to(settings, name, account) for name in service.PREVIEWS},
                      "maintenance": bool(settings["maintenance"])},
     }
@@ -611,8 +614,10 @@ def server_state() -> dict:
         watches = {"reliees": count("SELECT COUNT(*) FROM garmin_liens"),
                    "donnees": count("SELECT COUNT(*) FROM garmin_liens WHERE donnees = 1")}
         last = garmin_recus.last_push(conn)
+        settings = service.get(conn)
     disk = shutil.disk_usage(base)
-    return {"version": __version__, "canal": os.environ.get("FOULEE_CANAL") or "stable", "comptes": accounts,
+    channel, source = service.server_channel(settings)
+    return {"version": __version__, "canal": channel, "canal_choisi": source == "administration", "comptes": accounts,
             "montres": watches, "dernier_envoi_garmin": last,
             "disque": {"libre": disk.free, "total": disk.total, "espaces": _folder_size(base / "comptes"),
                        "relais": (base / "relais.db").stat().st_size if (base / "relais.db").exists() else None}}
@@ -660,7 +665,7 @@ function paintState(e) {
     ["Dernier envoi Garmin", e.dernier_envoi_garmin ? day(e.dernier_envoi_garmin.le || e.dernier_envoi_garmin.date || e.dernier_envoi_garmin.quand) : "jamais", "réception des données des montres"],
     ["Disque", `${bytes(d.libre)} libres`, `${used} % occupé · espaces ${bytes(d.espaces)} · relais ${bytes(d.relais)}`],
     ["Sans connexion depuis 6 mois", `${c.endormis}`, c.endormis ? "à relancer, ou à supprimer (RGPD : ne garder que l'utile)" : "tout le monde est passé récemment"],
-    ["Version", esc(e.version), `canal ${esc(e.canal)}`],
+    ["Version", esc(e.version), `canal ${e.canal === "beta" ? "bêta" : "stable"}${e.canal_choisi ? " (choisi ici)" : ""}`],
   ].map(([t, v, h]) => `<div class="stat"><small>${t}</small><b>${v}</b><span>${h}</span></div>`).join("");
 }
 async function load() {
@@ -675,14 +680,15 @@ async function load() {
     <button class="small danger" data-drop="${esc(c.code)}">Annuler</button></div></td></tr>`).join("")
     : `<tr><td colspan="4" class="hint">Aucun code en attente.</td></tr>`;
   $("#comptes").innerHTML = state.comptes.map((c) => `<tr id="compte-${c.id}"><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
-    <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${c.testeur ? '<span class="chip good">testeur</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br><span class="hint">de ${esc(c.coach.nom)}</span>` : ""}</td>
+    <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br><span class="hint">de ${esc(c.coach.nom)}</span>` : ""}</td>
     <td>${c.actif ? '<span class="chip good">actif</span>' : c.a_valider ? '<span class="chip warn">à valider</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}${c.a_valider && c.parent_en_attente ? '<br><span class="chip warn">accord parental attendu</span>' : ""}</td>
     <td>${c.garmin ? `<span class="chip good">montre reliée</span>${c.donnees ? ' <span class="chip good">données reçues</span>' : ""}` : '<span class="hint">—</span>'}</td>
+    <td>${c.admin ? '<span class="chip good">bêta</span><br><span class="hint">toujours</span>' : c.testeur ? '<span class="chip good">bêta</span>' : '<span class="hint">stable</span>'}</td>
     <td class="hint">${esc((c.derniere_connexion || "jamais").slice(0, 16))}</td>
     <td><div class="actions">${c.moi ? '<span class="hint">toi</span>' : `
       ${c.a_valider ? `<button class="small" data-validate="${c.id}">Valider</button>` : `<button class="small" data-active="${c.id}" data-value="${c.actif ? 0 : 1}">${c.actif ? "Bloquer" : "Rouvrir"}</button>`}
       ${c.role !== "coach" ? `<button class="small" data-role="${c.id}" data-value="coach">Passer coach</button>` : ""}
-      <button class="small" data-tester="${c.id}" data-value="${c.testeur ? 0 : 1}">${c.testeur ? "Retirer des testeurs" : "Testeur"}</button>
+      <button class="small" data-tester="${c.id}" data-value="${c.testeur ? 0 : 1}">${c.testeur ? "Repasser en stable" : "Passer en bêta"}</button>
       <button class="small" data-password="${c.id}">Nouveau mot de passe</button>
       <button class="small danger" data-delete="${c.id}" data-name="${esc(c.nom)}">Supprimer</button>`}</div></td></tr>`).join("");
   paintOrg(state.comptes);
@@ -700,7 +706,7 @@ function paintOrg(list) {
   const status = (c) => c.actif ? ["on", "actif"] : (c.a_valider || c.parent_en_attente) ? ["wait", c.a_valider ? "à valider" : "accord parental attendu"] : ["off", "bloqué"];
   const node = (c, kind) => {
     const [cls, label] = status(c);
-    const tags = [c.admin ? '<span class="chip warn">admin</span>' : "", c.testeur ? '<span class="chip good">testeur</span>' : "",
+    const tags = [c.admin ? '<span class="chip warn">admin</span>' : "", c.testeur || c.admin ? '<span class="chip good">bêta</span>' : "",
       c.garmin ? `<span class="chip good" title="${c.donnees ? "montre reliée, données reçues" : "montre reliée"}">montre</span>` : ""].join("");
     return `<button type="button" class="node ${kind} ${cls}" data-goto="${c.id}" title="${esc(label)} · dernière connexion : ${esc((c.derniere_connexion || "jamais").slice(0, 16))}">
       <i class="dot"></i><span><b>${esc(c.nom)}</b><small>${esc(c.identifiant)}${c.moi ? " · toi" : ""}</small>${tags ? `<em>${tags}</em>` : ""}</span></button>`;
@@ -785,7 +791,7 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.drop) { await call("DELETE", `/api/en-ligne/admin/codes/${b.dataset.drop}`); say("Code annulé.", true); }
     else if (b.dataset.validate) { const r = await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.validate}`, { valider: true }); say(r.ouvert ? "Compte validé et ouvert." : "Compte validé : il s'ouvrira avec l'accord de son parent.", true); }
     else if (b.dataset.active) { await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.active}`, { actif: b.dataset.value === "1" }); say("C'est fait.", true); }
-    else if (b.dataset.tester) { await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.tester}`, { testeur: b.dataset.value === "1" }); say(b.dataset.value === "1" ? "Testeur : il voit les nouveautés réservées aux testeurs." : "Il ne voit plus les nouveautés en test.", true); }
+    else if (b.dataset.tester) { await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.tester}`, { testeur: b.dataset.value === "1" }); say(b.dataset.value === "1" ? "En bêta : il voit les nouveautés en test (il peut changer d\\'avis dans ses Réglages)." : "En stable : il ne voit plus les nouveautés en test.", true); }
     else if (b.dataset.role) { if (!confirm("En faire un compte coach ? Il quitte son groupe.")) return; await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.role}`, { role: "coach" }); say("C'est un compte coach.", true); }
     else if (b.dataset.password) { if (!confirm("Lui donner un nouveau mot de passe ? Ses sessions se ferment.")) return; const r = await call("POST", `/api/en-ligne/admin/comptes/${b.dataset.password}/mot-de-passe`); say(`Nouveau mot de passe, à lui transmettre (il ne s'affichera plus) : ${r.mot_de_passe}`, true); }
     else if (b.dataset.delete) { if (!confirm(`Supprimer le compte de ${b.dataset.name} et tout ce qu'il contient ? C'est définitif.`)) return; await call("DELETE", `/api/en-ligne/admin/comptes/${b.dataset.delete}`); say("Compte supprimé.", true); }
@@ -942,7 +948,10 @@ def admin_page(account: dict) -> HTMLResponse:
         ("sites_externes", "Les sites externes", "La FFA, la ligue, un site de course… avec leur place dans la colonne."),
         ("club", "Le club", "Nom, adresse, contacts du club (« Mon club ») ; la licence de chacun ne bouge pas."),
         ("logos", "Les logos", "La logothèque : logos importés et choix du club, de l'application partenaire et des sites.")))
-    levels = [("non", "Fermée"), ("testeurs", "Testeurs seulement"), ("tous", "Ouverte à tous")]
+    levels = [("non", "Fermée"), ("testeurs", "Comptes en bêta seulement"), ("tous", "Ouverte à tous")]
+    configured = os.environ.get("FOULEE_CANAL") if os.environ.get("FOULEE_CANAL") in service.CHANNELS else "stable"
+    channels = [("", f"Selon le serveur ({'bêta' if configured == 'beta' else 'stable'})"), ("beta", "Bêta"),
+                ("stable", "Stable")]
     previews = ("".join(_select(key, *PREVIEW_LABELS[key], levels) for key in service.PREVIEWS)
                 or '<p class="hint"><b>Aucune nouveauté en test pour l’instant.</b></p>')
     sync_choices = [(30, "30 minutes"), (60, "1 heure"), (120, "2 heures"), (180, "3 heures"), (360, "6 heures"),
@@ -993,9 +1002,14 @@ d'envoyer leurs données.</p></div>
 {_switch("synchro_auto", "Synchro automatique des comptes", "Withings, calendrier et clé Garmin gardée, au rythme choisi par chacun. Les données des montres arrivent de toute façon (Garmin les envoie).")}
 {_select("synchro_min", "Délai minimal pour tous", "Ménage le serveur : personne ne synchronise plus souvent, quel que soit son réglage.", sync_choices)}
 </div>
-<div class="card"><h2>Nouveautés en test</h2>
-<p class="hint">La bêta de Foulée en ligne : une nouveauté réservée aux testeurs n'apparaît que pour eux (bouton
-« Testeur » dans la liste des comptes) et pour toi ; ouverte à tous quand tu l'as validée, elle rejoint les fonctions
+<div class="card"><h2>Bêta</h2>
+{_select("canal", "Version du serveur", "Pour tous les comptes.", channels)}
+<p class="hint">Prise en compte à la mise à jour automatique (chaque nuit vers 4 h 30), ou tout de suite avec
+« Mettre à jour tout de suite » (commandes du serveur, en bas). Foulée ne revient jamais en arrière : de bêta à
+stable, le serveur garde sa version jusqu'à la version stable suivante.</p>
+<p class="hint">Chaque compte choisit s'il reçoit les nouveautés en test (Réglages → Application → Version bêta) : son
+choix est dans la colonne « Version » de la liste des comptes, où tu peux le changer. Une nouveauté réservée aux
+testeurs n'apparaît que pour eux et pour toi ; ouverte à tous quand tu l'as validée, elle rejoint les fonctions
 proposées en ligne.</p>
 {previews}
 </div>
@@ -1008,7 +1022,7 @@ proposées en ligne.</p>
 <div class="seg" role="group" aria-label="Affichage des comptes"><button type="button" data-tab="liste" aria-pressed="true">Liste</button>
 <button type="button" data-tab="org" aria-pressed="false">Organigramme</button></div></div>
 <div class="scroll" data-pane="liste"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
-<th>Garmin</th><th>Dernière connexion</th><th></th></tr></thead><tbody id="comptes"></tbody></table></div>
+<th>Garmin</th><th>Version</th><th>Dernière connexion</th><th></th></tr></thead><tbody id="comptes"></tbody></table></div>
 <div data-pane="org" hidden><div class="org" id="org"></div>
 <p class="org-legend"><span><i></i>actif</span><span><i class="wait"></i>à valider ou accord parental attendu</span>
 <span><i class="off"></i>bloqué</span><span>Un clic sur un compte l'ouvre dans la liste.</span></p></div></div>
@@ -1433,6 +1447,18 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
             db.set_meta(conn, "mise_en_route", store.now())
         return {"ok": True}
 
+    @app.put("/api/en-ligne/beta")
+    def beta_choice(request: Request, payload: dict) -> dict:
+        """Réglages → Application → Version bêta : le compte reçoit (ou non) les nouveautés en test. L'administrateur
+        voit ce choix dans la liste des comptes, et peut le changer."""
+        account = _need(request)
+        if not isinstance(payload.get("beta"), bool):
+            raise HTTPException(400, "Version bêta : oui ou non.")
+        with store.session() as conn:
+            store.set_tester(conn, account["id"], payload["beta"])
+        log.info("%s %s la version bêta", account["identifiant"], "choisit" if payload["beta"] else "quitte")
+        return {"beta": payload["beta"] or bool(account.get("admin"))}
+
     # ------------------------------------------------- administration
     @app.post("/api/en-ligne/admin/club")
     def admin_club(request: Request, payload: dict | None = None) -> dict:
@@ -1471,6 +1497,8 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
                 settings = service.update(conn, payload)
             except service.ServiceError as exc:
                 raise HTTPException(400, str(exc)) from None
+        if "canal" in payload:
+            service.write_channel(store.db_path().parent, settings["canal"])
         log.info("Réglages du service changés par %s : %s", me_["identifiant"], ", ".join(sorted(payload)))
         return {"service": settings}
 

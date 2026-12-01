@@ -807,9 +807,11 @@ coachs du club (sans les administrateurs) et envoie une demande, que le coach ac
 le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
 
 **La bêta de Foulée en ligne, en léger** : une seule instance, et des « nouveautés en test » (page `/admin`, carte du
-même nom ; `PREVIEWS` dans `foulee/relais/service.py`) fermées, réservées aux testeurs ou ouvertes à tous. Un compte
-devient testeur par le bouton « Testeur » de la liste des comptes ; l'administrateur l'est toujours. L'interface lit
-`en_ligne.nouveautes` dans `/api/bootstrap`. Une nouveauté validée rejoint les fonctions proposées en ligne (comme le
+même nom ; `PREVIEWS` dans `foulee/relais/service.py`) fermées, réservées aux testeurs ou ouvertes à tous. Chaque
+compte choisit lui-même la bêta (Réglages → Application → Version bêta, `PUT /api/en-ligne/beta`) ; l'administrateur
+voit ce choix (colonne « Version » de la liste des comptes), peut le changer, et l'est toujours. L'interface lit
+`en_ligne.nouveautes` dans `/api/bootstrap`. La **version du serveur** (bêta ou stable) se choisit aussi dans `/admin`
+(carte « Bêta ») : écrite dans `DONNEES/canal-maj`, elle passe avant `FOULEE_CANAL` pour la mise à jour automatique. Une nouveauté validée rejoint les fonctions proposées en ligne (comme le
 connecteur Claude, le 30 novembre 2026) ; aucune en test pour l'instant.
 
 **Le connecteur Claude en ligne** (`foulee/claude_en_ligne.py`, proposé à tous, retirable dans `/admin`) : les outils du connecteur de

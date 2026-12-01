@@ -176,10 +176,18 @@ def configured_channel(root: Path | None = None) -> str:
     """Canal choisi dans les Réglages de Foulée (lu directement dans sa base).
 
     Jamais choisi : une bêta installée continue de suivre les bêtas, sinon canal stable. Le relais du club, qui
-    n'a pas de Réglages, suit le canal de FOULEE_CANAL.
+    n'a pas de Réglages, suit la version choisie dans sa page d'administration (fichier DONNEES/canal-maj, écrit
+    par le relais), sinon le canal de FOULEE_CANAL.
     """
     import sqlite3
 
+    chosen = Path(os.environ.get("FOULEE_DATA") or "/var/lib/foulee") / "canal-maj"
+    try:
+        value = chosen.read_text(encoding="utf-8").strip()
+        if value in BRANCHES:
+            return value
+    except OSError:
+        pass
     if os.environ.get("FOULEE_CANAL") in BRANCHES:
         return os.environ["FOULEE_CANAL"]
 

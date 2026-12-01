@@ -262,3 +262,32 @@ def test_ssh_reminder_commands_are_all_explained():
     assert len(cited) >= 15
     known = commandes.all_commands()
     assert [c for c in cited if c not in known] == []
+
+
+def test_each_account_chooses_beta_and_the_admin_sees_it(server):
+    jason = login(server, "jason")
+    assert jason.get("/api/bootstrap").json()["en_ligne"]["testeur"] is False
+    assert jason.put("/api/en-ligne/beta", json={"beta": "oui"}).status_code == 400
+    assert jason.put("/api/en-ligne/beta", json={"beta": True}).json() == {"beta": True}
+    boot = jason.get("/api/bootstrap").json()["en_ligne"]
+    assert boot["testeur"] is True and boot["canal"] in ("beta", "stable") and boot["en_test"] == []
+    admin = login(server, ADMIN)
+    row = next(c for c in admin.get("/api/en-ligne/admin").json()["comptes"] if c["identifiant"] == "jason")
+    assert row["testeur"] is True                       # la colonne « Version » de la liste : bêta
+    assert jason.put("/api/en-ligne/beta", json={"beta": False}).json() == {"beta": False}
+    assert admin.put("/api/en-ligne/beta", json={"beta": False}).json() == {"beta": True}  # l'administrateur, toujours
+
+
+def test_server_version_chosen_by_the_admin(server):
+    from foulee.relais import store
+
+    admin = login(server, ADMIN)
+    assert "Version du serveur" in admin.get("/admin").text
+    assert admin.put("/api/en-ligne/admin/service", json={"canal": "nightly"}).status_code == 400
+    assert admin.put("/api/en-ligne/admin/service", json={"canal": "stable"}).json()["service"]["canal"] == "stable"
+    target = store.db_path().parent / "canal-maj"
+    assert target.read_text().strip() == "stable"
+    state = admin.get("/api/en-ligne/admin").json()["etat"]
+    assert state["canal"] == "stable" and state["canal_choisi"] is True
+    admin.put("/api/en-ligne/admin/service", json={"canal": ""})
+    assert not target.exists() and admin.get("/api/en-ligne/admin").json()["etat"]["canal_choisi"] is False
