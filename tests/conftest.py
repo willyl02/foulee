@@ -50,6 +50,16 @@ def isolated(tmp_path, monkeypatch):
         raise AssertionError("Appel au vrai Garmin pendant les tests")
 
     monkeypatch.setattr(relay_garmin, "transport", no_garmin)
+    # La politesse envers le vrai Garmin (0,4 s entre deux appels) ne sert à rien face au faux Garmin des tests
+    from foulee.garmin import client as garmin_client
+
+    monkeypatch.setattr(garmin_client.GarminSession, "_throttle", lambda self: None)
+    # Pareil pour Withings : pas de pause entre deux appels au faux Withings
+    from foulee.withings import client as withings_client
+
+    original_init = withings_client.WithingsSession.__init__
+    monkeypatch.setattr(withings_client.WithingsSession, "__init__",
+                        lambda self, *, pause=0.3: original_init(self, pause=0))
     # Réglages du service en ligne (page /admin) : relus d'une base à l'autre, rien ne reste en mémoire
     from foulee.relais import service
 
