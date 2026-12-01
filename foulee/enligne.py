@@ -74,6 +74,11 @@ button.small { margin: 0; padding: 6px 10px; font-size: 13px; }
 button.danger { color: var(--bad); }
 .msg { padding: 10px 12px; border-radius: 10px; background: rgba(230, 103, 103, .12); color: var(--bad); margin: 0 0 12px; }
 .msg.ok { background: rgba(31, 174, 123, .12); color: var(--good); }
+.msg.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60; margin: 0;
+  width: max-content; max-width: min(92vw, 640px); padding: 12px 16px; cursor: pointer; background: #2a1a1c;
+  border: 1px solid rgba(230, 103, 103, .5); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); animation: toast-in .2s ease-out; }
+.msg.toast.ok { background: #13281f; border-color: rgba(31, 174, 123, .5); }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--hair); vertical-align: top; }
 th { color: var(--muted); font-weight: 600; }
@@ -635,7 +640,13 @@ async function call(method, url, body) {
   if (!res.ok) throw new Error(data.detail || res.statusText);
   return data;
 }
-function say(text, ok) { const m = $("#msg"); m.textContent = text; m.className = ok ? "msg ok" : "msg"; m.hidden = !text; if (text) m.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+// Le message flotte en bas de l'écran, sans faire remonter la page ; il s'en va seul (un clic le ferme aussi).
+let sayTimer = null;
+function say(text, ok) {
+  const m = $("#msg"); m.textContent = text; m.className = ok ? "msg toast ok" : "msg toast"; m.hidden = !text;
+  clearTimeout(sayTimer); if (text) sayTimer = setTimeout(() => { m.hidden = true; }, ok ? 5000 : 10000);
+}
+document.addEventListener("click", (e) => { if (e.target.id === "msg") e.target.hidden = true; });
 const bytes = (n) => n == null ? "—" : n >= 1e9 ? `${(n / 1e9).toFixed(1)} Go` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.round(n / 1e3)} ko`;
 const day = (iso) => iso ? new Date(iso.replace(" ", "T")).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "jamais";
 let state = null;

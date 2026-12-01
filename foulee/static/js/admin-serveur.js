@@ -31,10 +31,10 @@ async function call(method, url, body, raw) {
   if (!res.ok) throw new Error(data.detail || res.statusText);
   return data;
 }
-function say(text, ok) {
+function say(text, ok) {      // le même message flottant que le reste de la page (enligne.py, ADMIN_SCRIPT)
+  if (typeof window.say === "function") { window.say(text, ok); return; }
   const m = $("#msg"); if (!m) return;
-  m.textContent = text; m.className = ok ? "msg ok" : "msg"; m.hidden = !text;
-  if (text) m.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  m.textContent = text; m.className = ok ? "msg toast ok" : "msg toast"; m.hidden = !text;
 }
 
 // ------------------------------------------------------------------ le schéma
