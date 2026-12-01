@@ -1,4 +1,5 @@
 // Foulée : chef d'orchestre de l'interface (navigation, vues, tuiles, édition, synchro, thème).
+import "./installer.js";  // écoute dès le chargement l'offre d'installation de Chrome et Edge
 import * as api from "./api.js";
 import { renderAtelier } from "./atelier.js";
 import { renderPartnerPage, siteIcon } from "./appli-externe.js";

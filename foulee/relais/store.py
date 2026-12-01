@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -186,6 +187,64 @@ CREATE TABLE IF NOT EXISTS garmin_recus (
     recu_le    TEXT NOT NULL,
     UNIQUE (compte_id, type, cle)
 );
+
+-- Le connecteur Claude de Foulée en ligne (claude_en_ligne.py) : les clients inscrits par Claude (OAuth, inscription
+-- dynamique), les demandes en attente du « Autoriser » du membre, les codes d'autorisation et les jetons, tous gardés
+-- en empreinte. Un « lot » est une connexion de Claude : il traverse le renouvellement des jetons.
+CREATE TABLE IF NOT EXISTS claude_clients (
+    client_id  TEXT PRIMARY KEY,
+    infos      TEXT NOT NULL,
+    cree_le    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS claude_demandes (
+    empreinte  TEXT PRIMARY KEY,
+    client_id  TEXT NOT NULL,
+    params     TEXT NOT NULL,
+    expire     REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS claude_codes (
+    empreinte  TEXT PRIMARY KEY,
+    compte_id  INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    client_id  TEXT NOT NULL,
+    params     TEXT NOT NULL,
+    expire     REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS claude_jetons (
+    empreinte  TEXT PRIMARY KEY,
+    compte_id  INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    client_id  TEXT NOT NULL,
+    genre      TEXT NOT NULL CHECK (genre IN ('acces', 'renouvellement')),
+    lot        TEXT NOT NULL,
+    scopes     TEXT NOT NULL,
+    resource   TEXT,
+    expire     REAL NOT NULL,
+    depuis     TEXT NOT NULL,
+    vu_le      TEXT
+);
+CREATE INDEX IF NOT EXISTS claude_jetons_compte ON claude_jetons(compte_id);
+CREATE INDEX IF NOT EXISTS claude_jetons_lot ON claude_jetons(lot);
+
+-- Inscription en ligne : la demande attend le code à six chiffres envoyé à l'adresse e-mail donnée. Le compte n'existe
+-- qu'une fois l'adresse confirmée ; le mot de passe n'y est qu'en empreinte, le jeton du formulaire et le code aussi.
+CREATE TABLE IF NOT EXISTS inscriptions_attente (
+    empreinte   TEXT PRIMARY KEY,      -- du jeton du formulaire
+    donnees     TEXT NOT NULL,         -- code d'inscription, identifiant, nom, mot de passe chiffré, e-mails
+    code        TEXT NOT NULL,         -- empreinte du code à six chiffres
+    essais      INTEGER NOT NULL DEFAULT 0,
+    envois      TEXT NOT NULL,         -- heures des codes envoyés (cinq par heure au plus)
+    expire_le   TEXT NOT NULL,
+    cree_le     TEXT NOT NULL
+);
+
+-- « Mot de passe oublié » (appli en ligne) : un code à six chiffres envoyé à l'adresse confirmée du compte.
+CREATE TABLE IF NOT EXISTS mots_de_passe_oublies (
+    empreinte   TEXT PRIMARY KEY,      -- du jeton du formulaire
+    compte_id   INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    code        TEXT NOT NULL,         -- empreinte du code à six chiffres
+    essais      INTEGER NOT NULL DEFAULT 0,
+    expire_le   TEXT NOT NULL,
+    cree_le     TEXT NOT NULL
+);
 """
 
 # Colonnes ajoutées après coup aux tables existantes : (table, colonne, définition)
@@ -196,6 +255,7 @@ COLUMNS = [
     ("comptes", "a_valider", "INTEGER NOT NULL DEFAULT 0"),        # attend la validation de l'administrateur (service.py)
     ("comptes", "coach_demande", "INTEGER"),                       # le coach qu'il demande à rejoindre (mise en route)
     ("comptes", "coach_demande_le", "TEXT"),
+    ("comptes", "testeur", "INTEGER NOT NULL DEFAULT 0"),          # voit les nouveautés en test (service.py)
 ]
 
 SCHEMA_VERSION = 1
@@ -371,25 +431,34 @@ def account_dict(row: sqlite3.Row, conn: sqlite3.Connection | None = None) -> di
     data = {"id": row["id"], "identifiant": row["identifiant"], "nom": row["nom"], "role": row["role"],
             "admin": bool(row["admin"]), "actif": bool(row["actif"]), "cree_le": row["cree_le"],
             "derniere_connexion": row["derniere_connexion"]}
-    if "a_valider" in row.keys() and row["a_valider"]:  # noqa: SIM118 (sqlite3.Row : « in » lit les valeurs)
+    keys = row.keys()
+    if "a_valider" in keys and row["a_valider"]:
         data["a_valider"] = True
+    data["testeur"] = bool(row["testeur"]) if "testeur" in keys else False
     if conn is not None and row["role"] == "eleve" and row["coach_id"]:
         coach = conn.execute("SELECT nom, identifiant FROM comptes WHERE id = ?", (row["coach_id"],)).fetchone()
         data["coach"] = {"nom": coach["nom"], "identifiant": coach["identifiant"]} if coach else None
     return data
 
 
-def create_account(conn: sqlite3.Connection, *, ident: str, name: str, password: str, role: str,
-                   admin: bool = False, coach_id: int | None = None) -> dict:
-    ident, name, password = clean_ident(ident), clean_name(name), validate_password(password)
+def create_account(conn: sqlite3.Connection, *, ident: str, name: str, password: str | None, role: str,
+                   admin: bool = False, coach_id: int | None = None, hashed: str | None = None) -> dict:
+    """`hashed` : le mot de passe déjà vérifié et chiffré (inscription dont l'e-mail vient d'être confirmé)."""
+    ident, name = clean_ident(ident), clean_name(name)
+    stored = hashed if hashed and hashed.startswith("scrypt$") else hash_password(validate_password(password))
     if role not in ("coach", "eleve", "solo"):
         raise RelayError("Rôle inconnu.")
     if conn.execute("SELECT 1 FROM comptes WHERE identifiant = ?", (ident,)).fetchone():
         raise RelayError(f"L'identifiant « {ident} » est déjà pris : choisis-en un autre.")
     cur = conn.execute(
         "INSERT INTO comptes(identifiant, nom, role, admin, coach_id, mot_de_passe, cree_le) VALUES (?,?,?,?,?,?,?)",
-        (ident, name, role, int(admin), coach_id, hash_password(password), now()))
+        (ident, name, role, int(admin), coach_id, stored, now()))
     return account_dict(conn.execute("SELECT * FROM comptes WHERE id = ?", (cur.lastrowid,)).fetchone(), conn)
+
+
+def set_tester(conn: sqlite3.Connection, account_id: int, on: bool) -> None:
+    """Testeur : voit les nouveautés que l'administrateur réserve aux testeurs (relais/service.py)."""
+    conn.execute("UPDATE comptes SET testeur = ? WHERE id = ?", (int(bool(on)), account_id))
 
 
 def find(conn: sqlite3.Connection, ident: str) -> sqlite3.Row | None:
@@ -586,16 +655,17 @@ def attach(conn: sqlite3.Connection, account_id: int, code: str) -> dict:
     return account_dict(conn.execute("SELECT * FROM comptes WHERE id = ?", (account_id,)).fetchone(), conn)
 
 
-def join(conn: sqlite3.Connection, *, code: str, ident: str, name: str, password: str) -> dict:
+def join(conn: sqlite3.Connection, *, code: str, ident: str, name: str, password: str | None,
+         hashed: str | None = None) -> dict:
     """Crée le compte élève avec un code d'invitation valable (à usage unique)."""
     row = _invitation(conn, code)
     if row["role"] == "coach":
-        account = create_account(conn, ident=ident, name=name, password=password, role="coach")
+        account = create_account(conn, ident=ident, name=name, password=password, role="coach", hashed=hashed)
     elif row["role"] == "solo":  # code du club, sans coach : il choisira son coach à la première connexion
-        account = create_account(conn, ident=ident, name=name, password=password, role="solo")
+        account = create_account(conn, ident=ident, name=name, password=password, role="solo", hashed=hashed)
     else:
         account = create_account(conn, ident=ident, name=name, password=password, role="eleve",
-                                 coach_id=row["coach_id"])
+                                 coach_id=row["coach_id"], hashed=hashed)
     conn.execute("UPDATE invitations SET utilisee_par = ?, utilisee_le = ? WHERE code = ?",
                  (account["id"], now(), row["code"]))
     from . import service
@@ -715,3 +785,155 @@ def parent_accept(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row | 
 def parent_pending(conn: sqlite3.Connection, account_id: int) -> bool:
     row = conn.execute("SELECT accepte_le FROM accords_parentaux WHERE compte_id = ?", (account_id,)).fetchone()
     return row is not None and row["accepte_le"] is None
+
+
+# ------------------------------------------------- inscription en ligne : l'e-mail confirmé par un code
+SIGNUP_MINUTES = 30
+SIGNUP_TRIES = 5
+SIGNUP_CODES_PER_HOUR = 5
+
+
+def _signup_digest(token: str, pin: str) -> str:
+    return hashlib.sha256(f"foulee-inscription:{token}:{pin}".encode()).hexdigest()
+
+
+def _new_pin() -> str:
+    return f"{secrets.randbelow(10 ** 6):06d}"
+
+
+def _signup_expiry() -> str:
+    return (local_now() + timedelta(minutes=SIGNUP_MINUTES)).replace(microsecond=0).isoformat(sep=" ")
+
+
+def signup_hold(conn: sqlite3.Connection, *, code: str, ident: str, name: str, password: str, email: str,
+                parent: str | None = None) -> tuple[str, str]:
+    """Vérifie tout ce que l'inscription demandera (code, identifiant libre, nom, mot de passe) et garde la demande en
+    attendant que l'adresse soit confirmée. Renvoie (jeton du formulaire, code à six chiffres à envoyer par e-mail).
+    Le code d'inscription n'est pas consommé : il ne l'est qu'à la création du compte (signup_confirm)."""
+    _invitation(conn, code)
+    ident, name, password = clean_ident(ident), clean_name(name), validate_password(password)
+    if conn.execute("SELECT 1 FROM comptes WHERE identifiant = ?", (ident,)).fetchone():
+        raise RelayError(f"L'identifiant « {ident} » est déjà pris : choisis-en un autre.")
+    conn.execute("DELETE FROM inscriptions_attente WHERE expire_le < ?", (now(),))
+    hour_ago = (local_now() - timedelta(hours=1)).replace(microsecond=0).isoformat(sep=" ")
+    same = conn.execute("SELECT COUNT(*) FROM inscriptions_attente WHERE json_extract(donnees, '$.code') = ? "
+                        "AND cree_le > ?", (clean_code(code), hour_ago)).fetchone()[0]
+    if same >= SIGNUP_CODES_PER_HOUR:  # un code valable ne sert pas à bombarder une adresse
+        raise RelayError("Trop d'inscriptions en cours avec ce code : réessaie dans une heure.")
+    token, pin = secrets.token_urlsafe(24), _new_pin()
+    data = {"code": clean_code(code), "identifiant": ident, "nom": name, "mot_de_passe": hash_password(password),
+            "email": email, "parent": parent}
+    conn.execute("INSERT INTO inscriptions_attente(empreinte, donnees, code, essais, envois, expire_le, cree_le) "
+                 "VALUES (?,?,?,0,?,?,?)", (_fingerprint(token), json.dumps(data), _signup_digest(token, pin),
+                                            json.dumps([now()]), _signup_expiry(), now()))
+    return token, pin
+
+
+def _signup_row(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM inscriptions_attente WHERE empreinte = ?",
+                       (_fingerprint(token or ""),)).fetchone() if token else None
+    if row is None or row["expire_le"] < now():
+        raise RelayError("Cette inscription a expiré (30 minutes) : recommence-la, ce n'est pas long.")
+    return row
+
+
+def signup_pending(conn: sqlite3.Connection, token: str | None) -> dict | None:
+    """L'adresse et le code d'inscription d'une demande en attente (None : inconnue ou expirée)."""
+    try:
+        data = json.loads(_signup_row(conn, token)["donnees"])
+    except RelayError:
+        return None
+    return {"email": data["email"], "code": data["code"]}
+
+
+def signup_resend(conn: sqlite3.Connection, token: str | None) -> tuple[str, str]:
+    """Un nouveau code (l'ancien ne vaut plus) : renvoie (adresse, code). Cinq codes par heure au plus."""
+    row = _signup_row(conn, token)
+    moment = local_now()
+    recent = []
+    for stamp in json.loads(row["envois"] or "[]"):
+        try:
+            if datetime.fromisoformat(stamp) > moment - timedelta(hours=1):
+                recent.append(stamp)
+        except (TypeError, ValueError):
+            pass
+    if len(recent) >= SIGNUP_CODES_PER_HOUR:
+        raise RelayError("Trop de codes demandés : réessaie dans une heure.")
+    pin = _new_pin()
+    conn.execute("UPDATE inscriptions_attente SET code = ?, essais = 0, envois = ?, expire_le = ? WHERE empreinte = ?",
+                 (_signup_digest(token, pin), json.dumps(recent + [now()]), _signup_expiry(), row["empreinte"]))
+    return json.loads(row["donnees"])["email"], pin
+
+
+def signup_confirm(conn: sqlite3.Connection, token: str | None, pin: str | None) -> tuple[dict, dict]:
+    """Le code reçu par e-mail : le compte est créé (comme join), la demande effacée. Renvoie (compte, demande :
+    email, parent). Un code faux compte un essai (enregistré avant le refus) ; cinq essais au plus par code."""
+    row = _signup_row(conn, token)
+    if row["essais"] >= SIGNUP_TRIES:
+        raise RelayError("Trop d'essais : demande un nouveau code.")
+    typed = re.sub(r"\D", "", pin or "")
+    if not hmac.compare_digest(_signup_digest(token, typed), row["code"]):
+        conn.execute("UPDATE inscriptions_attente SET essais = essais + 1 WHERE empreinte = ?", (row["empreinte"],))
+        conn.commit()
+        left = SIGNUP_TRIES - row["essais"] - 1
+        raise RelayError(f"Code incorrect ({left} essai{'s' if left > 1 else ''} restant{'s' if left > 1 else ''})."
+                         if left else "Code incorrect. Demande un nouveau code.")
+    data = json.loads(row["donnees"])
+    account = join(conn, code=data["code"], ident=data["identifiant"], name=data["nom"], password=None,
+                   hashed=data["mot_de_passe"])
+    conn.execute("DELETE FROM inscriptions_attente WHERE empreinte = ?", (row["empreinte"],))
+    return account, {"email": data["email"], "parent": data.get("parent")}
+
+
+# ------------------------------------------------- « mot de passe oublié » : un code à l'adresse confirmée
+RESET_MINUTES = 30
+RESET_TRIES = 5
+RESET_CODES_PER_HOUR = 5
+
+
+def _reset_digest(token: str, pin: str) -> str:
+    return hashlib.sha256(f"foulee-mot-de-passe:{token}:{pin}".encode()).hexdigest()
+
+
+def reset_request(conn: sqlite3.Connection, account_id: int | None) -> tuple[str, str | None]:
+    """Renvoie (jeton du formulaire, code à envoyer). Code None : compte inconnu, fermé, ou trop de codes demandés
+    dans l'heure ; la page répond pareil (on ne dit pas si un identifiant existe)."""
+    token = secrets.token_urlsafe(24)
+    conn.execute("DELETE FROM mots_de_passe_oublies WHERE expire_le < ?", (now(),))
+    if account_id is None:
+        return token, None
+    hour_ago = (local_now() - timedelta(hours=1)).replace(microsecond=0).isoformat(sep=" ")
+    recent = conn.execute("SELECT COUNT(*) FROM mots_de_passe_oublies WHERE compte_id = ? AND cree_le > ?",
+                          (account_id, hour_ago)).fetchone()[0]
+    if recent >= RESET_CODES_PER_HOUR:
+        return token, None
+    pin = _new_pin()
+    expiry = (local_now() + timedelta(minutes=RESET_MINUTES)).replace(microsecond=0).isoformat(sep=" ")
+    conn.execute("INSERT INTO mots_de_passe_oublies(empreinte, compte_id, code, essais, expire_le, cree_le) "
+                 "VALUES (?,?,?,0,?,?)", (_fingerprint(token), account_id, _reset_digest(token, pin), expiry, now()))
+    return token, pin
+
+
+def reset_confirm(conn: sqlite3.Connection, token: str | None, pin: str | None, password: str) -> sqlite3.Row:
+    """Le code reçu et le nouveau mot de passe : le mot de passe change, toutes les sessions du compte se ferment.
+    Un code faux compte un essai (enregistré avant le refus) ; cinq essais au plus."""
+    validate_password(password)
+    row = conn.execute("SELECT * FROM mots_de_passe_oublies WHERE empreinte = ?",
+                       (_fingerprint(token or ""),)).fetchone() if token else None
+    if row is None or row["expire_le"] < now():
+        raise RelayError("Code incorrect ou expiré : demande un nouveau code.")
+    if row["essais"] >= RESET_TRIES:
+        raise RelayError("Trop d'essais : demande un nouveau code.")
+    typed = re.sub(r"\D", "", pin or "")
+    if not hmac.compare_digest(_reset_digest(token, typed), row["code"]):
+        conn.execute("UPDATE mots_de_passe_oublies SET essais = essais + 1 WHERE empreinte = ?", (row["empreinte"],))
+        conn.commit()
+        left = RESET_TRIES - row["essais"] - 1
+        raise RelayError(f"Code incorrect ({left} essai{'s' if left > 1 else ''} restant{'s' if left > 1 else ''})."
+                         if left else "Code incorrect. Demande un nouveau code.")
+    account = conn.execute("SELECT * FROM comptes WHERE id = ?", (row["compte_id"],)).fetchone()
+    if account is None or not account["actif"]:
+        raise RelayError("Ce compte est fermé : vois avec l'administrateur de Foulée.")
+    set_password(conn, account["id"], password)
+    conn.execute("DELETE FROM mots_de_passe_oublies WHERE compte_id = ?", (account["id"],))
+    return account

@@ -37,6 +37,8 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 .frame.duo .back { top: 0; transform: none; width: 206mm; }
 .frame.duo .front { top: auto; bottom: 0; left: -6mm; transform: none; width: 150mm; z-index: 2; box-shadow: 0 6mm 18mm rgba(0,0,0,.7); }
 .frame.cal { justify-content: flex-start; }
+.frame.pair { flex-direction: column; align-items: stretch; justify-content: center; gap: 4mm; }
+.frame.pair .shot { position: static; transform: none; width: 100%; height: auto; }
 .frame.cal .shot { position: static; transform: none; width: auto; height: 100%; max-height: 156mm; max-width: 100%; }
 
 /* 1. couverture */
@@ -62,7 +64,34 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 .tile b { display: block; color: #fff; font-size: 12.5pt; }
 .tile span { color: var(--ink2); font-size: 10.5pt; line-height: 1.35; display: block; }
 
-/* 6. démarrer */
+/* 6. Club en ligne */
+.partner { display: grid; grid-template-columns: 84mm 1fr; gap: 10mm; flex: 1; min-height: 0; align-items: center; }
+.partner .link { display: inline-flex; align-items: center; gap: 3mm; margin-top: 5mm; padding: 3mm 5mm; border-radius: 3mm;
+  background: var(--panel); border: 0.35mm solid var(--hair); font-weight: 600; }
+.partner .stack { position: relative; height: 150mm; }
+.partner .stack .shot { position: absolute; width: 150mm; }
+.partner .stack .s1 { left: 0; top: 0; }
+.partner .stack .s2 { left: 13mm; top: 33mm; }
+.partner .stack .s3 { left: 26mm; top: 66mm; box-shadow: 0 6mm 18mm rgba(0,0,0,.7); }
+.partner .stack .tag { position: absolute; z-index: 2; font-size: 9pt; font-weight: 700; color: #fff; background: var(--red);
+  border-radius: 10mm; padding: 0.6mm 3mm; }
+
+/* 7. Claude */
+.claude { display: grid; grid-template-columns: 96mm 1fr; gap: 10mm; flex: 1; min-height: 0; align-items: center; }
+.chat { background: var(--panel); border: 0.35mm solid var(--hair); border-radius: 4mm; padding: 5mm 6mm; display: grid; gap: 3mm;
+  box-shadow: 0 5mm 16mm rgba(0,0,0,.45); }
+.chat .head { display: flex; align-items: center; gap: 2.5mm; color: var(--muted); font-size: 10pt; padding-bottom: 2mm;
+  border-bottom: 0.35mm solid var(--hair); }
+.chat .head b { color: var(--ink); font-weight: 600; }
+.chat .head .dot { width: 2.4mm; height: 2.4mm; border-radius: 50%; background: var(--green); }
+.chat .q { justify-self: end; max-width: 78%; background: rgba(211,38,58,.18); border: 0.35mm solid rgba(211,38,58,.35);
+  color: #fff; padding: 2.2mm 4mm; border-radius: 4mm 4mm 1mm 4mm; font-size: 11pt; }
+.chat .a { max-width: 92%; color: var(--ink2); font-size: 10.5pt; line-height: 1.4; padding: 0 1mm; }
+.chat .a b { color: #fff; font-weight: 600; }
+.chat .a .tool { display: inline-block; font-size: 8.5pt; color: var(--muted); border: 0.35mm solid var(--hair);
+  border-radius: 10mm; padding: 0.3mm 2.5mm; margin-bottom: 1mm; }
+
+/* 8. démarrer */
 .start { display: grid; grid-template-columns: 1fr 70mm; gap: 14mm; flex: 1; align-items: center; }
 .steps { display: grid; gap: 6mm; }
 .step { display: grid; grid-template-columns: 14mm 1fr; gap: 5mm; align-items: center; }
@@ -73,6 +102,25 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 .qr img { width: 100%; display: block; }
 .qr b { display: block; margin-top: 2mm; font-size: 13pt; }
 .promise { margin-top: 8mm; display: flex; gap: 3mm; flex-wrap: wrap; }
+
+/* 8. pas à pas */
+.howto-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm 5mm; flex: 1; min-height: 0; margin: 0 0 3mm; }
+.hstep { background: var(--panel); border: 0.35mm solid var(--hair); border-radius: 3.5mm; padding: 3mm 3.5mm 3.5mm;
+  display: flex; flex-direction: column; gap: 1.5mm; min-height: 0; }
+.hstep header { display: flex; align-items: center; gap: 3mm; }
+.hstep .n { width: 7mm; height: 7mm; flex: none; border-radius: 50%; background: var(--red); color: #fff; font: 700 11.5pt Barlow;
+  display: grid; place-items: center; }
+.hstep b { font-size: 13pt; color: #fff; line-height: 1.15; }
+.hstep .opt { margin-left: auto; font-size: 8.5pt; color: var(--muted); border: 0.35mm solid var(--hair); border-radius: 10mm; padding: 0.2mm 2.2mm; }
+.hstep p { margin: 0; color: var(--ink2); font-size: 9.8pt; line-height: 1.36; }
+.hstep p i { font-style: normal; color: #fff; }
+.crop { position: relative; overflow: hidden; border-radius: 2.5mm; border: 0.35mm solid #2c3838; margin-top: auto; flex: none; }
+.crop img { position: absolute; max-width: none; display: block; }
+.codechip { margin-top: auto; aspect-ratio: 2.3; border-radius: 2.5mm; border: 0.35mm dashed #3a4848; display: grid; place-items: center;
+  align-content: center; gap: 2mm; background: rgba(255,255,255,.02); }
+.codechip code { font: 700 22pt ui-monospace, "Consolas", monospace; letter-spacing: .12em; color: #fff; }
+.codechip span { color: var(--muted); font-size: 9.5pt; }
+.phase { color: var(--ink2); font-size: 11pt; margin: 0 0 1mm; }
 </style>
 </head>
 <body>
@@ -83,12 +131,12 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
     <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1c2626"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" fill="#d3263a"/></svg>
     <img src="logos/acct-1904.png" alt="ACCT">
   </div>
-  <h1>Foulée,<br>ta montre<br>Garmin<br><em>enfin lisible.</em></h1>
-  <p class="sub">Ta forme, tes séances et ton coach, réunis au même endroit. Dans ton navigateur, rien à installer.</p>
+  <h1>Foulée,<br>ton club,<br>ton coach,<br><em>une même foulée.</em></h1>
+  <p class="sub">Ton entraînement, les séances de ton coach et la vie de l'ACCT, réunis au même endroit. Dans ton navigateur, rien à installer.</p>
   <img class="shot hero light" src="captures/accueil-clair.jpg" alt="">
   <img class="shot hero dark" src="captures/accueil-hd.jpg" alt="">
   <img class="shot phone" src="captures/telephone-accueil.jpg" alt="">
-  <div class="badges"><span class="badge red">Gratuit pour les membres de l'ACCT</span><span class="badge">app.foulee-coach.com</span></div>
+  <div class="badges"><span class="badge red">Pour les membres et les coachs du club</span><span class="badge">app.foulee-coach.com</span></div>
 </section>
 
 <!-- 2 -->
@@ -140,6 +188,21 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 
 <!-- 5 -->
 <section class="slide">
+  <div class="kicker">Côté coach</div>
+  <h2>Tout ton groupe, <em>rangé par VMA</em></h2>
+  <div class="row">
+    <ul class="points">
+      <li><span class="ic">1</span><div><b>La règle des VMA</b><span>Une bande par groupe de niveau, un point par élève à sa VMA : qui est en bord de groupe saute aux yeux.</span></div></li>
+      <li><span class="ic">2</span><div><b>L'organigramme</b><span>Le coach, ses groupes et leurs élèves, du plus rapide au plus lent, avec la VMA de chacun (celle du test au club, sinon celle qu'il partage).</span></div></li>
+      <li><span class="ic">3</span><div><b>Un clic pour agir</b><span>Le « + » d'un groupe lui propose une séance, chacun avec ses allures ; un clic sur un élève ouvre sa fiche.</span></div></li>
+    </ul>
+    <div class="frame pair"><img class="shot" src="captures/coach-organigramme-regle.jpg" alt=""><img class="shot" src="captures/coach-organigramme-arbre.jpg" alt=""></div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Groupe simulé : seize coureurs fictifs, quatre groupes de VMA</span></div>
+</section>
+
+<!-- 6 -->
+<section class="slide">
   <div class="kicker">Et aussi</div>
   <h2>Tout ton entraînement, <em>au même endroit</em></h2>
   <div class="grid">
@@ -152,18 +215,96 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   </div>
 </section>
 
-<!-- 6 -->
+<!-- 7 -->
+<section class="slide">
+  <div class="kicker">Le club, à un clic</div>
+  <h2>Club en ligne, <em>dans Foulée</em></h2>
+  <div class="partner">
+    <div>
+      <ul class="points">
+        <li><span class="ic">1</span><div><b>Les entraînements de la semaine</b><span>Le lieu, l'heure, et la météo prévue : température, ciel, vent, pluie.</span></div></li>
+        <li><span class="ic">2</span><div><b>Les compétitions du club</b><span>Chaque course avec ses épreuves, la distance et le temps de trajet depuis Château-Thierry.</span></div></li>
+        <li><span class="ic">3</span><div><b>Qui court où</b><span>Qui sera au départ de chaque course : on s'organise ensemble.</span></div></li>
+        <li><span class="ic">4</span><div><b>Tout le club, à un clic de Foulée</b><span>Annuaire, stages, convivialité, sondages, comptes-rendus… Son entrée est dans la colonne de Foulée.</span></div></li>
+      </ul>
+      <span class="link">app.clubenligne.fr</span>
+    </div>
+    <div class="stack">
+      <img class="shot s1" src="clubenligne-entrainements.jpg" alt="">
+      <img class="shot s2" src="clubenligne-competitions.jpg" alt="">
+      <img class="shot s3" src="clubenligne-qui-court-ou.jpg" alt="">
+    </div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Club en ligne, l'application du club, indépendante de Foulée · noms et photos floutés</span></div>
+</section>
+
+<!-- 8 -->
+<section class="slide">
+  <div class="kicker">Nouveau</div>
+  <h2>Pose tes questions <em>à Claude</em></h2>
+  <div class="claude">
+    <ul class="points">
+      <li><span class="ic">1</span><div><b>Tes vrais chiffres, en conversation</b><span>Claude, l'assistant d'Anthropic, lit ta forme, tes séances, ton sommeil et ta charge dans Foulée : il répond avec tes données, pas avec des généralités.</span></div></li>
+      <li><span class="ic">2</span><div><b>Il croise tout</b><span>Sommeil et horaires de travail, VFC et charge, séances et objectif : les questions que les graphiques ne posent pas.</span></div></li>
+      <li><span class="ic">3</span><div><b>Il agit pour toi</b><span>Il calcule tes allures, crée une vue, ajuste ta VMA, quand tu le lui demandes.</span></div></li>
+      <li><span class="ic">4</span><div><b>Ton compte, et lui seul</b><span>Tu l'autorises une fois ; il ne voit que tes données, et tu le déconnectes d'un clic.</span></div></li>
+    </ul>
+    <div class="chat">
+      <div class="head"><span class="dot"></span><b>Claude</b> · avec le connecteur Foulée</div>
+      <div class="q">Suis-je récupéré ce matin ?</div>
+      <div class="a"><span class="tool">forme_du_jour</span><br>Pas tout à fait : <b>6 h 22 de sommeil</b>, 1 h 18 de moins que ton besoin, et une FC de repos à
+        <b>54 bpm</b>, 5 de plus que d'habitude. Ta VFC reste dans ta zone. Aujourd'hui, un footing facile ; garde le
+        fractionné pour demain.</div>
+      <div class="q">Et mon 8 × 500 m de mardi ?</div>
+      <div class="a"><span class="tool">detail_seance</span><br>Très régulier : les 8 fractions entre <b>3:42 et 3:46 /km</b>, en 1'54" chacune,
+        FC max 181 à 183. Ta FC redescendait vers 110 pendant les récups.</div>
+      <div class="q">Quelles allures pour 6 × 800 m à 100 % de VMA ?</div>
+      <div class="a"><span class="tool">allures_vma</span><br>Avec ta VMA de 15,2 km/h : <b>3:57 /km</b>, soit <b>3'09"</b> par 800 m.</div>
+    </div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Avec ton compte Claude (l'offre gratuite suffit) · Réglages → Application → Claude · Exemple sur un compte de démonstration</span></div>
+</section>
+
+<!-- 9 -->
+<section class="slide">
+  <div class="kicker">Pour commencer</div>
+  <h2>Ton compte, <em>pas à pas</em></h2>
+  <p class="phase">Trois minutes pour le compte, puis les premiers réglages : la mise en route te guide en images à ta première connexion.</p>
+  <div class="howto-grid">
+    <div class="hstep"><header><span class="n">1</span><b>Ton code</b></header>
+      <p>Ton coach te donne un <i>code d'inscription</i>, ou son lien : il sert une seule fois.</p>
+      <div class="codechip"><code>3S5G-VK5H</code><span>app.foulee-coach.com/inscription</span></div></div>
+    <div class="hstep"><header><span class="n">2</span><b>Ton compte</b></header>
+      <p>Le code, ton nom, <i>ton e-mail</i>, ton identifiant et ton mot de passe.</p>
+      <div class="crop" style="aspect-ratio: 610 / 265"><img src="captures/inscription.jpg" alt="" style="width: 314.75%; left: -107.38%; top: -187.92%"></div></div>
+    <div class="hstep"><header><span class="n">3</span><b>Ton e-mail confirmé</b></header>
+      <p>Tape le <i>code à six chiffres</i> reçu par e-mail : ton compte est créé. C'est là que tu seras prévenu des séances de ton coach.</p>
+      <div class="crop" style="aspect-ratio: 720 / 313"><img src="captures/inscription-code.jpg" alt="" style="width: 266.67%; left: -83.33%; top: -93.29%"></div></div>
+    <div class="hstep"><header><span class="n">4</span><b>Ta montre Garmin</b></header>
+      <p><i>« Relier ma montre Garmin »</i> : chez Garmin, laisse tout coché (Training et Courses : tes séances sur la montre), « Save », puis « Recevoir mes données ».</p>
+      <div class="crop" style="aspect-ratio: 740 / 322"><img src="captures/mer-2-montre.jpg" alt="" style="width: 259.46%; left: -155.41%; top: -329.81%"></div></div>
+    <div class="hstep"><header><span class="n">5</span><b>Ton historique</b><span class="opt">facultatif</span></header>
+      <p>Ta <i>clé API personnelle</i> : connect.garmin.com → Paramètres → Clé API personnelle → Créer, Copier, puis colle-la dans Foulée.</p>
+      <div class="crop" style="aspect-ratio: 1425 / 620"><img src="captures/mer-3-historique.jpg" alt="" style="width: 134.74%; left: -30.53%; top: -95.16%"></div></div>
+    <div class="hstep"><header><span class="n">6</span><b>Ton calendrier</b><span class="opt">facultatif</span></header>
+      <p>Garmin Connect → Calendrier → ⋯ → <i>« Publier le calendrier »</i>, puis colle le lien dans la mise en route (ou Réglages → Connexions).</p>
+      <div class="crop" style="aspect-ratio: 1065 / 463"><img src="captures/reglages-calendrier.jpg" alt="" style="width: 180.28%; left: -77.46%; top: -151.19%"></div></div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Le détail, capture par capture : la notice, foulee-coach.com/notice.pdf</span></div>
+</section>
+
+<!-- 10 -->
 <section class="slide">
   <div class="kicker">Pour commencer</div>
   <h2>Prêt <em>en 5 minutes</em></h2>
   <div class="start">
     <div>
       <div class="steps">
-        <div class="step"><span class="n">1</span><div><b>Demande ton code</b><span>à ton coach ou au club.</span></div></div>
-        <div class="step"><span class="n">2</span><div><b>Crée ton compte</b><span>sur app.foulee-coach.com, ou scanne le QR code.</span></div></div>
+        <div class="step"><span class="n">1</span><div><b>Demande ton code</b><span>à ton coach, ou à l'administrateur de Foulée.</span></div></div>
+        <div class="step"><span class="n">2</span><div><b>Crée ton compte</b><span>sur app.foulee-coach.com (ou scanne le QR code), avec ton e-mail : un code arrive pour le confirmer.</span></div></div>
         <div class="step"><span class="n">3</span><div><b>Relie ta montre Garmin</b><span>guidé en images, deux clics chez Garmin. C'est tout : tes données arrivent toutes seules.</span></div></div>
       </div>
-      <div class="promise"><span class="badge">Gratuit</span><span class="badge">Sans publicité</span><span class="badge">Tes données restent à toi</span><span class="badge">La notice : foulee-coach.com/notice.pdf</span></div>
+      <div class="promise"><span class="badge">Sans publicité</span><span class="badge">Tes données restent à toi</span><span class="badge">La notice : foulee-coach.com/notice.pdf</span></div>
     </div>
     <div class="qr"><img src="qr.svg" alt="QR code vers app.foulee-coach.com"><b>app.foulee-coach.com</b></div>
   </div>

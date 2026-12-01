@@ -91,6 +91,7 @@ export async function renderGroup(ctx) {
       <div data-kpis></div>
       <div class="co-order"><span>Ranger</span><div class="segmented small" role="group" aria-label="Ranger les élèves">
         <button type="button" data-order="groupe">par groupe</button><button type="button" data-order="vma">par VMA</button><button type="button" data-order="nom">par nom</button></div>
+        <a class="co-order-link" href="#/coach/proposer?mode=groupes" data-per-group hidden>${icon("layers")}Une séance par groupe</a>
         <a class="co-order-link" href="#/coach/reglages">${icon("settings")}Groupes de niveau</a></div>
       <div data-students><p class="computed co-wait">Chargement du groupe…</p></div>
       <section class="coach-card" data-invite-card><h2>${icon("key")}Inviter un élève</h2>
@@ -117,6 +118,9 @@ export async function renderGroup(ctx) {
     page.querySelector("[data-kpis]").innerHTML = list.length ? kpis(list) : "";
     const order = readOrder();
     page.querySelectorAll("[data-order]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.order === order)));
+    // Deux groupes de niveau ou plus : une séance différente pour chacun, en un seul envoi
+    const perGroup = page.querySelector("[data-per-group]");
+    if (perGroup) perGroup.hidden = new Set(list.filter((s) => s.niveau).map((s) => s.niveau.id)).size < 2;
     const byVma = (a, b) => (b.vma_kmh || 0) - (a.vma_kmh || 0) || a.nom.localeCompare(b.nom, "fr");
     const sorted = [...list].sort(order === "nom" ? (a, b) => a.nom.localeCompare(b.nom, "fr") : byVma);
     let html = "";

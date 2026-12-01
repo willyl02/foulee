@@ -781,8 +781,13 @@ toutes sur `localhost:8770`) : `relais.<domaine>` (le relais), `app.<domaine>` (
 compte du relais, sur son propre espace : `foulee/enligne.py`) et `<domaine>` / `www.<domaine>` (le site public, avec la
 politique de confidentialité et les conditions d'utilisation : `foulee/vitrine.py`, pages dans `foulee/site/`). Le
 domaine vient de l'adresse publique enregistrée avec l'appli Garmin (ou `FOULEE_DOMAINE`). En ligne : connexion avec
-le compte du relais, inscription avec un code (élève ou coach, créé par l'administrateur ou un coach), accord d'un
-parent par e-mail avant 15 ans, page `/admin` pour l'administrateur. Comme la version installée (sauf Strava, qui
+le compte du relais, inscription avec un code (élève ou coach, créé par l'administrateur ou un coach) et une adresse
+e-mail confirmée par un code à six chiffres avant la création du compte (table `inscriptions_attente` : mot de passe
+en empreinte, 30 minutes, cinq essais par code, cinq codes par heure ; l'adresse devient celle des notifications par
+e-mail, activées d'office ; sans service d'envoi sur le relais, le compte se crée tout de suite et l'adresse attend
+d'être confirmée dans les réglages), « Mot de passe oublié » par un code envoyé à l'adresse confirmée (table
+`mots_de_passe_oublies` ; même réponse que l'identifiant existe ou non, sessions et connexions Claude fermées après
+le changement), accord d'un parent par e-mail avant 15 ans, page `/admin` pour l'administrateur. Comme la version installée (sauf Strava, qui
 reste réservé à celle-ci) : clé API Garmin facultative (historique, synchro complète), Withings, calendrier, bouton
 « Synchroniser » et synchro automatique de chaque espace au rythme choisi dans ses Réglages, coach et élèves
 (« Mes élèves », « Mon coach », messages, séances sur la montre) et notifications : le compte en ligne est le compte
@@ -793,10 +798,34 @@ passe, comme les profils de la version installée (cookie « foulee_autres »). 
 pour tous (`foulee/relais/service.py`) : ce que diffusent les réglages du club (cases), inscriptions ouvertes ou non,
 validation de chaque nouveau compte, durée des codes, codes créés par les coachs, fonctions proposées (clé API
 Garmin, Withings, calendrier), synchro automatique et délai minimal, annonce du club en haut de l'Accueil,
-maintenance (seul l'administrateur entre ; la réception Garmin continue), et montre l'état du serveur. Un code
+maintenance (seul l'administrateur entre ; la réception Garmin continue), et montre l'état du serveur, les comptes
+en liste ou en organigramme (chaque coach et ses élèves), et les commandes usuelles de la VM, expliquées et à copier
+(`foulee/relais/commandes.py` ; la page ne les exécute pas, un test vérifie que le rappel SSH n'en cite aucune
+d'autre). Un code
 « coureur qui choisira son coach » ouvre un compte sans coach : à la mise en route, l'étape « Ton coach » propose les
 coachs du club (sans les administrateurs) et envoie une demande, que le coach accepte ou refuse dans « Mes élèves ». Le nom du responsable et l'hébergeur affichés sur
 le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
+
+**La bêta de Foulée en ligne, en léger** : une seule instance, et des « nouveautés en test » (page `/admin`, carte du
+même nom ; `PREVIEWS` dans `foulee/relais/service.py`) fermées, réservées aux testeurs ou ouvertes à tous. Un compte
+devient testeur par le bouton « Testeur » de la liste des comptes ; l'administrateur l'est toujours. L'interface lit
+`en_ligne.nouveautes` dans `/api/bootstrap`. Une nouveauté validée rejoint les fonctions proposées en ligne (comme le
+connecteur Claude, le 30 novembre 2026) ; aucune en test pour l'instant.
+
+**Le connecteur Claude en ligne** (`foulee/claude_en_ligne.py`, proposé à tous, retirable dans `/admin`) : les outils du connecteur de
+Claude Desktop, servis en MCP sur `https://app.<domaine>/mcp`, chacun sur l'espace du seul compte qui a autorisé
+Claude (sauf les profils et la synchro, propres à la version installée). Le membre ajoute Foulée comme connecteur
+personnalisé dans Claude (claude.ai, l'appli de bureau ou du téléphone), puis « Se connecter » : OAuth 2.1 avec
+inscription dynamique (seules les adresses de retour de Claude sont acceptées : claude.ai, claude.com, et
+`localhost` pour Claude Code), page « Autoriser » de Foulée (`/claude/autoriser`, avec la connexion au besoin), jetons
+d'une heure et de renouvellement de 90 jours changés à chaque renouvellement, gardés en empreinte dans la base du
+relais. Réglages → Application → Claude donne l'adresse et retire les connexions ; retiré par l'administrateur, plus
+aucun jeton ne passe.
+
+**Installer Foulée** (Réglages → Application, et la fin de la mise en route) : l'appli web s'installe comme une
+application avec Chrome ou Edge (bouton « Installer Foulée sur cet appareil », `static/js/installer.js`), ou à la
+main avec Safari (iPhone : écran d'accueil ; Mac : Ajouter au Dock) : sa propre fenêtre, sans barre d'adresse, et son
+icône sur le bureau.
 
 **Recevoir les données Garmin** (pour la version en ligne) : Garmin pousse les résumés des
 coureurs reliés (journée, sommeil, stress, VFC, mesures, séances et fichiers FIT) sur `/garmin/push/…` du relais.

@@ -7,8 +7,11 @@ et relue avec ses valeurs par défaut (un réglage absent ou illisible reprend l
   sites externes, club, logos).
 - Inscriptions : ouvertes ou fermées, validation de chaque nouveau compte par l'administrateur, durée des codes,
   codes créés par les coachs eux-mêmes.
-- Fonctions proposées en ligne : clé API Garmin personnelle, Withings, calendrier d'entraînement.
+- Fonctions proposées en ligne : clé API Garmin personnelle, Withings, calendrier d'entraînement, connecteur Claude.
 - Synchro automatique des espaces : en marche ou non, délai minimal entre deux synchros d'un même compte.
+- Nouveautés en test (la bêta légère) : chacune fermée, réservée aux testeurs (case « testeur » des comptes ;
+  l'administrateur l'est toujours) ou ouverte à tous. Une nouveauté validée passe dans les fonctions (le connecteur
+  Claude, claude_en_ligne.py, le 30 novembre 2026). Aucune en test pour l'instant.
 - Annonce du club : un bandeau en haut de l'Accueil de tous, jusqu'à une date.
 - Maintenance : seul l'administrateur entre ; les autres voient un message (la réception Garmin continue).
 """
@@ -27,7 +30,9 @@ from urllib.parse import urlsplit
 
 KEY = "service"
 SHARED = ("partenaire", "sites_externes", "club", "logos")   # ce que « Diffuser » peut envoyer
-FEATURES = ("cle_garmin", "withings", "calendrier")          # fonctions que l'administrateur peut retirer
+FEATURES = ("cle_garmin", "withings", "calendrier", "claude")  # fonctions que l'administrateur peut retirer
+PREVIEWS: tuple[str, ...] = ()                              # nouveautés en test : "non", "testeurs" ou "tous"
+PREVIEW_LEVELS = ("non", "testeurs", "tous")
 SYNC_FLOOR = (30, 720)                                       # délai minimal choisi : de 30 minutes à 12 heures
 CODE_DAYS = (1, 30)
 MAX_TEXT = 300
@@ -47,6 +52,7 @@ DEFAULTS: dict[str, Any] = {
     "annonce": None,
     "maintenance": False,
     "message_maintenance": "",
+    "claude": True,
 }
 
 
@@ -151,9 +157,13 @@ def _clean(key: str, value: Any) -> Any:
         return _announcement(value)
     if key == "message_maintenance":
         return _text(value, MAX_MAINTENANCE, "Message de maintenance")
+    if key in PREVIEWS:
+        if value not in PREVIEW_LEVELS:
+            raise ServiceError("Nouveauté en test : fermée (non), réservée aux testeurs (testeurs) ou ouverte à tous (tous).")
+        return value
     return _bool(value, {"inscriptions": "Inscriptions ouvertes", "validation": "Validation des nouveaux comptes",
                          "coachs_invitent": "Codes créés par les coachs", "cle_garmin": "Clé API Garmin personnelle",
-                         "withings": "Withings", "calendrier": "Calendrier d'entraînement",
+                         "withings": "Withings", "calendrier": "Calendrier d'entraînement", "claude": "Connecteur Claude",
                          "synchro_auto": "Synchro automatique", "maintenance": "Maintenance"}[key])
 
 
@@ -202,6 +212,16 @@ def active_announcement(settings: dict, today: date | None = None) -> dict | Non
 
 def enabled(settings: dict, feature: str) -> bool:
     return bool(settings.get(feature, True))
+
+
+def is_tester(account: dict | None) -> bool:
+    return bool(account and (account.get("testeur") or account.get("admin")))
+
+
+def open_to(settings: dict, feature: str, account: dict | None) -> bool:
+    """Une nouveauté en test est-elle ouverte à ce compte ? (« testeurs » : les testeurs et l'administrateur)"""
+    level = settings.get(feature, DEFAULTS.get(feature))
+    return level == "tous" or (level == "testeurs" and is_tester(account))
 
 
 # Les adresses de l'interface que ferme chaque fonction retirée

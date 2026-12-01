@@ -61,9 +61,14 @@ export async function calendarPanel(box, boot, { toast, onChange }) {
     ${privacy()}`;
 
   const render = (replacing = false) => {
-    if (!info.lie) {
-      box.innerHTML = info.local ? form(false)
-        : `<p class="computed">Le lien du calendrier se colle depuis le ${boot.machine === "pc" ? "PC" : "serveur"} où tourne Foulée, ou par Tailscale : il donne accès à ton calendrier et ne doit pas circuler en clair sur le réseau de la maison.</p>${howto(false)}`;
+    // Pas de lien à soi : le formulaire, même si les séances du coach remplissent déjà le calendrier (relais du club,
+    // toujours le cas en ligne)
+    if (!info.masque) {
+      const coach = info.lie
+        ? `<p class="computed info">${icon("calendar")}<span>Les séances de ton coach sont déjà dans ton calendrier. Relie aussi ton calendrier Garmin Connect pour y voir tes séances programmées et tes courses.</span></p>`
+        : "";
+      box.innerHTML = info.local ? coach + form(false)
+        : `${coach}<p class="computed">Le lien du calendrier se colle depuis le ${boot.machine === "pc" ? "PC" : "serveur"} où tourne Foulée, ou par Tailscale : il donne accès à ton calendrier et ne doit pas circuler en clair sur le réseau de la maison.</p>${howto(false)}`;
       wire();
       return;
     }

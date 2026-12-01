@@ -18,7 +18,7 @@
 
     <h2>En bref</h2>
     <p>Foulée est gratuit, sans publicité, sans mesure d'audience ni traceur. Tes données ne sont <strong>jamais vendues</strong>,
-      jamais utilisées pour de la publicité, et ne servent jamais à entraîner une intelligence artificielle.</p>
+      jamais utilisées pour de la publicité, et Foulée ne s'en sert jamais pour entraîner une intelligence artificielle.</p>
 
     <h2>Qui est responsable</h2>
     <p>Le responsable du traitement est {{RESPONSABLE}}, qui fait fonctionner Foulée pour les coureurs et les coachs du club.
@@ -33,6 +33,7 @@
     <table>
       <tr><th>Données</th><th>Pourquoi</th><th>Base légale</th></tr>
       <tr><td>Ton compte : identifiant, nom, mot de passe (chiffré, jamais lisible), dates de connexion</td><td>Te connecter, te rattacher à ton coach</td><td>Le service que tu demandes (contrat)</td></tr>
+      <tr><td>Ton adresse e-mail, confirmée par un code à l'inscription</td><td>Te prévenir des séances et des messages de ton coach (tu coupes ces e-mails dans les réglages)</td><td>Le service que tu demandes (contrat)</td></tr>
       <tr><td>Tes données Garmin : activités (séances, fichiers de la montre avec le tracé GPS), journée (pas, calories, stress, Body Battery), sommeil, fréquence cardiaque et VFC, SpO2, respiration, VO2max, poids et composition corporelle, hydratation</td><td>Les afficher et calculer ta forme, ta charge, tes allures</td><td>Ton <strong>consentement explicite</strong> : ce sont des données de santé ; rien n'arrive tant que tu n'as pas activé « Recevoir mes données Garmin »</td></tr>
       <tr><td>Ce que tu partages avec ton coach, case par case</td><td>Le suivi par ton coach</td><td>Ton consentement, retirable à tout moment</td></tr>
       <tr><td>Moins de 15 ans : l'e-mail d'un parent</td><td>Recueillir son accord</td><td>Obligation légale</td></tr>
@@ -52,9 +53,21 @@
       données arrivent de Garmin, aux États-Unis, sous les clauses contractuelles types de la Commission européenne.</p>
 
     <h2>Intelligence artificielle</h2>
-    <p>La version en ligne ne fait lire tes données par <strong>aucune intelligence artificielle</strong>. Si un jour une analyse par une IA
-      est proposée, elle sera désactivée par défaut et ne s'activera qu'avec ton accord explicite, retirable à tout moment ; tes
-      données ne serviront jamais à entraîner, évaluer ou améliorer un modèle d'IA.</p>
+    <p>Foulée lui-même ne fait lire tes données par aucune intelligence artificielle. Tu peux, si tu le souhaites, relier
+      Foulée à <strong>Claude</strong>, l'assistant d'Anthropic, pour lui poser des questions sur ton entraînement : c'est le
+      <strong>connecteur Claude</strong>, désactivé par défaut.</p>
+    <ul>
+      <li>Rien ne se fait sans toi : tu ajoutes le connecteur dans ton propre compte Claude, puis tu l'autorises sur une page de
+        Foulée.</li>
+      <li>Claude ne voit que ton compte : tes séances, ta forme, ton sommeil, tes objectifs et tes réglages. Jamais les autres
+        membres, ni ton mot de passe, ni ta clé Garmin. Il peut créer une vue ou changer un réglage quand tu le lui demandes.</li>
+      <li>Ce que Claude lit passe par ton compte Claude : Anthropic le traite selon ses propres conditions et sa politique de
+        confidentialité, y compris ton réglage sur l'usage de tes conversations pour améliorer ses modèles. Foulée ne transmet
+        rien à Anthropic sans cette autorisation.</li>
+      <li>Tu retires l'accès quand tu veux : Réglages → Application → Claude → « Déconnecter », ou en supprimant le connecteur
+        dans Claude.</li>
+    </ul>
+    <p>Pour Foulée, tes données ne serviront jamais à entraîner, évaluer ou améliorer un modèle d'IA.</p>
 
     <h2>Combien de temps</h2>
     <ul>

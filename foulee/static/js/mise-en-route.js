@@ -1,6 +1,7 @@
 // Foulée en ligne : la mise en route, une étape à la fois (« Suivant » ou « Passer, je le ferai plus tard »).
 // Elle s'ouvre d'elle-même à la première connexion et se relance depuis Réglages → Connexions → Mon compte en ligne.
-// Étapes : la montre Garmin, l'historique (clé personnelle, une seule fois), le coureur, les horaires, l'objectif.
+// Étapes : la montre Garmin, l'historique (clé personnelle, une seule fois), le calendrier Garmin, le coureur, les
+// horaires, l'objectif.
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
@@ -8,6 +9,8 @@ import { appIconSVG } from "./logos.js";
 import { setOnboardingReturn, watchPanel } from "./en-ligne.js";
 import { scheduleEditor } from "./settings-schedule.js";
 import { keyPanel } from "./system.js";
+import { installPanel } from "./installer.js";
+import { calendarPanel } from "./settings-calendrier.js";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SINCE = [[182, "6 mois"], [365, "1 an"], [730, "2 ans (conseillé)"], [1825, "5 ans"], ["date", "Depuis une date précise…"]];
@@ -15,6 +18,7 @@ const STEPS = [
   { id: "bienvenue", titre: "Bienvenue" },
   { id: "montre", titre: "Ta montre Garmin", icone: "watch" },
   { id: "historique", titre: "Ton historique Garmin", icone: "download", facultatif: true },
+  { id: "calendrier", titre: "Ton calendrier Garmin", icone: "calendar", facultatif: true },
   { id: "coureur", titre: "Toi, le coureur", icone: "user" },
   { id: "coach", titre: "Ton coach", icone: "club", facultatif: true },
   { id: "horaires", titre: "Tes horaires de travail", icone: "clock", facultatif: true },
@@ -25,7 +29,9 @@ const STEPS = [
 export function renderOnboarding(page, boot, { toast, params, onDone, refreshBoot }) {
   // Sans la clé API Garmin personnelle (retirée par l'administrateur du club), pas d'étape « historique »
   // Un compte coach n'a pas l'étape « Ton coach »
+  // Sans le calendrier (retiré par l'administrateur), pas d'étape « calendrier »
   const steps = STEPS.filter((s) => (s.id !== "historique" || boot.en_ligne?.fonctions?.cle_garmin !== false)
+    && (s.id !== "calendrier" || boot.en_ligne?.fonctions?.calendrier !== false)
     && (s.id !== "coach" || boot.coach?.role !== "coach"));
   let index = 0;
   const done = {};  // par étape : « fait » ou « passe » (le récapitulatif de la fin)
@@ -77,10 +83,11 @@ export function renderOnboarding(page, boot, { toast, params, onDone, refreshBoo
 const BODIES = {
   bienvenue(body, { boot }) {
     const name = boot.en_ligne?.compte?.nom?.split(" ")[0] || "";
-    body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}Quelques minutes pour tout brancher : ta montre, ${boot.en_ligne?.fonctions?.cle_garmin === false ? "" : "ton historique, "}ton profil de coureur, tes horaires et ton objectif.</p>
+    body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}Quelques minutes pour tout brancher : ta montre, ${boot.en_ligne?.fonctions?.cle_garmin === false ? "" : "ton historique, "}${boot.en_ligne?.fonctions?.calendrier === false ? "" : "ton calendrier, "}ton profil de coureur, tes horaires et ton objectif.</p>
       <ul class="mer-plan">
         <li>${icon("watch")}<span><b>Ta montre</b> : deux clics chez Garmin, guidés en images.</span></li>
         ${boot.en_ligne?.fonctions?.cle_garmin === false ? "" : `<li>${icon("download")}<span><b>Ton historique</b> : ta clé Garmin, pas à pas, pour retrouver tes anciennes séances.</span></li>`}
+        ${boot.en_ligne?.fonctions?.calendrier === false ? "" : `<li>${icon("calendar")}<span><b>Ton calendrier</b> : tes séances programmées et tes courses de Garmin Connect, dans Foulée.</span></li>`}
         <li>${icon("user")}<span><b>Toi</b> : VMA et fréquences cardiaques, pour tes allures et tes zones.</span></li>
         ${boot.coach?.role === "coach" ? "" : `<li>${icon("club")}<span><b>Ton coach</b> : celui du club qui te suit, s'il y en a un.</span></li>`}
         <li>${icon("clock")}<span><b>Tes horaires</b> : si tu travailles en postes, réglés ici même.</span></li>
@@ -161,6 +168,19 @@ const BODIES = {
       paintImport();
     }).catch(() => paintImport());
     return async () => (started ? true : "rien");
+  },
+
+  // Le lien de publication du calendrier Garmin Connect : le même panneau que Réglages → Connexions → Calendrier
+  calendrier(body, { boot, toast }) {
+    body.innerHTML = `<p class="mer-lead">Tes séances programmées dans Garmin Connect (plans d'entraînement, séances prévues) et tes courses apparaissent dans Foulée, à côté de celles de ton coach : relie ton calendrier une fois, Foulée le relit tout seul.</p>
+      <div data-cal></div>`;
+    calendarPanel(body.querySelector("[data-cal]"), boot, { toast });
+    return async () => {
+      try {
+        const info = await api.get("/api/calendrier/statut", null, { fresh: true });
+        return info.masque || info.demo ? true : "rien";
+      } catch (e) { return "rien"; }
+    };
   },
 
   coureur(body, { boot, refreshBoot }) {
@@ -267,14 +287,19 @@ const BODIES = {
     };
   },
 
-  fin(body, { done, steps }) {
+  fin(body, { done, steps, toast }) {
     const where = { montre: "Réglages → Connexions", historique: "Réglages → Connexions → Clé API Garmin",
+      calendrier: "Réglages → Connexions → Calendrier",
       coureur: "Réglages → Moi", coach: "Mise en route (Réglages → Connexions → Mon compte en ligne)", horaires: "Réglages → Moi → Horaires de travail", objectif: "Objectifs (colonne de gauche)" };
     const list = steps.slice(1, -1).map((s) => {
       const ok = done[s.id] === "fait";
       return `<li class="${ok ? "ok" : ""}">${icon(ok ? "check" : s.icone)}<span><b>${F.escape(s.titre)}</b>${ok ? "" : `<small>Plus tard : ${F.escape(where[s.id] || "les Réglages")}</small>`}</span></li>`;
     }).join("");
     body.innerHTML = `<p class="mer-lead">Tout est en place. Tes données arrivent à chaque synchro de ta montre ; tes vues se composent comme tu veux (« Modifier la vue »).</p>
-      <ul class="mer-recap">${list}</ul>`;
+      <ul class="mer-recap">${list}</ul>
+      <div class="mer-install"><h3>${icon("laptop")}Foulée comme une application</h3>
+        <p class="hint">Sa propre fenêtre, sans barre d'adresse, et son icône sur le bureau ou l'écran d'accueil.</p>
+        <div data-install></div></div>`;
+    installPanel(body.querySelector("[data-install]"), { toast, compact: true });
   },
 };

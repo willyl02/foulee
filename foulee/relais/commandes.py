@@ -1,0 +1,96 @@
+"""Les commandes usuelles du serveur du relais, expliquées : la carte « Commandes du serveur » de la page
+d'administration (enligne.py). La page ne les exécute pas : elles se tapent dans une session SSH sur la VM (ou la
+console de la VM dans Proxmox). Un terminal dans le navigateur donnerait la main sur le serveur à quiconque volerait
+la session de l'administrateur.
+
+Le rappel affiché à la connexion SSH (scripts/motd-relais.sh) en cite une partie ; un test vérifie qu'il n'en cite
+aucune qui manque ici. {ROOT} : le dossier de Foulée sur le serveur ; IDENTIFIANT : un compte, que la page remplace
+par celui choisi dans sa liste.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# (titre du groupe, explication, [(commande, ce qu'elle fait, quand s'en servir)])
+GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
+    ("Se connecter", "Une session sur la VM du relais, depuis ton PC.", [
+        ("ssh UTILISATEUR@ADRESSE-DE-LA-VM", "Ouvrir une session sur la VM",
+         "Dans PowerShell (Windows) ou le Terminal (Mac), avec ton utilisateur de la VM et son adresse (celle de "
+         "Tailscale, ou du réseau de la maison). Sans SSH, la console de la VM dans Proxmox fait pareil."),
+        ("sudo -i", "Passer en root",
+         "Pour enchaîner plusieurs commandes sans retaper sudo devant chacune. « exit » pour revenir."),
+        ("exit", "Fermer la session", "Ou Ctrl+D."),
+    ]),
+    ("État et journaux", "Le premier réflexe quand quelque chose cloche.", [
+        ("systemctl status foulee-relais", "État du relais",
+         "« active (running) » : tout va bien. Donne aussi depuis quand il tourne et ses derniers messages. « q » pour "
+         "sortir."),
+        ("journalctl -u foulee-relais -n 50", "Ses 50 derniers messages",
+         "Les erreurs y apparaissent en clair : une synchro qui échoue, un e-mail qui ne part pas, Garmin qui refuse."),
+        ("journalctl -u foulee-relais -f", "Ses messages en direct",
+         "Pratique pendant qu'un membre essaie quelque chose. Ctrl+C pour arrêter."),
+        ("systemctl status cloudflared", "État du tunnel Cloudflare",
+         "S'il est arrêté, plus rien n'arrive de l'extérieur : ni le site, ni l'appli en ligne, ni les données de Garmin."),
+        ("df -h /", "Place libre sur le disque", "Aussi dans « État du serveur », en haut de cette page."),
+    ]),
+    ("Mises à jour et service", "Le relais se met à jour seul chaque nuit vers 4 h 30.", [
+        ("sudo bash {ROOT}/scripts/mettre-a-jour-serveur.sh", "Mettre à jour tout de suite",
+         "Récupère la dernière version du canal suivi (beta ou stable) et relance le relais. Les données ne bougent "
+         "pas."),
+        ("journalctl -u foulee-relais-maj -n 30", "La dernière mise à jour automatique",
+         "Pour voir si celle de la nuit est passée, et vers quelle version."),
+        ("grep FOULEE_CANAL /etc/default/foulee", "Le canal suivi",
+         "« beta » ou « stable ». Pour en changer : sudo nano /etc/default/foulee, modifie la ligne, puis mets à jour."),
+        ("sudo systemctl restart foulee-relais", "Relancer le relais",
+         "Quelques secondes de coupure. Les données envoyées par Garmin pendant ce temps reviennent ensuite."),
+    ]),
+    ("Comptes", "Tout cela se fait aussi sur cette page ; en SSH, c'est le recours si la page ne répond plus.", [
+        ("sudo foulee relais comptes", "Tous les comptes", "Coachs et élèves, avec leur dernière connexion."),
+        ("sudo foulee relais groupes", "Chaque coach et ses élèves",
+         "Avec leur montre reliée et leurs notifications : l'organigramme, en texte."),
+        ("sudo foulee relais coach", "Créer un compte coach",
+         "Il demande l'identifiant, le nom et le mot de passe. Les élèves, eux, s'inscrivent avec un code."),
+        ("sudo foulee relais mot-de-passe IDENTIFIANT", "Changer un mot de passe",
+         "Toutes ses sessions se ferment. Depuis la page « Mot de passe oublié », le membre peut aussi le faire seul s'il "
+         "a une adresse e-mail confirmée."),
+        ("sudo foulee relais desactiver IDENTIFIANT", "Bloquer un compte",
+         "Il ne peut plus se connecter ; rien n'est effacé."),
+        ("sudo foulee relais reactiver IDENTIFIANT", "Rouvrir un compte bloqué", ""),
+        ("sudo foulee relais supprimer IDENTIFIANT", "Supprimer un compte",
+         "Définitif : son espace, ce qu'il a partagé, ses conversations. Pour un coach, tout son groupe."),
+        ("sudo foulee relais admin --force", "Créer un administrateur de plus", "Rarement utile."),
+    ]),
+    ("Garmin", "L'appli Garmin du club : envoi des séances sur les montres, réception des données.", [
+        ("sudo foulee relais garmin tester", "Vérifier l'appli Garmin du club",
+         "À faire si plus aucune montre ne reçoit de séance."),
+        ("sudo foulee relais garmin", "Poser l'identifiant et le secret de l'appli",
+         "Ceux du portail développeur Garmin. Le secret se tape ici, jamais ailleurs."),
+        ("sudo foulee relais garmin recus", "Les données reçues de Garmin, par coureur",
+         "Pour savoir si les montres d'un membre envoient bien."),
+        ("sudo foulee relais garmin donnees IDENTIFIANT", "L'accord d'un coureur pour ses données",
+         "À sa demande seulement."),
+        ("sudo foulee relais garmin verifier IDENTIFIANT", "Ce qu'il a permis chez Garmin",
+         "Si une case manque (Training, Courses…), il refait « Relier ma montre »."),
+        ("sudo foulee relais garmin rejouer IDENTIFIANT", "Ranger à nouveau ses données reçues",
+         "Remet dans son espace ce que la file d'attente garde, après un souci."),
+    ]),
+    ("E-mails", "Le service d'envoi (Brevo ou un autre SMTP) : inscription, mot de passe oublié, notifications.", [
+        ("sudo foulee relais email", "Poser le service d'envoi", "La clé SMTP se tape ici, jamais ailleurs."),
+        ("sudo foulee relais email tester ADRESSE", "Envoyer un e-mail d'essai",
+         "Remplace ADRESSE par la tienne. S'il n'arrive pas : les indésirables, puis les journaux du relais."),
+    ]),
+]
+
+
+def groups() -> list[dict]:
+    """Les groupes pour la page, le dossier de Foulée remplacé."""
+    return [{"titre": title, "aide": hint,
+             "commandes": [{"commande": cmd.replace("{ROOT}", str(ROOT)), "titre": what, "aide": when}
+                           for cmd, what, when in commands]}
+            for title, hint, commands in GROUPS]
+
+
+def all_commands() -> list[str]:
+    return [cmd for _, _, commands in GROUPS for cmd, _, _ in commands]

@@ -14,7 +14,7 @@ export const THEMES = [
   { id: "club", label: "Club et coach", icon: "club", hint: "Mon club, application partenaire, sites externes, coach, notifications",
     sections: ["club", "partenaire", "sites", "coach", "notifications"] },
   { id: "application", label: "Application", icon: "settings", hint: "Utilisateurs, sauvegarde, données, mises à jour",
-    sections: ["utilisateurs", "sauvegarde", "dossier", "claude", "app", "telephone", "lan", "maj", "installation", "distant", "apropos"] },
+    sections: ["utilisateurs", "sauvegarde", "dossier", "claude", "claude-en-ligne", "installer", "app", "telephone", "lan", "maj", "installation", "distant", "apropos"] },
 ];
 const KEY = "foulee-reglages-theme";
 const NARROW = "(max-width: 860px)";
@@ -39,7 +39,11 @@ export function settingsShell(shell, { section = null } = {}) {
   const sections = [...main.querySelectorAll("section[data-section]")];
   const present = THEMES.filter((t) => sections.some((s) => themeOf(s.dataset.section) === t.id));
   // Sans Strava (version en ligne), le thème ne l'annonce pas
-  const hintOf = (t) => (t.id === "connexions" && !sections.some((s) => s.dataset.section === "strava") ? t.hint.replace("Strava, ", "") : t.hint);
+  const has = (id) => sections.some((s) => s.dataset.section === id);
+  const hintOf = (t) => (t.id === "connexions" && !has("strava") ? t.hint.replace("Strava, ", "")
+    // en ligne : rien de la machine, seulement Claude et l'installation de l'appli
+    : t.id === "application" && !has("maj") ? (has("claude-en-ligne") ? "Sauvegarde, Claude, installer Foulée" : "Sauvegarde, installer Foulée, à propos")
+    : t.hint);
   side.innerHTML = `
     <label class="st-search">${icon("search")}<input type="search" placeholder="Rechercher un réglage" aria-label="Rechercher dans les réglages" data-search></label>
     <nav class="st-themes" aria-label="Thèmes des réglages">${present.map((t) => `<button type="button" class="st-theme" data-theme="${t.id}">

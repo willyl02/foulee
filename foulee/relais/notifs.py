@@ -242,6 +242,16 @@ def email_verify(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict) 
     return page(conn, account)
 
 
+def signup_email(conn: sqlite3.Connection, account_id: int, address: str, *, verified: bool) -> None:
+    """L'adresse donnée à l'inscription en ligne. Confirmée par le code de l'inscription : les e-mails sont activés
+    d'office (le coureur les coupe dans les réglages). Sans service d'envoi sur le relais : gardée, à confirmer plus
+    tard dans les réglages."""
+    current = settings(conn, account_id)
+    current["email"] = ({"actif": True, "adresse": address, "verifiee_le": store.now()} if verified
+                        else {"actif": False, "adresse": address, "verifiee_le": None})
+    _write(conn, account_id, current)
+
+
 # ------------------------------------------------------------------ envoi
 def _quiet_until(quiet: dict, moment: datetime) -> datetime | None:
     """La fin des heures calmes si `moment` tombe dedans (22:00 → 07:00 enjambe minuit)."""

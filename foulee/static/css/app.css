@@ -2519,6 +2519,7 @@ a.co-pl:hover { box-shadow: inset 3px 0 0 var(--good), 0 0 0 1px var(--base); }
 .co-levels-pick > span { color: var(--muted); font-size: 13px; }
 .co-order { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .co-order > span { color: var(--muted); font-size: 13.5px; }
+.co-order-link:not([hidden]) + .co-order-link { margin-left: 0; }
 .co-order-link { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13.5px; text-decoration: none; }
 .co-order-link svg { width: 15px; height: 15px; }
 .co-order-link:hover { color: var(--ink); text-decoration: underline; }
@@ -3058,3 +3059,93 @@ dialog.tuto-big p { margin: 10px 0 0; text-align: center; color: var(--ink-2); }
 .brand-club[hidden] { display: none; }
 .brand-club img { display: block; height: 100%; width: auto; max-width: 100%; object-fit: contain; border-radius: 6px; }
 a.brand-club:hover img { filter: brightness(1.08); }
+
+/* Foulée en ligne : Réglages → Claude (claude-en-ligne.js) et « Installer Foulée » (installer.js) */
+.steps-list { margin: 0 0 12px; padding-left: 22px; display: grid; gap: 8px; max-width: 78ch; font-size: 14.5px; }
+.copy-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: 4px; }
+.copy-line code { padding: 3px 8px; border-radius: 6px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair);
+  font-size: 13.5px; user-select: all; word-break: break-all; }
+.claude-links { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; max-width: 78ch; }
+.claude-links li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--hair); }
+.claude-links li > span { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.claude-links li > span svg { width: 18px; height: 18px; color: var(--muted); }
+.mer-install { margin-top: 18px; padding: 14px 16px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--hair); }
+.mer-install h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 16px; }
+.mer-install h3 svg { width: 20px; height: 20px; color: var(--muted); }
+.mer-install .hint { margin: 0 0 8px; }
+
+.co-group-tabs .lv-pick small { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------------------------------------------------------------- organigramme du coach (coach-organigramme.js) */
+.oc-ruler-card, .oc-card { margin-bottom: 16px; }
+.oc-ruler { position: relative; padding: 26px 4px 0; }
+.oc-bands { position: absolute; left: 4px; right: 4px; top: 0; bottom: 22px; }
+.oc-band { position: absolute; top: 0; bottom: 0; border-radius: 10px; background: color-mix(in srgb, var(--lv) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lv) 38%, transparent); }
+.oc-band span { position: absolute; top: 5px; left: 8px; right: 6px; font-size: 12px; font-weight: 600; color: var(--lv); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+.oc-dots { position: relative; margin: 0 4px; min-height: 36px; }
+.oc-dot { position: absolute; transform: translateX(-50%); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--lv); color: #0d1110; font-size: 11px; font-weight: 700; text-decoration: none; box-shadow: 0 0 0 2px var(--surface);
+  transition: transform .12s; z-index: 1; }
+.oc-dot:hover, .oc-dot:focus-visible { transform: translateX(-50%) scale(1.18); z-index: 2; }
+.oc-dot.off { opacity: .45; }
+.oc-axis { position: relative; height: 22px; margin: 4px 4px 0; border-top: 1px solid var(--hair); }
+.oc-tick { position: absolute; top: 0; height: 6px; border-left: 1px solid var(--muted); }
+.oc-tick.minor { height: 4px; opacity: .5; }
+.oc-tick i { position: absolute; top: 6px; transform: translateX(-50%); font-style: normal; font-size: 11.5px; color: var(--muted); }
+.oc-ruler-card > .hint { margin: 10px 0 0; }
+
+.oc-scroll { overflow-x: auto; padding: 4px 2px 8px; }
+.oc-tree { display: flex; flex-direction: column; align-items: center; min-width: max-content; margin: 0 auto; }
+.oc-node { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-radius: 12px; background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); text-decoration: none; min-width: 0; }
+.oc-node > span { display: grid; gap: 1px; min-width: 0; }
+.oc-node b { font-weight: 600; overflow-wrap: anywhere; }
+.oc-node small { color: var(--muted); font-size: 12px; display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.oc-root { position: relative; padding: 12px 18px; border-radius: 14px; background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hair), 0 0 0 3px color-mix(in srgb, var(--good) 35%, transparent); }
+.oc-root b { font-size: 16px; }
+.oc-root::after { content: ""; position: absolute; left: 50%; bottom: -24px; height: 24px; border-left: 2px solid var(--hair); }
+.oc-cols { display: flex; gap: 22px; align-items: flex-start; }
+.oc-none { --lv: var(--muted); }
+.oc-col { position: relative; padding-top: 48px; width: 238px; }
+.oc-col::before { content: ""; position: absolute; top: 24px; left: -11px; right: -11px; border-top: 2px solid var(--hair); }
+.oc-col:first-child::before { left: 50%; } .oc-col:last-child::before { right: 50%; }
+.oc-cols.single .oc-col::before { display: none; }
+.oc-col::after { content: ""; position: absolute; top: 24px; left: 50%; height: 24px; border-left: 2px solid var(--lv); }
+.oc-cols.single .oc-col::after { top: 0; height: 48px; }
+.oc-group { position: relative; background: color-mix(in srgb, var(--lv) 14%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lv) 55%, transparent), inset 4px 0 0 var(--lv); padding-right: 44px; }
+.oc-group b { color: var(--lv); font-size: 15px; }
+.oc-group.oc-none { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); border: 1px dashed var(--hair); }
+.oc-group.oc-none b { color: var(--ink-2); }
+.oc-send { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; display: grid;
+  place-items: center; color: var(--lv); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lv) 55%, transparent); }
+.oc-send:hover { background: color-mix(in srgb, var(--lv) 20%, transparent); }
+.oc-send svg { width: 16px; height: 16px; }
+.oc-kids { display: flex; flex-direction: column; gap: 8px; margin-left: 20px; padding: 8px 0 0 18px; }
+.oc-kid { position: relative; }
+.oc-kid:hover { box-shadow: inset 0 0 0 1px var(--lv); }
+.oc-kid::before { content: ""; position: absolute; left: -19px; top: -9px; height: calc(50% + 9px); width: 15px;
+  border-left: 2px solid color-mix(in srgb, var(--lv) 60%, var(--hair)); border-bottom: 2px solid color-mix(in srgb, var(--lv) 60%, var(--hair));
+  border-bottom-left-radius: 7px; }
+.oc-kid:not(:last-child)::after { content: ""; position: absolute; left: -19px; top: 50%; bottom: -9px;
+  border-left: 2px solid color-mix(in srgb, var(--lv) 60%, var(--hair)); }
+.oc-kid.off { opacity: .55; }
+.oc-tag { font-size: 10.5px; padding: 0 6px; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink-2); }
+.oc-tag.off { color: var(--bad); }
+.oc-empty { margin: 10px 0 0 20px; color: var(--muted); font-size: 13px; }
+@media (max-width: 700px) {  /* au téléphone : les groupes l'un sous l'autre, reliés à gauche */
+  .oc-tree { align-items: stretch; min-width: 0; }
+  .oc-root { align-self: flex-start; }
+  .oc-root::after { left: 22px; bottom: -14px; height: 14px; }
+  .oc-cols { flex-direction: column; gap: 14px; padding: 14px 0 0 18px; margin-left: 23px; }
+  .oc-col { padding-top: 0; width: auto; }
+  .oc-col::before, .oc-col:first-child::before, .oc-col:last-child::before, .oc-cols.single .oc-col::before {
+    display: block; left: -19px; right: auto; top: -15px; height: 44px; width: 15px; border-top: 0;
+    border-left: 2px solid var(--hair); border-bottom: 2px solid var(--lv); border-bottom-left-radius: 7px; }
+  .oc-col::after, .oc-cols.single .oc-col::after { left: -19px; top: 29px; bottom: -14px; height: auto; border-left-color: var(--hair); }
+  .oc-col:last-child::after { display: none; }
+}

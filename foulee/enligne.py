@@ -15,6 +15,7 @@ import html
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from typing import Any
@@ -24,7 +25,7 @@ from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from . import __version__, config, desktop, web
-from .relais import courriel, espaces, garmin, service, store
+from .relais import courriel, espaces, garmin, notifs, service, store
 from .relais.app import Throttle, client_ip
 
 log = logging.getLogger("foulee.enligne")
@@ -57,6 +58,7 @@ main.wide { max-width: 1100px; }
 .card { background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; padding: 22px; margin-bottom: 18px; }
 h1 { font-size: 22px; margin: 0 0 6px; } h2 { font-size: 18px; margin: 0 0 12px; }
 p.hint, .hint { color: var(--muted); font-size: 14px; }
+p.field-hint { margin: 6px 0 0; font-size: 13px; }
 label { display: block; margin: 14px 0 0; font-size: 14px; color: var(--ink-2); }
 input[type=text], input[type=password], input[type=email], select { width: 100%; margin-top: 6px; padding: 11px 12px;
   border-radius: 10px; border: 1px solid var(--hair); background: var(--surface-2); color: var(--ink); font: inherit; }
@@ -391,6 +393,9 @@ def boot(account: dict, conn) -> dict:
                      # choisis par l'administrateur pour tous (relais/service.py)
                      "fonctions": {name: service.enabled(settings, name) for name in service.FEATURES},
                      "annonce": service.active_announcement(settings),
+                     # nouveautés en test : ouvertes à ce compte ou non (testeurs, ou tous)
+                     "testeur": service.is_tester(account),
+                     "nouveautes": {name: service.open_to(settings, name, account) for name in service.PREVIEWS},
                      "maintenance": bool(settings["maintenance"])},
     }
 
@@ -443,20 +448,56 @@ def _cookie(response, token: str) -> None:
 
 
 # ------------------------------------------------------------------- pages
-def login_page(message: str = "", ident: str = "", status: int = 200, *, adding: bool = False) -> HTMLResponse:
+def next_page(value: str | None) -> str:
+    """Où aller après la connexion : seulement la page « Autoriser Claude » (claude_en_ligne.py), jamais ailleurs."""
+    value = (value or "").strip()
+    return value if re.fullmatch(r"/claude/autoriser\?demande=[A-Za-z0-9_-]{16,64}", value) else ""
+
+
+def login_page(message: str = "", ident: str = "", status: int = 200, *, adding: bool = False,
+               suite: str = "") -> HTMLResponse:
     head = ("<h1>Ajouter un compte</h1><p class=\"hint\">Celui d'une autre personne qui utilise ce navigateur (ta famille, "
             "par exemple). Les comptes déjà ouverts restent dans le menu en haut à droite de l'Accueil : tu passes de "
             "l'un à l'autre sans retaper de mot de passe.</p>" if adding
-            else "<h1>Connexion</h1><p class=\"hint\">Avec l'identifiant et le mot de passe de ton compte du club.</p>")
+            else "<h1>Connexion</h1><p class=\"hint\">Avec l'identifiant et le mot de passe de ton compte Foulée.</p>")
     back = '<p class="hint"><a href="/#/vue/accueil">Annuler</a></p>' if adding else ""
     return page("Connexion", f"""<div class="card">{head}
 {f'<p class="msg">{esc(message)}</p>' if message else ''}
-<form method="post" action="/connexion">{'<input type="hidden" name="ajout" value="1">' if adding else ''}
+<form method="post" action="/connexion">{'<input type="hidden" name="ajout" value="1">' if adding else ''}{f'<input type="hidden" name="suite" value="{esc(suite)}">' if suite else ''}
 <label>Identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" required></label>
 <label>Mot de passe<input type="password" name="mot_de_passe" autocomplete="current-password" required></label>
-<button class="primary" type="submit">Se connecter</button></form></div>{back}
+<button class="primary" type="submit">Se connecter</button></form>
+{'' if adding else '<p class="hint"><a href="/mot-de-passe-oublie">Mot de passe oublié ?</a></p>'}</div>{back}
 <p class="hint">Pas encore de compte ? Il te faut un code d'inscription, donné par ton coach ou par le club :
 <a href="/inscription">je m'inscris</a>.</p>""", status=status)
+
+
+def forgot_page(message: str = "", ident: str = "", status: int = 200) -> HTMLResponse:
+    """« Mot de passe oublié », premier temps : l'identifiant."""
+    return page("Mot de passe oublié", f"""<div class="card"><h1>Mot de passe oublié</h1>
+<p class="hint">Un code à six chiffres part à l'adresse e-mail confirmée de ton compte (celle de l'inscription, ou des
+réglages de notifications).</p>
+{f'<p class="msg">{esc(message)}</p>' if message else ''}
+<form method="post" action="/mot-de-passe-oublie">
+<label>Ton identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" required autofocus></label>
+<button class="primary" type="submit">Recevoir un code</button></form></div>
+<p class="hint"><a href="/connexion">Retour à la connexion</a></p>""", status=status)
+
+
+def reset_page(token: str, message: str = "", status: int = 200) -> HTMLResponse:
+    """« Mot de passe oublié », deuxième temps : le code reçu et le nouveau mot de passe. Même page que le compte
+    existe ou non : elle ne dit pas si un identifiant est pris."""
+    return page("Mot de passe oublié", f"""<div class="card"><h1>Nouveau mot de passe</h1>
+<p>Si ce compte a une adresse e-mail confirmée, un code à six chiffres vient d'y partir. Il vaut
+{store.RESET_MINUTES} minutes ; regarde aussi dans les indésirables.</p>
+{f'<p class="msg">{esc(message)}</p>' if message else ''}
+<form method="post" action="/mot-de-passe-oublie/changer"><input type="hidden" name="jeton" value="{esc(token)}">
+<label>Code reçu par e-mail<input type="text" name="code_email" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required autofocus></label>
+<label>Nouveau mot de passe (10 caractères au moins)<input type="password" name="mot_de_passe" autocomplete="new-password" required></label>
+<label>Le même, pour confirmer<input type="password" name="mot_de_passe2" autocomplete="new-password" required></label>
+<button class="primary" type="submit">Changer mon mot de passe</button></form></div>
+<p class="hint">Rien reçu ? Ton compte n'a peut-être pas encore d'adresse confirmée : l'administrateur de Foulée
+peut remettre ton mot de passe. <a href="/mot-de-passe-oublie">Redemander un code</a>.</p>""", status=status)
 
 
 def signup_page(code: str = "", message: str = "", values: dict | None = None, status: int = 200) -> HTMLResponse:
@@ -468,6 +509,9 @@ def signup_page(code: str = "", message: str = "", values: dict | None = None, s
 <form method="post" action="/inscription">
 <label>Code d'inscription<input type="text" name="code" value="{esc(code)}" autocapitalize="characters" required></label>
 <label>Prénom et nom (vus par ton coach)<input type="text" name="nom" value="{esc(v.get('nom'))}" required></label>
+<label>Ton adresse e-mail<input type="email" name="email" value="{esc(v.get('email'))}" autocomplete="email" autocapitalize="off" spellcheck="false" required></label>
+<p class="hint field-hint">Un code à six chiffres y part pour la confirmer. Ensuite, Foulée t'y prévient quand ton coach
+ajoute, modifie ou annule une séance, et quand il t'écrit (à couper quand tu veux, dans les réglages).</p>
 <label>Identifiant (pour te connecter)<input type="text" name="identifiant" value="{esc(v.get('identifiant'))}" autocapitalize="off" autocomplete="username" required></label>
 <label>Mot de passe (10 caractères au moins)<input type="password" name="mot_de_passe" autocomplete="new-password" required></label>
 <label>Le même, pour confirmer<input type="password" name="mot_de_passe2" autocomplete="new-password" required></label>
@@ -480,6 +524,22 @@ s'ouvrira dès qu'il aura cliqué<input type="email" name="parent" value="{esc(v
 <a href="{site_url('/confidentialite')}" target="_blank">politique de confidentialité</a>.</span></label>
 <button class="primary" type="submit">Créer mon compte</button></form></div>
 <p class="hint">Déjà un compte ? <a href="/connexion">Connexion</a>.</p>""", status=status)
+
+
+def verify_page(token: str, address: str, code: str, message: str = "", status: int = 200, *, sent: bool = False) -> HTMLResponse:
+    """Inscription, deuxième temps : le code reçu par e-mail. Le compte n'existe qu'une fois l'adresse confirmée."""
+    note = (f'<p class="msg">{esc(message)}</p>' if message
+            else '<p class="msg ok">Nouveau code envoyé : seul le dernier compte.</p>' if sent else "")
+    return page("Inscription", f"""<div class="card"><h1>Vérifie ton e-mail</h1>
+<p>Un code à six chiffres vient de partir à <b>{esc(address)}</b>. Tape-le ici pour créer ton compte.</p>
+<p class="hint">Il vaut {store.SIGNUP_MINUTES} minutes. Rien reçu ? Regarde dans les indésirables (ou « Promotions »).</p>
+{note}
+<form method="post" action="/inscription/verifier"><input type="hidden" name="jeton" value="{esc(token)}">
+<label>Code reçu par e-mail<input type="text" name="code_email" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required autofocus></label>
+<button class="primary" type="submit">Créer mon compte</button></form>
+<form method="post" action="/inscription/renvoyer"><input type="hidden" name="jeton" value="{esc(token)}">
+<button type="submit">Renvoyer un code</button></form></div>
+<p class="hint">Mauvaise adresse ? <a href="/inscription?code={quote(code)}">Recommence l'inscription</a>.</p>""", status=status)
 
 
 def parent_page(row, token: str, done: bool = False) -> HTMLResponse:
@@ -614,16 +674,60 @@ async function load() {
     <td>${esc(c.expire_le.slice(0, 10))}</td><td><div class="actions"><button class="small" data-copy="${esc(c.lien)}">Copier le lien</button>
     <button class="small danger" data-drop="${esc(c.code)}">Annuler</button></div></td></tr>`).join("")
     : `<tr><td colspan="4" class="hint">Aucun code en attente.</td></tr>`;
-  $("#comptes").innerHTML = state.comptes.map((c) => `<tr><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
-    <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br><span class="hint">de ${esc(c.coach.nom)}</span>` : ""}</td>
+  $("#comptes").innerHTML = state.comptes.map((c) => `<tr id="compte-${c.id}"><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
+    <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${c.testeur ? '<span class="chip good">testeur</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br><span class="hint">de ${esc(c.coach.nom)}</span>` : ""}</td>
     <td>${c.actif ? '<span class="chip good">actif</span>' : c.a_valider ? '<span class="chip warn">à valider</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}${c.a_valider && c.parent_en_attente ? '<br><span class="chip warn">accord parental attendu</span>' : ""}</td>
     <td>${c.garmin ? `<span class="chip good">montre reliée</span>${c.donnees ? ' <span class="chip good">données reçues</span>' : ""}` : '<span class="hint">—</span>'}</td>
     <td class="hint">${esc((c.derniere_connexion || "jamais").slice(0, 16))}</td>
     <td><div class="actions">${c.moi ? '<span class="hint">toi</span>' : `
       ${c.a_valider ? `<button class="small" data-validate="${c.id}">Valider</button>` : `<button class="small" data-active="${c.id}" data-value="${c.actif ? 0 : 1}">${c.actif ? "Bloquer" : "Rouvrir"}</button>`}
       ${c.role !== "coach" ? `<button class="small" data-role="${c.id}" data-value="coach">Passer coach</button>` : ""}
+      <button class="small" data-tester="${c.id}" data-value="${c.testeur ? 0 : 1}">${c.testeur ? "Retirer des testeurs" : "Testeur"}</button>
       <button class="small" data-password="${c.id}">Nouveau mot de passe</button>
       <button class="small danger" data-delete="${c.id}" data-name="${esc(c.nom)}">Supprimer</button>`}</div></td></tr>`).join("");
+  paintOrg(state.comptes);
+  paintCommandAccounts(state.comptes);
+}
+// L'organigramme : chaque coach et ses élèves ; les coureurs sans coach à part
+function paintOrg(list) {
+  const coachs = list.filter((c) => c.role === "coach");
+  const kids = new Map(coachs.map((c) => [c.identifiant, []]));
+  const alone = [];
+  list.forEach((c) => {
+    if (c.role === "eleve" && kids.has(c.coach?.identifiant)) kids.get(c.coach.identifiant).push(c);
+    else if (c.role !== "coach") alone.push(c);
+  });
+  const status = (c) => c.actif ? ["on", "actif"] : (c.a_valider || c.parent_en_attente) ? ["wait", c.a_valider ? "à valider" : "accord parental attendu"] : ["off", "bloqué"];
+  const node = (c, kind) => {
+    const [cls, label] = status(c);
+    const tags = [c.admin ? '<span class="chip warn">admin</span>' : "", c.testeur ? '<span class="chip good">testeur</span>' : "",
+      c.garmin ? `<span class="chip good" title="${c.donnees ? "montre reliée, données reçues" : "montre reliée"}">montre</span>` : ""].join("");
+    return `<button type="button" class="node ${kind} ${cls}" data-goto="${c.id}" title="${esc(label)} · dernière connexion : ${esc((c.derniere_connexion || "jamais").slice(0, 16))}">
+      <i class="dot"></i><span><b>${esc(c.nom)}</b><small>${esc(c.identifiant)}${c.moi ? " · toi" : ""}</small>${tags ? `<em>${tags}</em>` : ""}</span></button>`;
+  };
+  const column = (head, members, empty) => `<div class="org-col">${head}
+    ${members.length ? `<div class="org-kids">${members.map((k) => node(k, "kid")).join("")}</div>` : `<p class="hint org-empty">${empty}</p>`}</div>`;
+  const cols = coachs.map((c) => column(node(c, "coach"), kids.get(c.identifiant), "Aucun élève pour l'instant."));
+  if (alone.length) cols.push(column('<div class="node group"><span><b>Sans coach</b><small>coureurs qui n\\'ont pas encore choisi</small></span></div>', alone, ""));
+  const students = list.filter((c) => c.role === "eleve").length;
+  $("#org").innerHTML = `<div class="org-tree"><div class="org-root"><b>Foulée</b><small>${coachs.length} coach${coachs.length > 1 ? "s" : ""} · ${students} élève${students > 1 ? "s" : ""}${alone.length ? ` · ${alone.length} sans coach` : ""}</small></div>
+    <div class="org-cols ${cols.length === 1 ? "single" : ""}">${cols.join("")}</div></div>`;
+}
+function showTab(name) {
+  $$("[data-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === name)));
+  $$("[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== name; });
+  try { localStorage.setItem("foulee-admin-comptes", name); } catch (e) { /* navigation privée */ }
+}
+// Les commandes du serveur : IDENTIFIANT remplacé par le compte choisi
+function paintCommandAccounts(list) {
+  const select = $("#cmd-compte"); if (!select) return;
+  const kept = select.value;
+  select.innerHTML = '<option value="">IDENTIFIANT (choisis un compte)</option>' + list.map((c) => `<option value="${esc(c.identifiant)}">${esc(c.nom)} (${esc(c.identifiant)})</option>`).join("");
+  select.value = kept; paintCommands();
+}
+function paintCommands() {
+  const who = $("#cmd-compte")?.value || "IDENTIFIANT";
+  $$("[data-cmd]").forEach((el) => { el.textContent = el.dataset.cmd.replaceAll("IDENTIFIANT", who); });
 }
 async function saveService(change, done) {
   try {
@@ -642,11 +746,24 @@ document.addEventListener("change", (e) => {
   if (!key || el.dataset.manual) return;
   if (key === "maintenance" && el.checked && !confirm("Fermer Foulée en ligne à tous sauf toi ? La réception des données Garmin continue.")) { el.checked = false; return; }
   if (key === "cle_garmin" && !el.checked && !confirm("Retirer la clé API Garmin personnelle ? Les clés enregistrées sont effacées des espaces à leur prochaine visite.")) { el.checked = true; return; }
-  const value = el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? Number(el.value) : el.value;
+  const value = el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? (el.dataset.text ? el.value : Number(el.value)) : el.value;
   saveService({ [key]: value });
 });
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.tab) { showTab(b.dataset.tab); return; }
+  if (b.dataset.goto) {
+    showTab("liste");
+    const row = document.getElementById(`compte-${b.dataset.goto}`);
+    if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash"); }
+    return;
+  }
+  if (b.dataset.copyCmd !== undefined) {
+    const text = b.closest(".cmd").querySelector("[data-cmd]").textContent;
+    try { await navigator.clipboard.writeText(text); say("Commande copiée : colle-la dans ta session SSH.", true); }
+    catch (err) { say("Copie impossible : sélectionne la commande à la main."); }
+    return;
+  }
   try {
     if (b.id === "club") {
       const parts = $$("[data-part]").filter((x) => x.checked);
@@ -668,6 +785,7 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.drop) { await call("DELETE", `/api/en-ligne/admin/codes/${b.dataset.drop}`); say("Code annulé.", true); }
     else if (b.dataset.validate) { const r = await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.validate}`, { valider: true }); say(r.ouvert ? "Compte validé et ouvert." : "Compte validé : il s'ouvrira avec l'accord de son parent.", true); }
     else if (b.dataset.active) { await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.active}`, { actif: b.dataset.value === "1" }); say("C'est fait.", true); }
+    else if (b.dataset.tester) { await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.tester}`, { testeur: b.dataset.value === "1" }); say(b.dataset.value === "1" ? "Testeur : il voit les nouveautés réservées aux testeurs." : "Il ne voit plus les nouveautés en test.", true); }
     else if (b.dataset.role) { if (!confirm("En faire un compte coach ? Il quitte son groupe.")) return; await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.role}`, { role: "coach" }); say("C'est un compte coach.", true); }
     else if (b.dataset.password) { if (!confirm("Lui donner un nouveau mot de passe ? Ses sessions se ferment.")) return; const r = await call("POST", `/api/en-ligne/admin/comptes/${b.dataset.password}/mot-de-passe`); say(`Nouveau mot de passe, à lui transmettre (il ne s'affichera plus) : ${r.mot_de_passe}`, true); }
     else if (b.dataset.delete) { if (!confirm(`Supprimer le compte de ${b.dataset.name} et tout ce qu'il contient ? C'est définitif.`)) return; await call("DELETE", `/api/en-ligne/admin/comptes/${b.dataset.delete}`); say("Compte supprimé.", true); }
@@ -676,7 +794,23 @@ document.addEventListener("click", async (e) => {
   } catch (err) { say(err.message); }
 });
 $("#kind").addEventListener("change", () => { $("#coach-field").hidden = $("#kind").value !== "eleve"; });
+$("#cmd-compte")?.addEventListener("change", paintCommands);
+try { showTab(localStorage.getItem("foulee-admin-comptes") === "org" ? "org" : "liste"); } catch (e) { showTab("liste"); }
 load().catch((err) => say(err.message));
+// « Revenir en haut » : le même bouton rond que dans l'appli, dès qu'on a bien descendu
+(() => {
+  const up = document.createElement("button");
+  up.type = "button"; up.className = "to-top"; up.hidden = true;
+  up.title = "Revenir en haut de la page"; up.setAttribute("aria-label", "Revenir en haut de la page");
+  up.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
+  up.addEventListener("click", () => window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+  document.body.append(up);
+  let ticking = false;
+  window.addEventListener("scroll", () => {
+    if (ticking) return; ticking = true;
+    requestAnimationFrame(() => { ticking = false; up.hidden = window.scrollY < 700; });
+  }, { passive: true });
+})();
 </script>"""
 
 ADMIN_STYLE = """<style>
@@ -698,6 +832,77 @@ input[type=date], input[type=url] { width: 100%; margin-top: 6px; padding: 10px 
 .inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .inline button { margin-top: 12px; }
 h2 .hint { font-weight: 400; font-size: 13px; margin-left: 6px; }
+.tabs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.tabs-head h2 { margin: 0; }
+.seg { display: inline-flex; border: 1px solid var(--hair); border-radius: 10px; overflow: hidden; }
+.seg button { width: auto; margin: 0; border: 0; border-radius: 0; padding: 7px 14px; background: transparent; color: var(--ink-2); font-size: 14px; }
+.seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--ink); font-weight: 600; }
+tr.flash td { animation: flash 1.6s ease-out; }
+@keyframes flash { from { background: rgba(31, 174, 123, .22); } to { background: transparent; } }
+/* organigramme */
+.org { overflow-x: auto; padding: 4px 2px 12px; }
+.org-tree { display: flex; flex-direction: column; align-items: center; min-width: max-content; margin: 0 auto; }
+.org-root { position: relative; display: grid; justify-items: center; gap: 2px; padding: 10px 18px; border-radius: 12px;
+  background: var(--red); color: #fff; }
+.org-root small { color: rgba(255, 255, 255, .85); font-size: 12.5px; }
+.org-root::after { content: ""; position: absolute; left: 50%; bottom: -22px; height: 22px; border-left: 2px solid var(--hair); }
+.org-cols { display: flex; gap: 22px; align-items: flex-start; }
+.org-col { position: relative; padding-top: 44px; min-width: 200px; max-width: 260px; }
+.org-col::before { content: ""; position: absolute; top: 22px; left: -11px; right: -11px; border-top: 2px solid var(--hair); }
+.org-col:first-child::before { left: 50%; } .org-col:last-child::before { right: 50%; }
+.org-cols.single .org-col::before { display: none; }
+.org-col::after { content: ""; position: absolute; top: 22px; left: 50%; height: 22px; border-left: 2px solid var(--hair); }
+.org-cols.single .org-col::after { top: 0; height: 44px; }
+.node { display: flex; gap: 9px; align-items: flex-start; justify-content: flex-start; width: 100%; margin: 0; padding: 9px 11px; text-align: left; border-radius: 11px;
+  border: 1px solid var(--hair); background: var(--surface-2); color: var(--ink); font-size: 14px; cursor: pointer; }
+.node:hover { border-color: #3a4743; }
+.node span { display: grid; gap: 1px; min-width: 0; } .node b { font-weight: 600; overflow-wrap: anywhere; }
+.node small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; } .node em { font-style: normal; display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
+.node .chip { font-size: 11px; padding: 0 6px; }
+.node.coach { border-color: #3a4743; background: var(--surface); box-shadow: inset 3px 0 0 var(--good); }
+.node.group { border-style: dashed; cursor: default; background: transparent; justify-content: center; text-align: center; }
+.node .dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; flex: none; background: var(--good); }
+.node.wait .dot { background: var(--warn); } .node.off .dot { background: var(--bad); } .node.off b { color: var(--muted); }
+.org-kids { display: flex; flex-direction: column; gap: 8px; margin-left: 20px; padding: 8px 0 0 18px; }
+.org-kids .node { position: relative; }
+.org-kids .node::before { content: ""; position: absolute; left: -19px; top: -9px; height: calc(50% + 9px); width: 15px;
+  border-left: 2px solid var(--hair); border-bottom: 2px solid var(--hair); border-bottom-left-radius: 7px; }
+.org-kids .node:not(:last-child)::after { content: ""; position: absolute; left: -19px; top: 50%; bottom: -9px; border-left: 2px solid var(--hair); }
+.org-empty { margin: 8px 0 0 20px; font-size: 13px; }
+.org-legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 13px; margin-top: 6px; }
+.org-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; background: var(--good); }
+.org-legend i.wait { background: var(--warn); } .org-legend i.off { background: var(--bad); }
+@media (max-width: 700px) {  /* au téléphone : les coachs l'un sous l'autre, reliés à gauche */
+  .org-tree { align-items: stretch; min-width: 0; }
+  .org-root { justify-self: start; align-self: flex-start; justify-items: start; }
+  .org-root::after { left: 13px; bottom: -14px; height: 14px; }
+  .org-cols { flex-direction: column; gap: 14px; padding: 14px 0 0 18px; margin-left: 14px; }
+  .org-col { padding-top: 0; max-width: none; min-width: 0; }
+  .org-col::before, .org-col:first-child::before, .org-col:last-child::before, .org-cols.single .org-col::before {
+    display: block; left: -19px; right: auto; top: -15px; height: 37px; width: 15px; border-top: 0;
+    border-left: 2px solid var(--hair); border-bottom: 2px solid var(--hair); border-bottom-left-radius: 7px; }
+  .org-col::after, .org-cols.single .org-col::after { left: -19px; top: 22px; bottom: -14px; height: auto; }
+  .org-col:last-child::after { display: none; }
+}
+/* commandes du serveur */
+.term { background: #0b0f0e; border: 1px solid var(--hair); border-radius: 12px; padding: 4px 0; margin-top: 10px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", monospace; }
+.term details { border-top: 1px solid #1c2422; } .term details:first-child { border-top: 0; }
+.term summary { cursor: pointer; padding: 10px 14px; color: var(--ink); font-family: inherit; font-weight: 600; font-size: 14px; }
+.term summary span { color: var(--muted); font-weight: 400; margin-left: 8px; font-size: 12.5px; }
+.cmd { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 14px 10px; border-top: 1px dashed #1c2422; }
+.cmd code { color: #7fe3b4; font-size: 13.5px; overflow-wrap: anywhere; } .cmd code::before { content: "$ "; color: var(--muted); }
+.cmd button { width: auto; margin: 0; padding: 4px 10px; font-size: 12.5px; align-self: start; grid-row: span 2; }
+.cmd p { margin: 0; color: var(--ink-2); font-family: system-ui, sans-serif; font-size: 13px; }
+.cmd p b { color: var(--ink); font-weight: 600; }
+.cmd-for { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.cmd-for select { width: auto; margin: 0; }
+.to-top { position: fixed; right: 22px; bottom: 22px; z-index: 40; display: grid; place-items: center; width: 44px; height: 44px;
+  margin: 0; padding: 0; border-radius: 50%; border: 0; background: #e8efec; color: #111615; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); cursor: pointer; }
+.to-top svg { width: 20px; height: 20px; }
+.to-top:hover { opacity: .9; }
+.to-top[hidden] { display: none; }
+@media (max-width: 640px) { .to-top { right: 14px; bottom: 14px; width: 40px; height: 40px; } }
 </style>"""
 
 
@@ -705,9 +910,29 @@ def _switch(key: str, title: str, hint: str) -> str:
     return f"""<label class="sw"><input type="checkbox" data-svc="{key}"><div><b>{title}</b><span>{hint}</span></div></label>"""
 
 
-def _select(key: str, title: str, hint: str, options: list[tuple[int, str]]) -> str:
+def _select(key: str, title: str, hint: str, options: list[tuple[int | str, str]]) -> str:
     choices = "".join(f'<option value="{v}">{esc(label)}</option>' for v, label in options)
-    return f"""<label class="sw"><div><b>{title}</b><span>{hint}</span></div><select data-svc="{key}">{choices}</select></label>"""
+    text = ' data-text="1"' if any(isinstance(v, str) for v, _ in options) else ""
+    return f"""<label class="sw"><div><b>{title}</b><span>{hint}</span></div><select data-svc="{key}"{text}>{choices}</select></label>"""
+
+
+def _commands_card() -> str:
+    """Les commandes usuelles du serveur, expliquées et à copier (relais/commandes.py). Rien ne s'exécute d'ici."""
+    from .relais import commandes
+
+    groups = "".join(f"""<details{' open' if i == 0 else ''}><summary>{esc(g['titre'])}<span>{esc(g['aide'])}</span></summary>
+{''.join(f'<div class="cmd"><code data-cmd="{esc(c["commande"])}">{esc(c["commande"])}</code><button type="button" data-copy-cmd>Copier</button><p><b>{esc(c["titre"])}.</b>{(" " + esc(c["aide"])) if c["aide"] else ""}</p></div>' for c in g['commandes'])}</details>"""
+                     for i, g in enumerate(commandes.groups()))
+    return f"""<div class="card" style="margin-top:18px"><h2>Commandes du serveur</h2>
+<p class="hint">Les commandes usuelles de la VM du relais, à taper dans une session SSH (ou la console de la VM dans
+Proxmox). La page ne les exécute pas : un terminal dans le navigateur donnerait la main sur le serveur à quiconque
+volerait ta session. « Copier », puis colle dans ta session (clic droit, ou Ctrl+Maj+V).</p>
+<div class="cmd-for"><label for="cmd-compte" class="hint" style="margin:0">Pour le compte :</label><select id="cmd-compte"></select></div>
+<div class="term">{groups}</div></div>"""
+
+
+# Les nouveautés en test de la carte du même nom (relais/service.py, PREVIEWS) : (titre, explication)
+PREVIEW_LABELS: dict[str, tuple[str, str]] = {}
 
 
 def admin_page(account: dict) -> HTMLResponse:
@@ -717,6 +942,9 @@ def admin_page(account: dict) -> HTMLResponse:
         ("sites_externes", "Les sites externes", "La FFA, la ligue, un site de course… avec leur place dans la colonne."),
         ("club", "Le club", "Nom, adresse, contacts du club (« Mon club ») ; la licence de chacun ne bouge pas."),
         ("logos", "Les logos", "La logothèque : logos importés et choix du club, de l'application partenaire et des sites.")))
+    levels = [("non", "Fermée"), ("testeurs", "Testeurs seulement"), ("tous", "Ouverte à tous")]
+    previews = ("".join(_select(key, *PREVIEW_LABELS[key], levels) for key in service.PREVIEWS)
+                or '<p class="hint"><b>Aucune nouveauté en test pour l’instant.</b></p>')
     sync_choices = [(30, "30 minutes"), (60, "1 heure"), (120, "2 heures"), (180, "3 heures"), (360, "6 heures"),
                     (720, "12 heures")]
     return page("Administration", f"""{ADMIN_STYLE}<div class="card"><h1>Administration</h1>
@@ -758,19 +986,33 @@ Chacun peut le fermer ; une nouvelle annonce réapparaît.</p>
 {_switch("cle_garmin", "Clé API Garmin personnelle", "Pour importer tout son historique et compléter la synchro. Retirée : les clés enregistrées sont effacées des espaces.")}
 {_switch("withings", "Withings", "Balance, tensiomètre, Sleep Analyzer : chacun relie son compte Withings.")}
 {_switch("calendrier", "Calendrier d'entraînement", "Le calendrier Garmin Connect (ou un agenda) de chacun, relu à chaque synchro.")}
+{_switch("claude", "Le connecteur Claude", "Claude (claude.ai, l'appli de bureau, le téléphone) lit les données Foulée de ceux qui l'autorisent, compte par compte. Retiré : plus aucune connexion de Claude ne passe.")}
 <p class="hint">Une fonction retirée disparaît des Réglages et de la mise en route de tous ; les montres continuent
 d'envoyer leurs données.</p></div>
 <div class="card"><h2>Synchro automatique</h2>
 {_switch("synchro_auto", "Synchro automatique des comptes", "Withings, calendrier et clé Garmin gardée, au rythme choisi par chacun. Les données des montres arrivent de toute façon (Garmin les envoie).")}
 {_select("synchro_min", "Délai minimal pour tous", "Ménage le serveur : personne ne synchronise plus souvent, quel que soit son réglage.", sync_choices)}
 </div>
+<div class="card"><h2>Nouveautés en test</h2>
+<p class="hint">La bêta de Foulée en ligne : une nouveauté réservée aux testeurs n'apparaît que pour eux (bouton
+« Testeur » dans la liste des comptes) et pour toi ; ouverte à tous quand tu l'as validée, elle rejoint les fonctions
+proposées en ligne.</p>
+{previews}
+</div>
 <div class="card"><h2>Maintenance <span class="hint" id="mt-etat"></span></h2>
 {_switch("maintenance", "Fermer Foulée en ligne pour maintenance", "Seul l'administrateur entre ; les autres voient ton message. La réception des données Garmin continue.")}
 <label>Message affiché<textarea id="mt-texte" data-svc="message_maintenance" data-manual="1" maxlength="300" placeholder="Foulée en ligne est en maintenance : reviens dans un moment."></textarea></label>
 <div class="inline"><button id="mt-message" type="button">Enregistrer le message</button></div></div>
 </div>
-<div class="card" style="margin-top:18px"><h2>Comptes</h2><div class="scroll"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
-<th>Garmin</th><th>Dernière connexion</th><th></th></tr></thead><tbody id="comptes"></tbody></table></div></div>""",
+<div class="card" style="margin-top:18px"><div class="tabs-head"><h2>Comptes</h2>
+<div class="seg" role="group" aria-label="Affichage des comptes"><button type="button" data-tab="liste" aria-pressed="true">Liste</button>
+<button type="button" data-tab="org" aria-pressed="false">Organigramme</button></div></div>
+<div class="scroll" data-pane="liste"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
+<th>Garmin</th><th>Dernière connexion</th><th></th></tr></thead><tbody id="comptes"></tbody></table></div>
+<div data-pane="org" hidden><div class="org" id="org"></div>
+<p class="org-legend"><span><i></i>actif</span><span><i class="wait"></i>à valider ou accord parental attendu</span>
+<span><i class="off"></i>bloqué</span><span>Un clic sur un compte l'ouvre dans la liste.</span></p></div></div>
+{_commands_card()}""",
                 wide=True, script=ADMIN_SCRIPT)
 
 
@@ -780,35 +1022,102 @@ def create_online_app() -> FastAPI:
     throttle = Throttle()
 
     @app.get("/connexion", response_class=HTMLResponse)
-    def login_form(request: Request, ajout: int = 0):
+    def login_form(request: Request, ajout: int = 0, suite: str = ""):
+        nxt = next_page(suite)
         if account_of(request) and not ajout:
-            return RedirectResponse("/", status_code=303)
-        return login_page(adding=bool(ajout) and account_of(request) is not None)
+            return RedirectResponse(nxt or "/", status_code=303)
+        return login_page(adding=bool(ajout) and account_of(request) is not None, suite=nxt)
+
+    @app.get("/mot-de-passe-oublie", response_class=HTMLResponse)
+    def forgot_form():
+        if not courriel.ready():
+            return page("Mot de passe oublié", """<div class="card"><h1>Mot de passe oublié</h1><p>L'administrateur
+de Foulée remet ton mot de passe : préviens-le, ou ton coach.</p><a class="btn" href="/connexion">Connexion</a></div>""")
+        return forgot_page()
+
+    @app.post("/mot-de-passe-oublie", response_class=HTMLResponse)
+    def forgot(request: Request, identifiant: str = Form("")):
+        keys = (f"ip:{client_ip(request)}",)
+        if throttle.blocked(*keys):
+            return forgot_page("Trop d'essais : réessaie dans 15 minutes.", identifiant, 429)
+        if not courriel.ready():
+            return forgot_form()
+        address = None
+        with store.session() as conn:
+            row = store.find(conn, identifiant)
+            if row is not None and row["actif"]:
+                mail = notifs.settings(conn, row["id"]).get("email") or {}
+                if mail.get("verifiee_le") and mail.get("adresse"):
+                    address = mail["adresse"]
+            token, pin = store.reset_request(conn, row["id"] if address else None)
+        if pin and address:
+            try:
+                courriel.send(address, f"Foulée : ton code {pin}",
+                              f"Ton code pour changer le mot de passe de ton compte « {row['identifiant']} » : {pin}\n\n"
+                              f"Il vaut {store.RESET_MINUTES} minutes.\n\nTu n'as rien demandé ? Ignore cet e-mail : "
+                              "sans le code, ton mot de passe ne change pas.",
+                              footer="E-mail envoyé par Foulée, à la suite d'une demande « Mot de passe oublié ».")
+                log.info("Mot de passe oublié : code envoyé pour %s", row["identifiant"])
+            except courriel.MailError as exc:
+                log.warning("Mot de passe oublié : l'e-mail pour %s n'est pas parti (%s)", row["identifiant"], exc)
+        return reset_page(token)
+
+    @app.post("/mot-de-passe-oublie/changer", response_class=HTMLResponse)
+    def forgot_change(request: Request, jeton: str = Form(""), code_email: str = Form(""),
+                      mot_de_passe: str = Form(""), mot_de_passe2: str = Form("")):
+        keys = (f"ip:{client_ip(request)}",)
+        if throttle.blocked(*keys):
+            return reset_page(jeton, "Trop d'essais : réessaie dans 15 minutes.", 429)
+        if mot_de_passe != mot_de_passe2:
+            return reset_page(jeton, "Les deux mots de passe ne sont pas identiques.", 400)
+        with store.session() as conn:
+            try:
+                account = store.reset_confirm(conn, jeton, code_email, mot_de_passe)
+            except store.RelayError as exc:
+                if "Code incorrect" in str(exc):
+                    throttle.failure(*keys)
+                return reset_page(jeton, str(exc), 400)
+            mail = (notifs.settings(conn, account["id"]).get("email") or {}).get("adresse")
+        claude_en_ligne.disconnect(account["id"])  # un compte peut-être pris : Claude se reconnectera
+        log.info("Mot de passe changé par e-mail pour %s", account["identifiant"])
+        if mail:
+            try:
+                courriel.send(mail, "Foulée : ton mot de passe a changé",
+                              f"Le mot de passe de ton compte « {account['identifiant']} » vient d'être changé, avec le "
+                              "code envoyé à cette adresse. Toutes tes sessions ont été fermées.\n\nCe n'était pas "
+                              "toi ? Préviens tout de suite l'administrateur de Foulée.")
+            except courriel.MailError:
+                pass
+        return page("Mot de passe oublié", f"""<div class="card"><h1>C'est fait</h1><p class="msg ok">Ton mot de passe
+est changé. Par sécurité, tu es déconnecté partout (y compris de Claude s'il était relié).</p>
+<a class="btn" href="/connexion">Se connecter</a></div>""")
 
     @app.post("/connexion", response_class=HTMLResponse)
-    def login(request: Request, identifiant: str = Form(""), mot_de_passe: str = Form(""), ajout: int = Form(0)):
+    def login(request: Request, identifiant: str = Form(""), mot_de_passe: str = Form(""), ajout: int = Form(0),
+              suite: str = Form("")):
         ident = identifiant.strip().lower()[:64]
         keys = (f"ip:{client_ip(request)}", f"id:{ident}")
         adding = bool(ajout)
+        nxt = next_page(suite)
         if throttle.blocked(*keys):
-            return login_page("Trop d'essais : réessaie dans 15 minutes.", ident, 429, adding=adding)
+            return login_page("Trop d'essais : réessaie dans 15 minutes.", ident, 429, adding=adding, suite=nxt)
         with store.session() as conn:
             row = store.authenticate(conn, ident, mot_de_passe)
             if row is None:
                 throttle.failure(*keys)
-                return login_page("Identifiant ou mot de passe incorrect.", ident, 401, adding=adding)
+                return login_page("Identifiant ou mot de passe incorrect.", ident, 401, adding=adding, suite=nxt)
             if not row["actif"]:
                 waiting = store.parent_pending(conn, row["id"])
                 message = ("Ton compte attend l'accord de ton parent : il a reçu un e-mail avec un lien." if waiting
                            else "Ton compte attend la validation de l'administrateur du club." if row["a_valider"]
                            else "Ce compte est bloqué : vois avec ton coach ou le club.")
-                return login_page(message, ident, 403, adding=adding)
+                return login_page(message, ident, 403, adding=adding, suite=nxt)
             if service_settings()["maintenance"] and not row["admin"]:
-                return login_page(maintenance_text(), ident, 503, adding=adding)
+                return login_page(maintenance_text(), ident, 503, adding=adding, suite=nxt)
             throttle.success(*keys)
             token = store.open_session(conn, row["id"], "navigateur (en ligne)")
             account_id = row["id"]
-        response = RedirectResponse("/#/vue/accueil" if adding else "/", status_code=303)
+        response = RedirectResponse(nxt or ("/#/vue/accueil" if adding else "/"), status_code=303)
         open_in_browser(request, response, account_id, token)
         log.info("Connexion en ligne de %s", ident)
         return response
@@ -873,11 +1182,54 @@ def create_online_app() -> FastAPI:
             return closed_signup_page()
         return signup_page(code)
 
+    def signup_mail(address: str, pin: str) -> None:
+        courriel.send(address, f"Foulée : ton code {pin}",
+                      f"Ton code de vérification : {pin}\n\nTape-le sur la page d'inscription de Foulée pour créer ton "
+                      f"compte. Il vaut {store.SIGNUP_MINUTES} minutes.\n\nTu n'as rien demandé ? Ignore cet e-mail : "
+                      "sans le code, aucun compte n'est créé.",
+                      footer="E-mail envoyé par Foulée, à la suite d'une inscription avec cette adresse.")
+
+    def signup_done(request: Request, conn, account: dict, address: str, parent_address: str | None, *,
+                    verified: bool, retry):
+        """Le compte vient d'être créé : l'adresse dans ses notifications, l'accord du parent s'il le faut, sinon la
+        session. `retry(message, status)` : la page à remontrer si l'e-mail pour le parent ne part pas."""
+        notifs.signup_email(conn, account["id"], address, verified=verified)
+        if parent_address:
+            token = store.ask_parent(conn, account["id"], parent_address)
+            link = f"{origin(request)}/accord-parent?jeton={token}"
+            try:
+                courriel.send(parent_address, "Foulée : l'accord d'un parent",
+                              f"Bonjour,\n\n{account['nom']} a créé un compte sur Foulée, l'outil d'entraînement de "
+                              f"son club, et indiqué avoir moins de {MINOR_AGE} ans. Son compte s'ouvrira avec votre "
+                              f"accord :\n\n{link}\n\nSi vous n'êtes pas au courant, ignorez simplement cet e-mail : "
+                              "le compte restera fermé.")
+            except courriel.MailError as exc:
+                conn.rollback()
+                return retry(f"L'e-mail pour ton parent n'est pas parti : {exc}", 502)
+            log.info("Inscription en ligne de %s : accord parental demandé", account["identifiant"])
+            also = " et que le club l'aura validé" if account.get("a_valider") else ""
+            return page("Inscription", f"""<div class="card"><h1>Presque fini</h1><p class="msg ok">Ton compte
+est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'il aura donné son accord{also}.</p>
+<p>Ensuite, connecte-toi avec ton identifiant « {esc(account['identifiant'])} ».</p>
+<a class="btn" href="/connexion">Connexion</a></div>""")
+        if account.get("a_valider"):
+            log.info("Inscription en ligne de %s : validation de l'administrateur attendue", account["identifiant"])
+            return page("Inscription", f"""<div class="card"><h1>Presque fini</h1><p class="msg ok">Ton compte
+est créé. L'administrateur de Foulée valide chaque nouveau compte : il s'ouvrira dès que l'administrateur l'aura validé.</p>
+<p>Ensuite, connecte-toi avec ton identifiant « {esc(account['identifiant'])} ».</p>
+<a class="btn" href="/connexion">Connexion</a></div>""")
+        token = store.open_session(conn, account["id"], "navigateur (en ligne)")
+        conn.commit()  # le compte est enregistré avant d'ouvrir son espace (une autre connexion à la base)
+        log.info("Inscription en ligne de %s", account["identifiant"])
+        response = RedirectResponse("/#/reglages?section=en-ligne", status_code=303)
+        open_in_browser(request, response, account["id"], token)
+        return response
+
     @app.post("/inscription", response_class=HTMLResponse)
     def signup(request: Request, code: str = Form(""), nom: str = Form(""), identifiant: str = Form(""),
-               mot_de_passe: str = Form(""), mot_de_passe2: str = Form(""), moins15: str = Form(""),
-               parent: str = Form(""), conditions: str = Form("")):
-        values = {"nom": nom, "identifiant": identifiant, "moins15": bool(moins15), "parent": parent}
+               email: str = Form(""), mot_de_passe: str = Form(""), mot_de_passe2: str = Form(""),
+               moins15: str = Form(""), parent: str = Form(""), conditions: str = Form("")):
+        values = {"nom": nom, "identifiant": identifiant, "email": email, "moins15": bool(moins15), "parent": parent}
         if not service_settings()["inscriptions"]:
             return closed_signup_page()
         keys = (f"ip:{client_ip(request)}",)
@@ -888,48 +1240,78 @@ def create_online_app() -> FastAPI:
                                values, 400)
         if mot_de_passe != mot_de_passe2:
             return signup_page(code, "Les deux mots de passe ne sont pas identiques.", values, 400)
+        address = courriel.valid_address(email)
+        if not address:
+            return signup_page(code, "Indique ton adresse e-mail : un code y part pour la confirmer.", values, 400)
         parent_address = courriel.valid_address(parent) if moins15 else None
         if moins15 and not parent_address:
             return signup_page(code, "Indique l'e-mail d'un parent : il doit donner son accord.", values, 400)
         if moins15 and not courriel.ready():
             return signup_page(code, "Le serveur ne sait pas encore envoyer d'e-mails : l'inscription des moins de "
                                      f"{MINOR_AGE} ans attend. Préviens ton coach.", values, 503)
+        if not courriel.ready():
+            # relais sans service d'envoi : le compte se crée tout de suite, l'adresse se confirmera dans les réglages
+            with store.session() as conn:
+                try:
+                    account = store.join(conn, code=code, ident=identifiant, name=nom, password=mot_de_passe)
+                except store.RelayError as exc:
+                    if "invitation" in str(exc):
+                        throttle.failure(*keys)
+                    return signup_page(code, str(exc), values, 400)
+                return signup_done(request, conn, account, address, None, verified=False,
+                                   retry=lambda message, status: signup_page(code, message, values, status))
         with store.session() as conn:
             try:
-                account = store.join(conn, code=code, ident=identifiant, name=nom, password=mot_de_passe)
+                token, pin = store.signup_hold(conn, code=code, ident=identifiant, name=nom, password=mot_de_passe,
+                                               email=address, parent=parent_address)
             except store.RelayError as exc:
                 if "invitation" in str(exc):
                     throttle.failure(*keys)
                 return signup_page(code, str(exc), values, 400)
-            if parent_address:
-                token = store.ask_parent(conn, account["id"], parent_address)
-                link = f"{origin(request)}/accord-parent?jeton={token}"
-                try:
-                    courriel.send(parent_address, "Foulée : l'accord d'un parent",
-                                  f"Bonjour,\n\n{account['nom']} a créé un compte sur Foulée, l'outil d'entraînement de "
-                                  f"son club, et indiqué avoir moins de {MINOR_AGE} ans. Son compte s'ouvrira avec votre "
-                                  f"accord :\n\n{link}\n\nSi vous n'êtes pas au courant, ignorez simplement cet e-mail : "
-                                  "le compte restera fermé.")
-                except courriel.MailError as exc:
-                    conn.rollback()
-                    return signup_page(code, f"L'e-mail pour ton parent n'est pas parti : {exc}", values, 502)
-                log.info("Inscription en ligne de %s : accord parental demandé", account["identifiant"])
-                also = " et que le club l'aura validé" if account.get("a_valider") else ""
-                return page("Inscription", f"""<div class="card"><h1>Presque fini</h1><p class="msg ok">Ton compte
-est créé. Un e-mail est parti chez ton parent : ton compte s'ouvrira dès qu'il aura donné son accord{also}.</p>
-<p>Ensuite, connecte-toi avec ton identifiant « {esc(account['identifiant'])} ».</p>
-<a class="btn" href="/connexion">Connexion</a></div>""")
-            if account.get("a_valider"):
-                log.info("Inscription en ligne de %s : validation de l'administrateur attendue", account["identifiant"])
-                return page("Inscription", f"""<div class="card"><h1>Presque fini</h1><p class="msg ok">Ton compte
-est créé. Le club valide chaque nouveau compte : il s'ouvrira dès que l'administrateur l'aura validé.</p>
-<p>Ensuite, connecte-toi avec ton identifiant « {esc(account['identifiant'])} ».</p>
-<a class="btn" href="/connexion">Connexion</a></div>""")
-            token = store.open_session(conn, account["id"], "navigateur (en ligne)")
-        log.info("Inscription en ligne de %s", account["identifiant"])
-        response = RedirectResponse("/#/reglages?section=en-ligne", status_code=303)
-        open_in_browser(request, response, account["id"], token)
-        return response
+        try:
+            signup_mail(address, pin)
+        except courriel.MailError as exc:
+            with store.session() as conn:
+                conn.execute("DELETE FROM inscriptions_attente WHERE empreinte = ?", (store._fingerprint(token),))
+            return signup_page(code, f"L'e-mail n'est pas parti à {address} : {exc}. Vérifie l'adresse.", values, 502)
+        log.info("Inscription en ligne de %s : code envoyé pour confirmer l'adresse", identifiant.strip().lower())
+        return verify_page(token, address, code)
+
+    @app.post("/inscription/verifier", response_class=HTMLResponse)
+    def signup_verify(request: Request, jeton: str = Form(""), code_email: str = Form("")):
+        """Le code reçu : cinq essais par code, cinq codes par heure (store.signup_confirm, signup_resend)."""
+        with store.session() as conn:
+            pending = store.signup_pending(conn, jeton)
+            if pending is None:
+                return page("Inscription", """<div class="card"><h1>Inscription expirée</h1><p>Le code ne vaut que
+30 minutes : recommence l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommencer</a></div>""",
+                            status=410)
+
+            def retry(message: str, status: int) -> HTMLResponse:
+                return verify_page(jeton, pending["email"], pending["code"], message, status)
+
+            try:
+                account, asked = store.signup_confirm(conn, jeton, code_email)
+            except store.RelayError as exc:
+                return retry(str(exc), 400)
+            return signup_done(request, conn, account, asked["email"], asked["parent"], verified=True, retry=retry)
+
+    @app.post("/inscription/renvoyer", response_class=HTMLResponse)
+    def signup_resend(jeton: str = Form("")):
+        with store.session() as conn:
+            pending = store.signup_pending(conn, jeton)
+            if pending is None:
+                return page("Inscription", """<div class="card"><h1>Inscription expirée</h1><p>Recommence
+l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommencer</a></div>""", status=410)
+            try:
+                address, pin = store.signup_resend(conn, jeton)
+            except store.RelayError as exc:
+                return verify_page(jeton, pending["email"], pending["code"], str(exc), 429)
+        try:
+            signup_mail(address, pin)
+        except courriel.MailError as exc:
+            return verify_page(jeton, address, pending["code"], f"L'e-mail n'est pas parti : {exc}", 502)
+        return verify_page(jeton, address, pending["code"], sent=True)
 
     @app.get("/accord-parent", response_class=HTMLResponse)
     def parent_form(jeton: str = ""):
@@ -1161,6 +1543,8 @@ est créé. Le club valide chaque nouveau compte : il s'ouvrira dès que l'admin
                 if payload["actif"] is True:  # rouvrir par l'administrateur vaut aussi pour un accord parental reçu ailleurs
                     conn.execute("UPDATE accords_parentaux SET accepte_le = COALESCE(accepte_le, ?) WHERE compte_id = ?",
                                  (store.now(), row["id"]))
+            if "testeur" in payload:
+                store.set_tester(conn, row["id"], payload["testeur"] is True)
             if payload.get("role") == "coach" and row["role"] != "coach":
                 conn.execute("UPDATE comptes SET role = 'coach', coach_id = NULL WHERE id = ?", (row["id"],))
             if payload.get("valider") is True:
@@ -1233,6 +1617,11 @@ est créé. Le club valide chaque nouveau compte : il s'ouvrira dès que l'admin
             return JSONResponse({"detail": maintenance_text()}, status_code=503)
         return page("Maintenance", f"""<div class="card"><h1>Maintenance</h1><p>{esc(maintenance_text())}</p>
 <p class="hint"><a href="/connexion">Connexion</a></p></div>""", status=503)
+
+    # Le connecteur Claude (MCP et OAuth, la page « Autoriser », Réglages → Claude)
+    from . import claude_en_ligne
+
+    claude_en_ligne.install(app)
 
     # Tout le reste : l'interface de Foulée, sur l'espace du compte
     inner = web.create_app(online=account_of)
