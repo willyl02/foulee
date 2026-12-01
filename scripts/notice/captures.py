@@ -201,6 +201,35 @@ with sync_playwright() as p:
         shot(page, name)
         ctx.close()
 
+    # L'organigramme du coach, sur un groupe simulé (seize coureurs fictifs, quatre groupes de VMA) : la démo n'a que
+    # trois élèves. Seule la réponse « niveaux » du relais est remplacée ; le reste de la page est le vrai.
+    levels = [{"id": 1, "nom": "Groupe 1", "vma_min": 16, "couleur": "rouge"},
+              {"id": 2, "nom": "Groupe 2", "vma_min": 14, "vma_max": 16, "couleur": "bleu"},
+              {"id": 3, "nom": "Groupe 3", "vma_min": 12, "vma_max": 14, "couleur": "vert"},
+              {"id": 4, "nom": "Débutants", "vma_max": 12, "couleur": "jaune"}]
+    runners = [("Zoé David", 17.9, "partagee"), ("Nathan Durand", 17.8, "partagee"), ("Chloé Dubois", 16.9, "partagee"),
+               ("Louis Moreau", 16.6, "test"), ("Tom Simon", 15.4, "partagee"), ("Lina Morel", 14.6, "test"),
+               ("Léa Richard", 13.7, "partagee"), ("Lucas Thomas", 13.7, "partagee"), ("Sarah Michel", 12.7, "partagee"),
+               ("Paul Martin", 12.4, "test"), ("Manon Laurent", 12.3, "partagee"), ("Théo Lefebvre", 11.9, "test"),
+               ("Emma Petit", 11.7, "partagee"), ("Inès Leroy", 11.3, "partagee"), ("Julie Bernard", 11.3, "partagee"),
+               ("Hugo Robert", 11.0, "test")]
+
+    def level_for(vma):
+        return next(g for g in levels if (g.get("vma_min") is None or vma >= g["vma_min"])
+                    and (g.get("vma_max") is None or vma < g["vma_max"]))
+
+    fake = {"niveaux": levels, "couleurs": [], "eleves": [
+        {"id": 900 + i, "nom": n, "actif": True, "vma_kmh": v, "vma_source": src, "niveau": level_for(v),
+         "niveau_force": n == "Chloé Dubois"} for i, (n, v, src) in enumerate(runners)]}
+    ctx = context(browser, "alex", width=1500, height=1000, scale=2)
+    page = page_of(ctx)
+    page.route("**/api/coach/r/niveaux*", lambda r: r.fulfill(status=200, content_type="application/json",
+                                                              body=json.dumps(fake)))
+    go(page, APP + "/#/coach/organigramme", 3500)
+    shot(page, "coach-organigramme-regle", element=".oc-ruler-card")
+    shot(page, "coach-organigramme-arbre", element=".oc-tree")
+    ctx.close()
+
     # Sur un téléphone
     ctx = context(browser, "camille", width=390, height=844, scale=2.5, mobile=True)
     page = page_of(ctx)

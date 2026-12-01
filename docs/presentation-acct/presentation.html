@@ -37,6 +37,8 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 .frame.duo .back { top: 0; transform: none; width: 206mm; }
 .frame.duo .front { top: auto; bottom: 0; left: -6mm; transform: none; width: 150mm; z-index: 2; box-shadow: 0 6mm 18mm rgba(0,0,0,.7); }
 .frame.cal { justify-content: flex-start; }
+.frame.pair { flex-direction: column; align-items: stretch; justify-content: center; gap: 4mm; }
+.frame.pair .shot { position: static; transform: none; width: 100%; height: auto; }
 .frame.cal .shot { position: static; transform: none; width: auto; height: 100%; max-height: 156mm; max-width: 100%; }
 
 /* 1. couverture */
@@ -186,6 +188,21 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 
 <!-- 5 -->
 <section class="slide">
+  <div class="kicker">Côté coach</div>
+  <h2>Tout ton groupe, <em>rangé par VMA</em></h2>
+  <div class="row">
+    <ul class="points">
+      <li><span class="ic">1</span><div><b>La règle des VMA</b><span>Une bande par groupe de niveau, un point par élève à sa VMA : qui est en bord de groupe saute aux yeux.</span></div></li>
+      <li><span class="ic">2</span><div><b>L'organigramme</b><span>Le coach, ses groupes et leurs élèves, du plus rapide au plus lent, avec la VMA de chacun (celle du test au club, sinon celle qu'il partage).</span></div></li>
+      <li><span class="ic">3</span><div><b>Un clic pour agir</b><span>Le « + » d'un groupe lui propose une séance, chacun avec ses allures ; un clic sur un élève ouvre sa fiche.</span></div></li>
+    </ul>
+    <div class="frame pair"><img class="shot" src="captures/coach-organigramme-regle.jpg" alt=""><img class="shot" src="captures/coach-organigramme-arbre.jpg" alt=""></div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Groupe simulé : seize coureurs fictifs, quatre groupes de VMA</span></div>
+</section>
+
+<!-- 6 -->
+<section class="slide">
   <div class="kicker">Et aussi</div>
   <h2>Tout ton entraînement, <em>au même endroit</em></h2>
   <div class="grid">
@@ -198,7 +215,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   </div>
 </section>
 
-<!-- 6 -->
+<!-- 7 -->
 <section class="slide">
   <div class="kicker">Le club, à un clic</div>
   <h2>Club en ligne, <em>dans Foulée</em></h2>
@@ -221,7 +238,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   <div class="foot"><span class="brand">Foulée</span><span>Club en ligne, l'application du club, indépendante de Foulée · noms et photos floutés</span></div>
 </section>
 
-<!-- 7 -->
+<!-- 8 -->
 <section class="slide">
   <div class="kicker">Nouveau</div>
   <h2>Pose tes questions <em>à Claude</em></h2>
@@ -248,7 +265,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   <div class="foot"><span class="brand">Foulée</span><span>Avec ton compte Claude (l'offre gratuite suffit) · Réglages → Application → Claude · Exemple sur un compte de démonstration</span></div>
 </section>
 
-<!-- 8 -->
+<!-- 9 -->
 <section class="slide">
   <div class="kicker">Pour commencer</div>
   <h2>Ton compte, <em>pas à pas</em></h2>
@@ -276,7 +293,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   <div class="foot"><span class="brand">Foulée</span><span>Le détail, capture par capture : la notice, foulee-coach.com/notice.pdf</span></div>
 </section>
 
-<!-- 9 -->
+<!-- 10 -->
 <section class="slide">
   <div class="kicker">Pour commencer</div>
   <h2>Prêt <em>en 5 minutes</em></h2>
