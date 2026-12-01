@@ -918,16 +918,15 @@ Pour développer : `uv sync`, puis `uv run pytest` (tests) et `uv run foulee web
   `foulee/__init__.py` : une bêta s'écrit `0.5.0b1`, `0.5.0b2`…, la version stable
   `0.5.0`. Ses nouveautés vont en tête de `CHANGELOG.md` : ce sont elles que Foulée
   affiche avant la mise à jour.
-- Une bêta poussée sur `beta`, ou une version stable poussée sur `main` (en général en
-  fusionnant `beta`), déclenche GitHub Actions (`.github/workflows/windows.yml`) : tests
-  sous Windows, construction de `Foulee-Setup-<version>.exe` (`packaging/build.ps1`),
-  essai de bout en bout sur un Windows propre (installation, relance, Claude, mise à
-  jour par-dessus, désinstallation : `packaging/smoke-test.ps1`), puis publication de la
-  version, avec son étiquette `v<version>` et ses empreintes SHA-256.
-- Tant que la version est déjà publiée, un envoi ne déclenche qu'une petite
-  vérification (pas de minutes Windows consommées). Lancé à la main (Actions →
-  Windows → Run workflow), l'enchaînement construit et essaie l'installateur sans rien
-  publier : il reste téléchargeable dans les artefacts de l'exécution.
+- **Depuis la 0.8.6, la version installée n'est plus suivie** : Foulée en ligne prend le relais, et
+  l'application l'annonce en haut de chaque page. Pousser une version ne construit donc plus rien pour Windows et
+  Mac : les serveurs (relais, Foulée en ligne) suivent `main` et `beta` directement, et seuls les tests Linux
+  tournent.
+- Le workflow `.github/workflows/windows.yml` reste lançable à la main (Actions → Windows et Mac → Run workflow), sur
+  la branche de la version : tests sous Windows et macOS, `Foulee-Setup-<version>.exe` (`packaging/build.ps1`) et
+  les `.dmg`, leurs essais de bout en bout, puis publication de la version (étiquette `v<version>`, empreintes
+  SHA-256) si elle n'existe pas encore — une bêta depuis `beta`, une version stable depuis `main`. Sinon, il
+  construit sans publier : les fichiers restent dans les artefacts de l'exécution.
 
 ## 12. Dépannage
 
