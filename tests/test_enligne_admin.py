@@ -236,3 +236,28 @@ def test_first_login_asks_for_a_coach_who_accepts_in_his_group(server):
 
 def account_id_in(conn, ident):
     return conn.execute("SELECT id FROM comptes WHERE identifiant = ?", (ident,)).fetchone()["id"]
+
+
+def test_accounts_org_chart_and_server_commands(server):
+    page = login(server, ADMIN).get("/admin").text
+    assert 'data-tab="org"' in page and 'id="org"' in page and "function paintOrg" in page
+    assert "Commandes du serveur" in page and "sudo foulee relais groupes" in page
+    assert "{ROOT}" not in page and "scripts/mettre-a-jour-serveur.sh" in page   # le vrai dossier de Foulée
+    # l'organigramme se dessine avec ce que la page reçoit déjà : chaque élève y retrouve son coach
+    data = login(server, ADMIN).get("/api/en-ligne/admin").json()
+    assert all("identifiant" in c and "role" in c for c in data["comptes"])
+
+
+def test_ssh_reminder_commands_are_all_explained():
+    """Le rappel de la connexion SSH (scripts/motd-relais.sh) ne cite aucune commande absente de la page."""
+    import re
+    from pathlib import Path
+
+    from foulee.relais import commandes
+
+    motd = (Path(__file__).resolve().parents[1] / "scripts" / "motd-relais.sh").read_text(encoding="utf-8")
+    cited = [m.group(1).strip().replace("@ROOT@", "{ROOT}")
+             for m in re.finditer(r"^printf '  ((?:sudo |systemctl |journalctl )\S.*?)\s{2,}", motd, re.M)]
+    assert len(cited) >= 15
+    known = commandes.all_commands()
+    assert [c for c in cited if c not in known] == []

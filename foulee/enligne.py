@@ -674,7 +674,7 @@ async function load() {
     <td>${esc(c.expire_le.slice(0, 10))}</td><td><div class="actions"><button class="small" data-copy="${esc(c.lien)}">Copier le lien</button>
     <button class="small danger" data-drop="${esc(c.code)}">Annuler</button></div></td></tr>`).join("")
     : `<tr><td colspan="4" class="hint">Aucun code en attente.</td></tr>`;
-  $("#comptes").innerHTML = state.comptes.map((c) => `<tr><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
+  $("#comptes").innerHTML = state.comptes.map((c) => `<tr id="compte-${c.id}"><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
     <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${c.testeur ? '<span class="chip good">testeur</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br><span class="hint">de ${esc(c.coach.nom)}</span>` : ""}</td>
     <td>${c.actif ? '<span class="chip good">actif</span>' : c.a_valider ? '<span class="chip warn">à valider</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}${c.a_valider && c.parent_en_attente ? '<br><span class="chip warn">accord parental attendu</span>' : ""}</td>
     <td>${c.garmin ? `<span class="chip good">montre reliée</span>${c.donnees ? ' <span class="chip good">données reçues</span>' : ""}` : '<span class="hint">—</span>'}</td>
@@ -685,6 +685,49 @@ async function load() {
       <button class="small" data-tester="${c.id}" data-value="${c.testeur ? 0 : 1}">${c.testeur ? "Retirer des testeurs" : "Testeur"}</button>
       <button class="small" data-password="${c.id}">Nouveau mot de passe</button>
       <button class="small danger" data-delete="${c.id}" data-name="${esc(c.nom)}">Supprimer</button>`}</div></td></tr>`).join("");
+  paintOrg(state.comptes);
+  paintCommandAccounts(state.comptes);
+}
+// L'organigramme : chaque coach et ses élèves ; les coureurs sans coach à part
+function paintOrg(list) {
+  const coachs = list.filter((c) => c.role === "coach");
+  const kids = new Map(coachs.map((c) => [c.identifiant, []]));
+  const alone = [];
+  list.forEach((c) => {
+    if (c.role === "eleve" && kids.has(c.coach?.identifiant)) kids.get(c.coach.identifiant).push(c);
+    else if (c.role !== "coach") alone.push(c);
+  });
+  const status = (c) => c.actif ? ["on", "actif"] : (c.a_valider || c.parent_en_attente) ? ["wait", c.a_valider ? "à valider" : "accord parental attendu"] : ["off", "bloqué"];
+  const node = (c, kind) => {
+    const [cls, label] = status(c);
+    const tags = [c.admin ? '<span class="chip warn">admin</span>' : "", c.testeur ? '<span class="chip good">testeur</span>' : "",
+      c.garmin ? `<span class="chip good" title="${c.donnees ? "montre reliée, données reçues" : "montre reliée"}">montre</span>` : ""].join("");
+    return `<button type="button" class="node ${kind} ${cls}" data-goto="${c.id}" title="${esc(label)} · dernière connexion : ${esc((c.derniere_connexion || "jamais").slice(0, 16))}">
+      <i class="dot"></i><span><b>${esc(c.nom)}</b><small>${esc(c.identifiant)}${c.moi ? " · toi" : ""}</small>${tags ? `<em>${tags}</em>` : ""}</span></button>`;
+  };
+  const column = (head, members, empty) => `<div class="org-col">${head}
+    ${members.length ? `<div class="org-kids">${members.map((k) => node(k, "kid")).join("")}</div>` : `<p class="hint org-empty">${empty}</p>`}</div>`;
+  const cols = coachs.map((c) => column(node(c, "coach"), kids.get(c.identifiant), "Aucun élève pour l'instant."));
+  if (alone.length) cols.push(column('<div class="node group"><span><b>Sans coach</b><small>coureurs qui n\\'ont pas encore choisi</small></span></div>', alone, ""));
+  const students = list.filter((c) => c.role === "eleve").length;
+  $("#org").innerHTML = `<div class="org-tree"><div class="org-root"><b>Foulée</b><small>${coachs.length} coach${coachs.length > 1 ? "s" : ""} · ${students} élève${students > 1 ? "s" : ""}${alone.length ? ` · ${alone.length} sans coach` : ""}</small></div>
+    <div class="org-cols ${cols.length === 1 ? "single" : ""}">${cols.join("")}</div></div>`;
+}
+function showTab(name) {
+  $$("[data-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === name)));
+  $$("[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== name; });
+  try { localStorage.setItem("foulee-admin-comptes", name); } catch (e) { /* navigation privée */ }
+}
+// Les commandes du serveur : IDENTIFIANT remplacé par le compte choisi
+function paintCommandAccounts(list) {
+  const select = $("#cmd-compte"); if (!select) return;
+  const kept = select.value;
+  select.innerHTML = '<option value="">IDENTIFIANT (choisis un compte)</option>' + list.map((c) => `<option value="${esc(c.identifiant)}">${esc(c.nom)} (${esc(c.identifiant)})</option>`).join("");
+  select.value = kept; paintCommands();
+}
+function paintCommands() {
+  const who = $("#cmd-compte")?.value || "IDENTIFIANT";
+  $$("[data-cmd]").forEach((el) => { el.textContent = el.dataset.cmd.replaceAll("IDENTIFIANT", who); });
 }
 async function saveService(change, done) {
   try {
@@ -708,6 +751,19 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.tab) { showTab(b.dataset.tab); return; }
+  if (b.dataset.goto) {
+    showTab("liste");
+    const row = document.getElementById(`compte-${b.dataset.goto}`);
+    if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash"); }
+    return;
+  }
+  if (b.dataset.copyCmd !== undefined) {
+    const text = b.closest(".cmd").querySelector("[data-cmd]").textContent;
+    try { await navigator.clipboard.writeText(text); say("Commande copiée : colle-la dans ta session SSH.", true); }
+    catch (err) { say("Copie impossible : sélectionne la commande à la main."); }
+    return;
+  }
   try {
     if (b.id === "club") {
       const parts = $$("[data-part]").filter((x) => x.checked);
@@ -738,6 +794,8 @@ document.addEventListener("click", async (e) => {
   } catch (err) { say(err.message); }
 });
 $("#kind").addEventListener("change", () => { $("#coach-field").hidden = $("#kind").value !== "eleve"; });
+$("#cmd-compte")?.addEventListener("change", paintCommands);
+try { showTab(localStorage.getItem("foulee-admin-comptes") === "org" ? "org" : "liste"); } catch (e) { showTab("liste"); }
 load().catch((err) => say(err.message));
 </script>"""
 
@@ -760,6 +818,71 @@ input[type=date], input[type=url] { width: 100%; margin-top: 6px; padding: 10px 
 .inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .inline button { margin-top: 12px; }
 h2 .hint { font-weight: 400; font-size: 13px; margin-left: 6px; }
+.tabs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.tabs-head h2 { margin: 0; }
+.seg { display: inline-flex; border: 1px solid var(--hair); border-radius: 10px; overflow: hidden; }
+.seg button { width: auto; margin: 0; border: 0; border-radius: 0; padding: 7px 14px; background: transparent; color: var(--ink-2); font-size: 14px; }
+.seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--ink); font-weight: 600; }
+tr.flash td { animation: flash 1.6s ease-out; }
+@keyframes flash { from { background: rgba(31, 174, 123, .22); } to { background: transparent; } }
+/* organigramme */
+.org { overflow-x: auto; padding: 4px 2px 12px; }
+.org-tree { display: flex; flex-direction: column; align-items: center; min-width: max-content; margin: 0 auto; }
+.org-root { position: relative; display: grid; justify-items: center; gap: 2px; padding: 10px 18px; border-radius: 12px;
+  background: var(--red); color: #fff; }
+.org-root small { color: rgba(255, 255, 255, .85); font-size: 12.5px; }
+.org-root::after { content: ""; position: absolute; left: 50%; bottom: -22px; height: 22px; border-left: 2px solid var(--hair); }
+.org-cols { display: flex; gap: 22px; align-items: flex-start; }
+.org-col { position: relative; padding-top: 44px; min-width: 200px; max-width: 260px; }
+.org-col::before { content: ""; position: absolute; top: 22px; left: -11px; right: -11px; border-top: 2px solid var(--hair); }
+.org-col:first-child::before { left: 50%; } .org-col:last-child::before { right: 50%; }
+.org-cols.single .org-col::before { display: none; }
+.org-col::after { content: ""; position: absolute; top: 22px; left: 50%; height: 22px; border-left: 2px solid var(--hair); }
+.org-cols.single .org-col::after { top: 0; height: 44px; }
+.node { display: flex; gap: 9px; align-items: flex-start; justify-content: flex-start; width: 100%; margin: 0; padding: 9px 11px; text-align: left; border-radius: 11px;
+  border: 1px solid var(--hair); background: var(--surface-2); color: var(--ink); font-size: 14px; cursor: pointer; }
+.node:hover { border-color: #3a4743; }
+.node span { display: grid; gap: 1px; min-width: 0; } .node b { font-weight: 600; overflow-wrap: anywhere; }
+.node small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; } .node em { font-style: normal; display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
+.node .chip { font-size: 11px; padding: 0 6px; }
+.node.coach { border-color: #3a4743; background: var(--surface); box-shadow: inset 3px 0 0 var(--good); }
+.node.group { border-style: dashed; cursor: default; background: transparent; justify-content: center; text-align: center; }
+.node .dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; flex: none; background: var(--good); }
+.node.wait .dot { background: var(--warn); } .node.off .dot { background: var(--bad); } .node.off b { color: var(--muted); }
+.org-kids { display: flex; flex-direction: column; gap: 8px; margin-left: 20px; padding: 8px 0 0 18px; }
+.org-kids .node { position: relative; }
+.org-kids .node::before { content: ""; position: absolute; left: -19px; top: -9px; height: calc(50% + 9px); width: 15px;
+  border-left: 2px solid var(--hair); border-bottom: 2px solid var(--hair); border-bottom-left-radius: 7px; }
+.org-kids .node:not(:last-child)::after { content: ""; position: absolute; left: -19px; top: 50%; bottom: -9px; border-left: 2px solid var(--hair); }
+.org-empty { margin: 8px 0 0 20px; font-size: 13px; }
+.org-legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 13px; margin-top: 6px; }
+.org-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; background: var(--good); }
+.org-legend i.wait { background: var(--warn); } .org-legend i.off { background: var(--bad); }
+@media (max-width: 700px) {  /* au téléphone : les coachs l'un sous l'autre, reliés à gauche */
+  .org-tree { align-items: stretch; min-width: 0; }
+  .org-root { justify-self: start; align-self: flex-start; justify-items: start; }
+  .org-root::after { left: 13px; bottom: -14px; height: 14px; }
+  .org-cols { flex-direction: column; gap: 14px; padding: 14px 0 0 18px; margin-left: 14px; }
+  .org-col { padding-top: 0; max-width: none; min-width: 0; }
+  .org-col::before, .org-col:first-child::before, .org-col:last-child::before, .org-cols.single .org-col::before {
+    display: block; left: -19px; right: auto; top: -15px; height: 37px; width: 15px; border-top: 0;
+    border-left: 2px solid var(--hair); border-bottom: 2px solid var(--hair); border-bottom-left-radius: 7px; }
+  .org-col::after, .org-cols.single .org-col::after { left: -19px; top: 22px; bottom: -14px; height: auto; }
+  .org-col:last-child::after { display: none; }
+}
+/* commandes du serveur */
+.term { background: #0b0f0e; border: 1px solid var(--hair); border-radius: 12px; padding: 4px 0; margin-top: 10px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", monospace; }
+.term details { border-top: 1px solid #1c2422; } .term details:first-child { border-top: 0; }
+.term summary { cursor: pointer; padding: 10px 14px; color: var(--ink); font-family: inherit; font-weight: 600; font-size: 14px; }
+.term summary span { color: var(--muted); font-weight: 400; margin-left: 8px; font-size: 12.5px; }
+.cmd { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 14px 10px; border-top: 1px dashed #1c2422; }
+.cmd code { color: #7fe3b4; font-size: 13.5px; overflow-wrap: anywhere; } .cmd code::before { content: "$ "; color: var(--muted); }
+.cmd button { width: auto; margin: 0; padding: 4px 10px; font-size: 12.5px; align-self: start; grid-row: span 2; }
+.cmd p { margin: 0; color: var(--ink-2); font-family: system-ui, sans-serif; font-size: 13px; }
+.cmd p b { color: var(--ink); font-weight: 600; }
+.cmd-for { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.cmd-for select { width: auto; margin: 0; }
 </style>"""
 
 
@@ -771,6 +894,21 @@ def _select(key: str, title: str, hint: str, options: list[tuple[int | str, str]
     choices = "".join(f'<option value="{v}">{esc(label)}</option>' for v, label in options)
     text = ' data-text="1"' if any(isinstance(v, str) for v, _ in options) else ""
     return f"""<label class="sw"><div><b>{title}</b><span>{hint}</span></div><select data-svc="{key}"{text}>{choices}</select></label>"""
+
+
+def _commands_card() -> str:
+    """Les commandes usuelles du serveur, expliquées et à copier (relais/commandes.py). Rien ne s'exécute d'ici."""
+    from .relais import commandes
+
+    groups = "".join(f"""<details{' open' if i == 0 else ''}><summary>{esc(g['titre'])}<span>{esc(g['aide'])}</span></summary>
+{''.join(f'<div class="cmd"><code data-cmd="{esc(c["commande"])}">{esc(c["commande"])}</code><button type="button" data-copy-cmd>Copier</button><p><b>{esc(c["titre"])}.</b>{(" " + esc(c["aide"])) if c["aide"] else ""}</p></div>' for c in g['commandes'])}</details>"""
+                     for i, g in enumerate(commandes.groups()))
+    return f"""<div class="card" style="margin-top:18px"><h2>Commandes du serveur</h2>
+<p class="hint">Les commandes usuelles de la VM du relais, à taper dans une session SSH (ou la console de la VM dans
+Proxmox). La page ne les exécute pas : un terminal dans le navigateur donnerait la main sur le serveur à quiconque
+volerait ta session. « Copier », puis colle dans ta session (clic droit, ou Ctrl+Maj+V).</p>
+<div class="cmd-for"><label for="cmd-compte" class="hint" style="margin:0">Pour le compte :</label><select id="cmd-compte"></select></div>
+<div class="term">{groups}</div></div>"""
 
 
 # Les nouveautés en test de la carte du même nom (relais/service.py, PREVIEWS) : (titre, explication)
@@ -846,8 +984,15 @@ proposées en ligne.</p>
 <label>Message affiché<textarea id="mt-texte" data-svc="message_maintenance" data-manual="1" maxlength="300" placeholder="Foulée en ligne est en maintenance : reviens dans un moment."></textarea></label>
 <div class="inline"><button id="mt-message" type="button">Enregistrer le message</button></div></div>
 </div>
-<div class="card" style="margin-top:18px"><h2>Comptes</h2><div class="scroll"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
-<th>Garmin</th><th>Dernière connexion</th><th></th></tr></thead><tbody id="comptes"></tbody></table></div></div>""",
+<div class="card" style="margin-top:18px"><div class="tabs-head"><h2>Comptes</h2>
+<div class="seg" role="group" aria-label="Affichage des comptes"><button type="button" data-tab="liste" aria-pressed="true">Liste</button>
+<button type="button" data-tab="org" aria-pressed="false">Organigramme</button></div></div>
+<div class="scroll" data-pane="liste"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
+<th>Garmin</th><th>Dernière connexion</th><th></th></tr></thead><tbody id="comptes"></tbody></table></div>
+<div data-pane="org" hidden><div class="org" id="org"></div>
+<p class="org-legend"><span><i></i>actif</span><span><i class="wait"></i>à valider ou accord parental attendu</span>
+<span><i class="off"></i>bloqué</span><span>Un clic sur un compte l'ouvre dans la liste.</span></p></div></div>
+{_commands_card()}""",
                 wide=True, script=ADMIN_SCRIPT)
 
 
