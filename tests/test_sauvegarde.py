@@ -1,6 +1,7 @@
 """Sauvegardes et restauration du relais (page d'administration), et la supervision du serveur."""
 import io
 import json
+import sys
 import zipfile
 
 import pytest
@@ -146,8 +147,9 @@ def test_server_supervision(server, admin, monkeypatch):  # noqa: F811
                                                                                           "code": 200, "delai_ms": 42})
     data = admin.get("/api/en-ligne/admin/supervision").json()
     machine = data["machine"]
-    assert machine["coeurs"] and machine["memoire"]["total"] and machine["disques"]
-    assert machine["processus"]["memoire"] and machine["donnees"]["dossier"]
+    assert machine["coeurs"] and machine["disques"] and machine["donnees"]["dossier"]
+    if sys.platform.startswith("linux"):              # /proc : la VM du relais (ailleurs, ces valeurs manquent)
+        assert machine["memoire"]["total"] and machine["processus"]["memoire"]
     assert set(data["cloudflare"]) >= {"service", "tunnel", "exterieur", "domaine"}
     assert seen == ["relais.foulee.test", "app.foulee.test", "www.foulee.test"]           # de l'extérieur
     assert all(c["joignable"] for c in data["cloudflare"]["exterieur"])

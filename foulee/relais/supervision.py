@@ -188,7 +188,7 @@ def machine() -> dict:
     base = store.db_path().parent
     try:
         load = [round(v, 2) for v in os.getloadavg()]
-    except OSError:
+    except (OSError, AttributeError):        # Windows : pas de charge moyenne
         load = None
     disks = [d for d in (_disk(Path("/")), _disk(base)) if d]
     if len(disks) == 2 and os.stat("/").st_dev == os.stat(base).st_dev:
