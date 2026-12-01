@@ -4,7 +4,7 @@ Les versions « bêta » (par exemple 0.4.0b1) sont des avant-premières : elles
 sur le canal bêta (Réglages → Application → Mises à jour → « Recevoir les versions bêta »), puis sortent en
 version stable une fois éprouvées.
 
-## 0.8.6b1 — 1er décembre 2026 (bêta)
+## 0.8.6 — 1er décembre 2026
 
 - **La version installée (Windows, Mac) n'est plus suivie** : un grand encadré, en haut de chaque page, l'annonce.
   **Foulée en ligne** (app.foulee-coach.com) prend pleinement le relais : crée ton compte avec le code de ton coach,
