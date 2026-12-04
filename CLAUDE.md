@@ -1,0 +1,86 @@
+# Foulée — consignes pour Claude Code
+
+Foulée est le hub de données sport et santé d'un club de course à pied (montres Garmin d'abord, Withings, Strava,
+calendrier) : **Foulée en ligne** (app.foulee-coach.com), le **relais** (comptes, coachs, élèves, Garmin) et le
+**site vitrine**, servis par une même appli FastAPI sur une VM Oracle Cloud derrière un tunnel Cloudflare. La
+**version installée** (Windows, Mac) n'est plus suivie depuis la 0.8.6 : on n'y ajoute plus rien.
+
+Le README est la documentation de référence (installation, fonctions, publication, dépannage) ; le CHANGELOG, l'histoire
+des versions. Lis la partie du README qui touche à ce que tu modifies.
+
+## Langue et style
+
+- **Tout en français** : réponses, interface, messages d'erreur, commentaires, docstrings, messages de commit, CHANGELOG.
+  Les identifiants du code restent en anglais (`def merge_sites`), sauf les clés de réglages et de JSON déjà en français
+  (`sites_externes`, `actif`, `onglet`) : garde leur langue.
+- Un ton simple, tutoiement, sans jargon dans tout ce que voit un membre du club.
+- Des commentaires qui disent **pourquoi**, pas ce que fait la ligne.
+- Python ≥ 3.12, `uv` pour tout (`uv run --frozen …`) ; JavaScript en modules ES sans framework ni étape de build
+  (`foulee/static/js/*.js`), CSS dans `foulee/static/css/`.
+
+## Plan du code
+
+| Où | Quoi |
+|---|---|
+| `foulee/enligne.py` | Foulée en ligne : connexion, inscription (code + e-mail vérifié), mot de passe oublié, page d'administration `/admin` et ses API `/api/en-ligne/admin/...` |
+| `foulee/web.py` | L'API de l'interface (`/api/...`), commune à la version en ligne et à la version installée |
+| `foulee/relais/` | Le relais : `store.py` (base `relais.db`, schéma et migrations), `service.py` (réglages du service), `espaces.py` (un espace par compte), `garmin.py` / `garmin_recus.py` (appli Garmin du club, données reçues), `notifs.py`, `courriel.py`, `hotes.py` (aiguillage relais./app./www.), `supervision.py`, `sauvegarde.py`, `commandes.py` |
+| `foulee/garmin/`, `foulee/withings/`, `foulee/strava/` | Les clients des services (le vrai Garmin : 0,4 s de politesse entre deux appels) |
+| `foulee/db.py`, `foulee/sync.py`, `foulee/metrics.py` | La base de chaque membre, la synchro, le catalogue des métriques |
+| `foulee/mcp_server.py`, `foulee/claude_en_ligne.py` | Le connecteur Claude (outils MCP) |
+| `foulee/static/js/` | L'interface : `app.js` (coquille, menu, bandeaux), `settings-*.js`, `coach-*.js`, `tiles-*.js`, `admin-serveur.js` (schéma, supervision, sauvegardes de `/admin`) |
+| `foulee/site/` | Le site vitrine (www.) et les PDF publiés |
+| `docs/notice/`, `docs/presentation-acct/` | La notice et la présentation (HTML → PDF avec `scripts/notice/pdf.py`) |
+| `scripts/` | Installation et mise à jour du serveur (`installer-relais.sh`, `mettre-a-jour-serveur.sh`, `maj_serveur.py`), captures (`scripts/notice/`) |
+| `tests/` | pytest : un faux Garmin et un faux Withings, jamais les vrais services |
+
+Données sur le serveur : `/var/lib/foulee` (`relais.db`, `comptes/compte-N/`, `secrets/`, `sauvegardes/`, `maj/etat.json`,
+`canal-maj`). Le service tourne sous l'utilisateur `foulee`, `ProtectSystem=strict` : il n'écrit que là.
+
+## Commandes
+
+```bash
+uv sync                                                  # installer les dépendances
+uv run --frozen pytest -q -p no:cacheprovider            # la suite complète (≈ 2 min 30)
+uv run --frozen pytest -q -p no:cacheprovider tests/test_enligne.py -k mot_de_passe   # une partie
+uv run --frozen python scripts/notice/demo_en_ligne.py DOSSIER 8798   # Foulée en ligne de démonstration (comptes fictifs)
+node --check foulee/static/js/FICHIER.js                 # la syntaxe d'un module JS
+```
+
+Pour voir une page de la démo avec Playwright : Chromium avec
+`--host-resolver-rules=MAP foulee.test 127.0.0.1, MAP *.foulee.test 127.0.0.1` et `--no-proxy-server`, en retirant les
+variables de proxy de l'environnement pour ces requêtes locales seulement. Relance la démo après un changement du HTML
+produit en Python (les fichiers de `static/` se relisent seuls).
+
+## Branches, tests, publication
+
+- **On travaille sur `beta`.** `main` est la version stable : on n'y fusionne qu'avec l'accord explicite de William.
+- **Jamais de `git push` avant que la suite complète passe.** Un test qui échoue se corrige, il ne se désactive pas.
+- Un changement qui ne touche que le serveur en ligne part sur `beta` sans changer de version ni de CHANGELOG.
+- **Une version** = le numéro dans `foulee/__init__.py`, `pyproject.toml` et `uv.lock` (même numéro partout), une
+  entrée en tête du CHANGELOG, puis sur `main` un commit de fusion « Fusion de beta : Foulée X.Y.Z ».
+- Les constructions Windows et Mac (`.github/workflows/windows.yml`) ne se lancent plus qu'à la main (Run workflow).
+- Messages de commit en français : une première ligne qui dit ce qui change pour l'utilisateur, puis le détail.
+- Le serveur se met à jour seul chaque nuit (canal `beta` ou `stable`) ; à la main :
+  `sudo bash /opt/foulee/scripts/mettre-a-jour-serveur.sh`.
+- Les commandes usuelles du serveur, expliquées, sont dans `foulee/relais/commandes.py` (et la page `/admin`) : une
+  commande ajoutée au rappel SSH (`scripts/motd-relais.sh`) doit aussi y être (un test le vérifie).
+
+## Sécurité — non négociable
+
+- **Aucun secret** dans le code, les tests, les commits, les fichiers du projet ni la conversation : clé API Garmin,
+  Client Secret Garmin, secret Withings, Client Secret Strava, jetons, adresse du calendrier, jeton du tunnel
+  Cloudflare, sujet ntfy, clé SMTP, mot de passe d'administration. Ils se tapent par William, dans les commandes
+  prévues (`foulee relais garmin`, `foulee relais email`, …), et vivent dans `/var/lib/foulee/secrets`. Si un message
+  d'erreur en contient un, ne le recopie pas.
+- Les tests ne touchent **jamais** au vrai registre, au Gestionnaire d'identification, au Trousseau, à la config de
+  Claude Desktop, ni aux vrais services (Garmin, Withings, Strava) : tout passe par les faux de `tests/conftest.py`.
+- **Le dépôt est public.** Rien de personnel dedans : pas de nom de famille, de numéro de licence, de coordonnées
+  privées, de prénoms de coachs ou de membres réels, de données réelles d'un membre (captures comprises : noms et
+  photos floutés). Les démos et les captures utilisent des comptes fictifs.
+- La documentation développeur de Garmin est confidentielle : jamais de PDF ni de zip Garmin dans le dépôt.
+- Ne jamais aspirer athle.fr (ni un autre site de la fédération) : on y renvoie par des liens, c'est tout.
+- Pas de terminal ni de shell dans la page d'administration (choix de sécurité) : les commandes s'y affichent, à
+  copier, et se tapent en SSH.
+- Ne contourne pas le proxy réseau de l'environnement.
+- Pas de nouvelle adresse e-mail de contact inventée : celle du projet est `CONTACT_EMAIL`.

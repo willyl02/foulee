@@ -977,6 +977,11 @@ avec les informations utiles.
 
 ## 14. Faire évoluer Foulée
 
+**Avec Claude Code** : `CLAUDE.md`, à la racine, donne à Claude les règles du projet (français, travail sur `beta`,
+tests avant chaque envoi, sécurité, plan du code) ; `.claude/settings.json` ses permissions (tests et lecture de Git
+sans demander, `git push` et fusions après accord) ; `.claude/commands/` trois commandes : `/tests`, `/pousser-beta`
+et `/version 0.8.7b1`. Les notes personnelles vont dans `CLAUDE.local.md`, ignoré par Git.
+
 **La notice de Foulée en ligne** (`foulee/site/notice-foulee-en-ligne.pdf`, servie en `/notice.pdf` sur le site et
 l'appli) se reconstruit après un changement d'interface : `docs/notice/notice.html` pour le texte,
 `scripts/notice/demo_en_ligne.py` (un Foulée en ligne de démonstration, comptes et données fictifs),
