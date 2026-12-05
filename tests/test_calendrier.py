@@ -361,12 +361,16 @@ def test_a_done_session_can_be_linked_by_hand_to_one_or_more_events():
     """L'automatique se trompe (la sortie de 45 min va au « Footing 50 min », pas au trail du jour) : elle se relie à
     la main au trail et à la course intermédiaire, le footing ne la reprend pas ; le vélo répond au renfo ; tout
     survit à une nouvelle lecture du calendrier, et « automatique » remet tout comme avant."""
-    feed = "\r\n".join([
-        "BEGIN:VCALENDAR", "PRODID:-//Garmin Connect//ICalProvider 1.0//EN",
-        *[line for title in ("Renforcement", "Course intermédiaire", "Footing 50 min")
-          for line in ("BEGIN:VEVENT", f"DTSTART;VALUE=DATE:{day(-2):%Y%m%d}", f"UID:{title}", f"SUMMARY:{title}", "END:VEVENT")],
-        "BEGIN:VEVENT", f"DTSTART;TZID=Europe/Paris:{day(-2):%Y%m%d}T100000", "UID:gandelu", "SUMMARY:Trail de Gandelu",
-        "END:VEVENT", "END:VCALENDAR"])
+    def garmin(stamp):   # Garmin refait l'UID de chaque événement à chaque publication (heure, identifiant, serveur)
+        return "\r\n".join([
+            "BEGIN:VCALENDAR", "PRODID:-//Garmin Connect//ICalProvider 1.0//EN",
+            *[line for n, title in enumerate(("Renforcement", "Course intermédiaire", "Footing 50 min"))
+              for line in ("BEGIN:VEVENT", f"DTSTART;VALUE=DATE:{day(-2):%Y%m%d}", f"UID:{stamp}Z-17783215{n}@172.23.128.{n}",
+                           f"SUMMARY:{title}", "END:VEVENT")],
+            "BEGIN:VEVENT", f"DTSTART;TZID=Europe/Paris:{day(-2):%Y%m%d}T100000", f"UID:{stamp}Z-30498480@172.23.128.1",
+            "SUMMARY:Trail de Gandelu", "END:VEVENT", "END:VCALENDAR"])
+
+    feed = garmin("20261207T041424")
     http = TestClient(web.create_app())
     with db.session() as conn:
         calendrier.store(conn, calendrier.parse(feed, day(-2)), today=day(-2))
@@ -383,7 +387,7 @@ def test_a_done_session_can_be_linked_by_hand_to_one_or_more_events():
     assert res.status_code == 200 and res.json()["manuel"]
     http.put("/api/calendrier/liens", params={"seance": "garmin:8"}, headers=WRITE, json={"evenements": [ids["Renforcement"]]})
     with db.session() as conn:
-        calendrier.store(conn, calendrier.parse(feed, day(-2)), today=day(-2))   # relu : les id changent
+        calendrier.store(conn, calendrier.parse(garmin("20261208T050102"), day(-2)), today=day(-2))  # relu : id et UID changent
         plan = {p["titre"]: p for p in calendrier.plan(conn, day(-7), day(7))}
     assert {t: (p["seance_id"], p["lien"]) for t, p in plan.items()} == {
         "Renforcement": ("garmin:8", "manuel"), "Course intermédiaire": ("garmin:7", "manuel"),

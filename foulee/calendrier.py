@@ -584,13 +584,13 @@ def store(conn: sqlite3.Connection, events: list[dict], today: date | None = Non
                  for event, day in rows if day == today}
         # … sauf si elle a seulement changé de jour (déplacée dans Garmin Connect) : même identifiant ailleurs dans
         # le calendrier, ou même titre dans les six jours qui viennent, sans séance faite aujourd'hui pour elle
-        moved_uids = {(event["uid"] or "")[:200] for event, day in rows if day != today and event["uid"]}
+        moved_uids = {stable_uid(event["uid"][:200]) for event, day in rows if day != today and event["uid"]}
         later_titles = {event["title"][:200] for event, day in rows if today < day <= today + timedelta(days=6)}
         done_today = conn.execute("SELECT id, date, sport, name, duration_s, moving_s FROM activities WHERE date = ?",
                                   (today.isoformat(),)).fetchall()
 
         def moved(r: sqlite3.Row) -> bool:
-            if r["uid"] and r["uid"] in moved_uids:
+            if r["uid"] and stable_uid(r["uid"]) in moved_uids:
                 return True
             return r["title"] in later_titles and not any(_fits(r["sport"], a["sport"]) for a in done_today)
 
@@ -807,17 +807,33 @@ def sketch_blocks(title: str, description: str | None) -> tuple[list[dict], bool
 
 
 # ------------------------------------------------------------- liens faits à la main
+# Le calendrier Garmin refait l'UID de chaque événement à chaque publication : « 20261207T041424Z-1778321574@172.23.128.1 »
+# (heure de la publication, identifiant de la séance ou de la course, serveur). Seul l'identifiant du milieu reste.
+GARMIN_UID = re.compile(r"^\d{8}T\d{6}Z-(\d+)@")
+
+
+def stable_uid(uid: str | None) -> str:
+    """L'UID d'un événement débarrassé de ce qui change d'une lecture à l'autre (calendrier Garmin)."""
+    found = GARMIN_UID.match(uid or "")
+    return f"garmin-uid:{found.group(1)}" if found else (uid or "")
+
+
 def event_key(row: Any) -> str:
-    """Ce qui reconnaît un événement d'une lecture du calendrier à l'autre (avec sa date) : son uid, sinon son titre."""
-    return (row["uid"] or "") or f"titre:{row['title']}"
+    """Ce qui reconnaît un événement d'une lecture du calendrier à l'autre (avec sa date) : son uid stable, sinon son
+    titre."""
+    return stable_uid(row["uid"]) or f"titre:{row['title']}"
 
 
-def _links(conn: sqlite3.Connection, start: date, end: date) -> list[sqlite3.Row]:
+def _links(conn: sqlite3.Connection, start: date, end: date) -> list[dict]:
+    """Les liens faits à la main sur la période, leur clé ramenée à l'uid stable (ceux enregistrés avant la 0.8.7
+    gardaient l'UID complet de Garmin, qui change à chaque lecture)."""
     try:
-        return conn.execute("SELECT * FROM calendar_links WHERE event_date BETWEEN ? AND ?",
+        rows = conn.execute("SELECT * FROM calendar_links WHERE event_date BETWEEN ? AND ?",
                             (start.isoformat(), end.isoformat())).fetchall()
     except sqlite3.OperationalError:  # base pas encore mise à niveau (lecture seule)
         return []
+    return [{**dict(r), "event_key": stable_uid(r["event_key"]) if not r["event_key"].startswith("titre:")
+             else r["event_key"]} for r in rows]
 
 
 def link_choices(conn: sqlite3.Connection, activity_id: str) -> dict:
@@ -854,10 +870,12 @@ def set_links(conn: sqlite3.Connection, activity_id: str, event_ids: Iterable[in
         raise ValueError("Cet événement n'est pas prévu autour du jour de la séance.")
     conn.execute("DELETE FROM calendar_links WHERE activity_id = ? AND event_date BETWEEN ? AND ?",
                  (activity_id, start.isoformat(), end.isoformat()))
-    for event_id in wanted:   # un événement ne répond qu'à une séance : celle qu'on relie prend la place
-        row = events[event_id]
-        conn.execute("DELETE FROM calendar_links WHERE event_key = ? AND event_date = ? AND lie = 1",
-                     (event_key(row), row["date"]))
+    wanted_keys = {(event_key(events[i]), events[i]["date"]) for i in wanted}
+    for raw in conn.execute("SELECT rowid, event_key, event_date FROM calendar_links WHERE lie = 1 AND event_date "
+                            "BETWEEN ? AND ?", (start.isoformat(), end.isoformat())).fetchall():
+        key = raw["event_key"] if raw["event_key"].startswith("titre:") else stable_uid(raw["event_key"])
+        if (key, raw["event_date"]) in wanted_keys:  # un événement ne répond qu'à une séance : celle qu'on relie prend la place
+            conn.execute("DELETE FROM calendar_links WHERE rowid = ?", (raw["rowid"],))
     current = {p["id"] for p in plan(conn, start, end) if p.get("seance_id") == activity_id}
     stamp = db.now_iso()
     for event_id, row in events.items():
