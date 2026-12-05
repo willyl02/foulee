@@ -51,17 +51,34 @@ function accountsList() {
     </fieldset>`).join("")}</div>`;
 }
 
+const PART_NAMES = { partenaire: "l'application partenaire", sites_externes: "les sites externes", club: "les infos du club", logos: "les logos" };
+
+function sectionButtons(part) {
+  return `<div class="cd-acts"><button type="button" class="small" data-send="${part}" data-action="diffuser">Diffuser</button>
+    <button type="button" class="small danger" data-send="${part}" data-action="retirer">Retirer des comptes</button></div>`;
+}
+
 function render() {
   const box = $("#club-detail");
   const on = parts();
   const choice = m.diffusion_choix || {};
   const imported = m.logos.filter((x) => !x.integre);
   const builtin = m.logos.filter((x) => x.integre);
+  const partnerLogo = m.choix.partenaire ? m.logos.find((x) => x.id === m.choix.partenaire) : null;
   box.innerHTML = `
-    ${on.includes("sites_externes") ? `<section class="cd-sec"><h3>Quels sites externes</h3>
+    ${on.includes("partenaire") ? `<section class="cd-sec"><div class="cd-head"><h3>L'application partenaire</h3>${m.partenaire ? sectionButtons("partenaire") : ""}</div>
+      ${m.partenaire ? `<div class="cd-partner">${partnerLogo ? `<img src="/api/logos/${encodeURIComponent(partnerLogo.id)}/image?v=${esc(partnerLogo.v || "")}" alt="">` : ""}
+        <span><b>${esc(m.partenaire.nom)}</b><small>${esc((m.partenaire.adresse || "").replace(/^https?:\/\//, ""))}${m.partenaire.actif ? "" : " · pas dans la colonne"}</small></span></div>
+        <p class="hint">Changer d'application partenaire : règle la nouvelle dans ton Foulée (Réglages → Club et coach), puis « Diffuser » : elle remplace l'ancienne chez chacun. « Retirer » l'enlève de ceux qui ont celle-ci.</p>`
+        : `<p class="hint">Aucune application partenaire dans ton Foulée (Réglages → Club et coach).</p>`}</section>` : ""}
+    ${on.includes("sites_externes") ? `<section class="cd-sec"><div class="cd-head"><h3>Les sites externes</h3>${m.sites.length ? sectionButtons("sites_externes") : ""}</div>
       ${m.sites.length ? pickList("sites", m.sites, choice.sites, (x) => (x.adresse || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))
         : `<p class="hint">Aucun site externe dans ton Foulée (Réglages → Club et coach).</p>`}</section>` : ""}
-    ${on.includes("logos") ? `<section class="cd-sec"><h3>Quels logos</h3>
+    ${on.includes("club") ? `<section class="cd-sec"><div class="cd-head"><h3>Les infos du club</h3>${m.champs.length ? sectionButtons("club") : ""}</div>
+      ${m.champs.length ? pickList("champs", m.champs, choice.champs, (x) => x.valeur)
+        : `<p class="hint">Aucune info du club dans ton Foulée (Réglages → Club et coach).</p>`}
+      ${m.champs.length ? `<p class="hint">La licence de chacun ne part jamais et n'est jamais retirée.</p>` : ""}</section>` : ""}
+    ${on.includes("logos") ? `<section class="cd-sec"><div class="cd-head"><h3>Les logos</h3>${imported.length ? sectionButtons("logos") : ""}</div>
       ${imported.length ? pickList("logos", imported, choice.logos, (x) => uses(x.id).join(", ")) : `<p class="hint">Aucun logo importé dans ta logothèque.</p>`}
       ${builtin.length ? `<p class="hint">Livrés avec Foulée, déjà chez chacun : ${builtin.map((x) => esc(x.nom)).join(", ")}. Leurs choix (logo du club, des sites) partent avec le reste.</p>` : ""}</section>` : ""}
     ${on.length ? `<section class="cd-sec"><h3>Comment</h3>
@@ -77,7 +94,7 @@ function render() {
         <label class="cd-mode"><input type="radio" name="cd-who" value="choix" ${who === "choix" ? "checked" : ""}><span><b>Certains comptes</b><small>Un seul, plusieurs, un groupe d'élèves…</small></span></label>
       </div>
       ${accountsList()}</section>
-    <div class="cd-send"><button type="button" class="primary" style="width:auto" id="cd-go">Diffuser</button><span class="hint" id="cd-sum"></span></div>`
+    <div class="cd-send"><button type="button" class="primary" style="width:auto" id="cd-go">Diffuser tout ce qui est coché</button><span class="hint" id="cd-sum"></span></div>`
     : `<p class="hint">Coche au moins un réglage à diffuser.</p>`}`;
   summary();
 }
@@ -107,22 +124,43 @@ function summary() {
 
 async function saveChoice() {    // le choix des sites et logos vaut aussi pour les nouveaux comptes
   try {
-    const res = await call("PUT", "/api/en-ligne/admin/service", { diffusion_choix: { sites: picked("sites"), logos: picked("logos") } });
+    const res = await call("PUT", "/api/en-ligne/admin/service", { diffusion_choix: { sites: picked("sites"), logos: picked("logos"), champs: picked("champs") } });
     m.diffusion_choix = res.service.diffusion_choix;
   } catch (err) { say(err.message); }
 }
 
-async function send() {
+function selectionText(part) {
+  const named = (kind, items) => {
+    const sel = picked(kind);
+    const list = sel == null ? items : items.filter((x) => sel.includes(x.id));
+    return list.map((x) => `« ${x.nom} »`).join(", ");
+  };
+  if (part === "partenaire") return `l'application partenaire « ${m.partenaire?.nom || ""} »`;
+  if (part === "sites_externes") return `les sites ${named("sites", m.sites)}`;
+  if (part === "club") return `les infos du club ${named("champs", m.champs).toLowerCase()}`;
+  if (part === "logos") return `les logos ${named("logos", m.logos.filter((x) => !x.integre))}`;
+  return PART_NAMES[part];
+}
+
+async function send(part = null, action = "diffuser") {
   const ids = who === "tous" ? "tous" : chosenAccounts();
-  const labels = $$("[data-part]").filter((x) => x.checked).map((x) => x.dataset.label);
   const n = ids === "tous" ? m.comptes.length : ids.length;
-  const question = mode === "ecraser"
-    ? `Remplacer ${labels.join(", ")} de ${n} compte(s) par les tiens ? Leurs autres sites et leurs logos importés partiront.`
-    : `Ajouter ${labels.join(", ")} aux réglages de ${n} compte(s) ?`;
+  if (!n) { say("Choisis au moins un compte."); return; }
+  for (const kind of ["sites", "logos", "champs"]) {
+    const sel = picked(kind);
+    if (part && ({ sites: "sites_externes", logos: "logos", champs: "club" })[kind] === part && sel && !sel.length) { say("Coche au moins un élément."); return; }
+  }
+  const what = part ? selectionText(part) : $$("[data-part]").filter((x) => x.checked).map((x) => x.dataset.label).join(", ");
+  const question = action === "retirer"
+    ? `Retirer ${what} de ${n} compte(s) ? Ce que chacun a ajouté lui-même reste.`
+    : mode === "ecraser" ? `Remplacer ${what} de ${n} compte(s) par les tiens ?` : `Ajouter ${what} aux réglages de ${n} compte(s) ?`;
   if (!confirm(question)) return;
   try {
-    const res = await call("POST", "/api/en-ligne/admin/club", { quoi: parts(), sites: picked("sites"), logos: picked("logos"), mode, comptes: ids });
-    say(`Réglages du club ${res.mode === "ecraser" ? "remplacés" : "ajoutés"} chez ${res.comptes} compte(s).`, true);
+    const body = { action, mode, comptes: ids, sites: picked("sites"), logos: picked("logos"), champs: picked("champs") };
+    if (part) body.partie = part; else body.quoi = parts();
+    const res = await call("POST", "/api/en-ligne/admin/club", body);
+    say(action === "retirer" ? `Retiré chez ${res.changes} compte(s) sur ${res.comptes}.`
+      : `Réglages du club ${res.mode === "ecraser" ? "remplacés" : "ajoutés"} chez ${res.comptes} compte(s).`, true);
   } catch (err) { say(err.message); }
 }
 
@@ -137,7 +175,11 @@ function wire() {
     if (el.dataset.group !== undefined) { $$(`[data-in="${el.dataset.group}"]`).forEach((b) => { b.checked = el.checked; }); }
     summary();
   });
-  document.addEventListener("click", (e) => { if (e.target.id === "cd-go") send(); });
+  document.addEventListener("click", (e) => {
+    if (e.target.id === "cd-go") send();
+    const b = e.target.closest?.("[data-send]");
+    if (b) send(b.dataset.send, b.dataset.action);
+  });
 }
 
 (async () => {

@@ -802,7 +802,8 @@ l'administrateur), et ses appels au relais restent sur la machine. Plusieurs com
 famille) : « Ajouter un compte », puis le menu en haut à droite de l'Accueil passe de l'un à l'autre sans mot de
 passe, comme les profils de la version installée (cookie « foulee_autres »). La page `/admin` règle aussi le service
 pour tous (`foulee/relais/service.py`) : ce que diffusent les réglages du club (application partenaire, sites
-externes, club, logos ; les sites et logos choisis un par un ; en fusion avec les réglages de chacun ou en les
+externes, club, logos ; les sites, logos et infos du club choisis un par un ; chaque partie diffusée ou retirée
+à part ; en fusion avec les réglages de chacun ou en les
 écrasant ; à tous ou aux comptes choisis, `static/js/admin-club.js`), inscriptions ouvertes ou non,
 validation de chaque nouveau compte, durée des codes, codes créés par les coachs, fonctions proposées (clé API
 Garmin, Withings, calendrier), synchro automatique et délai minimal, annonce du club en haut de l'Accueil,

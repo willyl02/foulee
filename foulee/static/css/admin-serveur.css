@@ -175,3 +175,12 @@ main .card[id], main .grid2[id] { scroll-margin-top: 70px; }
 .cd-all small, .cd-person small { color: var(--muted); font-weight: 400; font-size: 12px; }
 .cd-send { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
 .cd-send button { margin: 0; }
+.cd-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.cd-head h3 { margin: 0; }
+.cd-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.cd-acts button { margin: 0; }
+.cd-partner { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--hair); border-radius: 10px;
+  background: var(--surface-2); max-width: 520px; }
+.cd-partner img { width: 44px; height: 44px; object-fit: contain; border-radius: 8px; background: #fff; padding: 2px; flex: none; }
+.cd-partner span { display: grid; gap: 2px; }
+.cd-partner small { color: var(--muted); font-size: 12.5px; }

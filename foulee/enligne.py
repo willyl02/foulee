@@ -382,8 +382,14 @@ def merge_logos(source: int, target: int, sites: dict[str, str], logos: set[str]
 MODES = ("fusion", "ecraser")
 
 
+CLUB_FIELDS = {"actif": "Fait partie du club", "nom": "Nom du club", "numero": "Numéro FFA du club",
+               "president": "Président(e)", "adresse": "Adresse", "code_postal": "Code postal", "ville": "Ville",
+               "telephone": "Téléphone", "email": "E-mail", "site": "Site du club", "page": "Page athle.fr"}
+
+
 def apply_club(conn, target: int, source: int, values: dict | None = None, parts: list[str] | None = None, *,
-               mode: str = "fusion", sites: list[str] | None = None, logos: list[str] | None = None) -> bool:
+               mode: str = "fusion", sites: list[str] | None = None, logos: list[str] | None = None,
+               champs: list[str] | None = None) -> bool:
     """Porte les réglages du club du compte modèle chez le compte ``target`` (connexion ouverte sur sa base) : ce que
     l'administrateur diffuse parmi application partenaire, sites externes, club, logos ; ``sites`` et ``logos``
     limitent l'envoi à ceux choisis (None : tous, ou le choix gardé pour les nouveaux comptes).
@@ -398,10 +404,15 @@ def apply_club(conn, target: int, source: int, values: dict | None = None, parts
     chosen = service_settings().get("diffusion_choix") or {}
     sites = chosen.get("sites") if sites is None else sites
     logos = chosen.get("logos") if logos is None else logos
+    champs = chosen.get("champs") if champs is None else champs
     parts = service_settings()["diffusion"] if parts is None else parts
     values = club_settings(source, parts) if values is None else dict(values)
     if sites is not None and isinstance(values.get("sites_externes"), list):
         values["sites_externes"] = [x for x in values["sites_externes"] if x.get("id") in set(sites)]
+    if champs is not None and isinstance(values.get("club"), dict):   # seulement les infos du club choisies
+        values["club"] = {k: v for k, v in values["club"].items() if k in set(champs)}
+        if not values["club"]:
+            values.pop("club")
     logos_on = "logos" in parts and any((espaces.folder(source) / name).is_dir() for name in CLUB_FOLDERS)
     if not values and not logos_on:
         return False
@@ -417,7 +428,7 @@ def apply_club(conn, target: int, source: int, values: dict | None = None, parts
         mine = current.get(key)
         if key == "club":
             mine = mine if isinstance(mine, dict) else {}
-            base = {} if overwrite else mine
+            base = {} if overwrite and champs is None else mine     # écraser une seule info : les autres restent
             value = {**base, **value, **({"licence": mine["licence"]} if mine.get("licence") else {})}
         elif key == "partenaire" and isinstance(mine, dict) and isinstance(value, dict) and not overwrite:
             value = {**mine, **value}
@@ -433,12 +444,77 @@ def apply_club(conn, target: int, source: int, values: dict | None = None, parts
     return True
 
 
+def retire_club(conn, target: int, source: int, part: str, *, sites: list[str] | None = None,
+                logos: list[str] | None = None, champs: list[str] | None = None) -> bool:
+    """Retire du compte ``target`` ce que le club lui avait donné : l'application partenaire (si c'est celle de
+    l'administrateur, même adresse), les sites choisis (reconnus à leur adresse), les infos du club choisies, les logos
+    choisis (reconnus à leur fichier). ``None`` : tous ceux de l'administrateur. Ce que le compte a ajouté lui-même
+    reste. Renvoie True si quelque chose a changé."""
+    import json
+
+    from . import db
+
+    if target == source:
+        return False
+    current = db.get_settings(conn)
+    model = club_settings(source, [part]) if part != "logos" else {}
+    changed = False
+    state_path = espaces.folder(target) / "logos" / "logos.json"
+    state = _read_logos(state_path)
+    if part == "partenaire":
+        mine, theirs = current.get("partenaire"), model.get("partenaire")
+        if isinstance(mine, dict) and isinstance(theirs, dict) and _site_key(mine.get("adresse")) == _site_key(theirs.get("adresse")):
+            conn.execute("DELETE FROM settings WHERE key = 'partenaire'")
+            state.pop("partenaire", None)
+            changed = True
+    elif part == "sites_externes":
+        wanted = [x for x in model.get("sites_externes") or [] if sites is None or x.get("id") in set(sites)]
+        keys = {_site_key(x.get("adresse")) for x in wanted}
+        mine = current.get("sites_externes") or []
+        kept = [x for x in mine if _site_key(x.get("adresse")) not in keys]
+        if len(kept) != len(mine):
+            gone = {x["id"] for x in mine} - {x["id"] for x in kept}
+            db.set_setting(conn, "sites_externes", kept)
+            if isinstance(state.get("sites"), dict):
+                state["sites"] = {k: v for k, v in state["sites"].items() if k not in gone}
+            changed = True
+    elif part == "club":
+        mine = current.get("club")
+        if isinstance(mine, dict):
+            fields = [f for f in (champs if champs is not None else CLUB_FIELDS) if f in CLUB_FIELDS]
+            value = {**mine, **{f: (False if f == "actif" else "") for f in fields}}
+            if value != mine:
+                db.set_setting(conn, "club", value)
+                changed = True
+    elif part == "logos":
+        club_state = _read_logos(espaces.folder(source) / "logos" / "logos.json")
+        prints = {x.get("empreinte") for x in club_state.get("importes") or []
+                  if isinstance(x, dict) and x.get("empreinte") and (logos is None or str(x.get("id")) in set(logos))}
+        gone = [x for x in state.get("importes") or [] if isinstance(x, dict) and x.get("empreinte") in prints]
+        if gone:
+            ids = {str(x["id"]) for x in gone}
+            state["importes"] = [x for x in state["importes"] if str(x.get("id")) not in ids]
+            for use in ("club", "partenaire"):
+                if state.get(use) in ids:
+                    state.pop(use)
+            if isinstance(state.get("sites"), dict):
+                state["sites"] = {k: v for k, v in state["sites"].items() if v not in ids}
+            for logo in ids:
+                (state_path.parent / f"{logo}.png").unlink(missing_ok=True)
+            changed = True
+    if changed and state_path.exists():
+        tmp = state_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(state_path)
+    return changed
+
+
 def club_material(source: int) -> dict:
     """Pour la carte « Réglages du club pour tous » : ce que l'administrateur peut diffuser, tel qu'il l'a réglé dans
     son propre Foulée en ligne (application partenaire, sites, club, logos importés et livrés)."""
     from . import db, logotheque
 
-    out: dict = {"partenaire": None, "sites": [], "club": None, "logos": [], "choix": {}}
+    out: dict = {"partenaire": None, "sites": [], "club": None, "champs": [], "logos": [], "choix": {}}
     if not espaces.exists(source):
         return out
     with espaces.using(source):
@@ -453,6 +529,9 @@ def club_material(source: int) -> dict:
     club = settings.get("club")
     if isinstance(club, dict) and (club.get("nom") or club.get("adresse")):
         out["club"] = {"nom": club.get("nom"), "ville": club.get("ville") or club.get("adresse")}
+        out["champs"] = [{"id": key, "nom": label, "valeur": ("oui" if club.get(key) else "non") if key == "actif"
+                          else club.get(key) or ""} for key, label in CLUB_FIELDS.items()
+                         if key == "actif" or club.get(key)]
     out["logos"] = [{"id": x["id"], "nom": x["nom"], "integre": x["integre"], "v": x.get("v")} for x in listing["logos"]]
     out["choix"] = {"club": listing.get("club"), "partenaire": listing.get("partenaire"), "sites": listing.get("sites") or {}}
     return out
@@ -1663,21 +1742,28 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
     @app.post("/api/en-ligne/admin/club")
     def admin_club(request: Request, payload: dict | None = None) -> dict:
-        """Diffuse les réglages du club : quoi (application partenaire, sites, club, logos), lesquels (sites et logos
-        cochés), comment (fusionner avec ceux de chacun, ou les remplacer) et à qui (tous, ou les comptes choisis).
-        Ce qui est coché vaut aussi pour les nouveaux comptes (toujours en fusion)."""
+        """Diffuse (ou retire) les réglages du club : quoi (application partenaire, sites, club, logos — ou une seule
+        partie, « partie »), lesquels (sites, logos, infos du club cochés), comment (fusionner ou écraser) et à qui
+        (tous, ou les comptes choisis). Les cases « quoi » et les choix valent aussi pour les nouveaux comptes."""
         from . import db
 
         me_ = _admin(request)
         payload = payload or {}
+        action = payload.get("action", "diffuser")
         mode = payload.get("mode", "fusion")
+        if action not in ("diffuser", "retirer"):
+            raise HTTPException(400, "Action : diffuser ou retirer.")
         if mode not in MODES:
             raise HTTPException(400, "Mode : fusionner ou écraser.")
+        single = payload.get("partie")
+        if single is not None and single not in service.SHARED:
+            raise HTTPException(400, "Partie inconnue.")
         change = {}
-        if "quoi" in payload:
+        if "quoi" in payload and single is None:
             change["diffusion"] = payload["quoi"]
-        if "sites" in payload or "logos" in payload:
-            change["diffusion_choix"] = {"sites": payload.get("sites"), "logos": payload.get("logos")}
+        if action == "diffuser" and any(k in payload for k in ("sites", "logos", "champs")):
+            saved = service_settings().get("diffusion_choix") or {}
+            change["diffusion_choix"] = {k: payload[k] if k in payload else saved.get(k) for k in ("sites", "logos", "champs")}
         if change:
             with store.session() as conn:
                 try:
@@ -1685,7 +1771,9 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
                 except service.ServiceError as exc:
                     raise HTTPException(400, str(exc)) from None
         settings = service_settings()
-        parts, chosen = settings["diffusion"], settings.get("diffusion_choix") or {}
+        parts = [single] if single else settings["diffusion"]
+        chosen = settings.get("diffusion_choix") or {}
+        pick = {k: payload[k] if k in payload else chosen.get(k) for k in ("sites", "logos", "champs")}
         if not parts:
             raise HTTPException(400, "Coche d'abord ce que tu diffuses.")
         values = club_settings(me_["id"], parts)
@@ -1704,13 +1792,16 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
                 raise HTTPException(400, "Un des comptes choisis n'existe plus.")
         else:
             raise HTTPException(400, "Choisis à qui envoyer : tous les comptes, ou au moins un.")
+        touched = 0
         for account_id in ids:
             with espaces.using(account_id), db.session() as conn:
-                apply_club(conn, account_id, me_["id"], values, parts, mode=mode,
-                           sites=chosen.get("sites"), logos=chosen.get("logos"))
-        log.info("Réglages du club diffusés par %s (%s, %s) à %d compte(s)", me_["identifiant"], ", ".join(parts),
-                 mode, len(ids))
-        return {"comptes": len(ids), "reglages": parts, "mode": mode}
+                if action == "retirer":
+                    touched += sum(retire_club(conn, account_id, me_["id"], part, **pick) for part in parts) > 0
+                else:
+                    touched += apply_club(conn, account_id, me_["id"], values, parts, mode=mode, **pick)
+        log.info("Réglages du club : %s par %s (%s, %s) chez %d compte(s)", action, me_["identifiant"], ", ".join(parts),
+                 mode, touched)
+        return {"comptes": len(ids), "changes": touched, "reglages": parts, "mode": mode, "action": action}
 
     @app.put("/api/en-ligne/admin/service")
     def admin_service(request: Request, payload: dict) -> dict:

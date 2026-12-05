@@ -46,7 +46,7 @@ MAX_MAINTENANCE = 300
 
 DEFAULTS: dict[str, Any] = {
     "diffusion": list(SHARED),
-    "diffusion_choix": {"sites": None, "logos": None},   # les sites et logos choisis (None : tous)
+    "diffusion_choix": {"sites": None, "logos": None, "champs": None},   # sites, logos, infos du club choisis (None : tous)
     "inscriptions": True,
     "validation": False,
     "codes_jours": 7,
@@ -182,7 +182,7 @@ def _clean(key: str, value: Any) -> Any:
         if not isinstance(value, dict):
             raise ServiceError("Choix de diffusion illisible.")
         out = {}
-        for name in ("sites", "logos"):
+        for name in ("sites", "logos", "champs"):
             items = value.get(name)
             if items is not None and (not isinstance(items, list) or len(items) > 200
                                       or not all(isinstance(i, str) and 0 < len(i) <= 40 for i in items)):
