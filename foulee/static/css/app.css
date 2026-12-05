@@ -3193,3 +3193,11 @@ a.brand-club:hover img { filter: brightness(1.08); }
 .alink-item svg { width: 13px; height: 13px; margin-right: 4px; color: var(--gr-red); vertical-align: -1px; }
 .alink-item small { color: var(--muted); font-size: 12px; }
 .alink-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+
+/* « Ta semaine » : la séance faite rangée sous la séance prévue à laquelle elle répond (tiles-home.js, actChip) */
+.wday-act.is-linked { margin: -2px 0 0 14px; background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); }
+.wday-act.is-linked svg { color: var(--muted); }
+.wday-act.is-linked:hover { color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--base); }
+.wday-arrow { flex: none; width: 8px; height: 9px; margin: -7px 1px 0 -2px; border-left: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor; border-bottom-left-radius: 3px; opacity: .8; }
+.wday-act.is-manual .wday-arrow { color: var(--good); opacity: 1; }

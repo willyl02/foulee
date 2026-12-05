@@ -277,6 +277,15 @@ export const allures = {
 };
 
 // ---------------------------------------------------------------- semaine
+// Une séance faite de « Ta semaine » ; reliée à une séance prévue (plan), elle se range dessous, en retrait, avec une
+// petite flèche (une séance qui répond à deux séances prévues s'affiche sous chacune)
+function actChip(s, plan = null) {
+  const what = `${s.nom || s.sport_label} : ${s.duree}`;
+  const title = plan ? `${what} — ${plan.lien === "manuel" ? "reliée à la main à" : "répond à"} « ${plan.titre} »` : what;
+  return `<button type="button" class="wday-act${plan ? " is-linked" : ""}${plan?.lien === "manuel" ? " is-manual" : ""}" data-act="${F.escape(s.id)}" title="${F.escape(title)}">
+    ${plan ? `<i class="wday-arrow" aria-hidden="true"></i>` : ""}${icon(SPORT_ICON[s.sport] || "activity")}<span>${s.distance_km ? `${F.dec1(s.distance_km)} km` : F.escape(s.duree)}</span></button>`;
+}
+
 export const semaine = {
   title: () => "Ta semaine",
   async render(body, p, ctx) {
@@ -297,9 +306,8 @@ export const semaine = {
         return `<div class="wday${day.date === today ? " today" : ""}${day.passe ? "" : " future"}${planned.some((x) => x.type === "course") ? " race" : ""}">
           <div class="wday-head"><b>${F.escape(day.jour.slice(0, 3))}.</b><span>${F.parseDate(day.date).getDate()}</span></div>
           ${label ? `<div class="wday-shift" style="--c:${color}">${F.escape(label)}</div>` : ""}
-          ${planned.map(weekPlanChip).join("")}
-          ${day.seances.map((s) => `<button type="button" class="wday-act" data-act="${F.escape(s.id)}" title="${F.escape(`${s.nom || s.sport_label} : ${s.duree}`)}">
-            ${icon(SPORT_ICON[s.sport] || "activity")}<span>${s.distance_km ? `${F.dec1(s.distance_km)} km` : F.escape(s.duree)}</span></button>`).join("")}
+          ${planned.map((x) => weekPlanChip(x) + day.seances.filter((s) => s.id === x.seance_id).map((s) => actChip(s, x)).join("")).join("")}
+          ${day.seances.filter((s) => !planned.some((x) => x.seance_id === s.id)).map((s) => actChip(s)).join("")}
         </div>`;
       }).join("")}</div>
       <div class="week-totals">
