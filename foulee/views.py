@@ -341,6 +341,16 @@ TILE_TYPES: list[dict[str, Any]] = [
 TILE_INDEX = {t["type"]: t for t in TILE_TYPES}
 WIDTHS = (3, 4, 6, 8, 9, 12)
 MAX_H = 8  # hauteur d'une tuile : de 1 à 8 rangées (0.8.3 ; 3 au plus avant, ce qui rabotait les grandes tuiles)
+
+
+def _height(value, default: float) -> float | int:
+    """Hauteur d'une tuile, au dixième de rangée (2,3) ; un entier reste un entier dans le JSON de la vue."""
+    try:
+        h = round(float(value or default), 1)
+    except (TypeError, ValueError):
+        h = float(default)
+    h = max(1.0, min(float(MAX_H), h))
+    return int(h) if h.is_integer() else h
 VIEW_PERIODS = (7, 30, 90, 180, 365, 730)
 ICONS = ["home", "sun", "activity", "map", "moon", "flag", "heart", "chart", "calendar", "star", "bolt", "layers",
          "run", "trophy", "clock", "user", "club", "scale", "dumbbell"]
@@ -496,7 +506,7 @@ def clean_spec(spec: dict) -> dict:
             continue
         w = int(tile.get("w") or TILE_INDEX[kind]["taille"]["w"])
         w = min(WIDTHS, key=lambda candidate: abs(candidate - w))
-        h = max(1, min(MAX_H, int(tile.get("h") or TILE_INDEX[kind]["taille"]["h"])))
+        h = _height(tile.get("h"), TILE_INDEX[kind]["taille"]["h"])
         clean = {"id": str(tile.get("id") or uuid.uuid4().hex[:8])[:16], "type": kind, "w": w, "h": h,
                  "params": _clean_params(kind, tile.get("params"))}
         if tile.get("titre"):

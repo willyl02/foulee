@@ -554,7 +554,7 @@ async function renderView() {
     grid.appendChild(add);
   }
   if (!view.spec.tuiles.length && !state.editing) {
-    grid.innerHTML = `<div class="tile" style="grid-column:span 12;grid-row:span 1;--h:1"><div class="tile-msg">Cette vue est vide. Clique sur « Modifier la vue » pour ajouter des tuiles.</div></div>`;
+    grid.innerHTML = `<div class="tile" style="grid-column:span 12;grid-row:span 10;--h:1"><div class="tile-msg">Cette vue est vide. Clique sur « Modifier la vue » pour ajouter des tuiles.</div></div>`;
   }
 }
 
@@ -640,7 +640,7 @@ function renderTile(view, tile, index, ctx) {
   const el = document.createElement("section");
   el.className = `tile tile--${tile.type}`;
   el.style.gridColumn = `span ${tile.w}`;
-  el.style.gridRow = `span ${tile.h}`;
+  el.style.gridRow = F.rowSpan(tile.h);
   el.style.setProperty("--h", tile.h);  // hauteur utilisée sur téléphone
   if (!renderer || !type) {
     el.innerHTML = `<div class="tile-msg">Type de tuile inconnu : ${F.escape(tile.type)}</div>`;
@@ -770,7 +770,7 @@ function tileTools(tile) {
     <button type="button" data-tool="left" title="Déplacer avant" aria-label="Déplacer avant">${icon("left")}</button>
     <button type="button" data-tool="right" title="Déplacer après" aria-label="Déplacer après">${icon("right")}</button>
     ${stepper("width", "width", "Largeur", widthPct(tile.w), wi > 0, wi < WIDTHS.length - 1)}
-    ${stepper("height", "height", "Hauteur (rangées)", tile.h, tile.h > 1, tile.h < MAX_H)}
+    ${stepper("height", "height", "Hauteur (rangées, au dixième)", F.rows(tile.h), tile.h > 1, tile.h < MAX_H)}
     <button type="button" data-tool="edit" title="Régler" aria-label="Régler la tuile">${icon("settings")}</button>
     <button type="button" data-tool="delete" title="Retirer" aria-label="Retirer la tuile">${icon("trash")}</button>
   </div>`;
@@ -789,7 +789,7 @@ function wireTileTools(view, el, index) {
       if (i < 0 || i >= WIDTHS.length) return;
       tile.w = WIDTHS[i];
     } else if (tool === "height+" || tool === "height-") {
-      const h = tile.h + (tool === "height+" ? 1 : -1);
+      const h = Math.round((tile.h + (tool === "height+" ? 0.1 : -0.1)) * 10) / 10;   // au dixième de rangée
       if (h < 1 || h > MAX_H) return;
       tile.h = h;
     }

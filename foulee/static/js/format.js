@@ -9,6 +9,13 @@ const DAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "sa
 
 export const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
+/** La hauteur d'une tuile (en rangées, au dixième) en pistes de la grille : dix par rangée (app.css, .grid). */
+export const rowSpan = (h) => `span ${Math.max(1, Math.round(Number(h) * 10))}`;
+/** Les rangées qu'il faut pour une hauteur en pixels, au dixième près (au-dessus). */
+export const rowsFor = (px, row, gap) => Math.ceil(((px + gap) / (row + gap)) * 10 - 1e-6) / 10;
+/** « 2,3 » : une hauteur de tuile. */
+export const rows = (h) => (Number.isInteger(h) ? String(h) : NB1.format(h));
+
 export function int(v) { return isNum(v) ? NB.format(Math.round(v)) : "–"; }
 export function dec1(v) { return isNum(v) ? NB1.format(v) : "–"; }
 export function dec2(v) { return isNum(v) ? NB2.format(v) : "–"; }

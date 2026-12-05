@@ -191,7 +191,11 @@ textarea { min-height: 110px; resize: vertical; width: 100%; }
 select:hover, input:hover, textarea:hover { border-color: var(--base); }
 
 /* ----------------------------------------------------------------- grille */
-.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: var(--row); gap: var(--gap); }
+/* La hauteur d'une tuile se règle au dixième de rangée : la grille a dix pistes par rangée (sa hauteur et son
+   écart compris), une tuile de h rangées en prend 10 × h (app.js, rowSpan) */
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: calc((var(--row) + var(--gap)) / 10 - var(--gap)); gap: var(--gap); }
+.grid > .add-tile { grid-row: span 10; }
 .tile {
   position: relative; min-width: 0; display: flex; flex-direction: column; padding: 14px 16px 12px;
   background: var(--surface); border: 1px solid var(--hair); border-radius: 12px;
