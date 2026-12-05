@@ -240,9 +240,16 @@ def clean_share(payload: Any) -> dict:
             if blocks:
                 item["blocs"] = blocks
                 item["esquisse_approchee"] = bool(raw.get("esquisse_approchee"))
+            if raw.get("lien") == "manuel" and (key := _txt(raw.get("seance"), 80)) and re.fullmatch(r"[A-Za-z0-9:_.-]+", key):
+                item["seance"], item["lien"] = key, "manuel"     # reliée à la main par l'élève
             plan.append(item)
+    links = []
+    for raw in (payload.get("liens_coach") or [])[:200]:
+        if isinstance(raw, dict) and isinstance(raw.get("id"), int) and (key := _txt(raw.get("seance"), 80)) \
+                and re.fullmatch(r"[A-Za-z0-9:_.-]+", key):
+            links.append({"id": raw["id"], "seance": key, "lie": bool(raw.get("lie"))})
     return {"seances": sessions, "jours": sorted(days, key=lambda d: d["date"]), "profil": profile, "plan": plan,
-            "zones_fc": clean_zones(payload.get("zones_fc"))}
+            "liens_coach": links, "zones_fc": clean_zones(payload.get("zones_fc"))}
 
 
 ZONE_METHODS = ("HR_MAX_BASED", "HRR_BASED", "LACTATE_THRESHOLD")
@@ -269,9 +276,10 @@ def clean_zones(raw: Any) -> list[dict]:
 
 def filter_share(content: dict, accord: dict) -> dict:
     """Ce que le coach a le droit de voir, selon l'accord en vigueur (même si l'extrait est plus ancien)."""
-    out = {"seances": [], "jours": [], "profil": {}, "plan": [], "zones_fc": []}
+    out = {"seances": [], "jours": [], "profil": {}, "plan": [], "liens_coach": [], "zones_fc": []}
     if accord.get("seances"):
         out["plan"] = content.get("plan", [])
+        out["liens_coach"] = content.get("liens_coach", [])
         sessions = []
         for session in content.get("seances", []):
             item = dict(session)
@@ -406,19 +414,26 @@ def _proposal_dict(row: sqlite3.Row) -> dict:
             "consigne": content.get("consigne"), "cree_le": row["cree_le"], "modifie_le": row["modifie_le"]}
 
 
-def _with_status(items: list[dict], sessions: list[dict], plan: list[dict], vma: float | None) -> None:
+def _with_status(items: list[dict], sessions: list[dict], plan: list[dict], vma: float | None,
+                 links: list[dict] | None = None) -> None:
     """Fait ou pas ? Les séances du coach et celles de son plan, le même jour, se disputent ses séances faites :
     chacune va à la séance prévue qui lui ressemble le plus (nom donné par la montre, durée ; voir appariement).
-    Une séance du coach revenue par son calendrier Garmin n'est pas une rivale : c'est la même."""
+    Une séance du coach revenue par son calendrier Garmin n'est pas une rivale : c'est la même. Ce que l'élève a
+    relié ou détaché à la main dans son calendrier (links, et « seance » d'une séance de son plan) passe d'abord."""
+    by_key = {s["cle"]: s for s in sessions}
+    manual = {l["id"]: by_key[l["seance"]] for l in links or [] if l.get("lie") and l.get("seance") in by_key}
+    refused = {(("coach", l["id"]), l["seance"]) for l in links or [] if not l.get("lie")}
+    reserved = {s["cle"] for s in manual.values()} | {p["seance"] for p in plan or [] if p.get("lien") == "manuel"}
     rivals = [p for p in plan or [] if p.get("type") != "autre" and not any(
         appariement.same_session(i["titre"], i["date"], p.get("titre") or "", p.get("date") or "") for i in items)]
     candidates = [{"cle": ("coach", i["id"]), "date": i["date"], "titre": i["titre"], "sport": i["sport"],
-                   "blocs": i["blocs"]} for i in items]
+                   "blocs": i["blocs"]} for i in items if i["id"] not in manual]
     candidates += [{"cle": ("plan", n), "date": p["date"], "titre": p.get("titre"), "sport": p.get("sport"),
-                    "type": p.get("type"), "blocs": p.get("blocs")} for n, p in enumerate(rivals)]
+                    "type": p.get("type"), "blocs": p.get("blocs")} for n, p in enumerate(rivals) if p.get("lien") != "manuel"]
     done = [{"cle": s["cle"], "date": s["date"], "sport": s.get("sport"), "nom": s.get("nom"),
-             "duree_s": s.get("deplacement_s") or s.get("duree_s"), "row": s} for s in sessions]
-    matched = appariement.assign(candidates, done, _fits, vma)
+             "duree_s": s.get("deplacement_s") or s.get("duree_s"), "row": s} for s in sessions if s["cle"] not in reserved]
+    matched = appariement.assign(candidates, done, _fits, vma, refused)
+    matched.update({("coach", k): v for k, v in manual.items()})
     today = _today()
     for item in items:
         found = matched.get(("coach", item["id"]))
@@ -488,7 +503,7 @@ def proposals(conn: sqlite3.Connection, student_id: int, start: date, end: date,
     items = [_proposal_dict(row) for row in rows]
     if content is not None:
         _with_status(items, content.get("seances") or [], content.get("plan") or [],
-                     (content.get("profil") or {}).get("vma_kmh"))
+                     (content.get("profil") or {}).get("vma_kmh"), content.get("liens_coach"))
     garmin.decorate(conn, student_id, items)  # déjà envoyée sur sa montre ?
     return items
 

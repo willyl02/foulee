@@ -806,6 +806,73 @@ def sketch_blocks(title: str, description: str | None) -> tuple[list[dict], bool
     return [], False
 
 
+# ------------------------------------------------------------- liens faits à la main
+def event_key(row: Any) -> str:
+    """Ce qui reconnaît un événement d'une lecture du calendrier à l'autre (avec sa date) : son uid, sinon son titre."""
+    return (row["uid"] or "") or f"titre:{row['title']}"
+
+
+def _links(conn: sqlite3.Connection, start: date, end: date) -> list[sqlite3.Row]:
+    try:
+        return conn.execute("SELECT * FROM calendar_links WHERE event_date BETWEEN ? AND ?",
+                            (start.isoformat(), end.isoformat())).fetchall()
+    except sqlite3.OperationalError:  # base pas encore mise à niveau (lecture seule)
+        return []
+
+
+def link_choices(conn: sqlite3.Connection, activity_id: str) -> dict:
+    """Pour « Relier au calendrier » : les événements prévus la veille, le jour et le lendemain de la séance, et
+    ceux qu'elle sert déjà."""
+    act = conn.execute("SELECT id, date FROM activities WHERE id = ?", (activity_id,)).fetchone()
+    if not act:
+        raise ValueError("Séance introuvable.")
+    day = date.fromisoformat(act["date"])
+    items = [p for p in plan(conn, day - timedelta(days=1), day + timedelta(days=1)) if p["type"] != "autre"]
+    manual = any(p.get("lien") == "manuel" and p.get("seance_id") == activity_id for p in items) or bool(
+        conn.execute("SELECT 1 FROM calendar_links WHERE activity_id = ? LIMIT 1", (activity_id,)).fetchone())
+    return {"date": act["date"], "manuel": manual, "evenements": [
+        {"id": p["id"], "date": p["date"], "heure": p["heure"], "titre": p["titre"], "type": p["type"],
+         "sport_label": p.get("sport_label"), "relie": p.get("seance_id") == activity_id,
+         "autre_seance": p.get("seance_nom") if p.get("seance_id") not in (None, activity_id) else None}
+        for p in items]}
+
+
+def set_links(conn: sqlite3.Connection, activity_id: str, event_ids: Iterable[int]) -> list[dict]:
+    """Relie à la main la séance faite ``activity_id`` aux événements ``event_ids`` (prévus la veille, le jour ou le
+    lendemain), et la détache des autres événements de ces jours que l'appariement automatique lui donnait.
+    Renvoie les événements reliés."""
+    act = conn.execute("SELECT id, date FROM activities WHERE id = ?", (activity_id,)).fetchone()
+    if not act:
+        raise ValueError("Séance introuvable.")
+    day = date.fromisoformat(act["date"])
+    start, end = day - timedelta(days=1), day + timedelta(days=1)
+    events = {r["id"]: r for r in conn.execute(
+        "SELECT * FROM calendar_events WHERE date BETWEEN ? AND ? AND kind <> 'autre'",
+        (start.isoformat(), end.isoformat())).fetchall()}
+    wanted = {int(i) for i in event_ids}
+    if wanted - set(events):
+        raise ValueError("Cet événement n'est pas prévu autour du jour de la séance.")
+    conn.execute("DELETE FROM calendar_links WHERE activity_id = ? AND event_date BETWEEN ? AND ?",
+                 (activity_id, start.isoformat(), end.isoformat()))
+    for event_id in wanted:   # un événement ne répond qu'à une séance : celle qu'on relie prend la place
+        row = events[event_id]
+        conn.execute("DELETE FROM calendar_links WHERE event_key = ? AND event_date = ? AND lie = 1",
+                     (event_key(row), row["date"]))
+    current = {p["id"] for p in plan(conn, start, end) if p.get("seance_id") == activity_id}
+    stamp = db.now_iso()
+    for event_id, row in events.items():
+        if event_id in wanted or event_id in current:   # reliée, ou détachée de ce que l'automatique lui donnait
+            conn.execute("INSERT OR REPLACE INTO calendar_links(event_key, event_date, activity_id, lie, modifie_le) "
+                         "VALUES (?, ?, ?, ?, ?)", (event_key(row), row["date"], activity_id,
+                                                    1 if event_id in wanted else 0, stamp))
+    return [{"id": i, "titre": events[i]["title"], "date": events[i]["date"]} for i in sorted(wanted)]
+
+
+def reset_links(conn: sqlite3.Connection, activity_id: str) -> int:
+    """La séance revient à l'appariement automatique."""
+    return conn.execute("DELETE FROM calendar_links WHERE activity_id = ?", (activity_id,)).rowcount
+
+
 def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = None,
          activities: list | None = None) -> list[dict]:
     """Événements de la période, chacun avec son état : « fait » (une séance du même sport ce jour-là),
@@ -859,12 +926,32 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
         value = (a["moving_s"] if "moving_s" in keys else None) or (a["duration_s"] if "duration_s" in keys else None)
         return float(value) if value else None
 
+    # Les liens faits à la main passent d'abord : la séance reliée sert ses événements (un ou plusieurs) et ne
+    # rejoint pas l'appariement automatique ; une paire détachée à la main n'y revient pas
+    by_key = {(event_key(r), r["date"]): r for r in events if r["kind"] != "autre"}
+    acts_by_id = {a["id"]: a for a in activities}
+    manual: dict[int, Any] = {}
+    refused: set = set()
+    for link in _links(conn, start, end):
+        row = by_key.get((link["event_key"], link["event_date"]))
+        if row is None:
+            continue
+        if not link["lie"]:
+            refused.add((row["id"], link["activity_id"]))
+            continue
+        act = acts_by_id.get(link["activity_id"]) or conn.execute(
+            "SELECT id, date, sport, name, duration_s, moving_s FROM activities WHERE id = ?",
+            (link["activity_id"],)).fetchone()
+        if act is not None:
+            manual[row["id"]] = act
+    taken = {a["id"] for a in manual.values()}
     candidates = [{"cle": row["id"], "date": row["date"], "titre": row["title"], "sport": row["sport"],
                    "type": row["kind"], "blocs": sketches.get(row["id"], ([], False))[0]}
-                  for row in events if row["kind"] != "autre"]
+                  for row in events if row["kind"] != "autre" and row["id"] not in manual]
     done = [{"cle": a["id"], "date": a["date"], "sport": a["sport"], "nom": a["name"], "duree_s": seconds(a), "row": a}
-            for a in activities]
-    matched = {key: d["row"] for key, d in appariement.assign(candidates, done, _fits, vma).items()}
+            for a in activities if a["id"] not in taken]
+    matched = {key: d["row"] for key, d in appariement.assign(candidates, done, _fits, vma, refused).items()}
+    matched.update(manual)
     # une séance faite : la séance suivie, lue dans son activité (étapes du FIT ou intervalles), plutôt que le
     # profil deviné du nom (Garmin ne donne pas le contenu des séances à venir)
     followed = garmin_seances.followed(conn, [a["id"] for a in matched.values()])
@@ -894,6 +981,7 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
             "coach": (row["uid"] or "").startswith("coach:"),
             "coach_id": int(row["uid"][6:]) if (row["uid"] or "").startswith("coach:") and row["uid"][6:].isdigit() else None,
             "seance_nom": done["name"] if done is not None else None, "journee": bool(row["all_day"]),
+            "lien": "manuel" if row["id"] in manual else "auto" if done is not None else None,
         })
         item = out[-1]
         blocks, approx = sketches.get(row["id"], ([], False))

@@ -354,3 +354,67 @@ def test_demo_has_a_calendar():
     states = {e["statut"] for e in month["evenements"]}
     assert {"fait", "manque", "a_venir"} <= states
     assert http.put("/api/calendrier", json={"lien": "https://exemple.fr/a.ics"}, headers=WRITE).status_code == 400
+
+
+# ------------------------------------------------------- relier à la main
+def test_a_done_session_can_be_linked_by_hand_to_one_or_more_events():
+    """L'automatique se trompe (la sortie de 45 min va au « Footing 50 min », pas au trail du jour) : elle se relie à
+    la main au trail et à la course intermédiaire, le footing ne la reprend pas ; le vélo répond au renfo ; tout
+    survit à une nouvelle lecture du calendrier, et « automatique » remet tout comme avant."""
+    feed = "\r\n".join([
+        "BEGIN:VCALENDAR", "PRODID:-//Garmin Connect//ICalProvider 1.0//EN",
+        *[line for title in ("Renforcement", "Course intermédiaire", "Footing 50 min")
+          for line in ("BEGIN:VEVENT", f"DTSTART;VALUE=DATE:{day(-2):%Y%m%d}", f"UID:{title}", f"SUMMARY:{title}", "END:VEVENT")],
+        "BEGIN:VEVENT", f"DTSTART;TZID=Europe/Paris:{day(-2):%Y%m%d}T100000", "UID:gandelu", "SUMMARY:Trail de Gandelu",
+        "END:VEVENT", "END:VCALENDAR"])
+    http = TestClient(web.create_app())
+    with db.session() as conn:
+        calendrier.store(conn, calendrier.parse(feed, day(-2)), today=day(-2))
+        add_activity(conn, "garmin:7", day(-2), sport="trail", name="14,4 km")
+        add_activity(conn, "garmin:8", day(-2), sport="velo", name="Home trainer")
+        state = {p["titre"]: p["seance_id"] for p in calendrier.plan(conn, day(-7), day(7))}
+        ids = {p["titre"]: p["id"] for p in calendrier.plan(conn, day(-7), day(7))}
+    assert state["Footing 50 min"] == "garmin:7" and state["Trail de Gandelu"] is None and state["Renforcement"] is None
+
+    choices = http.get("/api/calendrier/liens", params={"seance": "garmin:7"}).json()
+    assert {e["titre"]: e["relie"] for e in choices["evenements"]}["Footing 50 min"] is True and not choices["manuel"]
+    res = http.put("/api/calendrier/liens", params={"seance": "garmin:7"}, headers=WRITE,
+                   json={"evenements": [ids["Trail de Gandelu"], ids["Course intermédiaire"]]})
+    assert res.status_code == 200 and res.json()["manuel"]
+    http.put("/api/calendrier/liens", params={"seance": "garmin:8"}, headers=WRITE, json={"evenements": [ids["Renforcement"]]})
+    with db.session() as conn:
+        calendrier.store(conn, calendrier.parse(feed, day(-2)), today=day(-2))   # relu : les id changent
+        plan = {p["titre"]: p for p in calendrier.plan(conn, day(-7), day(7))}
+    assert {t: (p["seance_id"], p["lien"]) for t, p in plan.items()} == {
+        "Renforcement": ("garmin:8", "manuel"), "Course intermédiaire": ("garmin:7", "manuel"),
+        "Trail de Gandelu": ("garmin:7", "manuel"), "Footing 50 min": (None, None)}   # détaché : pas repris
+    assert http.put("/api/calendrier/liens", params={"seance": "garmin:7"}, headers=WRITE,
+                    json={"evenements": [999999]}).status_code == 400
+    # retour à l'automatique
+    assert http.delete("/api/calendrier/liens", params={"seance": "garmin:7"}, headers=WRITE).status_code == 200
+    with db.session() as conn:
+        plan = {p["titre"]: p for p in calendrier.plan(conn, day(-7), day(7))}
+    assert plan["Footing 50 min"]["seance_id"] == "garmin:7" and plan["Footing 50 min"]["lien"] == "auto"
+    assert plan["Renforcement"]["lien"] == "manuel"                      # l'autre séance garde son lien
+    assert http.get("/api/calendrier/liens", params={"seance": "inconnue"}).status_code == 404
+
+
+def test_the_coach_sees_what_the_student_linked_by_hand():
+    """Chez le coach, le relais refait l'appariement : les liens faits à la main par l'élève passent d'abord."""
+    from foulee.relais import club
+
+    when = day(-2).isoformat()
+    sessions = [{"cle": "garmin:7", "date": when, "sport": "course", "nom": "14,4 km", "duree_s": 2700},
+                {"cle": "garmin:9", "date": when, "sport": "course", "nom": "Seuil", "duree_s": 2700}]
+    items = [{"id": 1, "date": when, "titre": "Seuil", "sport": "course", "blocs": []},
+             {"id": 2, "date": when, "titre": "Côtes", "sport": "course", "blocs": []}]
+    plan = [{"date": when, "titre": "Trail de Gandelu", "type": "course", "sport": "trail", "seance": "garmin:7", "lien": "manuel"}]
+    club._with_status(items, sessions, plan, None, [{"id": 2, "seance": "garmin:9", "lie": True}])
+    assert items[1]["seance"]["cle"] == "garmin:9"            # reliée à la main
+    assert items[0]["seance"] is None                          # garmin:9 est prise, garmin:7 sert le trail
+    # l'extrait envoyé par l'élève garde ces liens (nettoyés), et seulement eux
+    clean = club.clean_share({"plan": [{**plan[0], "seance": "garmin:7"}, {**plan[0], "seance": "x y", "lien": "manuel"}],
+                              "liens_coach": [{"id": 2, "seance": "garmin:9", "lie": True}, {"id": "2", "seance": "garmin:9"},
+                                              {"id": 3, "seance": "<script>", "lie": False}]})
+    assert clean["plan"][0]["seance"] == "garmin:7" and "seance" not in clean["plan"][1]
+    assert clean["liens_coach"] == [{"id": 2, "seance": "garmin:9", "lie": True}]

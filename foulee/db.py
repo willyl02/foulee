@@ -182,6 +182,18 @@ CREATE TABLE IF NOT EXISTS calendar_events (
 );
 CREATE INDEX IF NOT EXISTS calendar_events_date ON calendar_events(date);
 
+-- Séance faite reliée à la main à un événement du calendrier (lie = 1), ou détachée d'un événement que l'appariement
+-- automatique lui donnait (lie = 0). L'événement se reconnaît à son uid (ou son titre) et sa date : les lignes de
+-- calendar_events sont remplacées à chaque lecture du calendrier, leur id change.
+CREATE TABLE IF NOT EXISTS calendar_links (
+    event_key   TEXT NOT NULL,
+    event_date  TEXT NOT NULL,
+    activity_id TEXT NOT NULL,
+    lie         INTEGER NOT NULL,
+    modifie_le  TEXT NOT NULL,
+    PRIMARY KEY (event_key, event_date, activity_id)
+);
+
 -- Ressenti après une séance (« Ma séance du jour ») : note de 1 à 10, un mot, et quand il est parti au coach
 CREATE TABLE IF NOT EXISTS ressentis (
     activity_id TEXT PRIMARY KEY,

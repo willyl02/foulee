@@ -271,6 +271,12 @@ Ce que tu obtiens :
   durée face à celle prévue. La séance du coach envoyée sur ta montre, qui revient par le
   calendrier Garmin, ne s'affiche qu'une fois. Le calendrier publié par Garmin ne
   contient que l'avenir : Foulée garde lui-même ce qu'il a lu, jour après jour.
+- **Relier à la main** : quand l'automatique se trompe, le bouton calendrier à côté d'une
+  séance faite (panneau du jour, vue « Calendrier ») la relie à une ou plusieurs séances
+  prévues de la veille, du jour ou du lendemain (une course et la sortie prévue autour,
+  par exemple). Celles qu'on décoche ne la reprennent plus d'elles-mêmes ; « Revenir à
+  l'automatique » oublie ces choix. Les liens survivent aux relectures du calendrier, et
+  le coach voit la même chose (table `calendar_links`, `calendrier.set_links`).
 - **Une pastille « Calendrier »** : verte quand la dernière lecture a réussi (le calendrier
   est relu avec la synchro automatique, toutes les 3 heures par défaut), rouge sinon. Si
   la publication est annulée (le lien ne répond plus), la lecture se met en pause et la

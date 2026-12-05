@@ -1,6 +1,7 @@
 // Calendrier d'entraînement : la vue « Calendrier » (le mois jour par jour, les prochaines séances) et les
 // séances prévues de « Ta semaine ». Elles viennent du calendrier relié dans les Réglages (lien iCal : il ne
 // s'affiche jamais, il reste dans le coffre du serveur).
+import * as api from "./api.js";
 import * as F from "./format.js";
 import { sketchSVG, totalMinutes as sketchMinutes } from "./sketch.js";
 import { icon } from "./icons.js";
@@ -184,6 +185,32 @@ function activityLine(a) {
   return `${icon(SPORT_ICON[a.sport] || "activity")}<span>${F.escape(amount)}</span>`;
 }
 
+// Une séance faite, et (calendrier relié) le bouton pour la relier à la main aux séances prévues
+function actRow(a, d, p) {
+  const open = `<button type="button" class="aplan-done" data-act="${F.escape(a.id)}">${activityLine(a)}<b>${F.escape(a.nom || a.sport_label)}</b><small>${F.escape(a.duree)}</small>${icon("right")}</button>`;
+  if (!d.lie && !d.evenements.length) return open;
+  const hand = p?.lien === "manuel";
+  return `<div class="aact${p ? " in-plan" : ""}">${open}<button type="button" class="aact-link${hand ? " is-manual" : ""}" data-link="${F.escape(a.id)}"
+      title="${hand ? "Reliée à la main : changer" : "Relier à une séance prévue du calendrier"}" aria-label="Relier au calendrier">${icon("calendar")}</button></div>
+    ${hand ? `<p class="aact-hand">${icon("check")}Reliée à la main</p>` : ""}`;
+}
+
+// Le choix des événements prévus (veille, jour, lendemain) auxquels répond la séance faite
+function linkChooser(id, c) {
+  const others = c.evenements.filter((e) => e.date !== c.date);
+  const line = (e) => `<label class="check alink-item"><input type="checkbox" value="${e.id}" ${e.relie ? "checked" : ""}>
+      <span>${e.type === "course" ? icon("flag") : ""}<b>${F.escape(e.titre)}</b>${e.heure ? ` · ${F.escape(e.heure.replace(":", " h "))}` : ""}
+      ${e.date !== c.date ? `<small>${F.escape(F.dateLong(e.date))}</small>` : ""}
+      ${e.autre_seance ? `<small>Pour l'instant reliée à « ${F.escape(e.autre_seance)} » : elle passera à celle-ci</small>` : ""}</span></label>`;
+  return `<div class="alink" data-for="${F.escape(id)}">
+    <p class="alink-head"><b>À quoi répond cette séance ?</b><span>Coche une ou plusieurs séances prévues. Celles que tu décoches ne la reprendront plus d'elles-mêmes.</span></p>
+    ${c.evenements.length ? c.evenements.filter((e) => e.date === c.date).map(line).join("") + (others.length ? `<p class="alink-sub">La veille et le lendemain</p>${others.map(line).join("")}` : "")
+      : `<p class="aday-none">Rien n'était prévu autour de ce jour-là.</p>`}
+    <div class="alink-actions"><button type="button" class="btn btn-primary small" data-link-save>Enregistrer</button>
+      ${c.manuel ? `<button type="button" class="btn btn-ghost small" data-link-auto title="Oublier les liens faits à la main pour cette séance">Revenir à l'automatique</button>` : ""}
+      <button type="button" class="btn btn-ghost small" data-link-cancel>Annuler</button></div></div>`;
+}
+
 function dayPanel(iso, d, today) {
   const plans = d.evenements.filter((e) => e.date === iso);
   const linked = new Set(plans.map((p) => p.seance_id).filter(Boolean));
@@ -206,11 +233,12 @@ function dayPanel(iso, d, today) {
         ${p.description ? `<p class="aplan-desc">${F.escape(p.description)}</p>` : ""}
         ${p.coach ? `<a class="aplan-coach" href="#/coach">${icon("user")}Le détail et tes allures dans « Mon coach »</a>` : ""}
         ${p.coach && p.coach_id ? `<a class="aplan-coach" href="/api/coach/seances/${p.coach_id}.fit" download>${icon("download")}Le fichier pour ta montre (.fit)</a>` : ""}
-        ${done ? `<button type="button" class="aplan-done" data-act="${F.escape(done.id)}">${activityLine(done)}<b>${F.escape(done.nom || done.sport_label)}</b><small>${F.escape(done.duree)}</small>${icon("right")}</button>` : ""}
+        ${done ? actRow(done, d, p) : ""}
       </article>`;
     }).join("") : none ? `<p class="aday-none">${none}</p>` : ""}
     ${extra.length ? `<h4 class="aday-sub">${plans.length ? "Fait aussi ce jour-là" : "Fait ce jour-là"}</h4>
-      ${extra.map((a) => `<button type="button" class="aplan-done" data-act="${F.escape(a.id)}">${activityLine(a)}<b>${F.escape(a.nom || a.sport_label)}</b><small>${F.escape(a.duree)}</small>${icon("right")}</button>`).join("")}` : ""}`;
+      ${extra.map((a) => actRow(a, d, null)).join("")}` : ""}
+    ${(d.lie || d.evenements.length) && acts.length ? `<p class="aday-tip">${icon("calendar")}<span>Une séance mal rangée ? Le bouton calendrier à côté d'elle la relie à la séance prévue de ton choix.</span></p>` : ""}`;
 }
 
 export const agenda = {
@@ -367,7 +395,33 @@ export const agenda = {
     };
 
     const wireDay = () => {
-      body.querySelectorAll(".agenda-day [data-act]").forEach((b) => b.addEventListener("click", () => ctx.openActivity(b.dataset.act)));
+      const panel = body.querySelector(".agenda-day");
+      panel.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => ctx.openActivity(b.dataset.act)));
+      panel.querySelectorAll("[data-link]").forEach((b) => b.addEventListener("click", async () => {
+        const id = b.dataset.link;
+        panel.querySelector(".alink")?.remove();
+        let choices;
+        try { choices = await api.get("/api/calendrier/liens", { seance: id }, { fresh: true }); } catch (err) { ctx.toast(err.message, { error: true }); return; }
+        const row = b.closest(".aact");
+        (row.nextElementSibling?.classList.contains("aact-hand") ? row.nextElementSibling : row).insertAdjacentHTML("afterend", linkChooser(id, choices));
+        const box = panel.querySelector(".alink");
+        box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        const done = async (promise, text) => {
+          try { await promise; } catch (err) { ctx.toast(err.message, { error: true }); return; }
+          ctx.toast(text);
+          await load();
+          draw();
+        };
+        box.querySelector("[data-link-cancel]").addEventListener("click", () => box.remove());
+        box.querySelector("[data-link-save]").addEventListener("click", () => {
+          const ids = [...box.querySelectorAll("input[type=checkbox]:checked")].map((c) => Number(c.value));
+          done(api.put(`/api/calendrier/liens?seance=${encodeURIComponent(id)}`, { evenements: ids }),
+            ids.length ? `Séance reliée à ${ids.length > 1 ? `${ids.length} séances prévues` : "la séance prévue"}.` : "Séance détachée du calendrier.");
+        });
+        box.querySelector("[data-link-auto]")?.addEventListener("click", () => {
+          done(api.del(`/api/calendrier/liens?seance=${encodeURIComponent(id)}`), "Séance rendue à l'appariement automatique.");
+        });
+      }));
     };
 
     const wire = () => {
