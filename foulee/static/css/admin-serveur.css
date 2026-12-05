@@ -146,3 +146,32 @@ main .card[id], main .grid2[id] { scroll-margin-top: 70px; }
   #bk td.nowrap, #bk td.hint { display: inline-block; width: auto; margin-right: 12px; }
   #bk td .actions { justify-content: flex-start; margin-top: 6px; }
 }
+
+/* Réglages du club pour tous : lesquels, comment, à qui (static/js/admin-club.js) */
+.cd-sec { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--hair); }
+.cd-sec h3 { margin: 0 0 10px; font-size: 15px; }
+.cd-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.cd-item { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 10px; border: 1px solid var(--hair);
+  border-radius: 10px; background: var(--surface-2); cursor: pointer; color: var(--ink); }
+.cd-item:has(input:checked) { border-color: rgba(31, 174, 123, .55); }
+.cd-item input { width: auto; margin: 0; flex: none; }
+.cd-item img { width: 40px; height: 40px; object-fit: contain; flex: none; border-radius: 6px; background: #fff; padding: 2px; }
+.cd-item span { display: grid; gap: 1px; min-width: 0; }
+.cd-item b { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.cd-item small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.cd-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px; }
+.cd-mode { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 10px 12px; border: 1px solid var(--hair);
+  border-radius: 10px; cursor: pointer; color: var(--ink); }
+.cd-mode:has(input:checked) { border-color: rgba(31, 174, 123, .55); background: rgba(31, 174, 123, .06); }
+.cd-mode input { width: auto; margin: 3px 0 0; flex: none; }
+.cd-mode span { display: grid; gap: 2px; }
+.cd-mode small { color: var(--ink-2); font-size: 13px; line-height: 1.45; }
+.cd-who { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; margin-top: 12px; }
+.cd-group { margin: 0; padding: 8px 12px 10px; border: 1px solid var(--hair); border-radius: 10px; min-width: 0; }
+.cd-group legend { padding: 0 4px; }
+.cd-all, .cd-person { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; color: var(--ink); font-size: 14px; }
+.cd-all { margin: 0; font-weight: 600; }
+.cd-all input, .cd-person input { width: auto; margin: 0; }
+.cd-all small, .cd-person small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.cd-send { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+.cd-send button { margin: 0; }

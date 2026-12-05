@@ -801,7 +801,9 @@ du relais, son espace y est relié d'office (sans se déconnecter ni quitter son
 l'administrateur), et ses appels au relais restent sur la machine. Plusieurs comptes dans un même navigateur (la
 famille) : « Ajouter un compte », puis le menu en haut à droite de l'Accueil passe de l'un à l'autre sans mot de
 passe, comme les profils de la version installée (cookie « foulee_autres »). La page `/admin` règle aussi le service
-pour tous (`foulee/relais/service.py`) : ce que diffusent les réglages du club (cases), inscriptions ouvertes ou non,
+pour tous (`foulee/relais/service.py`) : ce que diffusent les réglages du club (application partenaire, sites
+externes, club, logos ; les sites et logos choisis un par un ; en fusion avec les réglages de chacun ou en les
+écrasant ; à tous ou aux comptes choisis, `static/js/admin-club.js`), inscriptions ouvertes ou non,
 validation de chaque nouveau compte, durée des codes, codes créés par les coachs, fonctions proposées (clé API
 Garmin, Withings, calendrier), synchro automatique et délai minimal, annonce du club en haut de l'Accueil,
 maintenance (seul l'administrateur entre ; la réception Garmin continue), et montre l'état du serveur, les comptes

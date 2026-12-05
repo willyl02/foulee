@@ -46,6 +46,7 @@ MAX_MAINTENANCE = 300
 
 DEFAULTS: dict[str, Any] = {
     "diffusion": list(SHARED),
+    "diffusion_choix": {"sites": None, "logos": None},   # les sites et logos choisis (None : tous)
     "inscriptions": True,
     "validation": False,
     "codes_jours": 7,
@@ -177,6 +178,17 @@ def _clean(key: str, value: Any) -> Any:
         if not isinstance(value, list) or any(item not in SHARED for item in value):
             raise ServiceError("Diffusion : application partenaire, sites externes, club ou logos.")
         return [item for item in SHARED if item in value]
+    if key == "diffusion_choix":
+        if not isinstance(value, dict):
+            raise ServiceError("Choix de diffusion illisible.")
+        out = {}
+        for name in ("sites", "logos"):
+            items = value.get(name)
+            if items is not None and (not isinstance(items, list) or len(items) > 200
+                                      or not all(isinstance(i, str) and 0 < len(i) <= 40 for i in items)):
+                raise ServiceError("Choix de diffusion illisible.")
+            out[name] = None if items is None else list(dict.fromkeys(items))
+        return out
     if key == "codes_jours":
         return _int(value, CODE_DAYS, "Durée des codes d'inscription (jours)")
     if key == "synchro_min":

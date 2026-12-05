@@ -310,10 +310,14 @@ def _read_logos(path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def merge_logos(source: int, target: int, sites: dict[str, str]) -> None:
-    """La logothèque du club ajoutée à celle du compte : ses logos importés arrivent à côté des siens (renumérotés
-    s'il le faut, un même fichier n'entre qu'une fois), les choix du club (club, application partenaire, sites du
-    club) s'appliquent, ceux du compte pour ses propres sites restent, et sa case « Accueil » ne bouge pas."""
+def merge_logos(source: int, target: int, sites: dict[str, str], logos: set[str] | None = None,
+                overwrite: bool = False) -> None:
+    """La logothèque du club portée chez le compte. ``logos`` : les logos importés choisis (None : tous).
+
+    Fusion : ils arrivent à côté des siens (renumérotés s'il le faut, un même fichier n'entre qu'une fois), les choix du
+    club (club, application partenaire, sites du club) s'appliquent quand leur logo fait partie de l'envoi, ceux du
+    compte pour ses propres sites restent, et sa case « Accueil » ne bouge pas. Écraser : sa logothèque devient celle
+    envoyée (ses logos importés partent)."""
     import json
     import shutil
 
@@ -321,11 +325,19 @@ def merge_logos(source: int, target: int, sites: dict[str, str]) -> None:
     if origin.is_dir():
         dest.mkdir(parents=True, exist_ok=True)
         club, mine = _read_logos(origin / "logos.json"), _read_logos(dest / "logos.json")
+        if overwrite:
+            for item in mine.get("importes") or []:
+                if isinstance(item, dict):
+                    (dest / f"{item.get('id')}.png").unlink(missing_ok=True)
+            mine = {"accueil": club.get("accueil", True)}
         imported = [dict(x) for x in mine.get("importes") or [] if isinstance(x, dict)]
         used = {str(x.get("id")) for x in imported}
+        sent = {str(x.get("id")) for x in club.get("importes") or [] if isinstance(x, dict)}
         renamed: dict[str, str] = {}
         for item in club.get("importes") or []:
             if not isinstance(item, dict) or not (origin / f"{item.get('id')}.png").exists():
+                continue
+            if logos is not None and str(item["id"]) not in logos:
                 continue
             same = next((x for x in imported if item.get("empreinte") and x.get("empreinte") == item.get("empreinte")), None)
             if same is not None:
@@ -339,14 +351,20 @@ def merge_logos(source: int, target: int, sites: dict[str, str]) -> None:
             shutil.copyfile(origin / f"{item['id']}.png", dest / f"{new_id}.png")
             imported.append({**item, "id": new_id})
             renamed[str(item["id"])] = new_id
+
+        def carried(logo):     # un logo livré avec Foulée, ou un logo importé qui fait partie de l'envoi
+            if not isinstance(logo, str):
+                return None
+            return renamed.get(logo) if logo in sent else logo
+
         state = {**mine, "importes": imported}
         for use in ("club", "partenaire"):
-            if isinstance(club.get(use), str):
-                state[use] = renamed.get(club[use], club[use])
+            if (logo := carried(club.get(use))) is not None:
+                state[use] = logo
         own_sites = dict(mine.get("sites") or {}) if isinstance(mine.get("sites"), dict) else {}
         for site_id, logo in (club.get("sites") or {}).items() if isinstance(club.get("sites"), dict) else ():
-            if site_id in sites and isinstance(logo, str):
-                own_sites[sites[site_id]] = renamed.get(logo, logo)
+            if site_id in sites and (logo := carried(logo)) is not None:
+                own_sites[sites[site_id]] = logo
         state["sites"] = own_sites
         state["accueil"] = mine["accueil"] if "accueil" in mine else club.get("accueil", True)
         tmp = dest / "logos.json.tmp"
@@ -361,43 +379,83 @@ def merge_logos(source: int, target: int, sites: dict[str, str]) -> None:
                 shutil.copyfile(path, dest / f"{name}.png")
 
 
-def apply_club(conn, target: int, source: int, values: dict | None = None, parts: list[str] | None = None) -> bool:
-    """Ajoute les réglages du club du compte modèle à ceux du compte ``target`` (connexion ouverte sur sa base), sans
-    les remplacer : ce que l'administrateur diffuse parmi application partenaire, sites externes, club, logos. Les
-    sites du club s'ajoutent aux siens, le club et l'application partenaire complètent les siens, les logos du club
-    rejoignent sa logothèque. Renvoie False s'il n'y a rien à copier."""
+MODES = ("fusion", "ecraser")
+
+
+def apply_club(conn, target: int, source: int, values: dict | None = None, parts: list[str] | None = None, *,
+               mode: str = "fusion", sites: list[str] | None = None, logos: list[str] | None = None) -> bool:
+    """Porte les réglages du club du compte modèle chez le compte ``target`` (connexion ouverte sur sa base) : ce que
+    l'administrateur diffuse parmi application partenaire, sites externes, club, logos ; ``sites`` et ``logos``
+    limitent l'envoi à ceux choisis (None : tous, ou le choix gardé pour les nouveaux comptes).
+
+    « fusion » (par défaut) : les sites du club s'ajoutent aux siens, le club et l'application partenaire complètent
+    les siens, les logos rejoignent sa logothèque. « ecraser » : ces réglages deviennent ceux du club (sa licence
+    reste la sienne). Renvoie False s'il n'y a rien à porter."""
     from . import db
 
     if target == source:
         return False
+    chosen = service_settings().get("diffusion_choix") or {}
+    sites = chosen.get("sites") if sites is None else sites
+    logos = chosen.get("logos") if logos is None else logos
     parts = service_settings()["diffusion"] if parts is None else parts
-    values = club_settings(source, parts) if values is None else values
-    logos = "logos" in parts and any((espaces.folder(source) / name).is_dir() for name in CLUB_FOLDERS)
-    if not values and not logos:
+    values = club_settings(source, parts) if values is None else dict(values)
+    if sites is not None and isinstance(values.get("sites_externes"), list):
+        values["sites_externes"] = [x for x in values["sites_externes"] if x.get("id") in set(sites)]
+    logos_on = "logos" in parts and any((espaces.folder(source) / name).is_dir() for name in CLUB_FOLDERS)
+    if not values and not logos_on:
         return False
+    overwrite = mode == "ecraser"
     current = db.get_settings(conn)
-    club_sites = values.get("sites_externes")
-    if club_sites is None and logos:      # seulement les logos : ceux des sites que le compte a déjà (même adresse)
+    mapping: dict[str, str] = {}
+    if "sites_externes" not in values and logos_on:  # les logos seuls : ceux des sites que le compte a déjà
         club_sites = club_settings(source, ["sites_externes"]).get("sites_externes")
-        _, mapping = merge_sites(current.get("sites_externes"), club_sites)
-        own = {s["id"] for s in current.get("sites_externes") or []}
-        mapping = {k: v for k, v in mapping.items() if v in own}
-    else:
-        mapping = {}
+        _, found = merge_sites(current.get("sites_externes"), club_sites)
+        own = {x["id"] for x in current.get("sites_externes") or []}
+        mapping = {k: v for k, v in found.items() if v in own}
     for key, value in values.items():
         mine = current.get(key)
         if key == "club":
             mine = mine if isinstance(mine, dict) else {}
-            value = {**mine, **value, **({"licence": mine["licence"]} if mine.get("licence") else {})}
-        elif key == "partenaire" and isinstance(mine, dict) and isinstance(value, dict):
+            base = {} if overwrite else mine
+            value = {**base, **value, **({"licence": mine["licence"]} if mine.get("licence") else {})}
+        elif key == "partenaire" and isinstance(mine, dict) and isinstance(value, dict) and not overwrite:
             value = {**mine, **value}
         elif key == "sites_externes":
-            value, mapping = merge_sites(mine, value)
+            if overwrite:
+                mapping = {x["id"]: x["id"] for x in value}
+            else:
+                value, mapping = merge_sites(mine, value)
         db.set_setting(conn, key, value)
-    if logos:
-        merge_logos(source, target, mapping)
+    if logos_on:
+        merge_logos(source, target, mapping, None if logos is None else set(logos), overwrite)
     db.set_meta(conn, "club_modele", store.now())
     return True
+
+
+def club_material(source: int) -> dict:
+    """Pour la carte « Réglages du club pour tous » : ce que l'administrateur peut diffuser, tel qu'il l'a réglé dans
+    son propre Foulée en ligne (application partenaire, sites, club, logos importés et livrés)."""
+    from . import db, logotheque
+
+    out: dict = {"partenaire": None, "sites": [], "club": None, "logos": [], "choix": {}}
+    if not espaces.exists(source):
+        return out
+    with espaces.using(source):
+        with db.session(readonly=True) as conn:
+            settings = db.get_settings(conn)
+        listing = logotheque.listing()
+    partner = settings.get("partenaire")
+    if isinstance(partner, dict) and partner.get("nom"):
+        out["partenaire"] = {"nom": partner.get("nom"), "adresse": partner.get("adresse"), "actif": bool(partner.get("actif"))}
+    out["sites"] = [{"id": x.get("id"), "nom": x.get("nom"), "adresse": x.get("adresse")}
+                    for x in settings.get("sites_externes") or [] if isinstance(x, dict)]
+    club = settings.get("club")
+    if isinstance(club, dict) and (club.get("nom") or club.get("adresse")):
+        out["club"] = {"nom": club.get("nom"), "ville": club.get("ville") or club.get("adresse")}
+    out["logos"] = [{"id": x["id"], "nom": x["nom"], "integre": x["integre"], "v": x.get("v")} for x in listing["logos"]]
+    out["choix"] = {"club": listing.get("club"), "partenaire": listing.get("partenaire"), "sites": listing.get("sites") or {}}
+    return out
 
 
 def prepare(account: dict, conn) -> None:
@@ -887,13 +945,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   try {
-    if (b.id === "club") {
-      const parts = $$("[data-part]").filter((x) => x.checked);
-      if (!parts.length) { say("Coche d'abord ce que tu diffuses."); return; }
-      if (!confirm(`Remplacer ${parts.map((x) => x.dataset.label).join(", ")} de tous les comptes par les tiens ?`)) return;
-      const res = await call("POST", "/api/en-ligne/admin/club", { quoi: parts.map((x) => x.dataset.part) });
-      say(`Réglages du club diffusés à ${res.comptes} compte(s).`, true);
-    } else if (b.id === "an-publier") {
+    if (b.id === "an-publier") {
       await saveService({ annonce: { texte: $("#an-texte").value, lien: $("#an-lien").value, jusqu_au: $("#an-fin").value || null } },
         "Annonce publiée : elle s'affiche en haut de l'Accueil de chacun (qui peut la fermer).");
       return;
@@ -1099,12 +1151,12 @@ ses voisins. Les pastilles sont relues en direct.</span></div>
 d'inscription (le lien copié l'y emmène, code rempli).</p>
 <div class="scroll"><table><thead><tr><th>Code</th><th>Pour</th><th>Jusqu'au</th><th></th></tr></thead>
 <tbody id="codes"></tbody></table></div></div>
-<div class="card"><h2>Réglages du club pour tous</h2>
-<p class="hint">Ce que tu as réglé dans ton propre Foulée en ligne (Réglages → Club et coach). Les cases cochées
-arrivent d'elles-mêmes dans chaque nouveau compte ; après un changement, diffuse-les aux comptes existants (le reste
-de leurs réglages ne bouge pas).</p>
+<div class="card" id="carte-club"><h2>Réglages du club pour tous</h2>
+<p class="hint">Ce que tu as réglé dans ton propre Foulée en ligne (Réglages → Club et coach). Ce qui est coché ici
+(et les sites et logos choisis dessous) arrive de lui-même dans chaque nouveau compte, ajouté à ce qu'il a ; pour les
+comptes existants, choisis comment et à qui l'envoyer, puis diffuse.</p>
 <div class="parts">{parts}</div>
-<button id="club" type="button">Diffuser ce qui est coché à tous les comptes</button></div>
+<div id="club-detail"><p class="hint">Chargement…</p></div></div>
 <div class="card" id="annonce"><h2>Annonce du club <span class="hint" id="an-etat"></span></h2>
 <p class="hint">Un bandeau en haut de l'Accueil de chacun : une séance de club, une course, un changement d'horaire…
 Chacun peut le fermer ; une nouvelle annonce réapparaît.</p>
@@ -1161,7 +1213,8 @@ la restauration remet tout ou partie d'une sauvegarde, après en avoir fait une 
 <p class="org-legend"><span><i></i>actif</span><span><i class="wait"></i>à valider ou accord parental attendu</span>
 <span><i class="off"></i>bloqué</span><span>Un clic sur un compte l'ouvre dans la liste.</span></p></div></div>
 {_commands_card()}""",
-                wide=True, script=ADMIN_SCRIPT + f'<script type="module" src="/static/js/admin-serveur.js?v={esc(__version__)}"></script>')
+                wide=True, script=ADMIN_SCRIPT + f'<script type="module" src="/static/js/admin-serveur.js?v={esc(__version__)}"></script>'
+                f'<script type="module" src="/static/js/admin-club.js?v={esc(__version__)}"></script>')
 
 
 # ---------------------------------------------------------------------- app
@@ -1594,20 +1647,45 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
         return {"beta": payload["beta"] or bool(account.get("admin"))}
 
     # ------------------------------------------------- administration
+    @app.get("/api/en-ligne/admin/club")
+    def admin_club_material(request: Request) -> dict:
+        """Ce que l'administrateur peut diffuser (son application partenaire, ses sites, son club, ses logos), le choix
+        gardé pour les nouveaux comptes, et les comptes à qui l'envoyer."""
+        me_ = _admin(request)
+        with store.session() as conn:
+            rows = conn.execute("SELECT c.id, c.nom, c.identifiant, c.role, c.coach_id, k.nom AS coach FROM comptes c "
+                                "LEFT JOIN comptes k ON k.id = c.coach_id WHERE c.id != ? AND c.actif = 1 "
+                                "ORDER BY c.role, c.nom COLLATE NOCASE", (me_["id"],)).fetchall()
+        settings = service_settings()
+        return {**club_material(me_["id"]), "diffusion": settings["diffusion"],
+                "diffusion_choix": settings.get("diffusion_choix") or {"sites": None, "logos": None},
+                "comptes": [dict(r) for r in rows]}
+
     @app.post("/api/en-ligne/admin/club")
     def admin_club(request: Request, payload: dict | None = None) -> dict:
-        """Diffuse à tous les réglages du club cochés (application partenaire, sites externes, club, logos) ; les
-        cases cochées valent aussi pour les nouveaux comptes."""
+        """Diffuse les réglages du club : quoi (application partenaire, sites, club, logos), lesquels (sites et logos
+        cochés), comment (fusionner avec ceux de chacun, ou les remplacer) et à qui (tous, ou les comptes choisis).
+        Ce qui est coché vaut aussi pour les nouveaux comptes (toujours en fusion)."""
         from . import db
 
         me_ = _admin(request)
-        if payload and "quoi" in payload:
+        payload = payload or {}
+        mode = payload.get("mode", "fusion")
+        if mode not in MODES:
+            raise HTTPException(400, "Mode : fusionner ou écraser.")
+        change = {}
+        if "quoi" in payload:
+            change["diffusion"] = payload["quoi"]
+        if "sites" in payload or "logos" in payload:
+            change["diffusion_choix"] = {"sites": payload.get("sites"), "logos": payload.get("logos")}
+        if change:
             with store.session() as conn:
                 try:
-                    service.update(conn, {"diffusion": payload["quoi"]})
+                    service.update(conn, change)
                 except service.ServiceError as exc:
                     raise HTTPException(400, str(exc)) from None
-        parts = service_settings()["diffusion"]
+        settings = service_settings()
+        parts, chosen = settings["diffusion"], settings.get("diffusion_choix") or {}
         if not parts:
             raise HTTPException(400, "Coche d'abord ce que tu diffuses.")
         values = club_settings(me_["id"], parts)
@@ -1615,12 +1693,24 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
         if not values and not has_logos:
             raise HTTPException(400, "Règle d'abord, dans ton propre Foulée en ligne, ce que tu veux diffuser "
                                      "(Réglages → Club et coach).")
+        who = payload.get("comptes", "tous")
         with store.session() as conn:
-            ids = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE id != ?", (me_["id"],))]
+            existing = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE id != ? AND actif = 1", (me_["id"],))]
+        if who == "tous":
+            ids = existing
+        elif isinstance(who, list) and who and all(isinstance(i, int) for i in who):
+            ids = [i for i in existing if i in set(who)]
+            if len(ids) != len(set(who)):
+                raise HTTPException(400, "Un des comptes choisis n'existe plus.")
+        else:
+            raise HTTPException(400, "Choisis à qui envoyer : tous les comptes, ou au moins un.")
         for account_id in ids:
             with espaces.using(account_id), db.session() as conn:
-                apply_club(conn, account_id, me_["id"], values, parts)
-        return {"comptes": len(ids), "reglages": parts}
+                apply_club(conn, account_id, me_["id"], values, parts, mode=mode,
+                           sites=chosen.get("sites"), logos=chosen.get("logos"))
+        log.info("Réglages du club diffusés par %s (%s, %s) à %d compte(s)", me_["identifiant"], ", ".join(parts),
+                 mode, len(ids))
+        return {"comptes": len(ids), "reglages": parts, "mode": mode}
 
     @app.put("/api/en-ligne/admin/service")
     def admin_service(request: Request, payload: dict) -> dict:
