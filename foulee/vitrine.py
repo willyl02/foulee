@@ -50,6 +50,9 @@ def render(name: str) -> str:
 
 NOTICE = SITE_DIR / "notice-foulee-en-ligne.pdf"
 PRESENTATION = SITE_DIR / "presentation-foulee-acct.pdf"
+# Les guides (docs/guides, construits par scripts/notice/pdf.py) : adresse publique -> (fichier, nom à l'enregistrement)
+GUIDES = {"/guide-eleve.pdf": (SITE_DIR / "guide-eleve-foulee-en-ligne.pdf", "Foulée en ligne, guide de l'élève.pdf"),
+          "/guide-coach.pdf": (SITE_DIR / "guide-coach-foulee-en-ligne.pdf", "Foulée en ligne, guide du coach.pdf")}
 
 
 def _pdf(path: Path, name: str) -> FileResponse:
@@ -66,6 +69,12 @@ def notice_response() -> FileResponse:
 def presentation_response() -> FileResponse:
     """La présentation pour les membres de l'ACCT (docs/presentation-acct, construite par scripts/notice/pdf.py)."""
     return _pdf(PRESENTATION, "Foulée, présentation pour les membres de l'ACCT.pdf")
+
+
+def guide_response(path: str) -> FileResponse:
+    """Le guide de l'élève ou du coach."""
+    file, name = GUIDES[path]
+    return _pdf(file, name)
 
 
 def create_site_app() -> FastAPI:
@@ -108,6 +117,14 @@ def create_site_app() -> FastAPI:
     @app.get("/presentation.pdf")
     def presentation() -> FileResponse:
         return presentation_response()
+
+    @app.get("/guide-eleve.pdf")
+    def guide_student() -> FileResponse:
+        return guide_response("/guide-eleve.pdf")
+
+    @app.get("/guide-coach.pdf")
+    def guide_coach() -> FileResponse:
+        return guide_response("/guide-coach.pdf")
 
     @app.get("/robots.txt", response_class=PlainTextResponse)
     def robots() -> str:

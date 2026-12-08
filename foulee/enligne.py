@@ -2039,13 +2039,26 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
         return presentation_response()
 
+    @app.get("/guide-eleve.pdf")
+    def guide_student():
+        from .vitrine import guide_response
+
+        return guide_response("/guide-eleve.pdf")
+
+    @app.get("/guide-coach.pdf")
+    def guide_coach():
+        from .vitrine import guide_response
+
+        return guide_response("/guide-coach.pdf")
+
     # Maintenance : seul l'administrateur entre (la réception Garmin, sur relais., continue)
     @app.middleware("http")
     async def maintenance(request: Request, call_next):
         path = request.url.path
         if (not service_settings()["maintenance"] or path in ("/connexion", "/deconnexion")
                 or path.startswith(("/static/", "/polices/"))
-                or path in ("/manifest.webmanifest", "/sw.js", "/notice.pdf", "/presentation.pdf")):
+                or path in ("/manifest.webmanifest", "/sw.js", "/notice.pdf", "/presentation.pdf", "/guide-eleve.pdf",
+                            "/guide-coach.pdf")):
             return await call_next(request)
         account = account_of(request)
         if account is not None and account.get("admin"):

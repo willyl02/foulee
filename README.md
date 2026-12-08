@@ -999,6 +999,11 @@ chaque script. **La présentation pour les membres de l'ACCT** (6 pages en paysa
 part des mêmes captures : `docs/presentation-acct/presentation.html`, puis
 `scripts/notice/pdf.py … foulee/site/presentation-foulee-acct.pdf --sans-pied --largeur=2200`.
 
+**Les guides de l'élève et du coach** (`docs/guides/guide-eleve.html`, `guide-coach.html`, mise en page commune
+`guide.css`) prennent les mêmes captures et partent sur le site en `/guide-eleve.pdf` et `/guide-coach.pdf` :
+`scripts/notice/pdf.py docs/guides/guide-eleve.html CAPTURES foulee/site/guide-eleve-foulee-en-ligne.pdf
+--pied="Foulée en ligne · guide de l'élève"` (et `guide-coach`, « guide du coach »).
+
 ```
 foulee/
   garmin/          connecteur Garmin : client (rythme, reprises), parseurs, synchro, diagnostic

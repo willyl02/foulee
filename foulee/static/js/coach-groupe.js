@@ -96,7 +96,7 @@ export async function renderGroup(ctx) {
       <div data-students><p class="computed co-wait">Chargement du groupe…</p></div>
       <section class="coach-card" data-invite-card><h2>${icon("key")}Inviter un élève</h2>
         <p>${ctx.boot?.en_ligne?.site
-          ? `Crée un code et donne-le à ton élève : il crée son compte sur <b>${F.escape(ctx.boot.en_ligne.site.replace(/^https?:\/\//, "").replace(/^/, "app."))}/inscription</b> avec ce code (ou, dans la version installée de Foulée, Réglages → Coach et élèves → «&nbsp;J'ai un code d'invitation&nbsp;», avec l'adresse du relais <b>${F.escape(host)}</b>), puis choisit ce qu'il partage avec toi.`
+          ? `Crée un code et donne-le à ton élève : il crée son compte sur <b>${F.escape(ctx.boot.en_ligne.site.replace(/^https?:\/\//, "").replace(/^/, "app."))}/inscription</b> avec ce code, confirme son adresse e-mail, et il arrive directement dans ton groupe ; il choisit ensuite ce qu'il partage avec toi.`
           : `Crée un code et donne-le à ton élève, avec l'adresse du relais (<b>${F.escape(host)}</b>). Dans Foulée, il va dans Réglages → Coach et élèves → «&nbsp;J'ai un code d'invitation&nbsp;», puis choisit ce qu'il partage avec toi.`} Un code sert une seule fois et vaut 7 jours.</p>
         <div class="inline-actions"><button class="btn btn-primary" type="button" data-invite>${icon("plus")}Créer un code d'invitation</button></div>
         <div data-codes></div></section>

@@ -1,0 +1,82 @@
+/* Les guides de Foulée en ligne (élève, coach) : la mise en page de la notice (docs/notice/notice.html). */
+@font-face { font-family: Barlow; font-weight: 400; src: url(fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 500; src: url(fonts/barlow-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; src: url(fonts/barlow-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 700; src: url(fonts/barlow-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; src: url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2"); }
+@page { size: A4; margin: 15mm 15mm 16mm; }
+@page :first { margin: 0; }
+:root { --red: #d3263a; --ink: #182020; --ink-2: #3f4a4a; --muted: #6b7676; --hair: #dfe4e4; --soft: #f3f6f6; --dark: #111717; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font: 400 10.6pt/1.5 Barlow, sans-serif; color: var(--ink); }
+h1, h2, h3 { font-family: "Barlow Semi Condensed", Barlow, sans-serif; font-weight: 600; line-height: 1.15; margin: 0; }
+h1 { font-size: 25pt; margin: 0 0 4mm; }
+h1 .n { color: var(--red); margin-right: 3mm; }
+h2 { font-size: 14.5pt; margin: 6mm 0 2mm; }
+h3 { font-size: 11.5pt; margin: 4mm 0 1mm; }
+p { margin: 0 0 2.4mm; }
+ul, ol { margin: 0 0 3mm; padding-left: 5mm; }
+li { margin-bottom: 1mm; }
+b { font-weight: 600; }
+a { color: var(--red); text-decoration: none; }
+.lead { font-size: 12pt; color: var(--ink-2); margin-bottom: 4mm; }
+.chapter { break-before: page; }
+.keep { break-inside: avoid; }
+figure { margin: 3mm 0 4mm; break-inside: avoid; }
+figure img { display: block; max-width: 100%; max-height: 118mm; width: auto; height: auto; margin: 0 auto; border-radius: 3mm;
+  border: 0.3mm solid #c9d1d1; box-shadow: 0 1mm 3mm rgba(0,0,0,.12); }
+.side figure img, .duo figure img { max-height: 92mm; }
+h2, h3 { break-after: avoid; }
+.tip, table tr { break-inside: avoid; }
+figcaption { font-size: 9pt; color: var(--muted); margin-top: 1.5mm; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; align-items: start; }
+.duo figure { margin-top: 0; }
+.side { display: grid; grid-template-columns: 1.25fr 1fr; gap: 6mm; align-items: start; }
+.side.rev { grid-template-columns: 1fr 1.25fr; }
+.tip { background: var(--soft); border-left: 1.2mm solid var(--red); border-radius: 0 2mm 2mm 0; padding: 2.5mm 4mm; margin: 3mm 0; break-inside: avoid; }
+.tip b:first-child { color: var(--red); }
+.path { font-weight: 600; white-space: nowrap; }
+kbd { font: 600 9pt Barlow; border: 0.3mm solid var(--hair); border-radius: 1mm; padding: 0 1.2mm; background: var(--soft); }
+.steps { counter-reset: s; list-style: none; padding: 0; }
+.steps > li { counter-increment: s; position: relative; padding-left: 9mm; margin-bottom: 2mm; }
+.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0.2mm; width: 6mm; height: 6mm; border-radius: 50%;
+  background: var(--red); color: #fff; font-weight: 700; font-size: 9pt; display: grid; place-items: center; }
+table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; font-size: 10pt; }
+th, td { text-align: left; padding: 1.8mm 2.5mm; border-bottom: 0.3mm solid var(--hair); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: 9pt; text-transform: uppercase; letter-spacing: .03em; }
+td:first-child { font-weight: 600; white-space: nowrap; }
+
+/* Couverture */
+.cover { height: 297mm; background: var(--dark); color: #eef2f2; padding: 30mm 22mm 20mm; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+.cover .mark { width: 34mm; height: 34mm; }
+.cover h1 { font-size: 46pt; margin: 14mm 0 4mm; color: #fff; line-height: 1.02; }
+.cover h1 span { color: var(--red); }
+.cover .sub { font-size: 15pt; color: #b9c4c4; max-width: 140mm; }
+.cover .shot { position: absolute; right: -40mm; bottom: 34mm; width: 190mm; border-radius: 4mm; box-shadow: 0 4mm 14mm rgba(0,0,0,.6); border: 0.4mm solid #2a3434; }
+.cover .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: end; font-size: 11pt; color: #9aa6a6; position: relative; z-index: 2; }
+.cover .foot b { color: #fff; font-size: 14pt; }
+.cover .band { position: absolute; left: 0; right: 0; bottom: 0; height: 30mm; background: linear-gradient(transparent, var(--dark) 60%); z-index: 1; }
+
+/* Sommaire */
+.toc { list-style: none; padding: 0; columns: 1; }
+.toc li { display: flex; gap: 4mm; padding: 2.2mm 0; border-bottom: 0.3mm solid var(--hair); font-size: 12pt; }
+.toc .n { color: var(--red); font-weight: 700; width: 8mm; }
+.toc small { color: var(--muted); margin-left: auto; font-size: 10pt; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; margin: 4mm 0; }
+.card { border: 0.3mm solid var(--hair); border-radius: 3mm; padding: 3mm 4mm; break-inside: avoid; }
+.card h3 { margin-top: 0; }
+.card p { font-size: 9.8pt; color: var(--ink-2); margin: 0; }
+
+/* Propres aux guides */
+.cover .who { display: inline-block; align-self: flex-start; margin: 10mm 0 -8mm; padding: 1.5mm 4mm; border-radius: 99px; background: var(--red); color: #fff;
+  font: 600 11pt Barlow; letter-spacing: .02em; }
+.flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3mm; margin: 4mm 0 5mm; }
+.flow div { border: 0.3mm solid var(--hair); border-radius: 3mm; padding: 3mm; font-size: 9.6pt; color: var(--ink-2); break-inside: avoid; position: relative; }
+.flow b { display: block; color: var(--ink); font-size: 10.4pt; margin-bottom: 1mm; }
+.flow .k { display: inline-grid; place-items: center; width: 6mm; height: 6mm; border-radius: 50%; background: var(--red); color: #fff;
+  font: 700 9pt Barlow; margin-bottom: 1.5mm; }
+.faq dt { font-weight: 600; margin-top: 3mm; break-after: avoid; }
+.faq dd { margin: 1mm 0 0; color: var(--ink-2); }
+.cover .shot { width: 165mm; right: -32mm; bottom: 26mm; }
+.cover .sub { position: relative; z-index: 2; }
