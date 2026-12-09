@@ -288,7 +288,9 @@ def body_battery_samples(item: dict) -> list[tuple[float, float]]:
     """Échantillons (millisecondes epoch GMT, niveau) d'un rapport Body Battery."""
     values = item.get("bodyBatteryValuesArray") or []
     ts_index, level_index = 0, None
-    for descriptor in item.get("bodyBatteryValueDescriptorDTOList") or []:
+    # « …DescriptorDTOList » dans le rapport Body Battery, « …DescriptorsDTOList » dans le stress de la journée
+    for descriptor in (item.get("bodyBatteryValueDescriptorDTOList") or item.get("bodyBatteryValueDescriptorsDTOList")
+                       or []):
         key = str(descriptor.get("bodyBatteryValueDescriptorKey", "")).lower()
         index = descriptor.get("bodyBatteryValueDescriptorIndex")
         if not isinstance(index, int):

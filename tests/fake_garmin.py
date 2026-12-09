@@ -76,6 +76,7 @@ class FakeGarmin:
         self.revoked = False  # jetons déjà délivrés refusés (401), comme après la suppression de la clé
         self.fail_status: int | None = None  # panne de Garmin : ce code pour toute lecture
         self.intraday_calls: list[tuple[str, str]] = []  # journées demandées (FC, sommeil, VFC)
+        self.stress_status: int | None = None  # 403 : l'API personnelle refuse le stress de la journée
         self.maxmet_status: int | None = None  # 403 : l'API personnelle refuse la VO2max du jour
         self.vo2max: float | None = None  # VO2max écrite par la montre dans les FIT (absente de l'API)
         self.activities = []
@@ -281,6 +282,20 @@ class FakeGarmin:
                 if p.startswith("/hrv-service/hrv/") and not p.startswith("/hrv-service/hrv/daily/"):
                     fake.intraday_calls.append(("vfc", parts[-1]))
                     return self._json(fake.hrv_day(dt.date.fromisoformat(parts[-1])))
+                if p.startswith("/wellness-service/wellness/dailyStress/"):
+                    fake.intraday_calls.append(("stress", parts[-1]))
+                    if fake.stress_status:
+                        return self._json({"error": "forbidden"}, fake.stress_status)
+                    d = dt.date.fromisoformat(parts[-1])
+                    midnight = dt.datetime(d.year, d.month, d.day, tzinfo=dt.timezone.utc) - dt.timedelta(hours=1)
+                    return self._json({**fake._stamps(d), "calendarDate": d.isoformat(),
+                                       "bodyBatteryValuesArray": [[int((midnight + dt.timedelta(minutes=3 * k)).timestamp() * 1000),
+                                                                   "MEASURED", 30 + k % 60, 2.0] for k in range(480)],
+                                       "bodyBatteryValueDescriptorsDTOList": [
+                                           {"bodyBatteryValueDescriptorIndex": 0, "bodyBatteryValueDescriptorKey": "timestamp"},
+                                           {"bodyBatteryValueDescriptorIndex": 1, "bodyBatteryValueDescriptorKey": "bodyBatteryStatus"},
+                                           {"bodyBatteryValueDescriptorIndex": 2, "bodyBatteryValueDescriptorKey": "bodyBatteryLevel"},
+                                           {"bodyBatteryValueDescriptorIndex": 3, "bodyBatteryValueDescriptorKey": "bodyBatteryVersion"}]})
                 if p.startswith("/metrics-service/metrics/maxmet/daily/"):
                     if fake.maxmet_status:
                         return self._json({"error": "forbidden"}, fake.maxmet_status)

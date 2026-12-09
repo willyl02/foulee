@@ -107,7 +107,9 @@ def test_day_detail_is_fetched_once_then_kept(filled, monkeypatch):
         hrv = intraday.day_detail(conn, "vfc", yesterday)
         assert len(hrv["points"]) == 84 and hrv["resume"]["hrv_night"] == 61
         battery = intraday.day_detail(conn, "body_battery", yesterday)
-        assert battery["points"] and not battery["vide"]
+        # la courbe fine du stress de la journée (toutes les 3 min) plutôt que les 8 points du rapport
+        assert len(battery["points"]) == 480 and battery["fine"] and not battery["vide"]
+        assert battery["points"][0][0].endswith("T00:00:00") and battery["rechargee"] == 60
         calls = list(filled.intraday_calls)
         intraday.day_detail(conn, "sommeil", yesterday)  # un jour passé ne change plus : pas de nouvel appel
         assert filled.intraday_calls == calls
@@ -163,3 +165,26 @@ def test_database_from_0_4_is_upgraded():
         assert conn.execute("SELECT value FROM daily WHERE metric = 'spo2_avg'").fetchone()["value"] == 97
         # l'Accueil (0.5) et la vue « Objectifs » (0.8.1) arrivent une fois, les vues personnelles restent
         assert [v["id"] for v in views.list_views(conn)] == ["accueil", "objectifs", "perso"]
+
+
+def test_day_battery_falls_back_to_the_report_when_refused(filled):
+    filled.stress_status = 403
+    yesterday = filled.today - dt.timedelta(days=1)
+    with db.session() as conn:
+        battery = intraday.day_detail(conn, "body_battery", yesterday)
+        assert len(battery["points"]) == 8 and not battery["fine"]  # le rapport, comme avant
+        calls = filled.intraday_calls.count(("stress", yesterday.isoformat()))
+        intraday.day_detail(conn, "body_battery", yesterday)  # refusé : pas redemandé avant une semaine
+        assert filled.intraday_calls.count(("stress", yesterday.isoformat())) == calls
+
+
+def test_day_battery_from_the_club_app():
+    """Sans clé : la Body Battery toutes les 3 minutes envoyée par l'appli Garmin du club (stressDetails)."""
+    day = dt.date(2026, 12, 1)
+    record = {"calendarDate": day.isoformat(), "startTimeInSeconds": 1796079600, "startTimeOffsetInSeconds": 3600,
+              "timeOffsetBodyBatteryValues": {str(180 * k): 40 + k % 30 for k in range(100)}}
+    with db.session() as conn:
+        db.put_raw(conn, "garmin", "api-stressDetails", day.isoformat(), record)
+        battery = intraday.day_detail(conn, "body_battery", day, fetch=False)
+    assert not battery["vide"] and len(battery["points"]) == 100
+    assert battery["points"][1][0][11:] == "00:03:00" and battery["points"][1][1] == 41

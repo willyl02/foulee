@@ -26,6 +26,8 @@ LOG = logging.getLogger("foulee.garmin")
 # les dates remplies dans l'ordre des arguments).
 EXTRA_PATHS = {
     "get_daily_vo2_max": "/metrics-service/metrics/maxmet/daily/{}/{}",
+    # stress et Body Battery de la journée toutes les 3 minutes (la courbe fine de Garmin Connect)
+    "get_daily_stress_detail": "/wellness-service/wellness/dailyStress/{}",
 }
 
 KEY_PAGE = "https://connect.garmin.com/app/settings/personalApiToken"

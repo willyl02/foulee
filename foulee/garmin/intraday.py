@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from .. import config, db, vault
@@ -78,13 +78,39 @@ def heart_rate_day(payload: Any) -> dict:
             "min": parse.positive(payload.get("minHeartRate")), "max": parse.positive(payload.get("maxHeartRate"))}
 
 
-def body_battery_day(payload: Any) -> dict:
+def _battery_points(payload: Any) -> list:
     if not isinstance(payload, dict):
-        return {"points": []}
+        return []
     offset = _offset(payload.get("startTimestampGMT"), payload.get("startTimestampLocal"))
     points = [[_from_gmt(ts, offset), level] for ts, level in parse.body_battery_samples(payload)]
-    return {"points": [p for p in points if p[0]], "rechargee": parse.num(payload.get("charged")),
-            "depensee": parse.num(payload.get("drained"))}
+    return [p for p in points if p[0]]
+
+
+def _club_battery_points(record: Any) -> list:
+    """Body Battery toutes les 3 minutes envoyée par l'appli Garmin du club (stressDetails de l'API Health)."""
+    if not isinstance(record, dict):
+        return []
+    start, shift = parse.num(record.get("startTimeInSeconds")), parse.num(record.get("startTimeOffsetInSeconds")) or 0
+    values = record.get("timeOffsetBodyBatteryValues")
+    if start is None or not isinstance(values, dict):
+        return []
+    points = []
+    for offset, level in values.items():
+        second, value = parse.num(offset), parse.num(level)
+        if second is not None and value is not None and value >= 0:
+            points.append([_local(datetime.fromtimestamp(start + shift + second, timezone.utc).replace(tzinfo=None)), value])
+    return sorted(points)
+
+
+def body_battery_day(payload: Any, fine: Any = None, club: Any = None) -> dict:
+    """La courbe la plus fine qu'on ait : le stress de la journée (toutes les 3 min, clé API), sinon l'envoi de
+    l'appli du club, sinon le rapport Body Battery, qui ne garde que les points où la tendance change."""
+    report = _battery_points(payload)
+    candidates = [_battery_points(fine), _club_battery_points(club), report]
+    points = max(candidates, key=len)
+    summary = payload if isinstance(payload, dict) else {}
+    return {"points": points, "rechargee": parse.num(summary.get("charged")),
+            "depensee": parse.num(summary.get("drained")), "fine": len(points) > len(report)}
 
 
 def _level_names(levels: list[dict], summary: dict) -> dict[float, str]:
@@ -182,6 +208,30 @@ def _stored(conn: sqlite3.Connection, raw_kind: str, day: date) -> tuple[Any, da
     return json.loads(row["payload"]), fetched
 
 
+def _fine_battery(conn: sqlite3.Connection, day: date, fetch: bool) -> Any:
+    """Le stress de la journée de Garmin (Body Battery toutes les 3 minutes), gardé dans raw « stress_day ».
+    Une clé qui n'y a pas droit : on ne redemande pas avant une semaine."""
+    payload, fetched = _stored(conn, "stress_day", day)
+    stale = payload is None or (day >= date.today() and (fetched is None or datetime.now() - fetched > FRESH_FOR))
+    refused = db.get_meta(conn, "stress_jour_refuse")
+    if refused and refused > (date.today() - timedelta(days=7)).isoformat():
+        return payload
+    if stale and fetch and not config.is_demo() and vault.has_key():
+        try:
+            with GarminSession() as session:
+                fresh = session.call("get_daily_stress_detail", day)
+            if isinstance(fresh, dict) and fresh.get("bodyBatteryValuesArray"):
+                db.put_raw(conn, SOURCE, "stress_day", day.isoformat(), fresh)
+                conn.commit()
+                payload = fresh
+        except GarminError as exc:
+            LOG.info("Stress de la journée du %s indisponible : %s", day, exc)
+            if exc.status in (400, 403) and not exc.key_rejected:
+                db.set_meta(conn, "stress_jour_refuse", date.today().isoformat())
+                conn.commit()
+    return payload
+
+
 def day_detail(conn: sqlite3.Connection, kind: str, day: date, *, fetch: bool = True) -> dict:
     """Courbe d'une journée (ou d'une nuit), depuis la base ou, si besoin, depuis Garmin."""
     if kind not in KINDS:
@@ -205,12 +255,19 @@ def day_detail(conn: sqlite3.Connection, kind: str, day: date, *, fetch: bool = 
         except GarminError as exc:
             LOG.info("Journée %s du %s indisponible : %s", kind, day, exc)
             note = f"Garmin n'a pas répondu ({exc})" if payload is None else "Données de la dernière synchro."
+    extra: tuple = ()
+    if kind == "body_battery":
+        club = conn.execute("SELECT payload FROM raw WHERE source = ? AND kind = 'api-stressDetails' AND key = ?",
+                            (SOURCE, day.isoformat())).fetchone()
+        extra = (_fine_battery(conn, day, fetch), json.loads(club["payload"]) if club else None)
+        if payload is None and any(extra):
+            payload = {}
     if payload is None:
         message = note or ("Pas de donnée pour ce jour." if config.is_demo() or vault.has_key()
                            else "Ajoute ta clé API Garmin pour voir le détail de la journée.")
         return {"donnee": kind, "date": day.isoformat(), "vide": True, "message": message}
     try:
-        data = READERS[kind](payload)
+        data = READERS[kind](payload, *extra)
     except Exception as exc:  # format inattendu : la réponse brute reste gardée pour plus tard
         LOG.warning("Lecture %s du %s impossible : %s", kind, day, exc)
         return {"donnee": kind, "date": day.isoformat(), "vide": True,
