@@ -380,23 +380,35 @@ function lineChart(P, d, kind) {
 
 function sleepChart(P, d, w, h) {
   const colors = { profond: C.css("--sl-deep"), "léger": C.css("--sl-light"), paradoxal: C.css("--sl-rem"), "éveil": C.css("--sl-awake") };
-  const blocks = d.phases.map((ph) => ({ value: [new Date(ph.debut).getTime(), new Date(ph.fin).getTime(), PHASES.indexOf(ph.phase)], itemStyle: { color: colors[ph.phase] } }));
-  const hr = (d.fc || []).map(([t, v]) => [new Date(t).getTime(), v]);
-  const { grids } = C.gridStack(hr.length ? 2 : 1, h, { top: 8, bottom: 24, gap: 18, weights: hr.length ? [3, 2] : [1] });
+  // Sans les phases (l'API personnelle ne donne que le résumé de la nuit) : une seule bande, du coucher au lever
+  const bare = !d.phases.length;
+  const rows = bare ? ["nuit"] : PHASES;
+  const labels = bare ? { nuit: "Sommeil" } : PHASE_LABELS;
+  const blocks = bare
+    ? [{ value: [new Date(d.debut).getTime(), new Date(d.fin).getTime(), 0], itemStyle: { color: colors.profond } }]
+    : d.phases.map((ph) => ({ value: [new Date(ph.debut).getTime(), new Date(ph.fin).getTime(), PHASES.indexOf(ph.phase)], itemStyle: { color: colors[ph.phase] } }));
+  const at = (pts) => (pts || []).map(([t, v]) => [new Date(t).getTime(), v]);
+  // FC sous les phases ; sans phases, aussi la VFC de la nuit et la Body Battery qui se recharge
+  const curves = [["FC", at(d.fc), P.bad, "bpm"],
+    ...(bare ? [["VFC", at(d.vfc), C.css("--s1"), "ms"], ["Body Battery", at(d.body_battery), C.css("--s3"), ""]] : [])]
+    .filter(([, pts]) => pts.length);
+  const weights = [bare ? 1 : 3, ...curves.map(() => 2)];
+  const { grids } = C.gridStack(1 + curves.length, h, { top: 8, bottom: 24, gap: 18, weights });
   const xAxes = grids.map((_, i) => ({ ...timeAxis(P), gridIndex: i, axisLabel: { ...timeAxis(P).axisLabel, show: i === grids.length - 1 } }));
   const min = blocks.length ? Math.min(...blocks.map((b) => b.value[0])) : undefined;
   const max = blocks.length ? Math.max(...blocks.map((b) => b.value[1])) : undefined;
   xAxes.forEach((a) => { a.min = min; a.max = max; });
+  const units = Object.fromEntries(curves.map(([name, , , unit]) => [name, unit]));
   return {
     ...C.baseOption(P),
     grid: grids,
-    tooltip: { ...C.tooltipBase(P, "item"), formatter: (it) => (it.seriesName === "FC"
-      ? C.tooltipHTML(hhmm(it.value[0]), [{ label: "FC", value: `${Math.round(it.value[1])} bpm` }])
-      : C.tooltipHTML(`${hhmm(it.value[0])} – ${hhmm(it.value[1])}`, [{ label: PHASE_LABELS[PHASES[it.value[2]]], color: it.color, value: F.duration((it.value[1] - it.value[0]) / 1000) }])) },
+    tooltip: { ...C.tooltipBase(P, "item"), formatter: (it) => (units[it.seriesName] !== undefined
+      ? C.tooltipHTML(hhmm(it.value[0]), [{ label: it.seriesName, value: `${Math.round(it.value[1])}${units[it.seriesName] ? ` ${units[it.seriesName]}` : ""}` }])
+      : C.tooltipHTML(`${hhmm(it.value[0])} – ${hhmm(it.value[1])}`, [{ label: labels[rows[it.value[2]]], color: it.color, value: F.duration((it.value[1] - it.value[0]) / 1000) }])) },
     xAxis: xAxes,
     yAxis: [
-      { type: "category", gridIndex: 0, data: PHASES.map((x) => PHASE_LABELS[x]), axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: P.muted, fontSize: 12 } },
-      ...(hr.length ? [{ ...C.valueAxis(P, { fmt: "int" }, { gridIndex: 1, splitNumber: 2 }) }] : []),
+      { type: "category", gridIndex: 0, data: rows.map((x) => labels[x]), axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: P.muted, fontSize: 12 } },
+      ...curves.map((_, i) => ({ ...C.valueAxis(P, { fmt: "int" }, { gridIndex: i + 1, splitNumber: 2 }), scale: true })),
     ],
     series: [
       {
@@ -404,11 +416,11 @@ function sleepChart(P, d, w, h) {
         renderItem: (params, api) => {
           const a = api.coord([api.value(0), api.value(2)]);
           const b = api.coord([api.value(1), api.value(2)]);
-          const height = api.size([0, 1])[1] * 0.72;
+          const height = api.size([0, 1])[1] * (bare ? 0.5 : 0.72);
           return { type: "rect", shape: { x: a[0], y: a[1] - height / 2, width: Math.max(1, b[0] - a[0]), height, r: 2 }, style: { fill: api.visual("color") } };
         },
       },
-      ...(hr.length ? [{ ...C.line(P, P.bad, hr, { name: "FC", xAxisIndex: 1, yAxisIndex: 1 }), lineStyle: { width: 1.5, color: P.bad } }] : []),
+      ...curves.map(([name, pts, color], i) => ({ ...C.line(P, color, pts, { name, xAxisIndex: i + 1, yAxisIndex: i + 1 }), lineStyle: { width: 1.5, color } })),
     ],
   };
 }
@@ -455,7 +467,7 @@ export const journee = {
       let legend = "";
       if (kind === "sommeil") {
         const r = d.resume || {};
-        sub.textContent = d.debut && d.fin ? `${hhmm(d.debut)} → ${hhmm(d.fin)}` : "";
+        sub.textContent = d.debut && d.fin ? `${hhmm(d.debut)} → ${hhmm(d.fin)}${d.sans_phases ? " · phases non transmises par Garmin" : ""}` : "";
         legend = C.legendHTML([
           { label: `Profond ${F.duration(r.sleep_deep_s)}`, color: C.css("--sl-deep"), kind: "square" },
           { label: `Léger ${F.duration(r.sleep_light_s)}`, color: C.css("--sl-light"), kind: "square" },

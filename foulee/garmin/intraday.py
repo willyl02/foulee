@@ -248,6 +248,22 @@ def _fine_battery(conn: sqlite3.Connection, day: date, fetch: bool) -> Any:
     return payload
 
 
+def _night_without_phases(conn: sqlite3.Connection, day: date, night: dict, fetch: bool) -> dict:
+    """L'API personnelle ne donne que le résumé de la nuit (coucher, lever, totaux), sans les phases : la nuit se
+    dessine alors avec la FC, la VFC et la Body Battery de la veille et du jour, entre le coucher et le lever."""
+    start, end = night["debut"], night["fin"]
+    inside = lambda points: [p for p in points or [] if start <= p[0] <= end]  # noqa: E731
+    out: dict = {"sans_phases": True}
+    hr = [p for d in (day - timedelta(days=1), day)
+          for p in day_detail(conn, "fc", d, fetch=fetch).get("points") or []]
+    out["fc"] = night.get("fc") or inside(hr)
+    out["vfc"] = night.get("vfc") or inside(day_detail(conn, "vfc", day, fetch=fetch).get("points"))
+    battery = [p for d in (day - timedelta(days=1), day)
+               for p in day_detail(conn, "body_battery", d, fetch=fetch).get("points") or []]
+    out["body_battery"] = night.get("body_battery") or inside(battery)
+    return out
+
+
 def day_detail(conn: sqlite3.Connection, kind: str, day: date, *, fetch: bool = True) -> dict:
     """Courbe d'une journée (ou d'une nuit), depuis la base ou, si besoin, depuis Garmin."""
     if kind not in KINDS:
@@ -288,5 +304,7 @@ def day_detail(conn: sqlite3.Connection, kind: str, day: date, *, fetch: bool = 
         LOG.warning("Lecture %s du %s impossible : %s", kind, day, exc)
         return {"donnee": kind, "date": day.isoformat(), "vide": True,
                 "message": "Réponse de Garmin dans un format inattendu (elle est gardée pour une prochaine version)."}
-    empty = not any(data.get(k) for k in ("points", "phases"))
+    if kind == "sommeil" and not data.get("phases") and data.get("debut") and data.get("fin"):
+        data.update(_night_without_phases(conn, day, data, fetch))
+    empty = not any(data.get(k) for k in ("points", "phases", "fc", "vfc"))
     return {"donnee": kind, "date": day.isoformat(), "vide": empty, "message": note, **data}

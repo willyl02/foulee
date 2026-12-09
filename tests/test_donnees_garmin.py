@@ -193,3 +193,24 @@ def test_day_battery_from_the_club_app():
         battery = intraday.day_detail(conn, "body_battery", day, fetch=False)
     assert not battery["vide"] and len(battery["points"]) == 100
     assert battery["points"][1][0][11:] == "00:03:00" and battery["points"][1][1] == 41
+
+
+def test_night_without_phases_uses_hr_hrv_and_battery(filled):
+    """L'API personnelle ne donne parfois que le résumé de la nuit : on dessine la nuit avec la FC, la VFC, la Body
+    Battery, entre le coucher et le lever."""
+    yesterday = filled.today - dt.timedelta(days=1)
+    with db.session() as conn:
+        full = intraday.day_detail(conn, "sommeil", yesterday)
+        assert full["phases"]
+        for d in (yesterday - dt.timedelta(days=1), yesterday):
+            intraday.day_detail(conn, "fc", d)
+            intraday.day_detail(conn, "body_battery", d)
+        intraday.day_detail(conn, "vfc", yesterday)
+        payload = json.loads(conn.execute("SELECT payload FROM raw WHERE kind = 'sleep_day' AND key = ?",
+                                          (yesterday.isoformat(),)).fetchone()["payload"])
+        summary = payload.get("dailySleepDTO") or payload  # comme la vraie réponse : le résumé seul
+        db.put_raw(conn, "garmin", "sleep_day", yesterday.isoformat(), summary)
+        night = intraday.day_detail(conn, "sommeil", yesterday, fetch=False)
+    assert not night["vide"] and night["sans_phases"] and night["phases"] == []
+    assert night["fc"] and all(night["debut"] <= t <= night["fin"] for t, _ in night["fc"])
+    assert night["resume"]["sleep_s"] > 0
