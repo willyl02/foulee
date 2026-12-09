@@ -800,7 +800,10 @@ reste réservé à celle-ci) : clé API Garmin facultative (historique, synchro 
 du relais, son espace y est relié d'office (sans se déconnecter ni quitter son coach : c'est l'affaire de
 l'administrateur), et ses appels au relais restent sur la machine. Plusieurs comptes dans un même navigateur (la
 famille) : « Ajouter un compte », puis le menu en haut à droite de l'Accueil passe de l'un à l'autre sans mot de
-passe, comme les profils de la version installée (cookie « foulee_autres »). La page `/admin` règle aussi le service
+passe, comme les profils de la version installée (cookie « foulee_autres »). La page `/admin` est bâtie comme l'appli :
+une colonne de rubriques à gauche (Serveur, Inscriptions, Club, Fonctions, Bêta et version, Maintenance, Sauvegardes,
+Comptes, Commandes) avec « Retour à Foulée », et une rubrique à la fois à droite (`#/comptes` dans l'adresse ; les
+anciens liens vers une carte mènent à sa rubrique). Elle règle aussi le service
 pour tous (`foulee/relais/service.py`) : ce que diffusent les réglages du club (application partenaire, sites
 externes, club, logos ; les sites, logos et infos du club choisis un par un ; chaque partie diffusée ou retirée
 à part ; en fusion avec les réglages de chacun ou en les

@@ -1176,12 +1176,110 @@ def _commands_card() -> str:
     groups = "".join(f"""<details{' open' if i == 0 else ''}><summary>{esc(g['titre'])}<span>{esc(g['aide'])}</span></summary>
 {''.join(f'<div class="cmd"><code data-cmd="{esc(c["commande"])}">{esc(c["commande"])}</code><button type="button" data-copy-cmd>Copier</button><p><b>{esc(c["titre"])}.</b>{(" " + esc(c["aide"])) if c["aide"] else ""}</p></div>' for c in g['commandes'])}</details>"""
                      for i, g in enumerate(commandes.groups()))
-    return f"""<div class="card" id="carte-commandes" style="margin-top:18px"><h2>Commandes du serveur</h2>
+    return f"""<div class="card" id="carte-commandes"><h2>Commandes du serveur</h2>
 <p class="hint">Les commandes usuelles de la VM du relais, à taper dans une session SSH (ou la console de la VM dans
 Proxmox). La page ne les exécute pas : un terminal dans le navigateur donnerait la main sur le serveur à quiconque
 volerait ta session. « Copier », puis colle dans ta session (clic droit, ou Ctrl+Maj+V).</p>
 <div class="cmd-for"><label for="cmd-compte" class="hint" style="margin:0">Pour le compte :</label><select id="cmd-compte"></select></div>
 <div class="term">{groups}</div></div>"""
+
+
+# Les rubriques de l'administration, dans l'ordre de la colonne : (clé, titre, icône). Une seule rubrique à la fois,
+# comme les Réglages de Foulée : la page reste lisible quand on y ajoute des réglages.
+ADMIN_SECTIONS = (
+    ("serveur", "Serveur", '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>'),
+    ("inscriptions", "Inscriptions", '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>'),
+    ("club", "Club", '<path d="M4 22V4a1 1 0 0 1 1-1h12l-2 4 2 4H5"/>'),
+    ("fonctions", "Fonctions", '<rect x="2" y="5" width="20" height="14" rx="7"/><circle cx="15" cy="12" r="3"/>'),
+    ("beta", "Bêta et version", '<path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3"/><path d="M7 15h10"/>'),
+    ("maintenance", "Maintenance", '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>'),
+    ("sauvegardes", "Sauvegardes", '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>'),
+    ("comptes", "Comptes", '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>'),
+    ("commandes", "Commandes", '<path d="M4 17l6-5-6-5M12 19h8"/>'),
+)
+
+
+def _icon(path: str) -> str:
+    return (f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+            f'stroke-linejoin="round" aria-hidden="true">{path}</svg>')
+
+
+def _section(key: str, title: str, desc: str) -> str:
+    """Ouvre une rubrique (fermée par </section>) ; le script n'en montre qu'une à la fois."""
+    return (f'<section class="adm-sec" id="sec-{key}" data-sec="{key}" aria-labelledby="titre-{key}">'
+            f'<header class="adm-head"><h1 id="titre-{key}">{esc(title)}</h1><p class="hint">{esc(desc)}</p></header>')
+
+
+# Passe d'une rubrique à l'autre : l'adresse garde la rubrique (#/comptes), les anciens liens (#sauvegardes,
+# #carte-comptes…) mènent à la rubrique qui contient la carte, et la page rouvre la dernière rubrique vue.
+ADMIN_NAV_SCRIPT = """<script>
+(() => {
+  const secs = [...document.querySelectorAll(".adm-sec")];
+  const items = [...document.querySelectorAll(".adm-rail .nav-item[data-go]")];
+  const rail = document.querySelector(".adm-rail"), toggle = document.getElementById("adm-menu");
+  const fromHash = () => {
+    const h = decodeURIComponent(location.hash.replace(/^#\\/?/, ""));
+    if (!h) return null;
+    if (secs.some((s) => s.dataset.sec === h)) return h;
+    const el = document.getElementById(h);
+    return el?.closest(".adm-sec")?.dataset.sec || null;
+  };
+  const show = (key, push) => {
+    if (!secs.some((s) => s.dataset.sec === key)) key = secs[0].dataset.sec;
+    secs.forEach((s) => { s.hidden = s.dataset.sec !== key; });
+    items.forEach((a) => { if (a.dataset.go === key) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    const title = items.find((a) => a.dataset.go === key)?.textContent.trim();
+    if (title) document.title = `${title} · Administration · Foulée`;
+    if (push && location.hash !== `#/${key}`) history.pushState(null, "", `#/${key}`);
+    try { localStorage.setItem("foulee-admin-rubrique", key); } catch (e) {}
+    rail.classList.remove("open"); toggle?.setAttribute("aria-expanded", "false");
+    window.scrollTo(0, 0);
+  };
+  let first = fromHash();
+  if (!first) { try { first = localStorage.getItem("foulee-admin-rubrique"); } catch (e) {} }
+  show(first, false);
+  items.forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); show(a.dataset.go, true); }));
+  window.addEventListener("popstate", () => show(fromHash(), false));
+  window.addEventListener("hashchange", () => { const k = fromHash(); if (k) show(k, false); });
+  toggle?.addEventListener("click", () => { const open = rail.classList.toggle("open"); toggle.setAttribute("aria-expanded", String(open)); });
+  document.addEventListener("click", (e) => { if (rail.classList.contains("open") && !rail.contains(e.target) && !toggle.contains(e.target)) { rail.classList.remove("open"); toggle.setAttribute("aria-expanded", "false"); } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rail.classList.contains("open")) { rail.classList.remove("open"); toggle?.setAttribute("aria-expanded", "false"); } });
+})();
+</script>"""
+
+
+def admin_shell(account: dict, body: str, *, script: str = "") -> HTMLResponse:
+    """La page d'administration, bâtie comme l'appli : une colonne à gauche (rubriques, retour à Foulée) et une
+    rubrique à la fois à droite."""
+    nav = "".join(f'<a class="nav-item" href="#/{key}" data-go="{key}">{_icon(path)}<span>{esc(title)}</span></a>'
+                  for key, title, path in ADMIN_SECTIONS)
+    back = _icon('<path d="M19 12H5M11 6l-6 6 6 6"/>')
+    text = f"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Administration · Foulée</title>
+<meta name="theme-color" content="#101614"><link rel="icon" href="data:image/svg+xml,{quote(LOGO.format(s=32))}">
+<style>{STYLE}</style>
+<link rel="stylesheet" href="/static/css/admin-serveur.css?v={esc(__version__)}"></head><body>
+<div class="adm">
+<header class="adm-top"><button type="button" class="adm-menu" id="adm-menu" aria-controls="adm-rail" aria-expanded="false"
+aria-label="Les rubriques">{_icon('<path d="M4 7h16M4 12h16M4 17h16"/>')}</button>
+<span class="adm-brand">{LOGO.format(s=28)}<span>Foulée</span></span><small>Administration</small></header>
+<aside class="adm-rail" id="adm-rail">
+<div class="adm-brand">{LOGO.format(s=34)}<span>Foulée</span></div>
+<p class="adm-kicker">Administration</p>
+<nav class="adm-nav" aria-label="Rubriques de l'administration">{nav}</nav>
+<div class="adm-foot">
+<a class="btn primary adm-back" href="/">{back}Retour à Foulée</a>
+<p class="adm-who">Connecté en tant que <b>{esc(account['nom'])}</b><br><a href="/deconnexion">Déconnexion</a></p>
+<p class="adm-ver">Foulée {esc(__version__)} · <a href="/notice.pdf" target="_blank">La notice</a></p>
+</div></aside>
+<main class="adm-main"><p id="msg" class="msg" hidden></p>
+{body}
+</main></div>{ADMIN_NAV_SCRIPT}{script}</body></html>"""
+    response = HTMLResponse(text)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
 
 
 # Les nouveautés en test de la carte du même nom (relais/service.py, PREVIEWS) : (titre, explication)
@@ -1203,13 +1301,8 @@ def admin_page(account: dict) -> HTMLResponse:
                 or '<p class="hint"><b>Aucune nouveauté en test pour l’instant.</b></p>')
     sync_choices = [(30, "30 minutes"), (60, "1 heure"), (120, "2 heures"), (180, "3 heures"), (360, "6 heures"),
                     (720, "12 heures")]
-    return page("Administration", f"""{ADMIN_STYLE}<div class="card"><h1>Administration</h1>
-<p class="hint">Connecté en tant que {esc(account['nom'])}. <a href="/">Retour à Foulée</a> · <a href="/deconnexion">Déconnexion</a></p>
-<p id="msg" class="msg" hidden></p></div>
-<link rel="stylesheet" href="/static/css/admin-serveur.css?v={esc(__version__)}">
-<nav class="admin-nav" aria-label="Sections de la page"><a href="#serveur">Serveur</a><a href="#carte-codes">Codes</a>
-<a href="#reglages">Réglages</a><a href="#sauvegardes">Sauvegardes</a><a href="#carte-comptes">Comptes</a>
-<a href="#carte-commandes">Commandes</a></nav>
+    return admin_shell(account, f"""{ADMIN_STYLE}
+{_section("serveur", "Serveur", "L'état du serveur, qui parle à qui, et la machine en direct.")}
 <div class="card" id="serveur"><h2>État du serveur</h2><div class="stats" id="etat"></div>
 <div class="sv-head"><h3>Le schéma</h3><span class="hint">Qui parle à qui : les membres, Cloudflare, la VM du relais et
 ses voisins. Les pastilles sont relues en direct.</span></div>
@@ -1220,6 +1313,8 @@ ses voisins. Les pastilles sont relues en direct.</span></div>
 <div class="sv-head"><h3><span class="live" aria-hidden="true"></span>Supervision de la VM</h3>
 <span class="hint" id="sv-heure">lecture…</span><button type="button" class="small" id="sv-pause">Pause</button></div>
 <div class="sv" id="supervision"></div></div>
+</section>
+{_section("inscriptions", "Inscriptions", "Les codes d'inscription, et qui peut s'inscrire.")}
 <div class="card" id="carte-codes"><h2>Créer un code d'inscription</h2>
 <div class="row"><label>Sorte de compte<select id="kind"><option value="eleve">Élève (rejoint le groupe d'un coach)</option>
 <option value="solo">Coureur qui choisira son coach (à la première connexion)</option>
@@ -1230,6 +1325,14 @@ ses voisins. Les pastilles sont relues en direct.</span></div>
 d'inscription (le lien copié l'y emmène, code rempli).</p>
 <div class="scroll"><table><thead><tr><th>Code</th><th>Pour</th><th>Jusqu'au</th><th></th></tr></thead>
 <tbody id="codes"></tbody></table></div></div>
+<div class="card"><h2>Inscriptions</h2>
+{_switch("inscriptions", "Inscriptions ouvertes", "Avec un code, sur la page d'inscription. Fermées : plus aucun nouveau compte, même avec un code.")}
+{_switch("validation", "Valider chaque nouveau compte", "Le compte reste fermé jusqu'à ce que tu cliques « Valider » dans la liste des comptes (en plus de l'accord parental avant 15 ans).")}
+{_switch("coachs_invitent", "Les coachs créent les codes de leurs élèves", "Sinon, seul l'administrateur crée les codes (ici).")}
+{_select("codes_jours", "Durée d'un code", "Les codes déjà créés gardent leur date.", [(1, "1 jour"), (3, "3 jours"), (7, "7 jours"), (14, "14 jours"), (30, "30 jours")])}
+</div>
+</section>
+{_section("club", "Club", "Les réglages du club pour tous, et l'annonce en haut de l'Accueil.")}
 <div class="card" id="carte-club"><h2>Réglages du club pour tous</h2>
 <p class="hint">Ce que tu as réglé dans ton propre Foulée en ligne (Réglages → Club et coach). Ce qui est coché ici
 (et les sites et logos choisis dessous) arrive de lui-même dans chaque nouveau compte, ajouté à ce qu'il a ; pour les
@@ -1244,13 +1347,9 @@ Chacun peut le fermer ; une nouvelle annonce réapparaît.</p>
 <label>Jusqu'au (facultatif)<input type="date" id="an-fin"></label></div>
 <div class="inline"><button class="primary" style="width:auto" id="an-publier" type="button">Publier l'annonce</button>
 <button id="an-retirer" type="button" hidden>Retirer l'annonce</button></div></div>
-<div class="grid2" id="reglages">
-<div class="card"><h2>Inscriptions</h2>
-{_switch("inscriptions", "Inscriptions ouvertes", "Avec un code (page d'inscription en ligne, ou « J'ai un code » dans la version installée). Fermées : plus aucun nouveau compte, même avec un code.")}
-{_switch("validation", "Valider chaque nouveau compte", "Le compte reste fermé jusqu'à ce que tu cliques « Valider » dans la liste des comptes (en plus de l'accord parental avant 15 ans).")}
-{_switch("coachs_invitent", "Les coachs créent les codes de leurs élèves", "Sinon, seul l'administrateur crée les codes (ici).")}
-{_select("codes_jours", "Durée d'un code", "Les codes déjà créés gardent leur date.", [(1, "1 jour"), (3, "3 jours"), (7, "7 jours"), (14, "14 jours"), (30, "30 jours")])}
-</div>
+</section>
+{_section("fonctions", "Fonctions", "Ce que Foulée en ligne propose à chacun, et la synchro automatique.")}
+<div class="grid2">
 <div class="card"><h2>Fonctions proposées en ligne</h2>
 {_switch("cle_garmin", "Clé API Garmin personnelle", "Pour importer tout son historique et compléter la synchro. Retirée : les clés enregistrées sont effacées des espaces.")}
 {_switch("withings", "Withings", "Balance, tensiomètre, Sleep Analyzer : chacun relie son compte Withings.")}
@@ -1262,10 +1361,13 @@ d'envoyer leurs données.</p></div>
 {_switch("synchro_auto", "Synchro automatique des comptes", "Withings, calendrier et clé Garmin gardée, au rythme choisi par chacun. Les données des montres arrivent de toute façon (Garmin les envoie).")}
 {_select("synchro_min", "Délai minimal pour tous", "Ménage le serveur : personne ne synchronise plus souvent, quel que soit son réglage.", sync_choices)}
 </div>
+</div>
+</section>
+{_section("beta", "Bêta et version", "La version du serveur, et les nouveautés en test.")}
 <div class="card"><h2>Bêta</h2>
 {_select("canal", "Version du serveur", "Pour tous les comptes.", channels)}
 <p class="hint">Prise en compte à la mise à jour automatique (chaque nuit vers 4 h 30), ou tout de suite avec
-« Mettre à jour tout de suite » (commandes du serveur, en bas). Foulée ne revient jamais en arrière : de bêta à
+« Mettre à jour tout de suite » (section Commandes). Foulée ne revient jamais en arrière : de bêta à
 stable, le serveur garde sa version jusqu'à la version stable suivante.</p>
 <p class="hint">Chaque compte choisit s'il reçoit les nouveautés en test (Réglages → Application → Version bêta) : son
 choix est dans la colonne « Version » de la liste des comptes, où tu peux le changer. Une nouveauté réservée aux
@@ -1273,17 +1375,22 @@ testeurs n'apparaît que pour eux et pour toi ; ouverte à tous quand tu l'as va
 proposées en ligne.</p>
 {previews}
 </div>
+</section>
+{_section("maintenance", "Maintenance", "Fermer Foulée en ligne le temps d'une intervention.")}
 <div class="card"><h2>Maintenance <span class="hint" id="mt-etat"></span></h2>
 {_switch("maintenance", "Fermer Foulée en ligne pour maintenance", "Seul l'administrateur entre ; les autres voient ton message. La réception des données Garmin continue.")}
 <label>Message affiché<textarea id="mt-texte" data-svc="message_maintenance" data-manual="1" maxlength="300" placeholder="Foulée en ligne est en maintenance : reviens dans un moment."></textarea></label>
 <div class="inline"><button id="mt-message" type="button">Enregistrer le message</button></div></div>
-</div>
-<div class="card" id="sauvegardes" style="margin-top:18px"><h2>Sauvegardes</h2>
+</section>
+{_section("sauvegardes", "Sauvegardes", "Sauvegarder, télécharger, restaurer.")}
+<div class="card" id="sauvegardes"><h2>Sauvegardes</h2>
 <p class="hint">Une sauvegarde complète, ou une partie seulement : la base du relais (comptes, coachs, codes,
 messages), les réglages du service, les espaces des membres (leurs données), les secrets. Elle se télécharge chez toi ;
 la restauration remet tout ou partie d'une sauvegarde, après en avoir fait une de sécurité.</p>
 <div id="bk"><p class="hint">Chargement…</p></div></div>
-<div class="card" id="carte-comptes" style="margin-top:18px"><div class="tabs-head"><h2>Comptes</h2>
+</section>
+{_section("comptes", "Comptes", "Coachs et élèves, en liste ou en organigramme.")}
+<div class="card" id="carte-comptes"><div class="tabs-head"><h2>Comptes</h2>
 <div class="seg" role="group" aria-label="Affichage des comptes"><button type="button" data-tab="liste" aria-pressed="true">Liste</button>
 <button type="button" data-tab="org" aria-pressed="false">Organigramme</button></div></div>
 <div class="scroll" data-pane="liste"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
@@ -1291,8 +1398,11 @@ la restauration remet tout ou partie d'une sauvegarde, après en avoir fait une 
 <div data-pane="org" hidden><div class="org" id="org"></div>
 <p class="org-legend"><span><i></i>actif</span><span><i class="wait"></i>à valider ou accord parental attendu</span>
 <span><i class="off"></i>bloqué</span><span>Un clic sur un compte l'ouvre dans la liste.</span></p></div></div>
-{_commands_card()}""",
-                wide=True, script=ADMIN_SCRIPT + f'<script type="module" src="/static/js/admin-serveur.js?v={esc(__version__)}"></script>'
+</section>
+{_section("commandes", "Commandes", "Les commandes usuelles du serveur, à copier dans une session SSH.")}
+{_commands_card()}
+</section>""",
+                script=ADMIN_SCRIPT + f'<script type="module" src="/static/js/admin-serveur.js?v={esc(__version__)}"></script>'
                 f'<script type="module" src="/static/js/admin-club.js?v={esc(__version__)}"></script>')
 
 
