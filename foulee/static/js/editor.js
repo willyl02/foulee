@@ -53,11 +53,43 @@ function metricLabel(boot, key) {
   return boot.metriques.find((m) => m.key === key)?.label || key;
 }
 
-function metricButton(boot, value) {
-  return `<button type="button" class="metric-btn" data-metric="${F.escape(value)}">${icon("search")}<span>${F.escape(metricLabel(boot, value))}</span></button>`;
+let rawFields = null;  // valeurs brutes de Garmin, chargées une fois à la demande
+
+/** La version arrondie et la version précise (au dixième) d'une métrique, ou null si elle n'en a qu'une.
+ *  Catalogue : champs « precise » / « rounded » ; brutes de Garmin : « …PreciseValue » à côté de « …Value ». */
+export function precisePair(boot, key) {
+  const m = boot.metriques.find((x) => x.key === key);
+  if (m?.precise) return { rounded: key, precise: m.precise };
+  if (m?.rounded) return { rounded: m.rounded, precise: key };
+  if (/^garmin:.*PreciseValue$/.test(key)) return { rounded: key.replace(/PreciseValue$/, "Value"), precise: key };
+  if (/^garmin:.*Value$/.test(key)) {
+    const twin = key.replace(/Value$/, "PreciseValue");
+    if ((rawFields || []).some((f) => f.key === twin)) return { rounded: key, precise: twin };
+  }
+  return null;
 }
 
-let rawFields = null;  // valeurs brutes de Garmin, chargées une fois à la demande
+function preciseToggle(boot, value) {
+  const pair = precisePair(boot, value);
+  return `<label class="check precise-check" ${pair ? "" : "hidden"}><input type="checkbox" data-precise ${pair && pair.precise === value ? "checked" : ""}>Valeur précise (au dixième)</label>`;
+}
+
+function metricButton(boot, value) {
+  return `<div class="metric-pick"><button type="button" class="metric-btn" data-metric="${F.escape(value)}">${icon("search")}<span>${F.escape(metricLabel(boot, value))}</span></button>
+    ${preciseToggle(boot, value)}</div>`;
+}
+
+/** Met le bouton d'une métrique sur une autre clé, et sa case « Valeur précise » à jour. */
+function setMetric(boot, pick, key) {
+  const raw = (rawFields || []).find((f) => f.key === key);
+  if (raw && !boot.metriques.some((m) => m.key === key)) boot.metriques.push(raw);
+  pick.dataset.metric = key;
+  pick.querySelector("span").textContent = metricLabel(boot, key);
+  const box = pick.closest(".metric-pick").querySelector(".precise-check");
+  const pair = precisePair(boot, key);
+  box.hidden = !pair;
+  box.querySelector("input").checked = !!pair && pair.precise === key;
+}
 
 /** Choix d'une métrique : catalogue par catégories + toutes les valeurs brutes de Garmin, avec recherche. */
 export function pickMetric(boot, current) {
@@ -74,7 +106,7 @@ export function pickMetric(boot, current) {
     const groups = () => {
       const order = boot.categories_metriques || [];
       const byCat = {};
-      for (const m of boot.metriques) if (m.kind !== "raw") (byCat[m.category] ||= []).push(m);
+      for (const m of boot.metriques) if (m.kind !== "raw" && !m.rounded) (byCat[m.category] ||= []).push(m);
       const cats = [...order.filter((c) => byCat[c]), ...Object.keys(byCat).filter((c) => !order.includes(c))];
       const result = cats.map((c) => [c, byCat[c]]);
       const raw = {};
@@ -195,12 +227,23 @@ export function editTile(tile, typeDef, boot) {
       const pick = e.target.closest("[data-metric]");
       if (pick) {
         const key = await pickMetric(boot, pick.dataset.metric);
-        if (key) {
-          pick.dataset.metric = key;
-          pick.querySelector("span").textContent = metricLabel(boot, key);
-        }
+        if (key) setMetric(boot, pick, key);
       }
     });
+    form.addEventListener("change", (e) => {
+      if (!e.target.matches("[data-precise]")) return;
+      const pick = e.target.closest(".metric-pick").querySelector("[data-metric]");
+      const pair = precisePair(boot, pick.dataset.metric);
+      if (pair) setMetric(boot, pick, e.target.checked ? pair.precise : pair.rounded);
+    });
+    // Brutes de Garmin : la case n'apparaît qu'une fois la liste des valeurs connue (« …PreciseValue » existe ?)
+    const picks = [...form.querySelectorAll("[data-metric]")];
+    if (!rawFields && picks.some((b) => /^garmin:.*Value$/.test(b.dataset.metric))) {
+      api.get("/api/garmin/champs").then((d) => {
+        rawFields = d.champs;
+        for (const b of picks) if (b.isConnected) setMetric(boot, b, b.dataset.metric);
+      }).catch(() => {});
+    }
     dialog.addEventListener("close", () => {
       if (dialog.returnValue !== "ok") return resolve(null);
       resolve({

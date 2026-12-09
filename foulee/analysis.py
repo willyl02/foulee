@@ -429,7 +429,8 @@ def recompute_daily_calc(conn: sqlite3.Connection) -> None:
     for r in conn.execute(
         "SELECT date, MAX(vo2max) AS v FROM activities WHERE vo2max IS NOT NULL GROUP BY date"
     ).fetchall():
-        db.put_daily(conn, r["date"], {"vo2max": r["v"]}, source="calc")
+        # « vo2max » arrondie comme sur la montre, « vo2max_precis » au dixième (case « Valeur précise » des tuiles)
+        db.put_daily(conn, r["date"], {"vo2max": float(round(r["v"])), "vo2max_precis": round(r["v"], 1)}, source="calc")
 
 
 # ======================================================================

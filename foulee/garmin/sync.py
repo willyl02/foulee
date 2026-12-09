@@ -39,10 +39,15 @@ DAILY_STREAMS = [
     ("body_battery", "get_daily_body_battery", 31, parse.body_battery_items, None, [], "date"),
     ("weight", "get_weight_measurements", 180, parse.weight_items, parse.parse_weight,
      parse.WEIGHT_METRICS, "summaryDate"),
+    ("vo2max", "get_daily_vo2_max", 31, parse.vo2max_items, parse.parse_vo2max,
+     parse.VO2MAX_METRICS, "calendarDate"),
 ]
+# Flux que l'API personnelle peut refuser selon la clé : un refus (400, 403) ne s'affiche pas en erreur à chaque
+# synchro, la VO2max vient alors des fichiers des séances comme avant.
+OPTIONAL_STREAMS = {"vo2max"}
 STREAM_LABELS = {
     "daily": "résumés quotidiens", "sleep": "sommeil", "hrv": "VFC", "body_battery": "Body Battery",
-    "weight": "poids", "activities": "séances",
+    "weight": "poids", "vo2max": "VO2max", "activities": "séances",
 }
 
 
@@ -247,7 +252,10 @@ def run(conn: sqlite3.Connection, *, since: date | None = None, fit_days: int | 
                 try:
                     payload = session.call(method, a, b)
                 except GarminError as exc:
-                    note_error(summary, f"{STREAM_LABELS[stream]} ({a} → {b})", exc)
+                    if stream in OPTIONAL_STREAMS and not exc.key_rejected and exc.status in (400, 403):
+                        LOG.info("Flux %s refusé par Garmin (HTTP %s) : ignoré", stream, exc.status)
+                    else:
+                        note_error(summary, f"{STREAM_LABELS[stream]} ({a} → {b})", exc)
                     break
                 for item in extractor(payload):
                     day = normalize_daily_item(conn, stream, item)

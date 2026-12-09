@@ -957,6 +957,8 @@ dialog:has(.dlg-wide) { width: min(860px, calc(100vw - 32px)); }
 .metric-btn svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
 .metric-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .metric-row { display: flex; gap: 6px; margin-bottom: 6px; }
+.metric-pick { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.metric-pick .precise-check { margin: 2px 2px 4px; font-size: 13.5px; color: var(--ink-2); }
 
 /* --------------------------------------------------------- réglages 0.5 */
 .settings h3 { margin: 14px 0 8px; font-size: 15px; font-weight: 600; }

@@ -325,9 +325,14 @@ n'ont pas bougé. Pour une donnée tout de suite, le bouton **Synchroniser** suf
 nouvelles séances, elles, n'attendent pas : la veille (toutes les 20 minutes, un appel)
 lance la synchro Garmin dès qu'une séance arrive dans Garmin Connect.
 
-**VO2max** : l'API personnelle de Garmin ne la donne pas ; ta montre l'écrit dans le
-fichier FIT de chaque séance où elle l'estime, et Foulée l'y lit (les anciennes séances
-déjà téléchargées sont relues petit à petit, une soixantaine par synchro).
+**VO2max** : avec la clé API personnelle, Foulée lit la VO2max du jour (service « maxmet » de Garmin,
+`/metrics-service/metrics/maxmet/daily/…`, appelé par `get` tant que le client n'en a pas le raccourci) : la valeur
+arrondie de la montre (`vo2max`, `vo2max_velo`) et la valeur précise au dixième (`vo2max_precis`,
+`vo2max_velo_precis`). Si la clé n'y a pas droit (400, 403), le flux est ignoré sans erreur. Ta montre l'écrit aussi
+dans le fichier FIT de chaque séance où elle l'estime, et Foulée l'y lit (les anciennes séances déjà téléchargées sont
+relues petit à petit, une soixantaine par synchro). Dans les réglages d'une tuile, la case **« Valeur précise (au
+dixième) »** passe d'une version à l'autre, pour chaque métrique qui a les deux (champs `precise` et `rounded` du
+catalogue, et les valeurs brutes « …PreciseValue » de Garmin).
 
 **Période des vues** : le sélecteur 7 j… 2 ans règle les tuiles de la vue, et chaque vue
 garde la sienne (Entraînement, Récup & postes, Objectifs : 6 mois à l'ouverture ; Renfo :

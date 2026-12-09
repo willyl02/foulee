@@ -36,7 +36,7 @@ SLEEP_METRICS = ["sleep_s", "sleep_deep_s", "sleep_light_s", "sleep_rem_s", "sle
                  "sleep_rem_pct"]
 HRV_METRICS = ["hrv_night", "hrv_high", "hrv_week", "hrv_bl_low", "hrv_bl_high", "hrv_status"]
 STRESS_METRICS = ["bb_min", "bb_max", "bb_last", "bb_sleep_gain", "bb_activity_cost"]
-USER_METRICS = ["vo2max", "fitness_age"]
+USER_METRICS = ["vo2max", "vo2max_precis", "fitness_age"]
 BODY_METRICS = ["weight_kg", "body_fat_pct", "muscle_kg", "bone_kg", "body_water_pct", "bmi"]
 PULSE_METRICS = ["spo2_avg", "spo2_min"]
 RESP_METRICS = ["resp_avg", "resp_min", "resp_max"]
@@ -172,7 +172,11 @@ def parse_stress(item: dict) -> dict[str, float | None]:
 
 
 def parse_user_metrics(item: dict) -> dict[str, float | None]:
-    return {"vo2max": positive(item.get("vo2Max")), "fitness_age": positive(item.get("fitnessAge"))}
+    vo2 = positive(item.get("vo2Max"))
+    # Arrondie comme sur la montre ; la valeur précise seulement si Garmin l'envoie avec ses décimales
+    precise = round(vo2, 1) if vo2 is not None and vo2 != round(vo2) else None
+    return {"vo2max": float(round(vo2)) if vo2 is not None else None, "vo2max_precis": precise,
+            "fitness_age": positive(item.get("fitnessAge"))}
 
 
 def parse_body(item: dict) -> dict[str, float | None]:

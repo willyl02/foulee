@@ -76,6 +76,7 @@ class FakeGarmin:
         self.revoked = False  # jetons déjà délivrés refusés (401), comme après la suppression de la clé
         self.fail_status: int | None = None  # panne de Garmin : ce code pour toute lecture
         self.intraday_calls: list[tuple[str, str]] = []  # journées demandées (FC, sommeil, VFC)
+        self.maxmet_status: int | None = None  # 403 : l'API personnelle refuse la VO2max du jour
         self.vo2max: float | None = None  # VO2max écrite par la montre dans les FIT (absente de l'API)
         self.activities = []
         for i in range(activities):
@@ -280,6 +281,12 @@ class FakeGarmin:
                 if p.startswith("/hrv-service/hrv/") and not p.startswith("/hrv-service/hrv/daily/"):
                     fake.intraday_calls.append(("vfc", parts[-1]))
                     return self._json(fake.hrv_day(dt.date.fromisoformat(parts[-1])))
+                if p.startswith("/metrics-service/metrics/maxmet/daily/"):
+                    if fake.maxmet_status:
+                        return self._json({"error": "forbidden"}, fake.maxmet_status)
+                    return self._json([{"userId": 1, "generic": {"calendarDate": d.isoformat(), "vo2MaxValue": 54.0,
+                                                                 "vo2MaxPreciseValue": 53.6 + d.day / 100},
+                                        "cycling": None} for d in fake.days(parts[-2], parts[-1])])
                 if p.startswith("/fitnessage-service/"):
                     return self._json({"fitnessAge": 33.4, "chronologicalAge": 41})
                 if p == "/userprofile-service/userprofile/settings":
