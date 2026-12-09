@@ -333,9 +333,10 @@ dans le fichier FIT de chaque séance où elle l'estime, et Foulée l'y lit (les
 relues petit à petit, une soixantaine par synchro). Dans les réglages d'une tuile, la case **« Valeur précise (au
 dixième) »** passe d'une version à l'autre, pour chaque métrique qui a les deux (champs `precise` et `rounded` du
 catalogue, et les valeurs brutes « …PreciseValue » de Garmin). La tuile **Journée en détail** dessine la Body Battery avec la
-courbe la plus fine disponible : le stress de la journée de Garmin (`/wellness-service/wellness/dailyStress/…`, un
-point toutes les 3 minutes, raw « stress_day »), sinon l'envoi de l'appli du club (`stressDetails`), sinon le rapport
-Body Battery, qui ne garde que les points où la tendance change. Une clé refusée n'est pas redemandée avant une semaine.
+courbe la plus fine disponible : le rapport Body Battery découpé en 288 tranches (paramètre `chunks`, un couple min /
+max toutes les 5 minutes, raw « body_battery_fin » ; 96 tranches si Garmin refuse), sinon l'envoi de l'appli du club
+(`stressDetails`, toutes les 3 minutes), sinon le rapport par défaut, qui ne garde que les points où la tendance change.
+Une clé refusée n'est pas redemandée avant une semaine.
 
 **Période des vues** : le sélecteur 7 j… 2 ans règle les tuiles de la vue, et chaque vue
 garde la sienne (Entraînement, Récup & postes, Objectifs : 6 mois à l'ouverture ; Renfo :

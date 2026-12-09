@@ -107,8 +107,8 @@ def test_day_detail_is_fetched_once_then_kept(filled, monkeypatch):
         hrv = intraday.day_detail(conn, "vfc", yesterday)
         assert len(hrv["points"]) == 84 and hrv["resume"]["hrv_night"] == 61
         battery = intraday.day_detail(conn, "body_battery", yesterday)
-        # la courbe fine du stress de la journée (toutes les 3 min) plutôt que les 8 points du rapport
-        assert len(battery["points"]) == 480 and battery["fine"] and not battery["vide"]
+        # le rapport découpé en 288 tranches (un couple min / max toutes les 5 min) plutôt que ses 8 points
+        assert len(battery["points"]) == 576 and battery["fine"] and not battery["vide"]
         assert battery["points"][0][0].endswith("T00:00:00") and battery["rechargee"] == 60
         calls = list(filled.intraday_calls)
         intraday.day_detail(conn, "sommeil", yesterday)  # un jour passé ne change plus : pas de nouvel appel
@@ -167,15 +167,20 @@ def test_database_from_0_4_is_upgraded():
         assert [v["id"] for v in views.list_views(conn)] == ["accueil", "objectifs", "perso"]
 
 
-def test_day_battery_falls_back_to_the_report_when_refused(filled):
-    filled.stress_status = 403
+def test_day_battery_tries_a_smaller_split_then_the_report(filled):
     yesterday = filled.today - dt.timedelta(days=1)
+    filled.max_chunks = 100  # 288 refusé : 96 tranches
     with db.session() as conn:
         battery = intraday.day_detail(conn, "body_battery", yesterday)
-        assert len(battery["points"]) == 8 and not battery["fine"]  # le rapport, comme avant
-        calls = filled.intraday_calls.count(("stress", yesterday.isoformat()))
-        intraday.day_detail(conn, "body_battery", yesterday)  # refusé : pas redemandé avant une semaine
-        assert filled.intraday_calls.count(("stress", yesterday.isoformat())) == calls
+        assert len(battery["points"]) == 192 and battery["fine"]
+    filled.max_chunks = 1  # aucun découpage accepté : le rapport, et pas de nouvel essai avant une semaine
+    day = filled.today - dt.timedelta(days=2)
+    with db.session() as conn:
+        battery = intraday.day_detail(conn, "body_battery", day)
+        assert len(battery["points"]) == 8 and not battery["fine"]
+        calls = len(filled.intraday_calls)
+        intraday.day_detail(conn, "body_battery", filled.today - dt.timedelta(days=3))
+        assert len(filled.intraday_calls) == calls
 
 
 def test_day_battery_from_the_club_app():

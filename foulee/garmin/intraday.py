@@ -103,8 +103,8 @@ def _club_battery_points(record: Any) -> list:
 
 
 def body_battery_day(payload: Any, fine: Any = None, club: Any = None) -> dict:
-    """La courbe la plus fine qu'on ait : le stress de la journée (toutes les 3 min, clé API), sinon l'envoi de
-    l'appli du club, sinon le rapport Body Battery, qui ne garde que les points où la tendance change."""
+    """La courbe la plus fine qu'on ait : le rapport découpé finement (clé API), sinon l'envoi de l'appli du club
+    (toutes les 3 min), sinon le rapport par défaut, qui ne garde que les points où la tendance change."""
     report = _battery_points(payload)
     candidates = [_battery_points(fine), _club_battery_points(club), report]
     points = max(candidates, key=len)
@@ -208,27 +208,43 @@ def _stored(conn: sqlite3.Connection, raw_kind: str, day: date) -> tuple[Any, da
     return json.loads(row["payload"]), fetched
 
 
+# Le rapport Body Battery découpe la journée en « chunks » : un couple min / max par tranche. Par défaut, une seule
+# tranche (les quelques points où la tendance change) ; 288 tranches donnent un couple toutes les 5 minutes, la
+# courbe fine de Garmin Connect. Si Garmin refuse un découpage, on essaie le suivant.
+CHUNKS = (288, 96)
+
+
 def _fine_battery(conn: sqlite3.Connection, day: date, fetch: bool) -> Any:
-    """Le stress de la journée de Garmin (Body Battery toutes les 3 minutes), gardé dans raw « stress_day ».
-    Une clé qui n'y a pas droit : on ne redemande pas avant une semaine."""
-    payload, fetched = _stored(conn, "stress_day", day)
+    """Le rapport Body Battery découpé finement, gardé dans raw « body_battery_fin ». Un découpage refusé partout :
+    on ne redemande pas avant une semaine."""
+    payload, fetched = _stored(conn, "body_battery_fin", day)
     stale = payload is None or (day >= date.today() and (fetched is None or datetime.now() - fetched > FRESH_FOR))
-    refused = db.get_meta(conn, "stress_jour_refuse")
+    refused = db.get_meta(conn, "bb_fin_refuse")
     if refused and refused > (date.today() - timedelta(days=7)).isoformat():
         return payload
-    if stale and fetch and not config.is_demo() and vault.has_key():
-        try:
-            with GarminSession() as session:
-                fresh = session.call("get_daily_stress_detail", day)
-            if isinstance(fresh, dict) and fresh.get("bodyBatteryValuesArray"):
-                db.put_raw(conn, SOURCE, "stress_day", day.isoformat(), fresh)
-                conn.commit()
-                payload = fresh
-        except GarminError as exc:
-            LOG.info("Stress de la journée du %s indisponible : %s", day, exc)
-            if exc.status in (400, 403) and not exc.key_rejected:
-                db.set_meta(conn, "stress_jour_refuse", date.today().isoformat())
-                conn.commit()
+    if not (stale and fetch and not config.is_demo() and vault.has_key()):
+        return payload
+    try:
+        with GarminSession() as session:
+            for chunks in CHUNKS:
+                try:
+                    items = parse.body_battery_items(session.call("get_daily_body_battery", day, day, chunks=chunks))
+                except GarminError as exc:
+                    if exc.status == 400 and not exc.key_rejected:
+                        continue
+                    raise
+                if items:
+                    db.put_raw(conn, SOURCE, "body_battery_fin", day.isoformat(), items[0])
+                    conn.commit()
+                    return items[0]
+                return payload
+            db.set_meta(conn, "bb_fin_refuse", date.today().isoformat())
+            conn.commit()
+    except GarminError as exc:
+        LOG.info("Body Battery détaillée du %s indisponible : %s", day, exc)
+        if exc.status == 403 and not exc.key_rejected:
+            db.set_meta(conn, "bb_fin_refuse", date.today().isoformat())
+            conn.commit()
     return payload
 
 
