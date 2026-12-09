@@ -1248,6 +1248,27 @@ ADMIN_NAV_SCRIPT = """<script>
 </script>"""
 
 
+# Le thème de Foulée (même adresse, même navigateur) : clair, sombre ou automatique (bouton ◐), et le style choisi
+# dans Réglages → Apparence, dont static/js/apparence.js garde les jetons calculés dans le navigateur.
+ADMIN_THEME_SCRIPT = """<script>
+(() => {
+  const root = document.documentElement;
+  const paint = () => {
+    let choice = null, cache = null;
+    try { choice = localStorage.getItem("foulee-theme"); cache = JSON.parse(localStorage.getItem("foulee-apparence-jetons") || "null"); } catch (e) {}
+    const dark = choice === "light" ? false : choice === "dark" ? true : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "dark" : "light";
+    const set = cache && cache[dark ? "dark" : "light"];
+    for (const k of ["--page", "--surface", "--surface-2", "--ink", "--ink-2", "--muted", "--hair", "--red"]) root.style.removeProperty(k);
+    if (set) { for (const k in set) root.style.setProperty(k, set[k]); if (set["--gr-red"]) root.style.setProperty("--red", set["--gr-red"]); }
+  };
+  paint();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paint);
+  addEventListener("storage", paint);
+})();
+</script>"""
+
+
 def admin_shell(account: dict, body: str, *, script: str = "") -> HTMLResponse:
     """La page d'administration, bâtie comme l'appli : une colonne à gauche (rubriques, retour à Foulée) et une
     rubrique à la fois à droite."""
@@ -1258,7 +1279,7 @@ def admin_shell(account: dict, body: str, *, script: str = "") -> HTMLResponse:
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Administration · Foulée</title>
 <meta name="theme-color" content="#101614"><link rel="icon" href="data:image/svg+xml,{quote(LOGO.format(s=32))}">
 <style>{STYLE}</style>
-<link rel="stylesheet" href="/static/css/admin-serveur.css?v={esc(__version__)}"></head><body>
+<link rel="stylesheet" href="/static/css/admin-serveur.css?v={esc(__version__)}">{ADMIN_THEME_SCRIPT}</head><body>
 <div class="adm">
 <header class="adm-top"><button type="button" class="adm-menu" id="adm-menu" aria-controls="adm-rail" aria-expanded="false"
 aria-label="Les rubriques">{_icon('<path d="M4 7h16M4 12h16M4 17h16"/>')}</button>

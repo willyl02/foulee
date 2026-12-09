@@ -218,3 +218,11 @@
 .cd-partner img { width: 44px; height: 44px; object-fit: contain; border-radius: 8px; background: #fff; padding: 2px; flex: none; }
 .cd-partner span { display: grid; gap: 2px; }
 .cd-partner small { color: var(--muted); font-size: 12.5px; }
+
+/* Le thème clair de Foulée (app.css), quand l'appli est en clair : la page suit (script ADMIN_THEME_SCRIPT) */
+:root[data-theme="light"] { color-scheme: light; --page: #f2f5f3; --surface: #fcfdfc; --surface-2: #f4f7f5; --ink: #15201b;
+  --ink-2: #4a5751; --muted: #76827c; --hair: #dce3df; --good: #006300; --bad: #b02a2a; --warn: #b07800; }
+:root[data-theme="light"] .msg.toast { background: #fbeaea; }
+:root[data-theme="light"] .msg.toast.ok { background: #e6f4ec; }
+:root[data-theme="light"] .sc-cloud { fill: rgba(0, 0, 0, .02); }
+:root[data-theme="light"] input[type=date], :root[data-theme="light"] input[type=url] { color-scheme: light; }
