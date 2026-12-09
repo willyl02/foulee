@@ -15,8 +15,9 @@ import { hrZonesEditor, paceZonesEditor, zoneColorsEditor } from "./settings-zon
 import { renfoEditor } from "./settings-renfo.js";
 import { systemSections, wireSystem } from "./system.js";
 import { accessPanel, usersPanel } from "./users.js";
+import { appearancePanel } from "./settings-apparence.js";
 
-export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, toast, resetViews, startSync, section = null }) {
+export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, toast, resetViews, startSync, getTheme, setTheme, section = null }) {
   const s = structuredClone(boot.reglages);
   const hr = boot.profil_fc || {};
   const principal = boot.utilisateur?.principal !== false;
@@ -126,6 +127,13 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
       </section>
 
     </form>
+    <div class="settings settings-system">
+      <section data-section="apparence">
+        <h2>Thème et styles</h2>
+        <p class="intro">Un style pour le thème clair, un autre pour le thème sombre : parmi ceux de Foulée, ou à tes couleurs. Chaque choix s'applique et s'enregistre tout de suite.</p>
+        <div data-apparence></div>
+      </section>
+    </div>
     <div class="settings settings-system" id="settings-system">
       <section data-section="sauvegarde">
         <h2>Sauvegarde des réglages</h2>
@@ -177,6 +185,7 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
     vma,
     onChange: (res) => { boot.reglages = res.reglages; boot.objectif = res.objectif; },
   }).catch((err) => { page.querySelector("[data-goals]").innerHTML = `<p class="hint">${F.escape(err.message)}</p>`; });
+  appearancePanel(page.querySelector("[data-apparence]"), boot, { getTheme, setTheme, toast, onSaved });
   transferPanel(page.querySelector("[data-transfer]"), boot, {
     toast,
     onImported: () => refreshBoot("sauvegarde"),

@@ -15,6 +15,11 @@
     try {
       const t = localStorage.getItem("foulee-theme");
       if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+      // Le style choisi dans Réglages → Apparence, avant le premier dessin (apparence.js le tient à jour)
+      const jetons = JSON.parse(localStorage.getItem("foulee-apparence-jetons") || "null");
+      const sombre = t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+      const set = jetons && jetons[sombre ? "dark" : "light"];
+      if (set) for (const k in set) document.documentElement.style.setProperty(k, set[k]);
     } catch (e) { /* stockage indisponible : thème du système */ }
   </script>
 </head>

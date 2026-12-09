@@ -338,6 +338,13 @@ max toutes les 5 minutes, raw « body_battery_fin » ; 96 tranches si Garmin ref
 (`stressDetails`, toutes les 3 minutes), sinon le rapport par défaut, qui ne garde que les points où la tendance change.
 Une clé refusée n'est pas redemandée avant une semaine.
 
+**Apparence** (Réglages → Apparence, `static/js/apparence.js`, `settings-apparence.js`) : clair, sombre ou
+automatique pour cet appareil (comme le bouton ◐ de la colonne), et un style pour chaque thème, qui suit le compte
+(réglage `apparence`) : Papier, Sable, Ciel, Contraste en clair ; Nuit, Ardoise, Encre, Braise en sombre ; ou
+« Personnalisé », quatre couleurs (fond, cartes, texte, accent) dont Foulée tire les autres jetons de la feuille de
+style. Le style par défaut de chaque thème est celui de `app.css` ; les jetons calculés sont gardés dans le navigateur
+et posés par `index.html` avant le premier dessin.
+
 **Période des vues** : le sélecteur 7 j… 2 ans règle les tuiles de la vue, et chaque vue
 garde la sienne (Entraînement, Récup & postes, Objectifs : 6 mois à l'ouverture ; Renfo :
 90 jours). Il n'apparaît que là où il change quelque chose. Une tuile à période fixe

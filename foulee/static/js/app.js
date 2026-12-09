@@ -4,6 +4,7 @@ import * as api from "./api.js";
 import { renderAtelier } from "./atelier.js";
 import { opensInTab, renderPartnerPage, siteIcon } from "./appli-externe.js";
 import * as C from "./charts.js";
+import { applyAppearance } from "./apparence.js";
 import * as E from "./editor.js";
 import * as F from "./format.js";
 import { renderHelp } from "./faq.js";
@@ -113,7 +114,11 @@ async function start() {
   // Foulée en ligne, première connexion : la mise en route (montre, historique, profil, horaires, objectif)
   else if (isOnline(state.boot) && !state.boot.en_ligne?.mise_en_route && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/mise-en-route");
   window.addEventListener("hashchange", route);
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (themeChoice() === "auto") rerender(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if (themeChoice() !== "auto") return;
+    applyAppearance(state.boot.reglages?.apparence);
+    rerender();
+  });
   route();
   if (state.boot.synchro?.en_cours) pollSync();
   // Pastilles de connexion : revérifiées toutes les 2 minutes et au retour sur l'onglet (synchros automatiques)
@@ -193,6 +198,7 @@ async function loadBoot() {
   state.types = Object.fromEntries(state.boot.tuiles.map((t) => [t.type, t]));
   state.views = state.boot.vues;
   C.applyZoneColors(state.boot.reglages?.couleurs_zones);
+  applyAppearance(state.boot.reglages?.apparence);
   watchCoach(state.boot, { toast });
 }
 
@@ -320,16 +326,21 @@ function paintTheme() {
   const choice = themeChoice();
   if (choice === "auto") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = choice;
+  if (state.boot?.reglages) applyAppearance(state.boot.reglages.apparence);  // le style du thème affiché
   const btn = $("#theme-btn");
   btn.innerHTML = icon("contrast");
   btn.title = THEME_LABELS[choice];
   btn.setAttribute("aria-label", THEME_LABELS[choice]);
 }
 
+function setTheme(choice) {
+  store("foulee-theme", choice === "auto" ? null : choice);
+  paintTheme();
+}
+
 function cycleTheme() {
   const next = THEMES[(THEMES.indexOf(themeChoice()) + 1) % THEMES.length];
-  store("foulee-theme", next === "auto" ? null : next);
-  paintTheme();
+  setTheme(next);
   toast(THEME_LABELS[next]);
   rerender();
 }
@@ -997,6 +1008,8 @@ function showSettings(section = null) {
       api.clearCache();
     },
     onProfile: (profil) => { state.boot.profil = profil; renderBrand(); },
+    getTheme: themeChoice,
+    setTheme,
     refreshBoot: async (again) => { await refreshBoot(); if (again) showSettings(again); },
     startSync,
     resetViews: async () => {

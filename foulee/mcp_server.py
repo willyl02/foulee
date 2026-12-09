@@ -734,6 +734,9 @@ def modifier_reglages(changements: dict[str, Any]) -> dict[str, Any]:
     pct_reserve, pct_seuil, bornes) ; {"zones_allure": {"methode": "pct_vma", "pct": [70, 80, 88, 95]}}.
     Couleurs des zones : {"couleurs_zones": {"style": "garmin"}} (gris, bleu, vert, orange, rouge : par défaut),
     « bleus », ou {"style": "perso", "perso": ["#9ea8a3", "#2a78d6", "#13a06e", "#f08a1c", "#d3263a"]}.
+    Apparence : {"apparence": {"clair": "papier", "sombre": "nuit"}} (clair : papier, sable, ciel, contraste ; sombre :
+    nuit, ardoise, encre, braise ; ou "perso" avec "perso_clair" / "perso_sombre" : {"page", "surface", "ink",
+    "accent"} en « #rrggbb »). Le choix clair / sombre / automatique reste propre à chaque appareil.
     Renfo : {"renfo": {"objectif_semaine": 2, "cible": "coureur" (ou "equilibre", "arriere", "perso" avec
     "cible_bas" et "cible_haut"), "niveau": "intermediaire", "materiel": ["elastique", "halteres"], "recup_s": 45,
     "jours": [2, 5]}} (Réglages → Renfo).
