@@ -17,6 +17,8 @@ export const STYLES = {
       base: { page: "#edf2f8", surface: "#fbfdff", ink: "#14213a", accent: "#2563c9" } },
     { id: "contraste", label: "Contraste", hint: "Blanc et noir francs, pour le plein soleil.",
       base: { page: "#ececec", surface: "#ffffff", ink: "#000000", accent: "#c8102e" } },
+    { id: "acct", label: "ACCT", hint: "Les couleurs du club : blanc, gris et rouge cramoisi.",
+      base: { page: "#f5eff0", surface: "#fffdfd", ink: "#2a1519", accent: "#b81f3c" } },
   ],
   sombre: [
     { id: "nuit", label: "Nuit", hint: "Le thème de Foulée, pour les levers à 4 h.",
@@ -27,6 +29,8 @@ export const STYLES = {
       base: { page: "#000000", surface: "#101010", ink: "#f2f2f2", accent: "#e5384c" } },
     { id: "braise", label: "Braise", hint: "Brun chaud, accent orangé.",
       base: { page: "#17120e", surface: "#221b15", ink: "#f0e8df", accent: "#e07a3a" } },
+    { id: "acct", label: "ACCT", hint: "Les couleurs du club, de nuit : bordeaux profond, rouge cramoisi.",
+      base: { page: "#150b0e", surface: "#22131a", ink: "#f3e9eb", accent: "#e0405a" } },
   ],
 };
 export const DEFAULTS = { clair: "papier", sombre: "nuit" };

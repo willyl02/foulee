@@ -28,7 +28,8 @@ class SettingsError(ValueError):
 
 
 # Réglages → Apparence (static/js/apparence.js) : les styles prédéfinis de chaque thème, ou « perso » (quatre couleurs)
-APPEARANCE_STYLES = {"clair": ("papier", "sable", "ciel", "contraste"), "sombre": ("nuit", "ardoise", "encre", "braise")}
+APPEARANCE_STYLES = {"clair": ("papier", "sable", "ciel", "contraste", "acct"),
+                     "sombre": ("nuit", "ardoise", "encre", "braise", "acct")}
 APPEARANCE_FIELDS = ("page", "surface", "ink", "accent")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
