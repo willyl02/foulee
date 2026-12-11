@@ -107,7 +107,9 @@ def test_day_detail_is_fetched_once_then_kept(filled, monkeypatch):
         hrv = intraday.day_detail(conn, "vfc", yesterday)
         assert len(hrv["points"]) == 84 and hrv["resume"]["hrv_night"] == 61
         battery = intraday.day_detail(conn, "body_battery", yesterday)
-        assert battery["points"] and not battery["vide"]
+        # le rapport découpé en 288 tranches (un couple min / max toutes les 5 min) plutôt que ses 8 points
+        assert len(battery["points"]) == 576 and battery["fine"] and not battery["vide"]
+        assert battery["points"][0][0].endswith("T00:00:00") and battery["rechargee"] == 60
         calls = list(filled.intraday_calls)
         intraday.day_detail(conn, "sommeil", yesterday)  # un jour passé ne change plus : pas de nouvel appel
         assert filled.intraday_calls == calls
@@ -163,3 +165,52 @@ def test_database_from_0_4_is_upgraded():
         assert conn.execute("SELECT value FROM daily WHERE metric = 'spo2_avg'").fetchone()["value"] == 97
         # l'Accueil (0.5) et la vue « Objectifs » (0.8.1) arrivent une fois, les vues personnelles restent
         assert [v["id"] for v in views.list_views(conn)] == ["accueil", "objectifs", "perso"]
+
+
+def test_day_battery_tries_a_smaller_split_then_the_report(filled):
+    yesterday = filled.today - dt.timedelta(days=1)
+    filled.max_chunks = 100  # 288 refusé : 96 tranches
+    with db.session() as conn:
+        battery = intraday.day_detail(conn, "body_battery", yesterday)
+        assert len(battery["points"]) == 192 and battery["fine"]
+    filled.max_chunks = 1  # aucun découpage accepté : le rapport, et pas de nouvel essai avant une semaine
+    day = filled.today - dt.timedelta(days=2)
+    with db.session() as conn:
+        battery = intraday.day_detail(conn, "body_battery", day)
+        assert len(battery["points"]) == 8 and not battery["fine"]
+        calls = len(filled.intraday_calls)
+        intraday.day_detail(conn, "body_battery", filled.today - dt.timedelta(days=3))
+        assert len(filled.intraday_calls) == calls
+
+
+def test_day_battery_from_the_club_app():
+    """Sans clé : la Body Battery toutes les 3 minutes envoyée par l'appli Garmin du club (stressDetails)."""
+    day = dt.date(2026, 12, 1)
+    record = {"calendarDate": day.isoformat(), "startTimeInSeconds": 1796079600, "startTimeOffsetInSeconds": 3600,
+              "timeOffsetBodyBatteryValues": {str(180 * k): 40 + k % 30 for k in range(100)}}
+    with db.session() as conn:
+        db.put_raw(conn, "garmin", "api-stressDetails", day.isoformat(), record)
+        battery = intraday.day_detail(conn, "body_battery", day, fetch=False)
+    assert not battery["vide"] and len(battery["points"]) == 100
+    assert battery["points"][1][0][11:] == "00:03:00" and battery["points"][1][1] == 41
+
+
+def test_night_without_phases_uses_hr_hrv_and_battery(filled):
+    """L'API personnelle ne donne parfois que le résumé de la nuit : on dessine la nuit avec la FC, la VFC, la Body
+    Battery, entre le coucher et le lever."""
+    yesterday = filled.today - dt.timedelta(days=1)
+    with db.session() as conn:
+        full = intraday.day_detail(conn, "sommeil", yesterday)
+        assert full["phases"]
+        for d in (yesterday - dt.timedelta(days=1), yesterday):
+            intraday.day_detail(conn, "fc", d)
+            intraday.day_detail(conn, "body_battery", d)
+        intraday.day_detail(conn, "vfc", yesterday)
+        payload = json.loads(conn.execute("SELECT payload FROM raw WHERE kind = 'sleep_day' AND key = ?",
+                                          (yesterday.isoformat(),)).fetchone()["payload"])
+        summary = payload.get("dailySleepDTO") or payload  # comme la vraie réponse : le résumé seul
+        db.put_raw(conn, "garmin", "sleep_day", yesterday.isoformat(), summary)
+        night = intraday.day_detail(conn, "sommeil", yesterday, fetch=False)
+    assert not night["vide"] and night["sans_phases"] and night["phases"] == []
+    assert night["fc"] and all(night["debut"] <= t <= night["fin"] for t, _ in night["fc"])
+    assert night["resume"]["sleep_s"] > 0

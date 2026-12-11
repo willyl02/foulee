@@ -22,6 +22,12 @@ from .. import config, vault
 
 LOG = logging.getLogger("foulee.garmin")
 
+# Chemins de l'API personnelle que la version installée du client n'a pas encore en raccourci (méthode → chemin,
+# les dates remplies dans l'ordre des arguments).
+EXTRA_PATHS = {
+    "get_daily_vo2_max": "/metrics-service/metrics/maxmet/daily/{}/{}",
+}
+
 KEY_PAGE = "https://connect.garmin.com/app/settings/personalApiToken"
 
 
@@ -149,6 +155,14 @@ class GarminSession:
         self._last_call = time.monotonic()
 
     # ------------------------------------------------------------- appels
+    def _method(self, method: str) -> Any:
+        """La méthode du client officiel ; à défaut, un chemin connu de l'API appelé par « get » (les raccourcis du
+        client arrivent après les nouveautés de l'API)."""
+        found = getattr(self.client, method, None)
+        if found is not None or method not in EXTRA_PATHS:
+            return getattr(self.client, method)
+        return lambda *args: self.client.get(EXTRA_PATHS[method].format(*(getattr(a, "isoformat", lambda: a)() for a in args)))
+
     def call(self, method: str, *args: Any, **kwargs: Any) -> Any:
         delay = 2.0
         last_error: Exception | None = None
@@ -156,7 +170,7 @@ class GarminSession:
             self._throttle()
             self.calls += 1
             try:
-                result = getattr(self.client, method)(*args, **kwargs)
+                result = self._method(method)(*args, **kwargs)
             except HttpError as exc:
                 last_error = exc
                 if exc.status_code == 401 and attempt == 0:

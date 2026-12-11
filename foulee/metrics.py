@@ -29,6 +29,8 @@ class Metric:
     better: str | None = None  # up | down | None : sens « favorable » pour les couleurs
     kind: str = "daily"       # daily | activity | calc
     description: str = ""
+    precise: str = ""         # la même métrique au dixième (case « Valeur précise » des réglages d'une tuile)
+    rounded: str = ""         # pour une valeur précise : sa version arrondie (elle seule apparaît dans les listes)
 
 
 _METRICS = [
@@ -123,7 +125,14 @@ _METRICS = [
     Metric("vigorous_days", "Jours d'activité intense par semaine", "j", "dec1", "Corps", agg="last", better="up",
            description="Moyenne sur 6 semaines, telle que Garmin la compte pour l'âge fitness."),
     Metric("vigorous_min", "Minutes intenses par semaine", "min", "int", "Corps", agg="last", better="up"),
-    Metric("vo2max", "VO2max (Garmin)", "ml/kg/min", "dec1", "Corps", agg="last", better="up"),
+    Metric("vo2max", "VO2max (Garmin)", "ml/kg/min", "int", "Corps", agg="last", better="up", precise="vo2max_precis",
+           description="Arrondie à l'unité, comme sur la montre (course à pied)."),
+    Metric("vo2max_precis", "VO2max précise (Garmin)", "ml/kg/min", "dec1", "Corps", agg="last", better="up",
+           rounded="vo2max", description="Au dixième, telle que Garmin la calcule (course à pied)."),
+    Metric("vo2max_velo", "VO2max vélo (Garmin)", "ml/kg/min", "int", "Corps", agg="last", better="up",
+           precise="vo2max_velo_precis", description="Arrondie à l'unité, comme sur la montre (vélo avec capteur de puissance)."),
+    Metric("vo2max_velo_precis", "VO2max vélo précise (Garmin)", "ml/kg/min", "dec1", "Corps", agg="last", better="up",
+           rounded="vo2max_velo", description="Au dixième, telle que Garmin la calcule (vélo)."),
     # ------------------------------------------------------- Charge (calculée)
     Metric("load_day", "Charge du jour", "", "int", "Charge", agg="sum", kind="calc",
            description="Somme des charges des séances du jour (charge Garmin, ou TRIMP à défaut)."),
@@ -307,7 +316,7 @@ CATEGORIES = ["Sommeil", "Récupération", "Journée", "Stress", "Corps", "Charg
 # clé « garmin:<flux>:<chemin.dans.le.json> », par exemple « garmin:daily:pulseOx.avgValue ».
 RAW_KINDS = {
     "daily": "Résumé du jour", "sleep": "Sommeil", "hrv": "VFC", "body_battery": "Body Battery",
-    "weight": "Poids", "fitness_age": "Âge fitness", "activity": "Séances",
+    "weight": "Poids", "fitness_age": "Âge fitness", "vo2max": "VO2max", "activity": "Séances",
 }
 RAW_KEY = re.compile(r"garmin:(" + "|".join(RAW_KINDS) + r"):([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*){0,5})")
 RAW_WORDS = {

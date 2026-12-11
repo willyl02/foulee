@@ -185,6 +185,30 @@ with sync_playwright() as p:
     shot(page, "mes-eleves-complet", full=True)
     go(page, APP + "/#/coach/messages", 3000)
     shot(page, "mes-eleves-messages")
+    # Pour le guide du coach : inviter, la fiche d'un élève, proposer une séance (une ou une par groupe), les réglages
+    go(page, APP + "/#/coach", 3500)
+    page.click("[data-invite-top]")
+    page.wait_for_timeout(600)
+    shot(page, "coach-inviter", element="[data-invite-card]")
+    fiche = page.locator('a[href^="#/coach/eleve/"]').first
+    if fiche.count():
+        fiche.click()
+        page.wait_for_timeout(3500)
+        shot(page, "coach-fiche")
+    for route, name, wait in (("#/coach/proposer", "coach-proposer", 3500), ("#/coach/reglages", "coach-reglages", 3500)):
+        go(page, APP + "/" + route, wait)
+        shot(page, name)
+    ctx.close()
+
+    # Pour le guide de l'élève : relier une séance faite à la main, dans le calendrier
+    ctx = context(browser, "camille")
+    page = page_of(ctx)
+    go(page, APP + "/#/vue/calendrier", 4000)
+    link = page.locator(".agenda-day [data-link]").first
+    if link.count():
+        link.click()
+        page.wait_for_timeout(1200)
+        shot(page, "calendrier-relier", element=".agenda-day")
     ctx.close()
 
     # L'Accueil en grand, en sombre et en clair (la présentation)

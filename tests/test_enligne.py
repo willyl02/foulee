@@ -22,7 +22,7 @@ OPEN = {
     "DELETE /api/club/logo", "DELETE /api/logos/{logo_id}", "DELETE /api/objectifs/{goal_id}", "DELETE /api/profil/photo",
     "DELETE /api/sites/{site_id}/logo", "DELETE /api/views/{view_id}", "GET /", "GET /api/activities",
     "GET /api/activities/{activity_id}", "GET /api/activities/{activity_id}/streams", "GET /api/allures",
-    "GET /api/atelier", "GET /api/bootstrap", "GET /api/calendar", "GET /api/calendrier", "GET /api/calendrier/statut",
+    "GET /api/atelier", "GET /api/bootstrap", "GET /api/calendar", "GET /api/calendrier", "GET /api/calendrier/statut", "GET /api/calendrier/liens", "PUT /api/calendrier/liens", "DELETE /api/calendrier/liens",
     "GET /api/club/logo", "GET /api/fast-laps", "GET /api/forme", "GET /api/horaires", "GET /api/jour",
     "GET /api/jour/meteo", "GET /api/journee", "GET /api/kpi", "GET /api/load", "GET /api/logos",
     "GET /api/logos/{logo_id}/image", "GET /api/objectifs", "GET /api/objective", "GET /api/profil",
@@ -538,12 +538,13 @@ def test_several_accounts_in_one_browser_switch_like_local_profiles(server):
 
 def test_the_notice_downloads_from_the_site_and_the_app(server):
     for host in ("foulee.test", "www.foulee.test", "app.foulee.test"):
-        for path in ("/notice.pdf", "/presentation.pdf"):
+        for path in ("/notice.pdf", "/presentation.pdf", "/guide-eleve.pdf", "/guide-coach.pdf"):
             res = browser(server, host).get(path)                       # sans compte, même en maintenance
             assert res.status_code == 200 and res.headers["content-type"] == "application/pdf", (host, path)
             assert res.content.startswith(b"%PDF") and "inline" in res.headers["content-disposition"]
     assert "/notice.pdf" in browser(server, "foulee.test").get("/").text
     assert "/presentation.pdf" in browser(server, "foulee.test").get("/").text
+    assert all(f"/guide-{who}.pdf" in browser(server, "foulee.test").get("/").text for who in ("eleve", "coach"))
     assert "/notice.pdf" in browser(server).get("/connexion").text
 
 
@@ -597,3 +598,132 @@ def test_forgotten_password_by_email(server, monkeypatch):
     for _ in range(6):
         browser(server).post("/mot-de-passe-oublie", data={"identifiant": "jason"})
     assert len(sent) == count + 5
+
+
+def test_club_settings_are_merged_not_replaced(server):
+    """« Diffuser » ajoute les sites et les logos du club à ceux de l'élève : rien de ce qu'il avait ne disparaît."""
+    import json
+
+    admin, jason = login(server, ADMIN), login(server, "jason")
+    club_sites = [{"id": "s1", "nom": "FFA", "adresse": "https://www.athle.fr/"},
+                  {"id": "s2", "nom": "Ligue", "adresse": "https://ligue.example.org/"}]
+    assert admin.put("/api/settings", json={"sites_externes": club_sites}).status_code == 200
+    mine = [{"id": "s1", "nom": "Strava", "adresse": "https://www.strava.com/"},
+            {"id": "s2", "nom": "athle", "adresse": "http://athle.fr"}]
+    assert jason.put("/api/settings", json={"sites_externes": mine}).status_code == 200
+    folder = {who: espaces.folder(account_id(who)) / "logos" for who in (ADMIN, "jason")}
+    for who, name in ((ADMIN, "club"), ("jason", "perso")):
+        folder[who].mkdir(parents=True, exist_ok=True)
+        (folder[who] / "u1.png").write_bytes(name.encode())
+    (folder[ADMIN] / "logos.json").write_text(json.dumps({"importes": [{"id": "u1", "nom": "Club", "empreinte": "c"}],
+                                                          "club": "u1", "sites": {"s2": "u1"}, "accueil": True}))
+    (folder["jason"] / "logos.json").write_text(json.dumps({"importes": [{"id": "u1", "nom": "Moi", "empreinte": "p"}],
+                                                            "club": None, "sites": {"s1": "u1"}, "accueil": False}))
+    assert admin.post("/api/en-ligne/admin/club", json={"quoi": ["sites_externes", "logos"]}).status_code == 200
+    sites = jason.get("/api/settings").json()["sites_externes"]
+    assert [(s["id"], s["nom"]) for s in sites] == [("s1", "Strava"), ("s2", "FFA"), ("s3", "Ligue")]
+    state = json.loads((folder["jason"] / "logos.json").read_text())
+    assert [x["id"] for x in state["importes"]] == ["u1", "u2"]                        # le sien garde sa place
+    assert (folder["jason"] / "u1.png").read_bytes() == b"perso" and (folder["jason"] / "u2.png").read_bytes() == b"club"
+    assert state["club"] == "u2" and state["sites"] == {"s1": "u1", "s3": "u2"} and state["accueil"] is False
+
+
+def test_club_settings_choose_what_how_and_to_whom(server):
+    """Diffuser : les sites et logos choisis un par un, fusionner ou écraser, à tous ou aux comptes choisis ; le choix
+    des sites et logos vaut aussi pour les nouveaux comptes."""
+    import json
+
+    admin, jason = login(server, ADMIN), login(server, "jason")
+    coach = account_id("jason")
+    with store.session() as conn:
+        lea = store.create_account(conn, ident="lea", name="Léa", password=PASSWORD, role="eleve", coach_id=coach)["id"]
+    club_sites = [{"id": "s1", "nom": "FFA", "adresse": "https://www.athle.fr/"},
+                  {"id": "s2", "nom": "Ligue", "adresse": "https://ligue.example.org/"}]
+    assert admin.put("/api/settings", json={"sites_externes": club_sites}).status_code == 200
+    jason.put("/api/settings", json={"sites_externes": [{"id": "s1", "nom": "Strava", "adresse": "https://www.strava.com/"}]})
+    logos = espaces.folder(account_id(ADMIN)) / "logos"
+    logos.mkdir(parents=True, exist_ok=True)
+    for n in (1, 2):
+        (logos / f"u{n}.png").write_bytes(f"club{n}".encode())
+    (logos / "logos.json").write_text(json.dumps({"importes": [{"id": "u1", "nom": "Écusson", "empreinte": "a"},
+                                                               {"id": "u2", "nom": "Ancien", "empreinte": "b"}],
+                                                  "club": "u1", "sites": {"s2": "u2"}, "accueil": True}))
+    material = admin.get("/api/en-ligne/admin/club").json()
+    assert [s["nom"] for s in material["sites"]] == ["FFA", "Ligue"]
+    assert [x["nom"] for x in material["logos"] if not x["integre"]] == ["Écusson", "Ancien"]
+    assert {c["identifiant"] for c in material["comptes"]} >= {"jason", "lea"} and material["choix"]["club"] == "u1"
+    assert login(server, "jason").get("/api/en-ligne/admin/club").status_code == 403
+
+    def sites_of(who):
+        return [s["nom"] for s in login(server, who).get("/api/settings").json().get("sites_externes") or []]
+
+    # Fusion, à Jason seulement, la Ligue seule et l'écusson seul
+    res = admin.post("/api/en-ligne/admin/club", json={"quoi": ["sites_externes", "logos"], "sites": ["s2"], "logos": ["u1"],
+                                                     "mode": "fusion", "comptes": [account_id("jason")]})
+    assert res.status_code == 200 and res.json()["comptes"] == 1
+    assert sites_of("jason") == ["Strava", "Ligue"] and "Ligue" not in sites_of("lea")   # Léa : pas choisie
+    state = json.loads((espaces.folder(account_id("jason")) / "logos" / "logos.json").read_text())
+    assert [x["nom"] for x in state["importes"]] == ["Écusson"] and state["club"] == "u1"
+    assert state["sites"] == {}                                  # l'ancien logo de la Ligue n'est pas parti
+    # Écraser, à tous, tous les sites
+    admin.post("/api/en-ligne/admin/club", json={"quoi": ["sites_externes"], "sites": None, "mode": "ecraser", "comptes": "tous"})
+    assert sites_of("jason") == ["FFA", "Ligue"] and sites_of("lea") == ["FFA", "Ligue"]
+    assert admin.post("/api/en-ligne/admin/club", json={"mode": "ecraser", "comptes": []}).status_code == 400
+    assert admin.post("/api/en-ligne/admin/club", json={"mode": "remplacer"}).status_code == 400
+    assert admin.post("/api/en-ligne/admin/club", json={"comptes": [999999]}).status_code == 400
+    assert lea
+
+
+def test_club_settings_can_be_sent_part_by_part_and_taken_back(server):
+    """Chaque partie a son « Diffuser » et son « Retirer » : une info du club seule, un site, un logo, l'application
+    partenaire ; ce que le compte a ajouté lui-même reste."""
+    import json
+
+    admin, jason = login(server, ADMIN), login(server, "jason")
+    assert admin.put("/api/settings", json={
+        "club": {"actif": True, "numero": "99999", "nom": "Club modèle", "ville": "Quelque-part", "telephone": "01 02 03 04 05"},
+        "partenaire": {"actif": True, "nom": "Appli du club", "adresse": "https://appli.example.org/"},
+        "sites_externes": [{"id": "s1", "nom": "FFA", "adresse": "https://www.athle.fr/"},
+                           {"id": "s2", "nom": "Ligue", "adresse": "https://ligue.example.org/"}]}).status_code == 200
+    assert jason.put("/api/settings", json={"club": {"actif": True, "numero": "99999", "nom": "Mon ancien nom", "licence": {"numero": "123"}},
+                                     "sites_externes": [{"id": "s1", "nom": "Strava", "adresse": "https://www.strava.com/"}]}).status_code == 200
+    champs = {c["id"] for c in admin.get("/api/en-ligne/admin/club").json()["champs"]}
+    assert {"nom", "ville", "telephone", "actif"} <= champs and "licence" not in champs
+    me = [account_id("jason")]
+
+    def post(**body):
+        res = admin.post("/api/en-ligne/admin/club", json={"comptes": me, **body})
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    def club_of():
+        return jason.get("/api/settings").json()["club"]
+
+    post(partie="club", champs=["telephone"])                       # une seule info
+    assert club_of()["telephone"] == "01 02 03 04 05" and club_of()["nom"] == "Mon ancien nom"
+    post(partie="club", champs=["nom", "ville"], mode="ecraser")
+    assert club_of()["nom"] == "Club modèle" and club_of()["telephone"] == "01 02 03 04 05"
+    assert post(partie="club", champs=["telephone"], action="retirer")["changes"] == 1
+    assert club_of()["telephone"] == "" and club_of()["licence"]["numero"] == "123"
+    # les sites : la Ligue part, Strava (à lui) reste
+    post(partie="sites_externes", sites=None)
+    post(partie="sites_externes", sites=["s2"], action="retirer")
+    assert [s["nom"] for s in jason.get("/api/settings").json()["sites_externes"]] == ["Strava", "FFA"]
+    # l'application partenaire : diffusée, puis retirée
+    post(partie="partenaire")
+    assert jason.get("/api/settings").json()["partenaire"]["nom"] == "Appli du club"
+    post(partie="partenaire", action="retirer")
+    assert (jason.get("/api/settings").json()["partenaire"] or {}).get("nom") != "Appli du club"
+    # un logo : diffusé, puis retiré (son fichier aussi)
+    logos = espaces.folder(account_id(ADMIN)) / "logos"
+    logos.mkdir(parents=True, exist_ok=True)
+    (logos / "u1.png").write_bytes(b"club")
+    (logos / "logos.json").write_text(json.dumps({"importes": [{"id": "u1", "nom": "Écusson", "empreinte": "e"}], "club": "u1"}))
+    post(partie="logos", logos=["u1"])
+    theirs = espaces.folder(account_id("jason")) / "logos"
+    assert json.loads((theirs / "logos.json").read_text())["club"] == "u1"
+    post(partie="logos", logos=["u1"], action="retirer")
+    state = json.loads((theirs / "logos.json").read_text())
+    assert state["importes"] == [] and "club" not in state and not (theirs / "u1.png").exists()
+    assert admin.post("/api/en-ligne/admin/club", json={"partie": "inconnue"}).status_code == 400
+    assert admin.post("/api/en-ligne/admin/club", json={"action": "effacer"}).status_code == 400

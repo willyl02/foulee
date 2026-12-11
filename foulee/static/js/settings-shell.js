@@ -13,6 +13,8 @@ export const THEMES = [
     sections: ["en-ligne", "cle", "withings", "strava", "calendrier"] },
   { id: "club", label: "Club et coach", icon: "club", hint: "Mon club, application partenaire, sites externes, coach, notifications",
     sections: ["club", "partenaire", "sites", "coach", "notifications"] },
+  { id: "apparence", label: "Apparence", icon: "contrast", hint: "Thème clair ou sombre, styles, couleurs",
+    sections: ["apparence"] },
   { id: "application", label: "Application", icon: "settings", hint: "Utilisateurs, sauvegarde, données, mises à jour",
     sections: ["utilisateurs", "sauvegarde", "dossier", "claude", "claude-en-ligne", "installer", "beta", "app", "telephone", "lan", "maj", "installation", "distant", "apropos"] },
 ];

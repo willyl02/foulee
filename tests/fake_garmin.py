@@ -76,6 +76,8 @@ class FakeGarmin:
         self.revoked = False  # jetons déjà délivrés refusés (401), comme après la suppression de la clé
         self.fail_status: int | None = None  # panne de Garmin : ce code pour toute lecture
         self.intraday_calls: list[tuple[str, str]] = []  # journées demandées (FC, sommeil, VFC)
+        self.max_chunks: int = 1000  # au-delà, Garmin répond 400 au rapport Body Battery découpé
+        self.maxmet_status: int | None = None  # 403 : l'API personnelle refuse la VO2max du jour
         self.vo2max: float | None = None  # VO2max écrite par la montre dans les FIT (absente de l'API)
         self.activities = []
         for i in range(activities):
@@ -157,10 +159,15 @@ class FakeGarmin:
             "sleepNeed": {"actual": 470},
         }
 
-    def body_battery(self, day: dt.date) -> dict:
+    def body_battery(self, day: dt.date, chunks: int = 1) -> dict:
         wake_gmt = dt.datetime(day.year, day.month, day.day, 5, 45, tzinfo=dt.timezone.utc)
         values = [[int((wake_gmt + dt.timedelta(minutes=15 * k - 60)).timestamp() * 1000), 70 + k] for k in range(8)]
-        return {"date": day.isoformat(), "charged": 60, "drained": 55, "bodyBatteryValuesArray": values,
+        if chunks > 1:  # un couple min / max par tranche de la journée
+            midnight = dt.datetime(day.year, day.month, day.day, tzinfo=dt.timezone.utc) - dt.timedelta(hours=1)
+            step = 1440 / chunks
+            values = [[int((midnight + dt.timedelta(minutes=step * k + half)).timestamp() * 1000), 30 + k % 60 + half / 10]
+                      for k in range(chunks) for half in (0, step / 2)]
+        return {**self._stamps(day), "date": day.isoformat(), "charged": 60, "drained": 55, "bodyBatteryValuesArray": values,
                 "bodyBatteryValueDescriptorDTOList": [
                     {"bodyBatteryValueDescriptorIndex": 0, "bodyBatteryValueDescriptorKey": "timestamp"},
                     {"bodyBatteryValueDescriptorIndex": 1, "bodyBatteryValueDescriptorKey": "bodyBatteryLevel"}]}
@@ -260,7 +267,12 @@ class FakeGarmin:
                                                          "baseline": {"balancedLow": 48, "balancedUpper": 62}}
                                                         for d in fake.days(parts[-2], parts[-1])]})
                 if p == "/wellness-service/wellness/bodyBattery/reports/daily":
-                    return self._json([fake.body_battery(d) for d in fake.days(q["startDate"], q["endDate"])])
+                    chunks = int(q.get("chunks", 1))
+                    if chunks > fake.max_chunks:
+                        return self._json({"error": "chunks too large"}, 400)
+                    if chunks > 1:
+                        fake.intraday_calls.append(("bb", q["startDate"], chunks))
+                    return self._json([fake.body_battery(d, chunks) for d in fake.days(q["startDate"], q["endDate"])])
                 if p.startswith("/weight-service/weight/range/"):
                     items = [{"summaryDate": d.isoformat(), "latestWeight": {"weight": 71500.0, "bodyFat": 14.2,
                                                                              "bmi": 22.1, "muscleMass": 33000}}
@@ -280,6 +292,12 @@ class FakeGarmin:
                 if p.startswith("/hrv-service/hrv/") and not p.startswith("/hrv-service/hrv/daily/"):
                     fake.intraday_calls.append(("vfc", parts[-1]))
                     return self._json(fake.hrv_day(dt.date.fromisoformat(parts[-1])))
+                if p.startswith("/metrics-service/metrics/maxmet/daily/"):
+                    if fake.maxmet_status:
+                        return self._json({"error": "forbidden"}, fake.maxmet_status)
+                    return self._json([{"userId": 1, "generic": {"calendarDate": d.isoformat(), "vo2MaxValue": 54.0,
+                                                                 "vo2MaxPreciseValue": 53.6 + d.day / 100},
+                                        "cycling": None} for d in fake.days(parts[-2], parts[-1])])
                 if p.startswith("/fitnessage-service/"):
                     return self._json({"fitnessAge": 33.4, "chronologicalAge": 41})
                 if p == "/userprofile-service/userprofile/settings":

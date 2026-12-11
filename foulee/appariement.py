@@ -83,18 +83,20 @@ def score(planned: dict, done: dict, fits: Callable[[str | None, str | None], bo
 
 
 def assign(planned: list[dict], done: list[dict], fits: Callable[[str | None, str | None], bool],
-           vma: float | None = None) -> dict[Any, dict]:
+           vma: float | None = None, refused: set | None = None) -> dict[Any, dict]:
     """{clé de la prévue: la séance faite} pour tous les jours : chaque séance faite sert une fois, les meilleures
     paires d'abord (à note égale, l'ordre des prévues, puis celui des faites).
 
     planned : [{"cle", "date", "titre", "sport", "type"?, "blocs"?}] ; done : [{"cle", "date", "sport", "nom"?,
-    "duree_s"?}]."""
+    "duree_s"?}]. refused : les paires (clé de la prévue, clé de la faite) détachées à la main, à ne pas refaire."""
     by_day: dict[str, list[dict]] = {}
     for item in done:
         by_day.setdefault(item["date"], []).append(item)
     pairs = []
     for i, p in enumerate(planned):
         for j, d in enumerate(by_day.get(p["date"], [])):
+            if refused and (p["cle"], d["cle"]) in refused:
+                continue
             note = score(p, d, fits, vma)
             if note is not None:
                 pairs.append((-note, i, j, p, d))

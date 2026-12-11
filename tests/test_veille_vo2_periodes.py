@@ -33,11 +33,39 @@ def test_vo2max_comes_from_the_fit_files(garmin):
     with db.session() as conn:
         values = [r["vo2max"] for r in conn.execute("SELECT vo2max FROM activities")]
         assert values and all(v == 55.3 for v in values)
-        daily = conn.execute("SELECT COUNT(*) AS n FROM daily WHERE metric = 'vo2max' AND value = 55.3").fetchone()
-        assert daily["n"] == len(values)  # la tuile « VO2max estimée par Garmin » a ses points
+        daily = conn.execute("SELECT COUNT(*) AS n FROM daily WHERE metric = 'vo2max_precis' AND value = 55.3").fetchone()
+        assert daily["n"] == len(values)  # la tuile « VO2max estimée par Garmin » a ses points, au dixième…
+        rounded = conn.execute("SELECT COUNT(*) AS n FROM daily WHERE metric = 'vo2max' AND value = 55").fetchone()
+        assert rounded["n"] == len(values)  # … et arrondis comme sur la montre
     assert sync.run()["statut"] == "ok"  # le résumé de l'API (sans VO2max) ne l'efface pas
     with db.session() as conn:
         assert conn.execute("SELECT COUNT(*) AS n FROM activities WHERE vo2max IS NULL").fetchone()["n"] == 0
+
+
+def test_vo2max_of_the_day_rounded_and_precise(garmin):
+    assert sync.run(since=garmin.today - dt.timedelta(days=5))["statut"] == "ok"
+    day = garmin.today.isoformat()
+    with db.session() as conn:
+        got = {r["metric"]: r["value"] for r in conn.execute(
+            "SELECT metric, value FROM daily WHERE date = ? AND source = 'garmin' AND metric LIKE 'vo2max%'", (day,))}
+    assert got == {"vo2max": 54.0, "vo2max_precis": round(53.6 + garmin.today.day / 100, 1)}
+    assert any(path.startswith("/metrics-service/metrics/maxmet/daily/") for path, _q in garmin.requests)
+
+
+def test_vo2max_refused_by_the_key_is_not_an_error(garmin):
+    garmin.maxmet_status = 403
+    result = sync.run(since=garmin.today - dt.timedelta(days=5))
+    assert result["statut"] == "ok"
+    assert not any("VO2max" in e for e in result.get("erreurs", []) + result.get("garmin", {}).get("erreurs", []))
+
+
+def test_precise_metrics_point_to_each_other():
+    from foulee import metrics
+    by_key = {m["key"]: m for m in metrics.catalog_json()}
+    pairs = [(k, m["precise"]) for k, m in by_key.items() if m["precise"]]
+    assert ("vo2max", "vo2max_precis") in pairs
+    for rounded, precise in pairs:
+        assert by_key[precise]["rounded"] == rounded and by_key[precise]["fmt"] == "dec1"
 
 
 def test_old_fit_files_are_read_again(garmin):

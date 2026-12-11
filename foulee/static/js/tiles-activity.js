@@ -206,9 +206,9 @@ function growToFit(body, inner) {
     const row = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--row")) || 140;
     const gap = parseFloat(getComputedStyle(tile.parentElement).rowGap) || 16;
     const frame = tile.offsetHeight - body.offsetHeight;  // en-tête et marges de la tuile
-    const rows = Math.max(base, Math.ceil((frame + height + gap) / (row + gap)));
+    const rows = Math.max(base, F.rowsFor(frame + height, row, gap));
     if (rows !== Number(tile.style.getPropertyValue("--h"))) {
-      tile.style.gridRow = `span ${rows}`;
+      tile.style.gridRow = F.rowSpan(rows);
       tile.style.setProperty("--h", rows);
     }
   };

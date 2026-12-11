@@ -182,6 +182,18 @@ CREATE TABLE IF NOT EXISTS calendar_events (
 );
 CREATE INDEX IF NOT EXISTS calendar_events_date ON calendar_events(date);
 
+-- Séance faite reliée à la main à un événement du calendrier (lie = 1), ou détachée d'un événement que l'appariement
+-- automatique lui donnait (lie = 0). L'événement se reconnaît à son uid (ou son titre) et sa date : les lignes de
+-- calendar_events sont remplacées à chaque lecture du calendrier, leur id change.
+CREATE TABLE IF NOT EXISTS calendar_links (
+    event_key   TEXT NOT NULL,
+    event_date  TEXT NOT NULL,
+    activity_id TEXT NOT NULL,
+    lie         INTEGER NOT NULL,
+    modifie_le  TEXT NOT NULL,
+    PRIMARY KEY (event_key, event_date, activity_id)
+);
+
 -- Ressenti après une séance (« Ma séance du jour ») : note de 1 à 10, un mot, et quand il est parti au coach
 CREATE TABLE IF NOT EXISTS ressentis (
     activity_id TEXT PRIMARY KEY,
@@ -214,6 +226,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "zones_allure": None,      # méthode des zones d'allure ; vide = % de VMA ci-dessous
     "zones_allure_pct_vma": [70, 80, 88, 95],
     "couleurs_zones": None,    # couleurs des zones FC et d'allure (voir zones.py) ; vide = celles de Garmin
+    "apparence": None,         # styles des thèmes clair et sombre (voir reglages.clean_appearance) ; vide = ceux de Foulée
     "renfo": None,             # Réglages → Renfo (voir renfo.SETTINGS_DEFAULT) ; vide = les valeurs par défaut
     "fractions_seuil_pct_vma": 85,
     "fit_auto_jours": 180,     # télécharge automatiquement les FIT des N derniers jours

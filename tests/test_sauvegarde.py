@@ -160,8 +160,13 @@ def test_server_supervision(server, admin, monkeypatch):  # noqa: F811
 def test_admin_page_has_the_server_map_and_the_backups(server, admin):  # noqa: F811
     page = admin.get("/admin").text
     for piece in ('id="serveur"', 'id="schema"', 'id="supervision"', 'id="sv-pause"', 'id="sauvegardes"', 'id="bk"',
-                  'class="admin-nav"', 'href="#sauvegardes"', 'id="carte-comptes"', 'id="carte-commandes"'):
+                  'class="adm-rail"', 'data-go="sauvegardes"', 'id="sec-sauvegardes"', 'href="/">', 'id="carte-comptes"', 'id="carte-commandes"'):
         assert piece in page, piece
+    # une rubrique par entrée de la colonne, chacune bien refermée
+    from foulee.enligne import ADMIN_SECTIONS
+    assert page.count('<section class="adm-sec"') == page.count("</section>") == len(ADMIN_SECTIONS)
+    for key, _title, _icon in ADMIN_SECTIONS:
+        assert f'data-go="{key}"' in page and f'data-sec="{key}"' in page, key
     assert '<script type="module" src="/static/js/admin-serveur.js?v=' in page
     assert '<link rel="stylesheet" href="/static/css/admin-serveur.css?v=' in page
     script = admin.get("/static/js/admin-serveur.js")

@@ -9,3 +9,7 @@ __pycache__/
 *.db-shm
 build/
 dist/
+
+# Claude Code : réglages et notes personnels (jamais dans le dépôt public)
+CLAUDE.local.md
+.claude/settings.local.json

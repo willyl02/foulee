@@ -611,6 +611,51 @@ def create_app(online=None) -> FastAPI:
                 data["sources"].append(calendrier.source(conn))
             return data
 
+    # ------------------------------------------- relier une séance faite au calendrier, à la main
+    @app.get("/api/calendrier/liens")
+    def get_calendar_links(seance: str) -> dict:
+        """Les événements prévus autour de la séance faite (veille, jour, lendemain) et ceux qu'elle sert déjà."""
+        with db.session() as conn:
+            try:
+                return calendrier.link_choices(conn, seance)
+            except ValueError as exc:
+                raise HTTPException(404, str(exc)) from None
+
+    def _share_links(conn) -> None:
+        """Le coach voit le changement tout de suite, plutôt qu'à la prochaine synchro (au mieux : sans relais, rien)."""
+        try:
+            coach.exchange(conn)
+        except Exception:  # noqa: BLE001 — le lien reste fait ; il partira avec la prochaine synchro
+            logging.getLogger("foulee.web").info("Liens du calendrier : envoi au coach reporté", exc_info=True)
+
+    @app.put("/api/calendrier/liens")
+    def put_calendar_links(seance: str, payload: dict = Body(...)) -> dict:
+        """Relie la séance faite aux événements cochés (un ou plusieurs) ; ceux que l'automatique lui donnait et
+        qui ne sont plus cochés s'en détachent."""
+        ids = payload.get("evenements")
+        if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
+            raise HTTPException(400, "Liste d'événements illisible.")
+        with db.session() as conn:
+            try:
+                linked = calendrier.set_links(conn, seance, ids)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from None
+            conn.commit()
+            _share_links(conn)
+            return {"relies": linked, **calendrier.link_choices(conn, seance)}
+
+    @app.delete("/api/calendrier/liens")
+    def delete_calendar_links(seance: str) -> dict:
+        """La séance revient à l'appariement automatique."""
+        with db.session() as conn:
+            calendrier.reset_links(conn, seance)
+            conn.commit()
+            _share_links(conn)
+            try:
+                return calendrier.link_choices(conn, seance)
+            except ValueError as exc:
+                raise HTTPException(404, str(exc)) from None
+
     # ------------------------------------------------------- ma séance du jour
     @app.get("/api/jour")
     def get_today(day: str | None = None) -> dict:

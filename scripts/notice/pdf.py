@@ -7,7 +7,8 @@
 La page est copiée dans un dossier de travail avec les polices et les logos de Foulée, les autres fichiers de son
 dossier (un QR code…) et les captures, réduites (1600 pixels de large au plus, « --largeur=N » pour changer, JPEG
 qualité 80) pour que le PDF reste léger ; « {{DATE} } » y devient le mois en cours. Le format de page est celui de la
-page (@page) ; « --sans-pied » retire le pied de page (nom et numéro), pour une présentation.
+page (@page) ; « --sans-pied » retire le pied de page (nom et numéro), pour une présentation ; « --pied=TEXTE » change
+le nom du pied de page (« Foulée en ligne » sinon).
 """
 
 import shutil
@@ -46,7 +47,7 @@ html = source.read_text(encoding="utf-8").replace("{{DATE}}", f"{MONTHS[today.mo
 footer = {} if "--sans-pied" in flags else {
     "display_header_footer": True, "header_template": "<span></span>",
     "footer_template": '<div style="width:100%;font:8px Barlow,sans-serif;color:#8a9494;padding:0 15mm;'
-                       'display:flex;justify-content:space-between"><span>Foulée en ligne</span>'
+                       'display:flex;justify-content:space-between"><span>' + flags.get("--pied", "Foulée en ligne") + '</span>'
                        '<span><span class="pageNumber"></span></span></div>'}
 with sync_playwright() as p:
     browser = p.chromium.launch()

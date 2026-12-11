@@ -2,14 +2,48 @@
    (static/js/admin-serveur.js). Les couleurs reprennent celles de la page (enligne.py, STYLE). */
 [hidden] { display: none !important; }
 
-/* la barre de navigation de la page */
-.admin-nav { position: sticky; top: 8px; z-index: 30; display: flex; gap: 4px; overflow-x: auto; padding: 6px;
-  margin: 0 0 18px; background: rgba(16, 22, 20, .9); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  border: 1px solid var(--hair); border-radius: 12px; scrollbar-width: none; }
-.admin-nav::-webkit-scrollbar { display: none; }
-.admin-nav a { padding: 6px 12px; border-radius: 8px; color: var(--ink-2); text-decoration: none; white-space: nowrap; font-size: 14px; }
-.admin-nav a:hover, .admin-nav a:focus-visible { background: var(--surface-2); color: var(--ink); }
-main .card[id], main .grid2[id] { scroll-margin-top: 70px; }
+/* la coquille : une colonne de rubriques à gauche, comme l'appli (static/css/app.css, .rail), une rubrique à droite */
+.adm { display: grid; grid-template-columns: 244px minmax(0, 1fr); min-height: 100vh; }
+.adm-rail { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 6px;
+  padding: 22px 14px 16px; background: var(--page); overflow-y: auto; }
+.adm-brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; font-weight: 700; font-size: 25px; line-height: 1; }
+.adm-kicker { margin: 6px 0 12px; padding: 0 8px; color: var(--muted); font-size: 12px; font-weight: 600;
+  letter-spacing: .14em; text-transform: uppercase; }
+.adm-nav { display: flex; flex-direction: column; gap: 2px; }
+.adm-nav .nav-item { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px;
+  color: var(--ink-2); text-decoration: none; font-size: 15px; }
+.adm-nav .nav-item svg { width: 18px; height: 18px; flex: none; }
+.adm-nav .nav-item:hover { background: var(--surface-2); color: var(--ink); }
+.adm-nav .nav-item[aria-current="page"] { background: var(--surface); color: var(--ink); font-weight: 600; }
+.adm-nav .nav-item[aria-current="page"]::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px;
+  border-radius: 3px; background: var(--red); }
+.adm-nav .nav-item[aria-current="page"] svg { color: var(--red); }
+.adm-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 4px 0; }
+.adm-back { margin: 0; padding: 9px 13px; font-size: 14px; }
+.adm-back svg { width: 17px; height: 17px; }
+.adm-who, .adm-ver { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.adm-who b { color: var(--ink-2); font-weight: 600; }
+.adm-main { max-width: none; margin: 0; min-width: 0; min-height: 100vh; padding: 0 28px 64px; border-left: 1px solid var(--hair); }
+.adm-main > .adm-sec { max-width: 1100px; }
+.adm-head { padding: 26px 0 18px; }
+.adm-head h1 { margin: 0; font-size: 32px; line-height: 1.1; }
+.adm-head .hint { margin: 8px 0 0; font-size: 15px; color: var(--ink-2); }
+.adm-top { display: none; }
+
+@media (max-width: 900px) {
+  .adm { grid-template-columns: 1fr; }
+  .adm-rail { display: none; }
+  .adm-rail.open { display: flex; position: fixed; inset: 0 auto 0 0; width: min(300px, 86vw); z-index: 50;
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45); }
+  .adm-top { display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 40; padding: 10px 16px;
+    background: var(--page); border-bottom: 1px solid var(--hair); }
+  .adm-top .adm-brand { padding: 0; font-size: 21px; }
+  .adm-top small { margin-left: auto; color: var(--muted); font-size: 13px; }
+  .adm-menu { margin: 0; width: 38px; height: 38px; padding: 0; }
+  .adm-menu svg { width: 20px; height: 20px; }
+  .adm-main { padding: 0 16px 48px; border-left: 0; }
+  .adm-head h1 { font-size: 26px; }
+}
 
 /* l'en-tête de la carte « Le serveur » */
 .sv-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 22px 0 4px; }
@@ -146,3 +180,49 @@ main .card[id], main .grid2[id] { scroll-margin-top: 70px; }
   #bk td.nowrap, #bk td.hint { display: inline-block; width: auto; margin-right: 12px; }
   #bk td .actions { justify-content: flex-start; margin-top: 6px; }
 }
+
+/* Réglages du club pour tous : lesquels, comment, à qui (static/js/admin-club.js) */
+.cd-sec { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--hair); }
+.cd-sec h3 { margin: 0 0 10px; font-size: 15px; }
+.cd-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.cd-item { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 10px; border: 1px solid var(--hair);
+  border-radius: 10px; background: var(--surface-2); cursor: pointer; color: var(--ink); }
+.cd-item:has(input:checked) { border-color: rgba(31, 174, 123, .55); }
+.cd-item input { width: auto; margin: 0; flex: none; }
+.cd-item img { width: 40px; height: 40px; object-fit: contain; flex: none; border-radius: 6px; background: #fff; padding: 2px; }
+.cd-item span { display: grid; gap: 1px; min-width: 0; }
+.cd-item b { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.cd-item small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.cd-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px; }
+.cd-mode { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 10px 12px; border: 1px solid var(--hair);
+  border-radius: 10px; cursor: pointer; color: var(--ink); }
+.cd-mode:has(input:checked) { border-color: rgba(31, 174, 123, .55); background: rgba(31, 174, 123, .06); }
+.cd-mode input { width: auto; margin: 3px 0 0; flex: none; }
+.cd-mode span { display: grid; gap: 2px; }
+.cd-mode small { color: var(--ink-2); font-size: 13px; line-height: 1.45; }
+.cd-who { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; margin-top: 12px; }
+.cd-group { margin: 0; padding: 8px 12px 10px; border: 1px solid var(--hair); border-radius: 10px; min-width: 0; }
+.cd-group legend { padding: 0 4px; }
+.cd-all, .cd-person { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; color: var(--ink); font-size: 14px; }
+.cd-all { margin: 0; font-weight: 600; }
+.cd-all input, .cd-person input { width: auto; margin: 0; }
+.cd-all small, .cd-person small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.cd-send { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+.cd-send button { margin: 0; }
+.cd-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.cd-head h3 { margin: 0; }
+.cd-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.cd-acts button { margin: 0; }
+.cd-partner { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--hair); border-radius: 10px;
+  background: var(--surface-2); max-width: 520px; }
+.cd-partner img { width: 44px; height: 44px; object-fit: contain; border-radius: 8px; background: #fff; padding: 2px; flex: none; }
+.cd-partner span { display: grid; gap: 2px; }
+.cd-partner small { color: var(--muted); font-size: 12.5px; }
+
+/* Le thème clair de Foulée (app.css), quand l'appli est en clair : la page suit (script ADMIN_THEME_SCRIPT) */
+:root[data-theme="light"] { color-scheme: light; --page: #f2f5f3; --surface: #fcfdfc; --surface-2: #f4f7f5; --ink: #15201b;
+  --ink-2: #4a5751; --muted: #76827c; --hair: #dce3df; --good: #006300; --bad: #b02a2a; --warn: #b07800; }
+:root[data-theme="light"] .msg.toast { background: #fbeaea; }
+:root[data-theme="light"] .msg.toast.ok { background: #e6f4ec; }
+:root[data-theme="light"] .sc-cloud { fill: rgba(0, 0, 0, .02); }
+:root[data-theme="light"] input[type=date], :root[data-theme="light"] input[type=url] { color-scheme: light; }

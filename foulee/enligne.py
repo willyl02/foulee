@@ -268,32 +268,273 @@ def club_settings(source: int, parts: list[str] | None = None) -> dict:
     return values
 
 
-def apply_club(conn, target: int, source: int, values: dict | None = None, parts: list[str] | None = None) -> bool:
-    """Copie les réglages du club du compte modèle dans l'espace du compte ``target`` (connexion ouverte sur sa
-    base) : ce que l'administrateur diffuse parmi application partenaire, sites externes, club, logos. Renvoie False
-    s'il n'y a rien à copier."""
+def _site_key(address) -> str:
+    """Une adresse de site, pour reconnaître le même site chez deux comptes (https, www et / final mis à part)."""
+    text = str(address or "").strip().lower().rstrip("/")
+    for prefix in ("https://", "http://", "www."):
+        text = text.removeprefix(prefix)
+    return text
+
+
+def merge_sites(mine, club) -> tuple[list[dict], dict[str, str]]:
+    """Les sites du club ajoutés à ceux du compte, sans rien lui retirer : un site déjà là (même adresse) prend le nom
+    du club et garde sa place ; les autres arrivent à la suite, sous un identifiant libre (8 sites au plus). Renvoie
+    aussi, pour chaque site du club, l'identifiant qu'il a chez le compte (pour son logo)."""
+    from . import partenaire
+
+    result = [dict(site) for site in (mine or [])]
+    mapping: dict[str, str] = {}
+    for site in club or []:
+        same = next((s for s in result if _site_key(s.get("adresse")) == _site_key(site.get("adresse"))), None)
+        if same is not None:
+            same["nom"] = site["nom"]
+            mapping[site["id"]] = same["id"]
+            continue
+        if len(result) >= partenaire.MAX_SITES:
+            continue
+        taken, new_id, counter = {s["id"] for s in result}, site["id"], 1
+        while new_id in taken:
+            new_id, counter = f"s{counter}", counter + 1
+        result.append({**site, "id": new_id})
+        mapping[site["id"]] = new_id
+    return result, mapping
+
+
+def _read_logos(path) -> dict:
+    import json
+
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def merge_logos(source: int, target: int, sites: dict[str, str], logos: set[str] | None = None,
+                overwrite: bool = False) -> None:
+    """La logothèque du club portée chez le compte. ``logos`` : les logos importés choisis (None : tous).
+
+    Fusion : ils arrivent à côté des siens (renumérotés s'il le faut, un même fichier n'entre qu'une fois), les choix du
+    club (club, application partenaire, sites du club) s'appliquent quand leur logo fait partie de l'envoi, ceux du
+    compte pour ses propres sites restent, et sa case « Accueil » ne bouge pas. Écraser : sa logothèque devient celle
+    envoyée (ses logos importés partent)."""
+    import json
     import shutil
+
+    origin, dest = espaces.folder(source) / "logos", espaces.folder(target) / "logos"
+    if origin.is_dir():
+        dest.mkdir(parents=True, exist_ok=True)
+        club, mine = _read_logos(origin / "logos.json"), _read_logos(dest / "logos.json")
+        if overwrite:
+            for item in mine.get("importes") or []:
+                if isinstance(item, dict):
+                    (dest / f"{item.get('id')}.png").unlink(missing_ok=True)
+            mine = {"accueil": club.get("accueil", True)}
+        imported = [dict(x) for x in mine.get("importes") or [] if isinstance(x, dict)]
+        used = {str(x.get("id")) for x in imported}
+        sent = {str(x.get("id")) for x in club.get("importes") or [] if isinstance(x, dict)}
+        renamed: dict[str, str] = {}
+        for item in club.get("importes") or []:
+            if not isinstance(item, dict) or not (origin / f"{item.get('id')}.png").exists():
+                continue
+            if logos is not None and str(item["id"]) not in logos:
+                continue
+            same = next((x for x in imported if item.get("empreinte") and x.get("empreinte") == item.get("empreinte")), None)
+            if same is not None:
+                renamed[str(item["id"])] = str(same["id"])
+                continue
+            number = 1
+            while f"u{number}" in used:
+                number += 1
+            new_id = f"u{number}"
+            used.add(new_id)
+            shutil.copyfile(origin / f"{item['id']}.png", dest / f"{new_id}.png")
+            imported.append({**item, "id": new_id})
+            renamed[str(item["id"])] = new_id
+
+        def carried(logo):     # un logo livré avec Foulée, ou un logo importé qui fait partie de l'envoi
+            if not isinstance(logo, str):
+                return None
+            return renamed.get(logo) if logo in sent else logo
+
+        state = {**mine, "importes": imported}
+        for use in ("club", "partenaire"):
+            if (logo := carried(club.get(use))) is not None:
+                state[use] = logo
+        own_sites = dict(mine.get("sites") or {}) if isinstance(mine.get("sites"), dict) else {}
+        for site_id, logo in (club.get("sites") or {}).items() if isinstance(club.get("sites"), dict) else ():
+            if site_id in sites and (logo := carried(logo)) is not None:
+                own_sites[sites[site_id]] = logo
+        state["sites"] = own_sites
+        state["accueil"] = mine["accueil"] if "accueil" in mine else club.get("accueil", True)
+        tmp = dest / "logos.json.tmp"
+        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(dest / "logos.json")
+    origin, dest = espaces.folder(source) / "sites-logos", espaces.folder(target) / "sites-logos"
+    if origin.is_dir():      # les logos d'avant la logothèque : l'application partenaire et les sites du club
+        dest.mkdir(parents=True, exist_ok=True)
+        for path in origin.glob("*.png"):
+            name = "partenaire" if path.stem == "partenaire" else sites.get(path.stem)
+            if name:
+                shutil.copyfile(path, dest / f"{name}.png")
+
+
+MODES = ("fusion", "ecraser")
+
+
+CLUB_FIELDS = {"actif": "Fait partie du club", "nom": "Nom du club", "numero": "Numéro FFA du club",
+               "president": "Président(e)", "adresse": "Adresse", "code_postal": "Code postal", "ville": "Ville",
+               "telephone": "Téléphone", "email": "E-mail", "site": "Site du club", "page": "Page athle.fr"}
+
+
+def apply_club(conn, target: int, source: int, values: dict | None = None, parts: list[str] | None = None, *,
+               mode: str = "fusion", sites: list[str] | None = None, logos: list[str] | None = None,
+               champs: list[str] | None = None) -> bool:
+    """Porte les réglages du club du compte modèle chez le compte ``target`` (connexion ouverte sur sa base) : ce que
+    l'administrateur diffuse parmi application partenaire, sites externes, club, logos ; ``sites`` et ``logos``
+    limitent l'envoi à ceux choisis (None : tous, ou le choix gardé pour les nouveaux comptes).
+
+    « fusion » (par défaut) : les sites du club s'ajoutent aux siens, le club et l'application partenaire complètent
+    les siens, les logos rejoignent sa logothèque. « ecraser » : ces réglages deviennent ceux du club (sa licence
+    reste la sienne). Renvoie False s'il n'y a rien à porter."""
+    from . import db
+
+    if target == source:
+        return False
+    chosen = service_settings().get("diffusion_choix") or {}
+    sites = chosen.get("sites") if sites is None else sites
+    logos = chosen.get("logos") if logos is None else logos
+    champs = chosen.get("champs") if champs is None else champs
+    parts = service_settings()["diffusion"] if parts is None else parts
+    values = club_settings(source, parts) if values is None else dict(values)
+    if sites is not None and isinstance(values.get("sites_externes"), list):
+        values["sites_externes"] = [x for x in values["sites_externes"] if x.get("id") in set(sites)]
+    if champs is not None and isinstance(values.get("club"), dict):   # seulement les infos du club choisies
+        values["club"] = {k: v for k, v in values["club"].items() if k in set(champs)}
+        if not values["club"]:
+            values.pop("club")
+    logos_on = "logos" in parts and any((espaces.folder(source) / name).is_dir() for name in CLUB_FOLDERS)
+    if not values and not logos_on:
+        return False
+    overwrite = mode == "ecraser"
+    current = db.get_settings(conn)
+    mapping: dict[str, str] = {}
+    if "sites_externes" not in values and logos_on:  # les logos seuls : ceux des sites que le compte a déjà
+        club_sites = club_settings(source, ["sites_externes"]).get("sites_externes")
+        _, found = merge_sites(current.get("sites_externes"), club_sites)
+        own = {x["id"] for x in current.get("sites_externes") or []}
+        mapping = {k: v for k, v in found.items() if v in own}
+    for key, value in values.items():
+        mine = current.get(key)
+        if key == "club":
+            mine = mine if isinstance(mine, dict) else {}
+            base = {} if overwrite and champs is None else mine     # écraser une seule info : les autres restent
+            value = {**base, **value, **({"licence": mine["licence"]} if mine.get("licence") else {})}
+        elif key == "partenaire" and isinstance(mine, dict) and isinstance(value, dict) and not overwrite:
+            value = {**mine, **value}
+        elif key == "sites_externes":
+            if overwrite:
+                mapping = {x["id"]: x["id"] for x in value}
+            else:
+                value, mapping = merge_sites(mine, value)
+        db.set_setting(conn, key, value)
+    if logos_on:
+        merge_logos(source, target, mapping, None if logos is None else set(logos), overwrite)
+    db.set_meta(conn, "club_modele", store.now())
+    return True
+
+
+def retire_club(conn, target: int, source: int, part: str, *, sites: list[str] | None = None,
+                logos: list[str] | None = None, champs: list[str] | None = None) -> bool:
+    """Retire du compte ``target`` ce que le club lui avait donné : l'application partenaire (si c'est celle de
+    l'administrateur, même adresse), les sites choisis (reconnus à leur adresse), les infos du club choisies, les logos
+    choisis (reconnus à leur fichier). ``None`` : tous ceux de l'administrateur. Ce que le compte a ajouté lui-même
+    reste. Renvoie True si quelque chose a changé."""
+    import json
 
     from . import db
 
     if target == source:
         return False
-    parts = service_settings()["diffusion"] if parts is None else parts
-    values = club_settings(source, parts) if values is None else values
-    logos = "logos" in parts and any((espaces.folder(source) / name).is_dir() for name in CLUB_FOLDERS)
-    if not values and not logos:
-        return False
-    for key, value in values.items():
-        if key == "club":
-            mine = (db.get_settings(conn).get("club") or {})
-            value = {**value, **({"licence": mine["licence"]} if mine.get("licence") else {})}
-        db.set_setting(conn, key, value)
-    for name in CLUB_FOLDERS if logos else ():
-        origin = espaces.folder(source) / name
-        if origin.is_dir():
-            shutil.copytree(origin, espaces.folder(target) / name, dirs_exist_ok=True)
-    db.set_meta(conn, "club_modele", store.now())
-    return True
+    current = db.get_settings(conn)
+    model = club_settings(source, [part]) if part != "logos" else {}
+    changed = False
+    state_path = espaces.folder(target) / "logos" / "logos.json"
+    state = _read_logos(state_path)
+    if part == "partenaire":
+        mine, theirs = current.get("partenaire"), model.get("partenaire")
+        if isinstance(mine, dict) and isinstance(theirs, dict) and _site_key(mine.get("adresse")) == _site_key(theirs.get("adresse")):
+            conn.execute("DELETE FROM settings WHERE key = 'partenaire'")
+            state.pop("partenaire", None)
+            changed = True
+    elif part == "sites_externes":
+        wanted = [x for x in model.get("sites_externes") or [] if sites is None or x.get("id") in set(sites)]
+        keys = {_site_key(x.get("adresse")) for x in wanted}
+        mine = current.get("sites_externes") or []
+        kept = [x for x in mine if _site_key(x.get("adresse")) not in keys]
+        if len(kept) != len(mine):
+            gone = {x["id"] for x in mine} - {x["id"] for x in kept}
+            db.set_setting(conn, "sites_externes", kept)
+            if isinstance(state.get("sites"), dict):
+                state["sites"] = {k: v for k, v in state["sites"].items() if k not in gone}
+            changed = True
+    elif part == "club":
+        mine = current.get("club")
+        if isinstance(mine, dict):
+            fields = [f for f in (champs if champs is not None else CLUB_FIELDS) if f in CLUB_FIELDS]
+            value = {**mine, **{f: (False if f == "actif" else "") for f in fields}}
+            if value != mine:
+                db.set_setting(conn, "club", value)
+                changed = True
+    elif part == "logos":
+        club_state = _read_logos(espaces.folder(source) / "logos" / "logos.json")
+        prints = {x.get("empreinte") for x in club_state.get("importes") or []
+                  if isinstance(x, dict) and x.get("empreinte") and (logos is None or str(x.get("id")) in set(logos))}
+        gone = [x for x in state.get("importes") or [] if isinstance(x, dict) and x.get("empreinte") in prints]
+        if gone:
+            ids = {str(x["id"]) for x in gone}
+            state["importes"] = [x for x in state["importes"] if str(x.get("id")) not in ids]
+            for use in ("club", "partenaire"):
+                if state.get(use) in ids:
+                    state.pop(use)
+            if isinstance(state.get("sites"), dict):
+                state["sites"] = {k: v for k, v in state["sites"].items() if v not in ids}
+            for logo in ids:
+                (state_path.parent / f"{logo}.png").unlink(missing_ok=True)
+            changed = True
+    if changed and state_path.exists():
+        tmp = state_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(state_path)
+    return changed
+
+
+def club_material(source: int) -> dict:
+    """Pour la carte « Réglages du club pour tous » : ce que l'administrateur peut diffuser, tel qu'il l'a réglé dans
+    son propre Foulée en ligne (application partenaire, sites, club, logos importés et livrés)."""
+    from . import db, logotheque
+
+    out: dict = {"partenaire": None, "sites": [], "club": None, "champs": [], "logos": [], "choix": {}}
+    if not espaces.exists(source):
+        return out
+    with espaces.using(source):
+        with db.session(readonly=True) as conn:
+            settings = db.get_settings(conn)
+        listing = logotheque.listing()
+    partner = settings.get("partenaire")
+    if isinstance(partner, dict) and partner.get("nom"):
+        out["partenaire"] = {"nom": partner.get("nom"), "adresse": partner.get("adresse"), "actif": bool(partner.get("actif"))}
+    out["sites"] = [{"id": x.get("id"), "nom": x.get("nom"), "adresse": x.get("adresse")}
+                    for x in settings.get("sites_externes") or [] if isinstance(x, dict)]
+    club = settings.get("club")
+    if isinstance(club, dict) and (club.get("nom") or club.get("adresse")):
+        out["club"] = {"nom": club.get("nom"), "ville": club.get("ville") or club.get("adresse")}
+        out["champs"] = [{"id": key, "nom": label, "valeur": ("oui" if club.get(key) else "non") if key == "actif"
+                          else club.get(key) or ""} for key, label in CLUB_FIELDS.items()
+                         if key == "actif" or club.get(key)]
+    out["logos"] = [{"id": x["id"], "nom": x["nom"], "integre": x["integre"], "v": x.get("v")} for x in listing["logos"]]
+    out["choix"] = {"club": listing.get("club"), "partenaire": listing.get("partenaire"), "sites": listing.get("sites") or {}}
+    return out
 
 
 def prepare(account: dict, conn) -> None:
@@ -783,13 +1024,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   try {
-    if (b.id === "club") {
-      const parts = $$("[data-part]").filter((x) => x.checked);
-      if (!parts.length) { say("Coche d'abord ce que tu diffuses."); return; }
-      if (!confirm(`Remplacer ${parts.map((x) => x.dataset.label).join(", ")} de tous les comptes par les tiens ?`)) return;
-      const res = await call("POST", "/api/en-ligne/admin/club", { quoi: parts.map((x) => x.dataset.part) });
-      say(`Réglages du club diffusés à ${res.comptes} compte(s).`, true);
-    } else if (b.id === "an-publier") {
+    if (b.id === "an-publier") {
       await saveService({ annonce: { texte: $("#an-texte").value, lien: $("#an-lien").value, jusqu_au: $("#an-fin").value || null } },
         "Annonce publiée : elle s'affiche en haut de l'Accueil de chacun (qui peut la fermer).");
       return;
@@ -941,12 +1176,131 @@ def _commands_card() -> str:
     groups = "".join(f"""<details{' open' if i == 0 else ''}><summary>{esc(g['titre'])}<span>{esc(g['aide'])}</span></summary>
 {''.join(f'<div class="cmd"><code data-cmd="{esc(c["commande"])}">{esc(c["commande"])}</code><button type="button" data-copy-cmd>Copier</button><p><b>{esc(c["titre"])}.</b>{(" " + esc(c["aide"])) if c["aide"] else ""}</p></div>' for c in g['commandes'])}</details>"""
                      for i, g in enumerate(commandes.groups()))
-    return f"""<div class="card" id="carte-commandes" style="margin-top:18px"><h2>Commandes du serveur</h2>
+    return f"""<div class="card" id="carte-commandes"><h2>Commandes du serveur</h2>
 <p class="hint">Les commandes usuelles de la VM du relais, à taper dans une session SSH (ou la console de la VM dans
 Proxmox). La page ne les exécute pas : un terminal dans le navigateur donnerait la main sur le serveur à quiconque
 volerait ta session. « Copier », puis colle dans ta session (clic droit, ou Ctrl+Maj+V).</p>
 <div class="cmd-for"><label for="cmd-compte" class="hint" style="margin:0">Pour le compte :</label><select id="cmd-compte"></select></div>
 <div class="term">{groups}</div></div>"""
+
+
+# Les rubriques de l'administration, dans l'ordre de la colonne : (clé, titre, icône). Une seule rubrique à la fois,
+# comme les Réglages de Foulée : la page reste lisible quand on y ajoute des réglages.
+ADMIN_SECTIONS = (
+    ("serveur", "Serveur", '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>'),
+    ("inscriptions", "Inscriptions", '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>'),
+    ("club", "Club", '<path d="M4 22V4a1 1 0 0 1 1-1h12l-2 4 2 4H5"/>'),
+    ("fonctions", "Fonctions", '<rect x="2" y="5" width="20" height="14" rx="7"/><circle cx="15" cy="12" r="3"/>'),
+    ("beta", "Bêta et version", '<path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3"/><path d="M7 15h10"/>'),
+    ("maintenance", "Maintenance", '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>'),
+    ("sauvegardes", "Sauvegardes", '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>'),
+    ("comptes", "Comptes", '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>'),
+    ("commandes", "Commandes", '<path d="M4 17l6-5-6-5M12 19h8"/>'),
+)
+
+
+def _icon(path: str) -> str:
+    return (f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+            f'stroke-linejoin="round" aria-hidden="true">{path}</svg>')
+
+
+def _section(key: str, title: str, desc: str) -> str:
+    """Ouvre une rubrique (fermée par </section>) ; le script n'en montre qu'une à la fois."""
+    return (f'<section class="adm-sec" id="sec-{key}" data-sec="{key}" aria-labelledby="titre-{key}">'
+            f'<header class="adm-head"><h1 id="titre-{key}">{esc(title)}</h1><p class="hint">{esc(desc)}</p></header>')
+
+
+# Passe d'une rubrique à l'autre : l'adresse garde la rubrique (#/comptes), les anciens liens (#sauvegardes,
+# #carte-comptes…) mènent à la rubrique qui contient la carte, et la page rouvre la dernière rubrique vue.
+ADMIN_NAV_SCRIPT = """<script>
+(() => {
+  const secs = [...document.querySelectorAll(".adm-sec")];
+  const items = [...document.querySelectorAll(".adm-rail .nav-item[data-go]")];
+  const rail = document.querySelector(".adm-rail"), toggle = document.getElementById("adm-menu");
+  const fromHash = () => {
+    const h = decodeURIComponent(location.hash.replace(/^#\\/?/, ""));
+    if (!h) return null;
+    if (secs.some((s) => s.dataset.sec === h)) return h;
+    const el = document.getElementById(h);
+    return el?.closest(".adm-sec")?.dataset.sec || null;
+  };
+  const show = (key, push) => {
+    if (!secs.some((s) => s.dataset.sec === key)) key = secs[0].dataset.sec;
+    secs.forEach((s) => { s.hidden = s.dataset.sec !== key; });
+    items.forEach((a) => { if (a.dataset.go === key) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    const title = items.find((a) => a.dataset.go === key)?.textContent.trim();
+    if (title) document.title = `${title} · Administration · Foulée`;
+    if (push && location.hash !== `#/${key}`) history.pushState(null, "", `#/${key}`);
+    try { localStorage.setItem("foulee-admin-rubrique", key); } catch (e) {}
+    rail.classList.remove("open"); toggle?.setAttribute("aria-expanded", "false");
+    window.scrollTo(0, 0);
+  };
+  let first = fromHash();
+  if (!first) { try { first = localStorage.getItem("foulee-admin-rubrique"); } catch (e) {} }
+  show(first, false);
+  items.forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); show(a.dataset.go, true); }));
+  window.addEventListener("popstate", () => show(fromHash(), false));
+  window.addEventListener("hashchange", () => { const k = fromHash(); if (k) show(k, false); });
+  toggle?.addEventListener("click", () => { const open = rail.classList.toggle("open"); toggle.setAttribute("aria-expanded", String(open)); });
+  document.addEventListener("click", (e) => { if (rail.classList.contains("open") && !rail.contains(e.target) && !toggle.contains(e.target)) { rail.classList.remove("open"); toggle.setAttribute("aria-expanded", "false"); } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rail.classList.contains("open")) { rail.classList.remove("open"); toggle?.setAttribute("aria-expanded", "false"); } });
+})();
+</script>"""
+
+
+# Le thème de Foulée (même adresse, même navigateur) : clair, sombre ou automatique (bouton ◐), et le style choisi
+# dans Réglages → Apparence, dont static/js/apparence.js garde les jetons calculés dans le navigateur.
+ADMIN_THEME_SCRIPT = """<script>
+(() => {
+  const root = document.documentElement;
+  const paint = () => {
+    let choice = null, cache = null;
+    try { choice = localStorage.getItem("foulee-theme"); cache = JSON.parse(localStorage.getItem("foulee-apparence-jetons") || "null"); } catch (e) {}
+    const dark = choice === "light" ? false : choice === "dark" ? true : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "dark" : "light";
+    const set = cache && cache[dark ? "dark" : "light"];
+    for (const k of ["--page", "--surface", "--surface-2", "--ink", "--ink-2", "--muted", "--hair", "--red"]) root.style.removeProperty(k);
+    if (set) { for (const k in set) root.style.setProperty(k, set[k]); if (set["--gr-red"]) root.style.setProperty("--red", set["--gr-red"]); }
+  };
+  paint();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paint);
+  addEventListener("storage", paint);
+})();
+</script>"""
+
+
+def admin_shell(account: dict, body: str, *, script: str = "") -> HTMLResponse:
+    """La page d'administration, bâtie comme l'appli : une colonne à gauche (rubriques, retour à Foulée) et une
+    rubrique à la fois à droite."""
+    nav = "".join(f'<a class="nav-item" href="#/{key}" data-go="{key}">{_icon(path)}<span>{esc(title)}</span></a>'
+                  for key, title, path in ADMIN_SECTIONS)
+    back = _icon('<path d="M19 12H5M11 6l-6 6 6 6"/>')
+    text = f"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Administration · Foulée</title>
+<meta name="theme-color" content="#101614"><link rel="icon" href="data:image/svg+xml,{quote(LOGO.format(s=32))}">
+<style>{STYLE}</style>
+<link rel="stylesheet" href="/static/css/admin-serveur.css?v={esc(__version__)}">{ADMIN_THEME_SCRIPT}</head><body>
+<div class="adm">
+<header class="adm-top"><button type="button" class="adm-menu" id="adm-menu" aria-controls="adm-rail" aria-expanded="false"
+aria-label="Les rubriques">{_icon('<path d="M4 7h16M4 12h16M4 17h16"/>')}</button>
+<span class="adm-brand">{LOGO.format(s=28)}<span>Foulée</span></span><small>Administration</small></header>
+<aside class="adm-rail" id="adm-rail">
+<div class="adm-brand">{LOGO.format(s=34)}<span>Foulée</span></div>
+<p class="adm-kicker">Administration</p>
+<nav class="adm-nav" aria-label="Rubriques de l'administration">{nav}</nav>
+<div class="adm-foot">
+<a class="btn primary adm-back" href="/">{back}Retour à Foulée</a>
+<p class="adm-who">Connecté en tant que <b>{esc(account['nom'])}</b><br><a href="/deconnexion">Déconnexion</a></p>
+<p class="adm-ver">Foulée {esc(__version__)} · <a href="/notice.pdf" target="_blank">La notice</a></p>
+</div></aside>
+<main class="adm-main"><p id="msg" class="msg" hidden></p>
+{body}
+</main></div>{ADMIN_NAV_SCRIPT}{script}</body></html>"""
+    response = HTMLResponse(text)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
 
 
 # Les nouveautés en test de la carte du même nom (relais/service.py, PREVIEWS) : (titre, explication)
@@ -968,13 +1322,8 @@ def admin_page(account: dict) -> HTMLResponse:
                 or '<p class="hint"><b>Aucune nouveauté en test pour l’instant.</b></p>')
     sync_choices = [(30, "30 minutes"), (60, "1 heure"), (120, "2 heures"), (180, "3 heures"), (360, "6 heures"),
                     (720, "12 heures")]
-    return page("Administration", f"""{ADMIN_STYLE}<div class="card"><h1>Administration</h1>
-<p class="hint">Connecté en tant que {esc(account['nom'])}. <a href="/">Retour à Foulée</a> · <a href="/deconnexion">Déconnexion</a></p>
-<p id="msg" class="msg" hidden></p></div>
-<link rel="stylesheet" href="/static/css/admin-serveur.css?v={esc(__version__)}">
-<nav class="admin-nav" aria-label="Sections de la page"><a href="#serveur">Serveur</a><a href="#carte-codes">Codes</a>
-<a href="#reglages">Réglages</a><a href="#sauvegardes">Sauvegardes</a><a href="#carte-comptes">Comptes</a>
-<a href="#carte-commandes">Commandes</a></nav>
+    return admin_shell(account, f"""{ADMIN_STYLE}
+{_section("serveur", "Serveur", "L'état du serveur, qui parle à qui, et la machine en direct.")}
 <div class="card" id="serveur"><h2>État du serveur</h2><div class="stats" id="etat"></div>
 <div class="sv-head"><h3>Le schéma</h3><span class="hint">Qui parle à qui : les membres, Cloudflare, la VM du relais et
 ses voisins. Les pastilles sont relues en direct.</span></div>
@@ -985,6 +1334,8 @@ ses voisins. Les pastilles sont relues en direct.</span></div>
 <div class="sv-head"><h3><span class="live" aria-hidden="true"></span>Supervision de la VM</h3>
 <span class="hint" id="sv-heure">lecture…</span><button type="button" class="small" id="sv-pause">Pause</button></div>
 <div class="sv" id="supervision"></div></div>
+</section>
+{_section("inscriptions", "Inscriptions", "Les codes d'inscription, et qui peut s'inscrire.")}
 <div class="card" id="carte-codes"><h2>Créer un code d'inscription</h2>
 <div class="row"><label>Sorte de compte<select id="kind"><option value="eleve">Élève (rejoint le groupe d'un coach)</option>
 <option value="solo">Coureur qui choisira son coach (à la première connexion)</option>
@@ -995,12 +1346,20 @@ ses voisins. Les pastilles sont relues en direct.</span></div>
 d'inscription (le lien copié l'y emmène, code rempli).</p>
 <div class="scroll"><table><thead><tr><th>Code</th><th>Pour</th><th>Jusqu'au</th><th></th></tr></thead>
 <tbody id="codes"></tbody></table></div></div>
-<div class="card"><h2>Réglages du club pour tous</h2>
-<p class="hint">Ce que tu as réglé dans ton propre Foulée en ligne (Réglages → Club et coach). Les cases cochées
-arrivent d'elles-mêmes dans chaque nouveau compte ; après un changement, diffuse-les aux comptes existants (le reste
-de leurs réglages ne bouge pas).</p>
+<div class="card"><h2>Inscriptions</h2>
+{_switch("inscriptions", "Inscriptions ouvertes", "Avec un code, sur la page d'inscription. Fermées : plus aucun nouveau compte, même avec un code.")}
+{_switch("validation", "Valider chaque nouveau compte", "Le compte reste fermé jusqu'à ce que tu cliques « Valider » dans la liste des comptes (en plus de l'accord parental avant 15 ans).")}
+{_switch("coachs_invitent", "Les coachs créent les codes de leurs élèves", "Sinon, seul l'administrateur crée les codes (ici).")}
+{_select("codes_jours", "Durée d'un code", "Les codes déjà créés gardent leur date.", [(1, "1 jour"), (3, "3 jours"), (7, "7 jours"), (14, "14 jours"), (30, "30 jours")])}
+</div>
+</section>
+{_section("club", "Club", "Les réglages du club pour tous, et l'annonce en haut de l'Accueil.")}
+<div class="card" id="carte-club"><h2>Réglages du club pour tous</h2>
+<p class="hint">Ce que tu as réglé dans ton propre Foulée en ligne (Réglages → Club et coach). Ce qui est coché ici
+(et les sites et logos choisis dessous) arrive de lui-même dans chaque nouveau compte, ajouté à ce qu'il a ; pour les
+comptes existants, choisis comment et à qui l'envoyer, puis diffuse.</p>
 <div class="parts">{parts}</div>
-<button id="club" type="button">Diffuser ce qui est coché à tous les comptes</button></div>
+<div id="club-detail"><p class="hint">Chargement…</p></div></div>
 <div class="card" id="annonce"><h2>Annonce du club <span class="hint" id="an-etat"></span></h2>
 <p class="hint">Un bandeau en haut de l'Accueil de chacun : une séance de club, une course, un changement d'horaire…
 Chacun peut le fermer ; une nouvelle annonce réapparaît.</p>
@@ -1009,13 +1368,9 @@ Chacun peut le fermer ; une nouvelle annonce réapparaît.</p>
 <label>Jusqu'au (facultatif)<input type="date" id="an-fin"></label></div>
 <div class="inline"><button class="primary" style="width:auto" id="an-publier" type="button">Publier l'annonce</button>
 <button id="an-retirer" type="button" hidden>Retirer l'annonce</button></div></div>
-<div class="grid2" id="reglages">
-<div class="card"><h2>Inscriptions</h2>
-{_switch("inscriptions", "Inscriptions ouvertes", "Avec un code (page d'inscription en ligne, ou « J'ai un code » dans la version installée). Fermées : plus aucun nouveau compte, même avec un code.")}
-{_switch("validation", "Valider chaque nouveau compte", "Le compte reste fermé jusqu'à ce que tu cliques « Valider » dans la liste des comptes (en plus de l'accord parental avant 15 ans).")}
-{_switch("coachs_invitent", "Les coachs créent les codes de leurs élèves", "Sinon, seul l'administrateur crée les codes (ici).")}
-{_select("codes_jours", "Durée d'un code", "Les codes déjà créés gardent leur date.", [(1, "1 jour"), (3, "3 jours"), (7, "7 jours"), (14, "14 jours"), (30, "30 jours")])}
-</div>
+</section>
+{_section("fonctions", "Fonctions", "Ce que Foulée en ligne propose à chacun, et la synchro automatique.")}
+<div class="grid2">
 <div class="card"><h2>Fonctions proposées en ligne</h2>
 {_switch("cle_garmin", "Clé API Garmin personnelle", "Pour importer tout son historique et compléter la synchro. Retirée : les clés enregistrées sont effacées des espaces.")}
 {_switch("withings", "Withings", "Balance, tensiomètre, Sleep Analyzer : chacun relie son compte Withings.")}
@@ -1027,10 +1382,13 @@ d'envoyer leurs données.</p></div>
 {_switch("synchro_auto", "Synchro automatique des comptes", "Withings, calendrier et clé Garmin gardée, au rythme choisi par chacun. Les données des montres arrivent de toute façon (Garmin les envoie).")}
 {_select("synchro_min", "Délai minimal pour tous", "Ménage le serveur : personne ne synchronise plus souvent, quel que soit son réglage.", sync_choices)}
 </div>
+</div>
+</section>
+{_section("beta", "Bêta et version", "La version du serveur, et les nouveautés en test.")}
 <div class="card"><h2>Bêta</h2>
 {_select("canal", "Version du serveur", "Pour tous les comptes.", channels)}
 <p class="hint">Prise en compte à la mise à jour automatique (chaque nuit vers 4 h 30), ou tout de suite avec
-« Mettre à jour tout de suite » (commandes du serveur, en bas). Foulée ne revient jamais en arrière : de bêta à
+« Mettre à jour tout de suite » (section Commandes). Foulée ne revient jamais en arrière : de bêta à
 stable, le serveur garde sa version jusqu'à la version stable suivante.</p>
 <p class="hint">Chaque compte choisit s'il reçoit les nouveautés en test (Réglages → Application → Version bêta) : son
 choix est dans la colonne « Version » de la liste des comptes, où tu peux le changer. Une nouveauté réservée aux
@@ -1038,17 +1396,22 @@ testeurs n'apparaît que pour eux et pour toi ; ouverte à tous quand tu l'as va
 proposées en ligne.</p>
 {previews}
 </div>
+</section>
+{_section("maintenance", "Maintenance", "Fermer Foulée en ligne le temps d'une intervention.")}
 <div class="card"><h2>Maintenance <span class="hint" id="mt-etat"></span></h2>
 {_switch("maintenance", "Fermer Foulée en ligne pour maintenance", "Seul l'administrateur entre ; les autres voient ton message. La réception des données Garmin continue.")}
 <label>Message affiché<textarea id="mt-texte" data-svc="message_maintenance" data-manual="1" maxlength="300" placeholder="Foulée en ligne est en maintenance : reviens dans un moment."></textarea></label>
 <div class="inline"><button id="mt-message" type="button">Enregistrer le message</button></div></div>
-</div>
-<div class="card" id="sauvegardes" style="margin-top:18px"><h2>Sauvegardes</h2>
+</section>
+{_section("sauvegardes", "Sauvegardes", "Sauvegarder, télécharger, restaurer.")}
+<div class="card" id="sauvegardes"><h2>Sauvegardes</h2>
 <p class="hint">Une sauvegarde complète, ou une partie seulement : la base du relais (comptes, coachs, codes,
 messages), les réglages du service, les espaces des membres (leurs données), les secrets. Elle se télécharge chez toi ;
 la restauration remet tout ou partie d'une sauvegarde, après en avoir fait une de sécurité.</p>
 <div id="bk"><p class="hint">Chargement…</p></div></div>
-<div class="card" id="carte-comptes" style="margin-top:18px"><div class="tabs-head"><h2>Comptes</h2>
+</section>
+{_section("comptes", "Comptes", "Coachs et élèves, en liste ou en organigramme.")}
+<div class="card" id="carte-comptes"><div class="tabs-head"><h2>Comptes</h2>
 <div class="seg" role="group" aria-label="Affichage des comptes"><button type="button" data-tab="liste" aria-pressed="true">Liste</button>
 <button type="button" data-tab="org" aria-pressed="false">Organigramme</button></div></div>
 <div class="scroll" data-pane="liste"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
@@ -1056,8 +1419,12 @@ la restauration remet tout ou partie d'une sauvegarde, après en avoir fait une 
 <div data-pane="org" hidden><div class="org" id="org"></div>
 <p class="org-legend"><span><i></i>actif</span><span><i class="wait"></i>à valider ou accord parental attendu</span>
 <span><i class="off"></i>bloqué</span><span>Un clic sur un compte l'ouvre dans la liste.</span></p></div></div>
-{_commands_card()}""",
-                wide=True, script=ADMIN_SCRIPT + f'<script type="module" src="/static/js/admin-serveur.js?v={esc(__version__)}"></script>')
+</section>
+{_section("commandes", "Commandes", "Les commandes usuelles du serveur, à copier dans une session SSH.")}
+{_commands_card()}
+</section>""",
+                script=ADMIN_SCRIPT + f'<script type="module" src="/static/js/admin-serveur.js?v={esc(__version__)}"></script>'
+                f'<script type="module" src="/static/js/admin-club.js?v={esc(__version__)}"></script>')
 
 
 # ---------------------------------------------------------------------- app
@@ -1490,20 +1857,54 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
         return {"beta": payload["beta"] or bool(account.get("admin"))}
 
     # ------------------------------------------------- administration
+    @app.get("/api/en-ligne/admin/club")
+    def admin_club_material(request: Request) -> dict:
+        """Ce que l'administrateur peut diffuser (son application partenaire, ses sites, son club, ses logos), le choix
+        gardé pour les nouveaux comptes, et les comptes à qui l'envoyer."""
+        me_ = _admin(request)
+        with store.session() as conn:
+            rows = conn.execute("SELECT c.id, c.nom, c.identifiant, c.role, c.coach_id, k.nom AS coach FROM comptes c "
+                                "LEFT JOIN comptes k ON k.id = c.coach_id WHERE c.id != ? AND c.actif = 1 "
+                                "ORDER BY c.role, c.nom COLLATE NOCASE", (me_["id"],)).fetchall()
+        settings = service_settings()
+        return {**club_material(me_["id"]), "diffusion": settings["diffusion"],
+                "diffusion_choix": settings.get("diffusion_choix") or {"sites": None, "logos": None},
+                "comptes": [dict(r) for r in rows]}
+
     @app.post("/api/en-ligne/admin/club")
     def admin_club(request: Request, payload: dict | None = None) -> dict:
-        """Diffuse à tous les réglages du club cochés (application partenaire, sites externes, club, logos) ; les
-        cases cochées valent aussi pour les nouveaux comptes."""
+        """Diffuse (ou retire) les réglages du club : quoi (application partenaire, sites, club, logos — ou une seule
+        partie, « partie »), lesquels (sites, logos, infos du club cochés), comment (fusionner ou écraser) et à qui
+        (tous, ou les comptes choisis). Les cases « quoi » et les choix valent aussi pour les nouveaux comptes."""
         from . import db
 
         me_ = _admin(request)
-        if payload and "quoi" in payload:
+        payload = payload or {}
+        action = payload.get("action", "diffuser")
+        mode = payload.get("mode", "fusion")
+        if action not in ("diffuser", "retirer"):
+            raise HTTPException(400, "Action : diffuser ou retirer.")
+        if mode not in MODES:
+            raise HTTPException(400, "Mode : fusionner ou écraser.")
+        single = payload.get("partie")
+        if single is not None and single not in service.SHARED:
+            raise HTTPException(400, "Partie inconnue.")
+        change = {}
+        if "quoi" in payload and single is None:
+            change["diffusion"] = payload["quoi"]
+        if action == "diffuser" and any(k in payload for k in ("sites", "logos", "champs")):
+            saved = service_settings().get("diffusion_choix") or {}
+            change["diffusion_choix"] = {k: payload[k] if k in payload else saved.get(k) for k in ("sites", "logos", "champs")}
+        if change:
             with store.session() as conn:
                 try:
-                    service.update(conn, {"diffusion": payload["quoi"]})
+                    service.update(conn, change)
                 except service.ServiceError as exc:
                     raise HTTPException(400, str(exc)) from None
-        parts = service_settings()["diffusion"]
+        settings = service_settings()
+        parts = [single] if single else settings["diffusion"]
+        chosen = settings.get("diffusion_choix") or {}
+        pick = {k: payload[k] if k in payload else chosen.get(k) for k in ("sites", "logos", "champs")}
         if not parts:
             raise HTTPException(400, "Coche d'abord ce que tu diffuses.")
         values = club_settings(me_["id"], parts)
@@ -1511,12 +1912,27 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
         if not values and not has_logos:
             raise HTTPException(400, "Règle d'abord, dans ton propre Foulée en ligne, ce que tu veux diffuser "
                                      "(Réglages → Club et coach).")
+        who = payload.get("comptes", "tous")
         with store.session() as conn:
-            ids = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE id != ?", (me_["id"],))]
+            existing = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE id != ? AND actif = 1", (me_["id"],))]
+        if who == "tous":
+            ids = existing
+        elif isinstance(who, list) and who and all(isinstance(i, int) for i in who):
+            ids = [i for i in existing if i in set(who)]
+            if len(ids) != len(set(who)):
+                raise HTTPException(400, "Un des comptes choisis n'existe plus.")
+        else:
+            raise HTTPException(400, "Choisis à qui envoyer : tous les comptes, ou au moins un.")
+        touched = 0
         for account_id in ids:
             with espaces.using(account_id), db.session() as conn:
-                apply_club(conn, account_id, me_["id"], values, parts)
-        return {"comptes": len(ids), "reglages": parts}
+                if action == "retirer":
+                    touched += sum(retire_club(conn, account_id, me_["id"], part, **pick) for part in parts) > 0
+                else:
+                    touched += apply_club(conn, account_id, me_["id"], values, parts, mode=mode, **pick)
+        log.info("Réglages du club : %s par %s (%s, %s) chez %d compte(s)", action, me_["identifiant"], ", ".join(parts),
+                 mode, touched)
+        return {"comptes": len(ids), "changes": touched, "reglages": parts, "mode": mode, "action": action}
 
     @app.put("/api/en-ligne/admin/service")
     def admin_service(request: Request, payload: dict) -> dict:
@@ -1754,13 +2170,26 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
         return presentation_response()
 
+    @app.get("/guide-eleve.pdf")
+    def guide_student():
+        from .vitrine import guide_response
+
+        return guide_response("/guide-eleve.pdf")
+
+    @app.get("/guide-coach.pdf")
+    def guide_coach():
+        from .vitrine import guide_response
+
+        return guide_response("/guide-coach.pdf")
+
     # Maintenance : seul l'administrateur entre (la réception Garmin, sur relais., continue)
     @app.middleware("http")
     async def maintenance(request: Request, call_next):
         path = request.url.path
         if (not service_settings()["maintenance"] or path in ("/connexion", "/deconnexion")
                 or path.startswith(("/static/", "/polices/"))
-                or path in ("/manifest.webmanifest", "/sw.js", "/notice.pdf", "/presentation.pdf")):
+                or path in ("/manifest.webmanifest", "/sw.js", "/notice.pdf", "/presentation.pdf", "/guide-eleve.pdf",
+                            "/guide-coach.pdf")):
             return await call_next(request)
         account = account_of(request)
         if account is not None and account.get("admin"):

@@ -116,8 +116,8 @@ export const jour = {
       const row = parseFloat(css.getPropertyValue("--row")) || 140;
       const gap = parseFloat(getComputedStyle(tile.parentElement).rowGap) || 16;
       const need = body.offsetTop + body.querySelector(".sj").scrollHeight + 16;
-      const rows = Math.max(2, Math.ceil((need + gap) / (row + gap)));
-      tile.style.gridRow = `span ${rows}`;
+      const rows = Math.max(2, F.rowsFor(need, row, gap));
+      tile.style.gridRow = F.rowSpan(rows);
       tile.style.setProperty("--h", rows);
     };
     body.classList.remove("scroll");

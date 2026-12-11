@@ -2,8 +2,9 @@
 import "./installer.js";  // écoute dès le chargement l'offre d'installation de Chrome et Edge
 import * as api from "./api.js";
 import { renderAtelier } from "./atelier.js";
-import { renderPartnerPage, siteIcon } from "./appli-externe.js";
+import { opensInTab, renderPartnerPage, siteIcon } from "./appli-externe.js";
 import * as C from "./charts.js";
+import { applyAppearance } from "./apparence.js";
 import * as E from "./editor.js";
 import * as F from "./format.js";
 import { renderHelp } from "./faq.js";
@@ -113,7 +114,11 @@ async function start() {
   // Foulée en ligne, première connexion : la mise en route (montre, historique, profil, horaires, objectif)
   else if (isOnline(state.boot) && !state.boot.en_ligne?.mise_en_route && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/mise-en-route");
   window.addEventListener("hashchange", route);
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (themeChoice() === "auto") rerender(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if (themeChoice() !== "auto") return;
+    applyAppearance(state.boot.reglages?.apparence);
+    rerender();
+  });
   route();
   if (state.boot.synchro?.en_cours) pollSync();
   // Pastilles de connexion : revérifiées toutes les 2 minutes et au retour sur l'onglet (synchros automatiques)
@@ -193,6 +198,7 @@ async function loadBoot() {
   state.types = Object.fromEntries(state.boot.tuiles.map((t) => [t.type, t]));
   state.views = state.boot.vues;
   C.applyZoneColors(state.boot.reglages?.couleurs_zones);
+  applyAppearance(state.boot.reglages?.apparence);
   watchCoach(state.boot, { toast });
 }
 
@@ -320,16 +326,21 @@ function paintTheme() {
   const choice = themeChoice();
   if (choice === "auto") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = choice;
+  if (state.boot?.reglages) applyAppearance(state.boot.reglages.apparence);  // le style du thème affiché
   const btn = $("#theme-btn");
   btn.innerHTML = icon("contrast");
   btn.title = THEME_LABELS[choice];
   btn.setAttribute("aria-label", THEME_LABELS[choice]);
 }
 
+function setTheme(choice) {
+  store("foulee-theme", choice === "auto" ? null : choice);
+  paintTheme();
+}
+
 function cycleTheme() {
   const next = THEMES[(THEMES.indexOf(themeChoice()) + 1) % THEMES.length];
-  store("foulee-theme", next === "auto" ? null : next);
-  paintTheme();
+  setTheme(next);
   toast(THEME_LABELS[next]);
   rerender();
 }
@@ -362,8 +373,13 @@ function renderNav() {
       ${icon(v.icon)}<span>${F.escape(v.name)}</span></button>`).join("")
     + `<button class="nav-item nav-add" type="button" data-new>${icon("plus")}<span>Nouvelle vue</span></button>`
     + (partner || sites.length ? `<div class="nav-sep" role="separator"></div>` : "")
-    + (partner ? `<a class="nav-item nav-partner" href="#/partenaire" ${location.hash.startsWith("#/partenaire") ? 'aria-current="page"' : ""}>${siteIcon(partner, "partenaire")}<span>${F.escape(partner.nom)}</span></a>` : "")
-    + sites.map((x) => `<a class="nav-item nav-site" href="#/site/${encodeURIComponent(x.id)}" ${location.hash === `#/site/${x.id}` ? 'aria-current="page"' : ""}>${siteIcon(x)}<span>${F.escape(x.nom)}</span></a>`).join("")
+    // Un site qui s'ouvre dans un nouvel onglet : le lien y mène directement
+    + (partner ? (opensInTab(partner)
+      ? `<a class="nav-item nav-partner" href="${F.escape(partner.adresse)}" target="_blank" rel="noopener">${siteIcon(partner, "partenaire")}<span>${F.escape(partner.nom)}</span>${icon("external")}</a>`
+      : `<a class="nav-item nav-partner" href="#/partenaire" ${location.hash.startsWith("#/partenaire") ? 'aria-current="page"' : ""}>${siteIcon(partner, "partenaire")}<span>${F.escape(partner.nom)}</span></a>`) : "")
+    + sites.map((x) => opensInTab(x)
+      ? `<a class="nav-item nav-site" href="${F.escape(x.adresse)}" target="_blank" rel="noopener">${siteIcon(x)}<span>${F.escape(x.nom)}</span>${icon("external")}</a>`
+      : `<a class="nav-item nav-site" href="#/site/${encodeURIComponent(x.id)}" ${location.hash === `#/site/${x.id}` ? 'aria-current="page"' : ""}>${siteIcon(x)}<span>${F.escape(x.nom)}</span></a>`).join("")
     // L'Atelier (composer ses séances) et le coach : ce qu'on prépare, ensemble
     + `<div class="nav-sep" role="separator"></div><a class="nav-item nav-atelier" href="#/atelier" ${location.hash.startsWith("#/atelier") ? 'aria-current="page"' : ""}>${icon("atelier")}<span>Atelier</span></a>`
     + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin">${icon("settings")}<span>Administration</span></a>` : "")
@@ -549,7 +565,7 @@ async function renderView() {
     grid.appendChild(add);
   }
   if (!view.spec.tuiles.length && !state.editing) {
-    grid.innerHTML = `<div class="tile" style="grid-column:span 12;grid-row:span 1;--h:1"><div class="tile-msg">Cette vue est vide. Clique sur « Modifier la vue » pour ajouter des tuiles.</div></div>`;
+    grid.innerHTML = `<div class="tile" style="grid-column:span 12;grid-row:span 10;--h:1"><div class="tile-msg">Cette vue est vide. Clique sur « Modifier la vue » pour ajouter des tuiles.</div></div>`;
   }
 }
 
@@ -635,7 +651,7 @@ function renderTile(view, tile, index, ctx) {
   const el = document.createElement("section");
   el.className = `tile tile--${tile.type}`;
   el.style.gridColumn = `span ${tile.w}`;
-  el.style.gridRow = `span ${tile.h}`;
+  el.style.gridRow = F.rowSpan(tile.h);
   el.style.setProperty("--h", tile.h);  // hauteur utilisée sur téléphone
   if (!renderer || !type) {
     el.innerHTML = `<div class="tile-msg">Type de tuile inconnu : ${F.escape(tile.type)}</div>`;
@@ -765,7 +781,7 @@ function tileTools(tile) {
     <button type="button" data-tool="left" title="Déplacer avant" aria-label="Déplacer avant">${icon("left")}</button>
     <button type="button" data-tool="right" title="Déplacer après" aria-label="Déplacer après">${icon("right")}</button>
     ${stepper("width", "width", "Largeur", widthPct(tile.w), wi > 0, wi < WIDTHS.length - 1)}
-    ${stepper("height", "height", "Hauteur (rangées)", tile.h, tile.h > 1, tile.h < MAX_H)}
+    ${stepper("height", "height", "Hauteur (rangées, au dixième)", F.rows(tile.h), tile.h > 1, tile.h < MAX_H)}
     <button type="button" data-tool="edit" title="Régler" aria-label="Régler la tuile">${icon("settings")}</button>
     <button type="button" data-tool="delete" title="Retirer" aria-label="Retirer la tuile">${icon("trash")}</button>
   </div>`;
@@ -784,7 +800,7 @@ function wireTileTools(view, el, index) {
       if (i < 0 || i >= WIDTHS.length) return;
       tile.w = WIDTHS[i];
     } else if (tool === "height+" || tool === "height-") {
-      const h = tile.h + (tool === "height+" ? 1 : -1);
+      const h = Math.round((tile.h + (tool === "height+" ? 0.1 : -0.1)) * 10) / 10;   // au dixième de rangée
       if (h < 1 || h > MAX_H) return;
       tile.h = h;
     }
@@ -992,6 +1008,8 @@ function showSettings(section = null) {
       api.clearCache();
     },
     onProfile: (profil) => { state.boot.profil = profil; renderBrand(); },
+    getTheme: themeChoice,
+    setTheme,
     refreshBoot: async (again) => { await refreshBoot(); if (again) showSettings(again); },
     startSync,
     resetViews: async () => {

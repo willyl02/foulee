@@ -271,6 +271,12 @@ Ce que tu obtiens :
   durée face à celle prévue. La séance du coach envoyée sur ta montre, qui revient par le
   calendrier Garmin, ne s'affiche qu'une fois. Le calendrier publié par Garmin ne
   contient que l'avenir : Foulée garde lui-même ce qu'il a lu, jour après jour.
+- **Relier à la main** : quand l'automatique se trompe, le bouton calendrier à côté d'une
+  séance faite (panneau du jour, vue « Calendrier ») la relie à une ou plusieurs séances
+  prévues de la veille, du jour ou du lendemain (une course et la sortie prévue autour,
+  par exemple). Celles qu'on décoche ne la reprennent plus d'elles-mêmes ; « Revenir à
+  l'automatique » oublie ces choix. Les liens survivent aux relectures du calendrier, et
+  le coach voit la même chose (table `calendar_links`, `calendrier.set_links`).
 - **Une pastille « Calendrier »** : verte quand la dernière lecture a réussi (le calendrier
   est relu avec la synchro automatique, toutes les 3 heures par défaut), rouge sinon. Si
   la publication est annulée (le lien ne répond plus), la lecture se met en pause et la
@@ -319,9 +325,25 @@ n'ont pas bougé. Pour une donnée tout de suite, le bouton **Synchroniser** suf
 nouvelles séances, elles, n'attendent pas : la veille (toutes les 20 minutes, un appel)
 lance la synchro Garmin dès qu'une séance arrive dans Garmin Connect.
 
-**VO2max** : l'API personnelle de Garmin ne la donne pas ; ta montre l'écrit dans le
-fichier FIT de chaque séance où elle l'estime, et Foulée l'y lit (les anciennes séances
-déjà téléchargées sont relues petit à petit, une soixantaine par synchro).
+**VO2max** : avec la clé API personnelle, Foulée lit la VO2max du jour (service « maxmet » de Garmin,
+`/metrics-service/metrics/maxmet/daily/…`, appelé par `get` tant que le client n'en a pas le raccourci) : la valeur
+arrondie de la montre (`vo2max`, `vo2max_velo`) et la valeur précise au dixième (`vo2max_precis`,
+`vo2max_velo_precis`). Si la clé n'y a pas droit (400, 403), le flux est ignoré sans erreur. Ta montre l'écrit aussi
+dans le fichier FIT de chaque séance où elle l'estime, et Foulée l'y lit (les anciennes séances déjà téléchargées sont
+relues petit à petit, une soixantaine par synchro). Dans les réglages d'une tuile, la case **« Valeur précise (au
+dixième) »** passe d'une version à l'autre, pour chaque métrique qui a les deux (champs `precise` et `rounded` du
+catalogue, et les valeurs brutes « …PreciseValue » de Garmin). La tuile **Journée en détail** dessine la Body Battery avec la
+courbe la plus fine disponible : le rapport Body Battery découpé en 288 tranches (paramètre `chunks`, un couple min /
+max toutes les 5 minutes, raw « body_battery_fin » ; 96 tranches si Garmin refuse), sinon l'envoi de l'appli du club
+(`stressDetails`, toutes les 3 minutes), sinon le rapport par défaut, qui ne garde que les points où la tendance change.
+Une clé refusée n'est pas redemandée avant une semaine.
+
+**Apparence** (Réglages → Apparence, `static/js/apparence.js`, `settings-apparence.js`) : clair, sombre ou
+automatique pour cet appareil (comme le bouton ◐ de la colonne), et un style pour chaque thème, qui suit le compte
+(réglage `apparence`) : Papier, Sable, Ciel, Contraste, ACCT en clair ; Nuit, Ardoise, Encre, Braise, ACCT en sombre ; ou
+« Personnalisé », quatre couleurs (fond, cartes, texte, accent) dont Foulée tire les autres jetons de la feuille de
+style. Le style par défaut de chaque thème est celui de `app.css` ; les jetons calculés sont gardés dans le navigateur
+et posés par `index.html` avant le premier dessin.
 
 **Période des vues** : le sélecteur 7 j… 2 ans règle les tuiles de la vue, et chaque vue
 garde la sienne (Entraînement, Récup & postes, Objectifs : 6 mois à l'ouverture ; Renfo :
@@ -794,8 +816,14 @@ reste réservé à celle-ci) : clé API Garmin facultative (historique, synchro 
 du relais, son espace y est relié d'office (sans se déconnecter ni quitter son coach : c'est l'affaire de
 l'administrateur), et ses appels au relais restent sur la machine. Plusieurs comptes dans un même navigateur (la
 famille) : « Ajouter un compte », puis le menu en haut à droite de l'Accueil passe de l'un à l'autre sans mot de
-passe, comme les profils de la version installée (cookie « foulee_autres »). La page `/admin` règle aussi le service
-pour tous (`foulee/relais/service.py`) : ce que diffusent les réglages du club (cases), inscriptions ouvertes ou non,
+passe, comme les profils de la version installée (cookie « foulee_autres »). La page `/admin` est bâtie comme l'appli :
+une colonne de rubriques à gauche (Serveur, Inscriptions, Club, Fonctions, Bêta et version, Maintenance, Sauvegardes,
+Comptes, Commandes) avec « Retour à Foulée », et une rubrique à la fois à droite (`#/comptes` dans l'adresse ; les
+anciens liens vers une carte mènent à sa rubrique). Elle règle aussi le service
+pour tous (`foulee/relais/service.py`) : ce que diffusent les réglages du club (application partenaire, sites
+externes, club, logos ; les sites, logos et infos du club choisis un par un ; chaque partie diffusée ou retirée
+à part ; en fusion avec les réglages de chacun ou en les
+écrasant ; à tous ou aux comptes choisis, `static/js/admin-club.js`), inscriptions ouvertes ou non,
 validation de chaque nouveau compte, durée des codes, codes créés par les coachs, fonctions proposées (clé API
 Garmin, Withings, calendrier), synchro automatique et délai minimal, annonce du club en haut de l'Accueil,
 maintenance (seul l'administrateur entre ; la réception Garmin continue), et montre l'état du serveur, les comptes
@@ -977,6 +1005,11 @@ avec les informations utiles.
 
 ## 14. Faire évoluer Foulée
 
+**Avec Claude Code** : `CLAUDE.md`, à la racine, donne à Claude les règles du projet (français, travail sur `beta`,
+tests avant chaque envoi, sécurité, plan du code) ; `.claude/settings.json` ses permissions (tests et lecture de Git
+sans demander, `git push` et fusions après accord) ; `.claude/commands/` trois commandes : `/tests`, `/pousser-beta`
+et `/version 0.8.7b1`. Les notes personnelles vont dans `CLAUDE.local.md`, ignoré par Git.
+
 **La notice de Foulée en ligne** (`foulee/site/notice-foulee-en-ligne.pdf`, servie en `/notice.pdf` sur le site et
 l'appli) se reconstruit après un changement d'interface : `docs/notice/notice.html` pour le texte,
 `scripts/notice/demo_en_ligne.py` (un Foulée en ligne de démonstration, comptes et données fictifs),
@@ -984,6 +1017,11 @@ l'appli) se reconstruit après un changement d'interface : `docs/notice/notice.h
 chaque script. **La présentation pour les membres de l'ACCT** (6 pages en paysage, servie en `/presentation.pdf`)
 part des mêmes captures : `docs/presentation-acct/presentation.html`, puis
 `scripts/notice/pdf.py … foulee/site/presentation-foulee-acct.pdf --sans-pied --largeur=2200`.
+
+**Les guides de l'élève et du coach** (`docs/guides/guide-eleve.html`, `guide-coach.html`, mise en page commune
+`guide.css`) prennent les mêmes captures et partent sur le site en `/guide-eleve.pdf` et `/guide-coach.pdf` :
+`scripts/notice/pdf.py docs/guides/guide-eleve.html CAPTURES foulee/site/guide-eleve-foulee-en-ligne.pdf
+--pied="Foulée en ligne · guide de l'élève"` (et `guide-coach`, « guide du coach »).
 
 ```
 foulee/

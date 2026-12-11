@@ -288,7 +288,9 @@ def body_battery_samples(item: dict) -> list[tuple[float, float]]:
     """Échantillons (millisecondes epoch GMT, niveau) d'un rapport Body Battery."""
     values = item.get("bodyBatteryValuesArray") or []
     ts_index, level_index = 0, None
-    for descriptor in item.get("bodyBatteryValueDescriptorDTOList") or []:
+    # « …DescriptorDTOList » dans le rapport Body Battery, « …DescriptorsDTOList » dans le stress de la journée
+    for descriptor in (item.get("bodyBatteryValueDescriptorDTOList") or item.get("bodyBatteryValueDescriptorsDTOList")
+                       or []):
         key = str(descriptor.get("bodyBatteryValueDescriptorKey", "")).lower()
         index = descriptor.get("bodyBatteryValueDescriptorIndex")
         if not isinstance(index, int):
@@ -329,6 +331,37 @@ def wake_body_battery(bb_item: dict, sleep_item: dict | None) -> float | None:
 
 WEIGHT_METRICS = ["weight_kg", "body_fat_pct", "bmi", "muscle_kg", "body_water_pct", "bone_kg", "visceral_fat",
                   "metabolic_age"]
+
+
+# VO2max du jour (service « maxmet » de Garmin Connect) : la valeur arrondie que montre la montre (vo2MaxValue) et
+# la valeur précise, au dixième (vo2MaxPreciseValue), pour la course (« generic ») et le vélo (« cycling »).
+VO2MAX_METRICS = ["vo2max", "vo2max_precis", "vo2max_velo", "vo2max_velo_precis"]
+
+
+def vo2max_items(payload: Any) -> list[dict]:
+    """Un élément par jour, la date remontée au premier niveau (Garmin la range dans « generic » ou « cycling »)."""
+    items = payload if isinstance(payload, list) else [payload] if isinstance(payload, dict) else []
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        day = item.get("calendarDate") or dig(item, "generic", "calendarDate") or dig(item, "cycling", "calendarDate")
+        if day:
+            out.append({**item, "calendarDate": str(day)[:10]})
+    return out
+
+
+def parse_vo2max(item: dict) -> tuple[str | None, dict[str, float | None]]:
+    def pair(part: str) -> tuple[float | None, float | None]:
+        precise = positive(dig(item, part, "vo2MaxPreciseValue"))
+        rounded = positive(dig(item, part, "vo2MaxValue"))
+        if rounded is None and precise is not None:
+            rounded = float(round(precise))
+        return rounded, round(precise, 1) if precise is not None else rounded
+    run, run_precise = pair("generic")
+    bike, bike_precise = pair("cycling")
+    return item.get("calendarDate"), {"vo2max": run, "vo2max_precis": run_precise,
+                                      "vo2max_velo": bike, "vo2max_velo_precis": bike_precise}
 
 
 def weight_items(payload: Any) -> list[dict]:

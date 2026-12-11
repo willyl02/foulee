@@ -444,6 +444,22 @@ def garmin_zone_profiles(conn: sqlite3.Connection) -> list[dict]:
     return analysis.garmin_zone_profiles(conn)
 
 
+def _coach_links(conn: sqlite3.Connection, planned: list[dict]) -> list[dict]:
+    """[{"id": séance du coach, "seance": séance faite, "lie": reliée ou détachée}] : ce que l'élève a décidé à la main
+    pour les séances de son coach ; le relais refait l'appariement de son côté et doit en tenir compte."""
+    from . import calendrier
+
+    coach = {(f"coach:{p['coach_id']}", p["date"]): p["coach_id"] for p in planned if p.get("coach") and p.get("coach_id")}
+    if not coach:
+        return []
+    days = sorted({d for _, d in coach})
+    out = []
+    for link in calendrier._links(conn, date.fromisoformat(days[0]), date.fromisoformat(days[-1])):
+        if (proposal := coach.get((link["event_key"], link["event_date"]))) is not None:
+            out.append({"id": proposal, "seance": link["activity_id"], "lie": bool(link["lie"])})
+    return out
+
+
 def snapshot(conn: sqlite3.Connection, accord: dict, today: date | None = None) -> dict:
     """L'extrait des 4 dernières semaines, selon l'accord. Jamais les séances venues de Strava (ses règles
     l'interdisent), jamais de clé ni de jeton."""
@@ -461,7 +477,11 @@ def snapshot(conn: sqlite3.Connection, accord: dict, today: date | None = None) 
         out["plan"] = [{"date": p["date"], "heure": p["heure"], "titre": p["titre"], "type": p["type"],
                         "sport": p["sport"], "statut": p["statut"],
                         **({"blocs": p["blocs"], "esquisse_approchee": p.get("esquisse_approchee", False)}
-                           if p.get("blocs") else {})} for p in planned if not p.get("coach")]
+                           if p.get("blocs") else {}),
+                        **({"seance": p["seance_id"], "lien": "manuel"} if p.get("lien") == "manuel" else {})}
+                       for p in planned if not p.get("coach")]
+        # Les séances du coach que l'élève a reliées (ou détachées) à la main dans son calendrier
+        out["liens_coach"] = _coach_links(conn, planned)
     if accord.get("objectif"):
         settings = db.get_settings(conn)
         goal = settings.get("objectif") if isinstance(settings.get("objectif"), dict) else None

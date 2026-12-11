@@ -1,5 +1,7 @@
 """Application partenaire (0.8.2) : le site du club dans Foulée, réglable et rangé dans la colonne de gauche."""
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -9,9 +11,9 @@ from foulee.web import create_app
 
 def test_defaults_and_cleaning():
     assert partenaire.resolve(None) == {"actif": False, "nom": "Club en ligne", "adresse": "https://app.clubenligne.fr/",
-                                        "logo": None}
+                                        "onglet": False, "logo": None}
     custom = partenaire.clean({"actif": 1, "nom": "  ACCT   club ", "adresse": "app.clubenligne.fr/entrainements"})
-    assert custom == {"actif": True, "nom": "ACCT club", "adresse": "https://app.clubenligne.fr/entrainements"}
+    assert custom == {"actif": True, "nom": "ACCT club", "adresse": "https://app.clubenligne.fr/entrainements", "onglet": False}
     assert partenaire.clean({"actif": True, "nom": "", "adresse": ""})["adresse"] == "https://app.clubenligne.fr/"
     for bad in ("javascript:alert(1)", "ftp://exemple.fr", "https://", "https://exemple .fr"):
         with pytest.raises(partenaire.PartnerError):
@@ -27,7 +29,7 @@ def test_setting_reaches_the_menu():
         "actif": True, "nom": "ACCT", "adresse": "https://app.clubenligne.fr/competitions"}})
     assert saved.status_code == 200 and saved.json()["reglages"]["partenaire"]["nom"] == "ACCT"
     boot = client.get("/api/bootstrap").json()["partenaire"]
-    assert boot == {"actif": True, "nom": "ACCT", "adresse": "https://app.clubenligne.fr/competitions", "logo": None}
+    assert boot == {"actif": True, "nom": "ACCT", "adresse": "https://app.clubenligne.fr/competitions", "onglet": False, "logo": None}
     bad = client.put("/api/settings", headers=headers, json={"partenaire": {"actif": True, "adresse": "javascript:x"}})
     assert bad.status_code == 400 and "https://" in bad.json()["detail"]
 
@@ -103,3 +105,13 @@ def test_partner_app_can_have_its_own_logo():
     assert client.get("/api/sites/partenaire/logo").status_code == 200
     client.delete("/api/sites/partenaire/logo", headers=headers)
     assert client.get("/api/bootstrap").json()["partenaire"]["logo"] is None
+
+
+def test_sites_can_open_in_a_new_tab():
+    """En ligne, un site dans le cadre d'app.foulee-coach.com ne garde pas toujours sa connexion : « Nouvel onglet »."""
+    sites = partenaire.clean_sites([{"nom": "Strava", "adresse": "https://www.strava.com/", "onglet": True},
+                                    {"nom": "FFA", "adresse": "https://www.athle.fr/"}])
+    assert [s["onglet"] for s in sites] == [True, False]
+    source = (Path(__file__).resolve().parent.parent / "foulee" / "static" / "js" / "appli-externe.js").read_text(encoding="utf-8")
+    for domain in ("garmin.com", "google.com", "strava.com"):                   # ceux-là, toujours à part
+        assert f'"{domain}"' in source

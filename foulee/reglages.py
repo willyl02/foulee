@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import binascii
 import copy
+import re
 import sqlite3
 from typing import Any
 
@@ -24,6 +25,39 @@ EXPORT_FORMAT = 1
 
 class SettingsError(ValueError):
     pass
+
+
+# Réglages → Apparence (static/js/apparence.js) : les styles prédéfinis de chaque thème, ou « perso » (quatre couleurs)
+APPEARANCE_STYLES = {"clair": ("papier", "sable", "ciel", "contraste", "acct"),
+                     "sombre": ("nuit", "ardoise", "encre", "braise", "acct")}
+APPEARANCE_FIELDS = ("page", "surface", "ink", "accent")
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def clean_appearance(value: Any) -> dict | None:
+    if value in (None, {}):
+        return None
+    if not isinstance(value, dict):
+        raise SettingsError("Apparence : un style pour le thème clair et un pour le thème sombre.")
+    unknown = set(value) - {"clair", "sombre", "perso_clair", "perso_sombre"}
+    if unknown:
+        raise SettingsError(f"Apparence : réglage inconnu « {sorted(unknown)[0]} ».")
+    out: dict = {}
+    for theme, styles in APPEARANCE_STYLES.items():
+        style = value.get(theme) or styles[0]
+        if style not in (*styles, "perso"):
+            raise SettingsError(f"Apparence : style « {style} » inconnu pour le thème {theme} "
+                                f"({', '.join(styles)} ou perso).")
+        out[theme] = style
+        perso = value.get(f"perso_{theme}")
+        if perso is not None:
+            if not isinstance(perso, dict) or any(not _HEX.match(str(perso.get(k, ""))) for k in APPEARANCE_FIELDS):
+                raise SettingsError(f"Apparence : les couleurs personnalisées du thème {theme} s'écrivent « #rrggbb » "
+                                    f"({', '.join(APPEARANCE_FIELDS)}).")
+            out[f"perso_{theme}"] = {k: str(perso[k]).lower() for k in APPEARANCE_FIELDS}
+        elif style == "perso":
+            raise SettingsError(f"Apparence : style personnalisé du thème {theme} sans ses couleurs.")
+    return out
 
 
 def _number(value: Any, low: float, high: float, label: str, *, optional: bool = False) -> float | None:
@@ -49,6 +83,8 @@ def clean(key: str, value: Any) -> Any:
             return zones.clean_pace(value)
         if key == "couleurs_zones":
             return zones.clean_colors(value)
+        if key == "apparence":
+            return clean_appearance(value)
         if key == "renfo":
             return renfo.clean_settings(value)
     except ValueError as exc:
