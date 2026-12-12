@@ -909,7 +909,7 @@ corps, foncé pour « surtout », plus clair pour « aussi ». Le cadre suit le 
 près) ; une barre « Tenir » se remplit pour le gainage. Tout est dessiné en SVG (aucune image venue d'ailleurs) : une pose donne la hanche, le buste, les mains et les
 pieds, les coudes et les genoux se calculent (cinématique inverse), et une charge (`:halteres`, `:barre`, `:kb`)
 s'ajoute aux mains. `renfo_catalogue.ANIMATIONS` relie les exercices (clé Garmin, ou nom) à leur animation : les plus
-courants d'abord (85 exercices, tous les conseillés) ; `tests/test_renfo_anim.py` vérifie que chaque pose tient debout.
+courants d'abord (96 mouvements pour 156 exercices, dont tous les conseillés et les étirements du coureur) ; `tests/test_renfo_anim.py` vérifie que chaque pose tient debout.
 Mouvements réduits (réglage du système) : la pose de départ en filigrane sous la pose d'effort, sans animation.
 
 **Suivi du renfo** (`foulee/renfo_suivi.py`, rendu par `POST /api/atelier/renfo/bilan` avec la séance et la date) :

@@ -3419,6 +3419,9 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .an-anse { fill: none; stroke: var(--ink-2); stroke-width: 1.6; stroke-linecap: round; }
 .an-disque { fill: color-mix(in srgb, var(--ink-2) 22%, transparent); stroke: var(--ink-2); stroke-width: 2; }
 .an-elastique { fill: none; stroke: #e0a100; stroke-width: 1.4; stroke-dasharray: 2.5 2; }
+.an-cable { fill: none; stroke: var(--ink-2); stroke-width: 1; }
+.an-ballon { fill: color-mix(in srgb, var(--seq-1) 55%, var(--surface)); stroke: var(--base); stroke-width: .8; }
+.an-barre-face { fill: none; stroke: var(--ink-2); stroke-width: 1.8; stroke-linecap: round; }
 .an-tenir-fond { fill: var(--hair); }
 .an-tenir-plein { fill: var(--bm-3, var(--seq-3)); }
 .an-tenir-mot { fill: var(--muted); font-size: 5px; font-weight: 600; }
