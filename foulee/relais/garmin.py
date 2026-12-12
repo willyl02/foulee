@@ -676,7 +676,21 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
         _with_retry(conn, account["id"], "DELETE", f"/training-api/workout/v2/{workout_id}")
         raise GarminError(f"Garmin n'a pas pu planifier la séance au {_day_label(day)} (HTTP {status}).", 502)
     log.info("Séance perso envoyée sur le compte Garmin de %s", account["id"])
+    _remember_sent(account["id"], title, item["sport"], day)
     return {"envoi": {"date": day, "envoye_le": store.now(), "par": "eleve"}}
+
+
+def _remember_sent(account_id: int, title: str, sport: str, day: str) -> None:
+    """Dans l'espace du compte : le sport de la séance envoyée, que le calendrier de Garmin ne rendra pas."""
+    from .. import calendrier, db
+    from . import espaces
+
+    try:
+        with espaces.using(account_id), db.session() as conn:
+            calendrier.remember_sent(conn, title, sport, day)
+            conn.commit()
+    except Exception:  # la séance est partie : ne pas la retenir ne doit pas faire croire à un échec
+        log.exception("Séance envoyée non retenue dans l'espace %s", account_id)
 
 
 def coach_send(conn: sqlite3.Connection, coach: sqlite3.Row, proposal_ids: list[Any]) -> dict:

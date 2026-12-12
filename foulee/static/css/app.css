@@ -2953,7 +2953,7 @@ details.co-cal > summary:focus-visible { outline: 2px solid var(--focus); outlin
 .at-item b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .at-item small { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .at-edit { min-width: 0; }
-@media (min-width: 641px) { .at-edit .rs-head, .at-edit .rs-row { grid-template-columns: minmax(130px, 1fr) 52px 120px 64px 64px 86px; gap: 6px; } }
+@media (min-width: 641px) { .at-edit .rs-head, .at-edit .rs-row { grid-template-columns: minmax(104px, 1fr) 48px minmax(68px, 120px) 58px 58px 84px; gap: 6px; } }
 .at-form { margin-bottom: 4px; }
 .at-actions { display: grid; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hair); }
 .at-save, .at-send { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
@@ -3428,3 +3428,16 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 
 .at-share { display: block; margin: 0 0 10px; }
 .at-share small { display: block; margin: 2px 0 0 26px; color: var(--muted); font-size: 12.5px; }
+
+/* Atelier : supprimer une de mes séances depuis la liste, déplacer un exercice par sa poignée */
+.at-mine { position: relative; }
+.at-mine .at-item { padding-right: 34px; }
+.at-mine-del { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); opacity: .55; }
+.at-mine:hover .at-mine-del, .at-mine-del:focus-visible { opacity: 1; }
+.at-mine-del:hover { color: var(--danger, #d64545); }
+@media (hover: none) { .at-mine-del { opacity: 1; } }
+.rs-grip { cursor: grab; touch-action: none; }
+.rs-grip:active { cursor: grabbing; }
+.rs-row.rs-dragging { position: relative; z-index: 3; opacity: .9; box-shadow: 0 6px 18px rgb(0 0 0 / .18); border-radius: 10px; background: var(--surface); }
+.rs-row.drop-before { box-shadow: 0 -2px 0 var(--bm-3, var(--seq-3)); }
+.rs-row.drop-after { box-shadow: 0 2px 0 var(--bm-3, var(--seq-3)); }

@@ -127,9 +127,9 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         <p class="hint">${F.escape(CAT.focus.find((x) => x.cle === S.prop.focus)?.pour || "")} Avec ${F.escape(gearOf() == null ? "tout le matériel" : gearOf().length ? "ton matériel" : "le poids du corps")}, à ton niveau.</p></section>` : "";
     $("[data-lib]").innerHTML = `${extra}
       <section class="at-box"><div class="at-box-h"><h2>Mes séances</h2><button type="button" class="btn btn-small btn-ghost" data-new>${icon("plus")}Nouvelle</button></div>
-        ${mine.length ? mine.map((s) => item(`data-mine="${F.escape(s.id)}"`, course ? sportIcon(s.sport) : icon("dumbbell"), s.titre,
+        ${mine.length ? mine.map((s) => `<div class="at-mine">${item(`data-mine="${F.escape(s.id)}"`, course ? sportIcon(s.sport) : icon("dumbbell"), s.titre,
           course ? `${s.blocs.length} bloc${s.blocs.length > 1 ? "s" : ""} · ≈ ${F.duration(totalMinutes(s.blocs, data.vma).minutes * 60, { short: true })}`
-            : `${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""} · ≈ ${renfoMinutes(s)} min`, s.id === current.id)).join("")
+            : `${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""} · ≈ ${renfoMinutes(s)} min`, s.id === current.id)}<button type="button" class="co-mini at-mine-del" data-drop="${F.escape(s.id)}" title="Supprimer « ${F.escape(s.titre)} »" aria-label="Supprimer « ${F.escape(s.titre)} »">${icon("trash")}</button></div>`).join("")
           : `<p class="hint">Pas encore de séance à toi : pars d'une séance toute faite, ajuste-la, puis « Enregistrer ».</p>`}
       </section>
       ${(data.partagees?.[S.tab] || []).length ? `<section class="at-box"><div class="at-box-h"><h2>Partagées avec moi</h2></div>
@@ -298,7 +298,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         <input type="text" data-r="reps" maxlength="40" value="${F.escape(e.reps || "")}" placeholder="15, 10 par jambe, 30 s" aria-label="Répétitions ou durée">
         <input type="text" inputmode="decimal" data-r="kg" maxlength="6" value="${e.charge_kg ? String(e.charge_kg).replace(".", ",") : ""}" placeholder="—" aria-label="Charge en kilos">
         <input type="number" data-r="recup" min="0" max="600" step="15" value="${e.recup_s ?? conf.recup_s ?? 45}" aria-label="${s.circuit ? "Transition" : "Récupération"} en secondes">
-        <span class="rs-tools">${lacks ? `<span class="co-mini rs-warn" title="${F.escape(`Matériel : ${gearText(x.materiel, CAT.labels)} — pas dans ton matériel`)}">${icon("warning")}</span>` : ""}${x && avoided(x, conf) ? `<span class="co-mini rs-warn" title="À éviter pour toi (Réglages → Renfo) : ⟳ pour un exercice proche">${icon("info")}</span>` : ""}${x && CAT ? `<button type="button" class="co-mini" data-swap="${i}" title="Remplacer par un exercice proche">${icon("sync")}</button>` : ""}${i ? `<button type="button" class="co-mini" data-up="${i}" title="Monter">${icon("moveup")}</button>` : ""}<button type="button" class="co-mini" data-del-row="${i}" title="Retirer">${icon("trash")}</button></span>
+        <span class="rs-tools">${lacks ? `<span class="co-mini rs-warn" title="${F.escape(`Matériel : ${gearText(x.materiel, CAT.labels)} — pas dans ton matériel`)}">${icon("warning")}</span>` : ""}${x && avoided(x, conf) ? `<span class="co-mini rs-warn" title="À éviter pour toi (Réglages → Renfo) : ⟳ pour un exercice proche">${icon("info")}</span>` : ""}${x && CAT ? `<button type="button" class="co-mini" data-swap="${i}" title="Remplacer par un exercice proche">${icon("sync")}</button>` : ""}<button type="button" class="co-mini" data-del-row="${i}" title="Retirer">${icon("trash")}</button><button type="button" class="co-mini rs-grip" data-grip="${i}" title="Glisse pour changer l'ordre (ou ↑ ↓ au clavier)" aria-label="Déplacer « ${F.escape(e.nom)} »">${icon("grip")}</button></span>
         <div class="rs-prog" data-prog="${i}" hidden></div>
       </div>`; }).join("")}` : `<p class="co-empty">Aucun exercice : ajoute-en ci-dessous, fais-toi proposer une séance, ou pars d'une séance toute faite.</p>`;
     drawSide();
@@ -574,14 +574,15 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       drawEdit();
     } catch (err) { toast(err.message, { error: true }); }
   }
-  async function drop() {
-    const s = current();
+  async function drop(id = current().id) {
+    const mine = S.tab === "course" ? data.seances : data.renfo;
+    const s = mine.find((x) => x.id === id) || current();
+    const open = current().id === s.id;
     if (!window.confirm(`Supprimer « ${s.titre} » de tes séances ?`)) return;
     try {
-      const mine = S.tab === "course" ? data.seances : data.renfo;
       await store(mine.filter((x) => x.id !== s.id));
-      if (S.tab === "course") S.course = { ...clone(S.course), id: "" }; else S.renfo = { ...clone(S.renfo), id: "" };
-      toast(`« ${s.titre} » supprimée (elle reste à l'écran, tu peux encore la garder).`);
+      if (open) { if (S.tab === "course") S.course = { ...clone(S.course), id: "" }; else S.renfo = { ...clone(S.renfo), id: "" }; }
+      toast(open ? `« ${s.titre} » supprimée (elle reste à l'écran, tu peux encore la garder).` : `« ${s.titre} » supprimée.`);
       drawLib();
       drawEdit();
     } catch (err) { toast(err.message, { error: true }); }
@@ -617,7 +618,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const box = $("[data-edit]");
     box.querySelector("[data-save]").addEventListener("click", () => save(false));
     box.querySelector("[data-save-as]")?.addEventListener("click", () => save(true));
-    box.querySelector("[data-drop]")?.addEventListener("click", drop);
+    box.querySelector("[data-drop]")?.addEventListener("click", () => drop());
     box.querySelector("[data-watch]")?.addEventListener("click", (e) => toWatch(e.currentTarget));
     box.querySelector("[data-fit]").addEventListener("click", toFit);
     box.querySelector("[data-date]").addEventListener("change", (e) => { S.date[S.tab] = e.target.value; if (S.tab === "renfo") drawSide(); });
@@ -653,18 +654,22 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       if (S.xp.open) { S.xp.open = false; drawPickerPanel(); } else openPicker({ muscle: "" });
     });
     list.addEventListener("click", (e) => {
-      const up = e.target.closest("[data-up]");
       const del = e.target.closest("[data-del-row]");
       const apply = e.target.closest("[data-apply]");
       const swap = e.target.closest("[data-swap]");
       if (apply) { applyAdvice(Number(apply.dataset.apply)); return; }
       if (swap) { swapExercise(Number(swap.dataset.swap)); return; }
-      if (!up && !del) return;
+      if (!del) return;
+      readRenfo();
+      S.renfo.exercices.splice(Number(del.dataset.delRow), 1);
+      drawRows();
+    });
+    sortable(list, (from, to) => {
       readRenfo();
       const ex = S.renfo.exercices;
-      if (up) { const i = Number(up.dataset.up); [ex[i - 1], ex[i]] = [ex[i], ex[i - 1]]; }
-      if (del) ex.splice(Number(del.dataset.delRow), 1);
+      ex.splice(to, 0, ex.splice(from, 1)[0]);
       drawRows();
+      list.querySelector(`[data-grip="${to}"]`)?.focus();
     });
     box.querySelectorAll('[data-f="echauffement"], [data-f="etirements"]').forEach((c) => c.addEventListener("change", () => { readRenfo(); drawSide(); }));
     box.querySelector('[data-f="circuit"]').addEventListener("change", (e) => {
@@ -710,6 +715,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       return;
     }
     if (b.dataset.pdur) { S.prop.duree = Number(b.dataset.pdur); S.prop.faite = false; drawLib(); return; }
+    if (b.dataset.drop) { drop(b.dataset.drop); return; }
     if (b.dataset.propose !== undefined) { propose(b); return; }
     const course = S.tab === "course";
     let next = null;
@@ -757,4 +763,47 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
 
   drawLib();
   drawEdit();
+}
+
+/** Glisser une ligne [data-row] par sa poignée [data-grip] ; onMove(de, vers) range la liste. Flèches au clavier. */
+function sortable(list, onMove) {
+  list.addEventListener("keydown", (e) => {
+    const grip = e.target.closest?.("[data-grip]");
+    if (!grip || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    const from = Number(grip.dataset.grip), to = from + (e.key === "ArrowUp" ? -1 : 1);
+    if (to >= 0 && to < list.querySelectorAll("[data-row]").length) onMove(from, to);
+  });
+  list.addEventListener("pointerdown", (e) => {
+    const grip = e.target.closest("[data-grip]");
+    if (!grip || e.button > 0) return;
+    e.preventDefault();
+    const rows = [...list.querySelectorAll("[data-row]")];
+    const from = Number(grip.dataset.grip), row = rows[from];
+    let to = from;
+    const mids = rows.map((r) => { const box = r.getBoundingClientRect(); return box.top + box.height / 2; });
+    grip.setPointerCapture(e.pointerId);
+    row.classList.add("rs-dragging");
+    const clear = () => rows.forEach((r) => r.classList.remove("drop-before", "drop-after"));
+    const move = (ev) => {
+      // la place visée : avant la première ligne dont le milieu est sous le doigt
+      const y = ev.clientY;
+      to = mids.findIndex((mid) => y < mid);
+      if (to < 0) to = rows.length;
+      clear();
+      if (to !== from && to !== from + 1) (rows[to] || rows[rows.length - 1]).classList.add(rows[to] ? "drop-before" : "drop-after");
+      row.style.transform = `translateY(${y - e.clientY}px)`;
+    };
+    const end = () => {
+      grip.removeEventListener("pointermove", move);
+      row.classList.remove("rs-dragging");
+      row.style.transform = "";
+      clear();
+      const target = to > from ? to - 1 : to;
+      if (target !== from) onMove(from, target);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", end, { once: true });
+    grip.addEventListener("pointercancel", end, { once: true });
+  });
 }

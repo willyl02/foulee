@@ -626,6 +626,57 @@ def sport_of(title: str) -> str | None:
     return "course"
 
 
+SENT_KEY = "seances_envoyees"   # les séances que Foulée a envoyées sur la montre : [{titre, sport, date}]
+
+
+def remember_sent(conn: sqlite3.Connection, title: str, sport: str, day: str) -> None:
+    """Une séance envoyée sur la montre par Foulée : le calendrier de Garmin ne la rendra que par son nom (« Ma
+    routine #1 »), on retient son vrai sport."""
+    try:
+        sent = [x for x in json.loads(db.get_meta(conn, SENT_KEY) or "[]") if isinstance(x, dict)]
+    except (TypeError, ValueError):
+        sent = []
+    sent = [x for x in sent if not (x.get("titre") == title and x.get("date") == day)]
+    sent.append({"titre": title, "sport": sport, "date": day})
+    db.set_meta(conn, SENT_KEY, json.dumps(sent[-300:], ensure_ascii=False))
+
+
+def known_sports(conn: sqlite3.Connection) -> dict[str, str]:
+    """Le vrai sport des séances que Foulée connaît par leur nom, pour corriger le calendrier de Garmin (qui ne
+    donne que le nom : « Ma routine #1 » y passait pour une course à pied). Du moins sûr au plus sûr : mes séances
+    de l'Atelier, celles que Foulée a envoyées sur la montre, celles que la montre a suivies (Garmin le dit)."""
+    from . import atelier, renfo_seances
+
+    out: dict[str, str] = {}
+    try:
+        for item in atelier.saved(conn):
+            out[appariement.norm(item.get("titre"))] = item.get("sport") or "course"
+        for item in renfo_seances.saved(conn):
+            out[appariement.norm(item.get("titre"))] = "renfo"
+    except Exception:  # une séance illisible ne casse pas le calendrier
+        LOG.exception("Séances de l'Atelier illisibles pour le calendrier")
+    try:
+        for item in json.loads(db.get_meta(conn, SENT_KEY) or "[]"):
+            if isinstance(item, dict) and item.get("titre") and item.get("sport"):
+                out[appariement.norm(item["titre"])] = item["sport"]
+    except (TypeError, ValueError):
+        pass
+    from .garmin import seances as garmin_seances
+    try:
+        rows = conn.execute("SELECT json FROM garmin_workouts WHERE id LIKE 'activite:%' AND status = 200").fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    for row in rows:
+        try:
+            workout = json.loads(row["json"] or "null")
+        except (TypeError, ValueError):
+            continue
+        if isinstance(workout, dict) and workout.get("workoutName") and (sport := garmin_seances.sport_of(workout)):
+            out[appariement.norm(workout["workoutName"])] = sport
+    out.pop("", None)
+    return out
+
+
 def resort(conn: sqlite3.Connection) -> int:
     """Les séances déjà passées gardent le sport lu à l'époque : on le relit avec les règles d'aujourd'hui (0.8.2 :
     « 5x10 Squat… + 5x10 Hip thrust » était rangée en course à pied, et la séance de renfo faite ne s'y
@@ -922,9 +973,13 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
     vma = (db.get_settings(conn).get("vma_kmh") or None)
     garmin = garmin_seances.stored(conn, [w for r in events if (w := garmin_seances.workout_id(r["uid"]))])
     sport_fix = {}
+    known = known_sports(conn)
     for row in events:
         workout = garmin.get(garmin_seances.workout_id(row["uid"]) or "")
         if workout and (sport := garmin_seances.sport_of(workout)) and sport != row["sport"]:
+            sport_fix[row["id"]] = sport
+        elif not workout and row["kind"] == "seance" and (sport := known.get(appariement.norm(row["title"]))) \
+                and sport != row["sport"]:
             sport_fix[row["id"]] = sport
     events = [{**dict(r), "sport": sport_fix.get(r["id"], r["sport"])} for r in events]
     for row in events:
