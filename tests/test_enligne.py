@@ -727,3 +727,24 @@ def test_club_settings_can_be_sent_part_by_part_and_taken_back(server):
     assert state["importes"] == [] and "club" not in state and not (theirs / "u1.png").exists()
     assert admin.post("/api/en-ligne/admin/club", json={"partie": "inconnue"}).status_code == 400
     assert admin.post("/api/en-ligne/admin/club", json={"action": "effacer"}).status_code == 400
+
+
+def test_shared_atelier_sessions_between_accounts_of_one_browser(server):
+    from foulee import renfo_seances
+
+    family = login(server, "jason")
+    family.post("/connexion", data={"identifiant": ADMIN, "mot_de_passe": PASSWORD, "ajout": "1"})
+    # William (le compte ouvert) partage une séance, en garde une pour lui
+    session = {"titre": "Ma routine", "exercices": [{"nom": "Squat", "series": 3, "reps": "10"}]}
+    res = family.put("/api/renfo/seances", json={"seances": [{**session, "partage": True}, {**session, "titre": "Perso"}]},
+                     headers={"X-Foulee": "1"})
+    assert [s.get("partage") for s in res.json()["seances"]] == [True, None]
+    assert renfo_seances.clean({**session, "partage": "oui"}).get("partage") is None   # seulement un vrai oui
+    assert family.get("/api/en-ligne/atelier/partagees").json() == {"course": [], "renfo": []}   # pas les siennes
+    # depuis Jason, ouvert dans le même navigateur : la séance partagée, avec qui la partage
+    cards = {c["prenom"]: c for c in family.get("/api/bootstrap").json()["utilisateurs"]}
+    family.post("/api/utilisateurs/choisir", json={"id": cards["Jason"]["id"]}, headers={"X-Foulee": "1"})
+    shared = family.get("/api/en-ligne/atelier/partagees").json()
+    assert [(s["titre"], s["de"]) for s in shared["renfo"]] == [("Ma routine", "William")]
+    # un navigateur où William n'est pas ouvert ne voit rien
+    assert login(server, "jason").get("/api/en-ligne/atelier/partagees").json() == {"course": [], "renfo": []}

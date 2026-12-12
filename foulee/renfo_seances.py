@@ -94,7 +94,9 @@ def clean(raw: Any) -> dict:
         ident = secrets.token_urlsafe(8)
     return {"id": ident, "titre": title, "consigne": _text(raw.get("consigne"), 500),
             "echauffement": bool(raw.get("echauffement", True)), "etirements": bool(raw.get("etirements", True)),
-            "exercices": exercises, "circuit": _circuit(raw.get("circuit"))}
+            "exercices": exercises, "circuit": _circuit(raw.get("circuit")),
+            # visible depuis mes autres comptes Foulée ouverts dans ce navigateur (en ligne)
+            **({"partage": True} if raw.get("partage") is True else {})}
 
 
 def _load(value: Any) -> float | None:

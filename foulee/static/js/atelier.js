@@ -58,6 +58,8 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   let CAT = null;  // le catalogue d'exercices (renfo), chargé à côté
   try {
     [data, CAT] = await Promise.all([api.get("/api/atelier", null, { fresh: true }), loadCatalogue().catch(() => null)]);
+    // en ligne : les séances partagées par mes autres comptes ouverts dans ce navigateur
+    data.partagees = boot.en_ligne ? await api.get("/api/en-ligne/atelier/partagees", null, { fresh: true }).catch(() => null) : null;
   } catch (err) {
     page.innerHTML = `<div class="at"><p class="error">${F.escape(err.message)}</p></div>`;
     return;
@@ -130,6 +132,10 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
             : `${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""} · ≈ ${renfoMinutes(s)} min`, s.id === current.id)).join("")
           : `<p class="hint">Pas encore de séance à toi : pars d'une séance toute faite, ajuste-la, puis « Enregistrer ».</p>`}
       </section>
+      ${(data.partagees?.[S.tab] || []).length ? `<section class="at-box"><div class="at-box-h"><h2>Partagées avec moi</h2></div>
+        ${data.partagees[S.tab].map((s, i) => item(`data-shared="${i}"`, course ? sportIcon(s.sport) : icon("dumbbell"), s.titre,
+          `par ${s.de} · ${course ? `${s.blocs.length} bloc${s.blocs.length > 1 ? "s" : ""}` : `${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""}`}`)).join("")}
+      </section>` : ""}
       <section class="at-box"><div class="at-box-h"><h2>Toutes faites</h2></div>
         ${course ? RUN_EXAMPLES.map((e, i) => item(`data-example="${i}"`, sportIcon(e.sport), e.titre, `≈ ${F.duration(totalMinutes(e.blocs, data.vma).minutes * 60, { short: true })}`)).join("")
           : data.modeles_renfo.map((t, i) => item(`data-template="${i}"`, icon("dumbbell"), t.titre,
@@ -146,7 +152,10 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   function actionsHTML(course) {
     const current = course ? S.course : S.renfo;
     const mine = (course ? data.seances : data.renfo).some((s) => s.id === current.id);
+    const shared = boot.en_ligne && (boot.utilisateurs || []).length > 1;
     return `<div class="at-actions">
+      ${shared ? `<label class="check at-share"><input type="checkbox" data-f="partage" ${current.partage ? "checked" : ""}> Visible depuis mes autres comptes de ce navigateur
+        <small>(${F.escape((boot.utilisateurs || []).filter((u) => !u.courant).map((u) => u.prenom).join(", "))}) : à reprendre, ou à envoyer sur leur montre. Enregistre pour partager.</small></label>` : ""}
       <div class="at-save">
         <button type="button" class="btn btn-primary" data-save>${icon("check")}${mine ? "Enregistrer" : "Garder dans mes séances"}</button>
         ${mine ? `<button type="button" class="btn" data-save-as>${icon("copy")}Enregistrer sous…</button>
@@ -219,6 +228,8 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     s.titre = $('[data-f="titre"]').value.trim();
     s.sport = $('[data-f="sport"]').value;
     s.consigne = $('[data-f="consigne"]').value.trim();
+    const share = $('[data-f="partage"]');
+    if (share) s.partage = share.checked;
   }
   function drawBlocks() {
     const s = S.course;
@@ -253,6 +264,8 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     s.consigne = $('[data-f="consigne"]').value.trim();
     s.echauffement = $('[data-f="echauffement"]').checked;
     s.etirements = $('[data-f="etirements"]').checked;
+    const share = $('[data-f="partage"]');
+    if (share) s.partage = share.checked;
     s.circuit = $('[data-f="circuit"]').checked ? {
       tours: Math.max(2, Math.min(10, Number($('[data-f="tours"]')?.value) || 3)),
       repos_s: Math.max(0, Math.min(600, Number($('[data-f="repos_tours"]')?.value ?? 60) || 0)),
@@ -703,6 +716,12 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     let note = "";
     if (b.dataset.new !== undefined) next = course ? { ...blankRun(), blocs: [B("echauffement", "Échauffement", { duree_min: 15, pct_vma: 65 }), B("corps", "", { duree_min: 20, pct_vma: 75 }), B("calme", "Retour au calme", { duree_min: 10, pct_vma: 60 })] } : blankRenfo(conf);
     else if (b.dataset.mine) next = clone((course ? data.seances : data.renfo).find((x) => x.id === b.dataset.mine));
+    else if (b.dataset.shared) {
+      // une copie : à envoyer sur ma montre telle quelle, ou à garder dans mes séances (l'original reste chez l'autre)
+      const { de, partage, ...x } = clone(data.partagees[S.tab][Number(b.dataset.shared)]);
+      next = { ...(course ? {} : blankRenfo(conf)), ...x, id: "" };
+      note = `« ${x.titre} », partagée par ${de} : envoie-la sur ta montre, ou garde-la dans tes séances.`;
+    }
     else if (b.dataset.example) { const ex = RUN_EXAMPLES[Number(b.dataset.example)]; next = { id: "", titre: ex.titre, sport: ex.sport, consigne: ex.consigne || "", blocs: clone(ex.blocs) }; note = `« ${ex.titre} » chargée : ajuste-la, puis garde-la dans tes séances si tu veux la refaire.`; }
     else if (b.dataset.template) {
       const t = data.modeles_renfo[Number(b.dataset.template)];

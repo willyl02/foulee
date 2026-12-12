@@ -901,6 +901,11 @@ Le matériel (`renfo.GEAR_GROUPS`, 27 éléments en 6 familles, « salle » pour
 dans l'Atelier (« Mon matériel ») ; `couleurs_carte` règle le dégradé de la carte du corps (`bodymap.applyBodyColors`).
 API : `GET /api/renfo/catalogue`, `POST /api/renfo/proposer`, `POST /api/renfo/remplacer`.
 
+**Séances partagées entre mes comptes** (en ligne) : la case « Visible depuis mes autres comptes de ce navigateur »
+de l'Atelier (course et renfo) marque la séance `partage`. Les autres comptes ouverts dans le même navigateur (menu des
+comptes) la voient sous « Partagées avec moi » (`GET /api/en-ligne/atelier/partagees`) et en chargent une copie, à
+envoyer sur leur montre ou à garder. Rien d'un compte qui n'est pas ouvert dans ce navigateur.
+
 **Le mouvement en animation** (`foulee/static/js/renfo-anim.js`) : le bouton ▷ d'un exercice (sélecteur, lignes de la
 séance, « Remplacer ») ouvre une bulle où un petit mannequin fait le mouvement en boucle, avec la consigne : chaque
 segment a sa forme (cuisse, mollet, fesses, poitrine, tête de profil), et les muscles travaillés sont coloriés à leur

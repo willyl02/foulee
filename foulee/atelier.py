@@ -58,7 +58,7 @@ def clean(raw: Any) -> dict:
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,24}", ident) or ident.startswith("ex-"):
         ident = secrets.token_urlsafe(8)
     return {"id": ident, "titre": title, "sport": sport, "consigne": _text(raw.get("consigne"), 1500),
-            "blocs": blocks}
+            "blocs": blocks, **({"partage": True} if raw.get("partage") is True else {})}
 
 
 def to_item(session: Any, day: str | None = None) -> dict:
