@@ -7,6 +7,9 @@ import { B, blockForm, clone, EXAMPLES, readBlock, SPORTS } from "./bloc-editor.
 import { blocksHtml, sportIcon, totalMinutes } from "./coach-ui.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { allMuscles, drawPicker, entryOf, gearDialog, loadCatalogue, RUNNER_MUSCLES } from "./atelier-renfo.js";
+import { bodyMap, legend, mark } from "./bodymap.js";
+import { gearOk, gearSummary, gearText } from "./renfo-materiel.js";
 import { takePending } from "./renfo-seance.js";
 import { sketchSVG } from "./sketch.js";
 import { beam, headline, targetLabel } from "./tiles-renfo.js";
@@ -40,12 +43,15 @@ function renfoMinutes(s) {
 export async function renderAtelier(page, boot, { toast, params = new URLSearchParams() }) {
   page.innerHTML = `<div class="at"><p class="hint">Ouverture de l'Atelier…</p></div>`;
   let data;
-  try { data = await api.get("/api/atelier", null, { fresh: true }); } catch (err) {
+  let CAT = null;  // le catalogue d'exercices (renfo), chargé à côté
+  try {
+    [data, CAT] = await Promise.all([api.get("/api/atelier", null, { fresh: true }), loadCatalogue().catch(() => null)]);
+  } catch (err) {
     page.innerHTML = `<div class="at"><p class="error">${F.escape(err.message)}</p></div>`;
     return;
   }
   const pending = takePending();  // une séance proposée par la tuile « exercices pour rééquilibrer »
-  const conf = data.renfo_reglages || {};
+  let conf = data.renfo_reglages || {};
   const levelSeries = (data.niveaux || []).find((n) => n.cle === conf.niveau)?.series || 3;
   const today = F.isoDate(new Date());
   const tomorrow = F.isoDate(F.addDays(new Date(), 1));
@@ -55,7 +61,12 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     renfo: blankRenfo(conf),
     date: { course: tomorrow, renfo: data.date_renfo || today },
     link: null,
+    xp: { open: false, q: "", muscle: "", famille: "", mine: true, mobilite: false, secondaires: false },  // sélecteur
+    prop: { focus: "coureur", duree: 20, graine: 0, faite: false },  // « Une séance pour moi »
   };
+  const gearOf = () => conf.materiel ?? null;
+  // Le matériel manquant des séances toutes faites, recalculé quand « Mon matériel » change
+  const missingOf = (t) => t.exercices.filter((e) => { const x = entryOf(CAT, e); return x && !gearOk(x.materiel, gearOf()); }).map((e) => e.nom);
   if (data.seances.length) S.course = clone(data.seances[0]);
   if (pending) S.renfo = { ...blankRenfo(conf), ...pending, id: "" };
   else if (data.renfo.length) S.renfo = clone(data.renfo[0]);
@@ -87,7 +98,16 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const current = course ? S.course : S.renfo;
     const item = (attrs, ico, title, sub, active) => `<button type="button" class="at-item${active ? " active" : ""}" ${attrs}>
       <span class="co-ico">${ico}</span><span><b>${F.escape(title)}</b>${sub ? `<small>${F.escape(sub)}</small>` : ""}</span></button>`;
-    $("[data-lib]").innerHTML = `
+    const labels = CAT?.labels || {};
+    const extra = !course && CAT ? `
+      <section class="at-box at-gear"><div class="at-box-h"><h2>Mon matériel</h2><button type="button" class="btn btn-small btn-ghost" data-gear-edit>${icon("edit")}Modifier</button></div>
+        <p class="at-gear-sum">${icon("dumbbell")}<span>${F.escape(gearSummary(gearOf(), labels))}</span></p></section>
+      <section class="at-box at-prop"><div class="at-box-h"><h2>Une séance pour moi</h2></div>
+        <label class="field"><span>Objectif</span><select data-prop-focus>${CAT.focus.map((x) => `<option value="${x.cle}" ${S.prop.focus === x.cle ? "selected" : ""}>${F.escape(x.nom)}</option>`).join("")}</select></label>
+        <div class="segmented at-prop-dur" role="radiogroup" aria-label="Durée">${CAT.durees.map((d) => `<button type="button" role="radio" data-pdur="${d}" aria-pressed="${S.prop.duree === d}" aria-checked="${S.prop.duree === d}">${d} min</button>`).join("")}</div>
+        <button type="button" class="btn btn-primary btn-block" data-propose>${icon("bulb")}${S.prop.faite ? "Une autre proposition" : "Proposer une séance"}</button>
+        <p class="hint">${F.escape(CAT.focus.find((x) => x.cle === S.prop.focus)?.pour || "")} Avec ${F.escape(gearOf() == null ? "tout le matériel" : gearOf().length ? "ton matériel" : "le poids du corps")}, à ton niveau.</p></section>` : "";
+    $("[data-lib]").innerHTML = `${extra}
       <section class="at-box"><div class="at-box-h"><h2>Mes séances</h2><button type="button" class="btn btn-small btn-ghost" data-new>${icon("plus")}Nouvelle</button></div>
         ${mine.length ? mine.map((s) => item(`data-mine="${F.escape(s.id)}"`, course ? sportIcon(s.sport) : icon("dumbbell"), s.titre,
           course ? `${s.blocs.length} bloc${s.blocs.length > 1 ? "s" : ""} · ≈ ${F.duration(totalMinutes(s.blocs, data.vma).minutes * 60, { short: true })}`
@@ -97,7 +117,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       <section class="at-box"><div class="at-box-h"><h2>Toutes faites</h2></div>
         ${course ? RUN_EXAMPLES.map((e, i) => item(`data-example="${i}"`, sportIcon(e.sport), e.titre, `≈ ${F.duration(totalMinutes(e.blocs, data.vma).minutes * 60, { short: true })}`)).join("")
           : data.modeles_renfo.map((t, i) => item(`data-template="${i}"`, icon("dumbbell"), t.titre,
-            `≈ ${t.duree_min} min${t.materiel_manquant.length ? " · matériel à prévoir" : ""}`)).join("")}
+            `≈ ${t.duree_min} min${(CAT ? missingOf(t) : t.materiel_manquant).length ? " · matériel à prévoir" : ""}`)).join("")}
       </section>
       ${!course ? `<section class="at-box"><div class="at-box-h"><h2>D'après une séance faite</h2></div>
         ${data.faites.length ? data.faites.slice(0, 8).map((f, i) => item(`data-done="${i}"`, icon("activity"), f.nom,
@@ -151,15 +171,19 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       box.innerHTML = `<h2>${icon("dumbbell")}${s.id && data.renfo.some((x) => x.id === s.id) ? "Ma séance de renfo" : "Nouvelle séance de renfo"}</h2>
         <label class="field"><span>Nom</span><input type="text" data-f="titre" maxlength="80" value="${F.escape(s.titre)}" placeholder="ex. Renfo arrière"></label>
         <div class="rs-list" data-list></div>
-        <div class="rs-add"><select data-add aria-label="Ajouter un exercice"><option value="">Ajouter un exercice…</option>
+        <div class="rs-add">${CAT ? `<button type="button" class="btn" data-xp-toggle aria-expanded="${S.xp.open}">${icon("plus")}Ajouter un exercice</button>
+            <span class="hint">${CAT.exercices.length} exercices, de la base de Garmin : ta montre les affiche.</span>`
+          : `<select data-add aria-label="Ajouter un exercice"><option value="">Ajouter un exercice…</option>
           ${data.bibliotheque.map((f) => `<optgroup label="${F.escape(`${f.nom} (${f.chaine})`)}">${f.exercices.map((e) => `<option value="${F.escape(e.nom)}">${F.escape(`${e.nom} · ${e.dosage}${e.materiel_ok === false ? " · matériel : " + e.materiel : ""}`)}</option>`).join("")}</optgroup>`).join("")}
-          <option value="__libre">Un autre exercice (à écrire)</option></select></div>
+          <option value="__libre">Un autre exercice (à écrire)</option></select>`}</div>
+        <div class="xp" data-xp ${S.xp.open && CAT ? "" : "hidden"}></div>
         <div class="rs-opts"><label class="check"><input type="checkbox" data-f="echauffement" ${s.echauffement !== false ? "checked" : ""}> Échauffement de 5 min au début</label>
           <label class="check"><input type="checkbox" data-f="etirements" ${s.etirements !== false ? "checked" : ""}> Étirements de 5 min à la fin</label></div>
         <label class="field"><span>Consigne (facultatif)</span><input type="text" data-f="consigne" maxlength="500" value="${F.escape(s.consigne || "")}" placeholder="Ce qui compte, en une phrase"></label>
         <datalist id="at-names">${names.map((n) => `<option value="${F.escape(n)}">`).join("")}</datalist>
         ${actionsHTML(false)}`;
       drawRows();
+      drawPickerPanel();
     }
     wireEdit();
   }
@@ -207,25 +231,114 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     s.consigne = $('[data-f="consigne"]').value.trim();
     s.echauffement = $('[data-f="echauffement"]').checked;
     s.etirements = $('[data-f="etirements"]').checked;
-    s.exercices = [...$("[data-list]").querySelectorAll("[data-row]")].map((row) => ({
-      nom: row.querySelector("[data-r=nom]").value.trim(),
-      series: Math.max(1, Math.min(10, Number(row.querySelector("[data-r=series]").value) || 1)),
-      reps: row.querySelector("[data-r=reps]").value.trim(),
-      recup_s: Math.max(0, Math.min(600, Number(row.querySelector("[data-r=recup]").value) || 0)),
-    })).filter((e) => e.nom);
+    s.exercices = [...$("[data-list]").querySelectorAll("[data-row]")].map((row) => {
+      const e = {
+        nom: row.querySelector("[data-r=nom]").value.trim(),
+        series: Math.max(1, Math.min(10, Number(row.querySelector("[data-r=series]").value) || 1)),
+        reps: row.querySelector("[data-r=reps]").value.trim(),
+        recup_s: Math.max(0, Math.min(600, Number(row.querySelector("[data-r=recup]").value) || 0)),
+      };
+      // l'exercice de Garmin suit le nom : renommé à la main, il se retrouve par son nouveau nom (ou plus du tout)
+      const key = entryOf(CAT, { nom: e.nom, garmin: row.dataset.garmin })?.cle;
+      if (key) e.garmin = key;
+      return e;
+    }).filter((e) => e.nom);
   }
   function drawRows() {
     const s = S.renfo;
     const list = $("[data-list]");
     list.innerHTML = s.exercices.length ? `<div class="rs-head"><span>Exercice</span><span>Séries</span><span>Répétitions ou durée</span><span>Récup (s)</span><span></span></div>
-      ${s.exercices.map((e, i) => `<div class="rs-row" data-row="${i}">
+      ${s.exercices.map((e, i) => { const x = entryOf(CAT, e); const lacks = x && !gearOk(x.materiel, gearOf()); return `<div class="rs-row" data-row="${i}" data-garmin="${F.escape(e.garmin || "")}">
         <input type="text" data-r="nom" list="at-names" maxlength="60" value="${F.escape(e.nom)}" aria-label="Exercice">
         <input type="number" data-r="series" min="1" max="10" value="${e.series}" aria-label="Séries">
         <input type="text" data-r="reps" maxlength="40" value="${F.escape(e.reps || "")}" placeholder="15, 10 par jambe, 30 s" aria-label="Répétitions ou durée">
         <input type="number" data-r="recup" min="0" max="600" step="15" value="${e.recup_s ?? conf.recup_s ?? 45}" aria-label="Récupération en secondes">
-        <span class="rs-tools">${i ? `<button type="button" class="co-mini" data-up="${i}" title="Monter">${icon("moveup")}</button>` : ""}<button type="button" class="co-mini" data-del-row="${i}" title="Retirer">${icon("trash")}</button></span>
-      </div>`).join("")}` : `<p class="co-empty">Aucun exercice : ajoute-en avec la liste ci-dessous, ou pars d'une séance toute faite.</p>`;
+        <span class="rs-tools">${lacks ? `<span class="co-mini rs-warn" title="${F.escape(`Matériel : ${gearText(x.materiel, CAT.labels)} — pas dans ton matériel`)}">${icon("warning")}</span>` : ""}${i ? `<button type="button" class="co-mini" data-up="${i}" title="Monter">${icon("moveup")}</button>` : ""}<button type="button" class="co-mini" data-del-row="${i}" title="Retirer">${icon("trash")}</button></span>
+      </div>`; }).join("")}` : `<p class="co-empty">Aucun exercice : ajoute-en ci-dessous, fais-toi proposer une séance, ou pars d'une séance toute faite.</p>`;
     drawSide();
+  }
+
+  // ------------------------------------------------------------ renfo : carte du corps et sélecteur d'exercices
+  const bm = { html: "" };  // la dernière carte dessinée : redessinée telle quelle pendant le calcul suivant
+  const mapEl = () => $("[data-bm]");
+  function drawMap(muscles) {
+    const box = mapEl();
+    if (!box) return;
+    const scores = Object.fromEntries(muscles.map((m) => [m.cle, m.series]));
+    const labels = CAT?.muscleNames || Object.fromEntries(muscles.map((m) => [m.cle, m.nom]));
+    bm.html = `${bodyMap(scores, labels, { interactive: Boolean(CAT) })}${legend()}
+      ${CAT ? `<p class="hint at-bm-hint">Un muscle au clic : les exercices qui le font travailler.</p>` : ""}`;
+    box.innerHTML = bm.html;
+    if (S.xp.open && S.xp.muscle) mark(box, [S.xp.muscle], "bm-sel");
+  }
+  function addExercise(entry) {
+    readRenfo();
+    const rest = conf.recup_s ?? 45;
+    const timed = entry && /\bs\b/.test(entry.reps || "");
+    S.renfo.exercices.push(entry
+      ? { nom: entry.nom, series: entry.conseille && entry.series !== 3 ? entry.series : levelSeries, reps: entry.reps,
+        recup_s: timed ? Math.min(30, rest) : rest, ...(entry.cle ? { garmin: entry.cle } : {}) }
+      : { nom: "", series: levelSeries, reps: "12", recup_s: rest });
+    drawRows();
+    const last = $("[data-list]").querySelector("[data-row]:last-child");
+    if (!entry) last?.querySelector("[data-r=nom]")?.focus();
+    else { last?.classList.add("rs-new"); toast(`« ${entry.nom} » ajouté à ta séance.`); }
+  }
+  function drawPickerPanel() {
+    const box = $("[data-xp]");
+    if (!box || !CAT) return;
+    box.hidden = !S.xp.open;
+    $("[data-xp-toggle]")?.setAttribute("aria-expanded", String(S.xp.open));
+    mark(mapEl(), S.xp.open && S.xp.muscle ? [S.xp.muscle] : [], "bm-sel");
+    if (!S.xp.open) return;
+    return drawPicker(box, CAT, S.xp, gearOf(), {
+      onAdd: addExercise,
+      onPreview: (entry) => mark(mapEl(), entry ? allMuscles(entry) : [], "bm-pv"),
+      onFilters: () => mark(mapEl(), S.xp.muscle ? [S.xp.muscle] : [], "bm-sel"),
+      onClose: () => { S.xp.open = false; drawPickerPanel(); },
+    });
+  }
+  function openPicker(filters = {}) {
+    if (!CAT || S.tab !== "renfo") return;
+    Object.assign(S.xp, { open: true, q: "", famille: "" }, filters);
+    const picker = drawPickerPanel();
+    const box = $("[data-xp]");
+    box?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (!filters.muscle) picker?.focus();
+  }
+  // La carte du corps (colonne de droite) : un muscle survolé souligne les exercices qui le travaillent ; au clic,
+  // le sélecteur s'ouvre sur ce muscle
+  const side = $("[data-side]");
+  side.addEventListener("click", (e) => {
+    const m = e.target.closest("[data-muscle], [data-mfilter]");
+    if (!m) return;
+    openPicker({ muscle: m.dataset.muscle || m.dataset.mfilter });
+  });
+  side.addEventListener("mouseover", (e) => {
+    if (S.tab !== "renfo" || !CAT) return;
+    const m = e.target.closest("[data-muscle]")?.dataset.muscle;
+    $("[data-list]")?.querySelectorAll("[data-row]").forEach((row, i) => {
+      const x = entryOf(CAT, S.renfo.exercices[i]);
+      row.classList.toggle("rs-hl", Boolean(m && x && (x.muscles[m] || 0) > 0));
+    });
+  });
+  side.addEventListener("mouseleave", () => $("[data-list]")?.querySelectorAll(".rs-hl").forEach((r) => r.classList.remove("rs-hl")));
+
+  async function propose(button) {
+    button.disabled = true;
+    try {
+      const r = await api.post("/api/renfo/proposer", { focus: S.prop.focus, duree: S.prop.duree, graine: Date.now() % 1000003 });
+      S.renfo = { ...blankRenfo(conf), titre: r.titre, consigne: r.consigne, exercices: r.exercices };
+      S.prop.faite = true;
+      S.link = null;
+      drawLib();
+      drawEdit();
+      toast(`${r.exercices.length} exercices proposés : ajuste-les, puis garde la séance si elle te plaît.`);
+      if (window.innerWidth < 900) $("[data-edit]").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      toast(err.message, { error: true });
+      button.disabled = false;
+    }
   }
 
   // ------------------------------------------------------------ aperçu (colonne de droite)
@@ -247,6 +360,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const s = S.renfo;
     side.innerHTML = `<section class="coach-card at-preview"><h2>${icon("balance")}Ta séance</h2>
       <p class="at-sum">${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""} · ${s.exercices.reduce((a, e) => a + e.series, 0)} séries · ≈ ${renfoMinutes(s)} min</p>
+      <div class="at-bm" data-bm>${bm.html || ""}</div>
       <div data-balance><p class="hint">Calcul de l'équilibre…</p></div></section>`;
     clearTimeout(balanceTimer);
     balanceTimer = setTimeout(async () => {
@@ -255,9 +369,13 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       try {
         const r = await api.post("/api/atelier/renfo/bilan", { seance: s });
         const b = r.equilibre;
+        drawMap(r.muscles);
+        const worked = new Set(r.muscles.map((m) => m.cle));
+        const gaps = RUNNER_MUSCLES.filter((m) => !worked.has(m));
         box.innerHTML = `${b.zone === "vide" ? `<p class="hint">Rien à ranger devant ou derrière pour l'instant.</p>`
           : `${headline(b, { compact: true })}${beam(b, { compact: true, target: r.cible })}<p class="hint">${F.escape(targetLabel(r.cible))} (Réglages → Renfo).</p>`}
-          ${r.muscles.length ? `<p class="co-lbl" style="margin-top:12px">Muscles travaillés</p><div class="at-muscles">${r.muscles.sort((a, c) => c.series - a.series).slice(0, 8).map((m) => `<span>${F.escape(m.nom)}<small>${String(m.series).replace(".", ",")}</small></span>`).join("")}</div>` : ""}`;
+          ${r.muscles.length ? `<p class="co-lbl" style="margin-top:12px">Muscles travaillés</p><div class="at-muscles">${r.muscles.sort((a, c) => c.series - a.series).slice(0, 10).map((m) => `<button type="button" data-mfilter="${m.cle}" title="Les exercices pour ce muscle">${F.escape(m.nom)}<small>${String(m.series).replace(".", ",")}</small></button>`).join("")}</div>` : ""}
+          ${CAT && s.exercices.length && gaps.length ? `<p class="co-lbl" style="margin-top:12px">À compléter pour un coureur</p><div class="at-muscles at-gaps">${gaps.map((m) => `<button type="button" data-mfilter="${m}" title="Les exercices pour ce muscle">${icon("plus")}${F.escape(CAT.muscleNames[m] || m)}</button>`).join("")}</div>` : ""}`;
       } catch (err) { box.innerHTML = `<p class="hint">${F.escape(err.message)}</p>`; }
     }, 250);
   }
@@ -362,6 +480,15 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     }
     const list = box.querySelector("[data-list]");
     list.addEventListener("input", () => { readRenfo(); drawSide(); });
+    list.addEventListener("mouseover", (e) => {
+      const row = e.target.closest("[data-row]");
+      const x = row && entryOf(CAT, S.renfo.exercices[Number(row.dataset.row)]);
+      mark(mapEl(), x ? allMuscles(x) : [], "bm-hl");
+    });
+    list.addEventListener("mouseleave", () => mark(mapEl(), [], "bm-hl"));
+    box.querySelector("[data-xp-toggle]")?.addEventListener("click", () => {
+      if (S.xp.open) { S.xp.open = false; drawPickerPanel(); } else openPicker({ muscle: "" });
+    });
     list.addEventListener("click", (e) => {
       const up = e.target.closest("[data-up]");
       const del = e.target.closest("[data-del-row]");
@@ -373,7 +500,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       drawRows();
     });
     box.querySelectorAll('[data-f="echauffement"], [data-f="etirements"]').forEach((c) => c.addEventListener("change", () => { readRenfo(); drawSide(); }));
-    box.querySelector("[data-add]").addEventListener("change", (e) => {
+    box.querySelector("[data-add]")?.addEventListener("change", (e) => {
       const value = e.target.value;
       e.target.value = "";
       if (!value) return;
@@ -389,9 +516,27 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   }
 
   // ------------------------------------------------------------ bibliothèque et onglets
+  $("[data-lib]").addEventListener("change", (e) => {
+    if (e.target.matches("[data-prop-focus]")) { S.prop.focus = e.target.value; S.prop.faite = false; drawLib(); }
+  });
   $("[data-lib]").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.gearEdit !== undefined) {
+      gearDialog(CAT, conf, { toast, onSaved: (saved, res) => {
+        if (res?.reglages) boot.reglages = res.reglages;  // Réglages → Renfo repart du bon matériel
+        conf = { ...conf, ...saved };
+        data.renfo_reglages = conf;
+        readRenfo();
+        drawLib();
+        drawRows();
+        drawPickerPanel();
+        toast(`Matériel enregistré : ${gearSummary(gearOf(), CAT.labels).toLowerCase()}.`);
+      } });
+      return;
+    }
+    if (b.dataset.pdur) { S.prop.duree = Number(b.dataset.pdur); S.prop.faite = false; drawLib(); return; }
+    if (b.dataset.propose !== undefined) { propose(b); return; }
     const course = S.tab === "course";
     let next = null;
     let note = "";
@@ -401,7 +546,8 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     else if (b.dataset.template) {
       const t = data.modeles_renfo[Number(b.dataset.template)];
       next = fromTemplate(t);
-      note = t.materiel_manquant.length ? `Matériel à prévoir pour : ${t.materiel_manquant.join(", ")}. Remplace-les si besoin.` : `« ${t.titre} » chargée : ${t.pour}`;
+      const missing = CAT ? missingOf(t) : t.materiel_manquant;
+      note = missing.length ? `Matériel à prévoir pour : ${missing.join(", ")}. Remplace-les si besoin (Ajouter un exercice → avec mon matériel).` : `« ${t.titre} » chargée : ${t.pour}`;
     } else if (b.dataset.done) {
       const f = data.faites[Number(b.dataset.done)];
       next = { ...blankRenfo(conf), titre: `${f.nom}`.slice(0, 80), exercices: clone(f.exercices) };

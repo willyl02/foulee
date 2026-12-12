@@ -1,7 +1,9 @@
 // Réglages → Renfo : l'objectif de la semaine, l'équilibre avant / arrière visé (avec ses conseils), le niveau, le
 // matériel à disposition, et ce que reprennent les séances composées dans l'Atelier (récup, échauffement, jours).
+import { applyBodyColors, BODY_COLORS, bodyMap, legend, pairsOf, steps } from "./bodymap.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { gearPicker } from "./renfo-materiel.js";
 
 const DAYS = ["L", "M", "M", "J", "V", "S", "D"];
 const RESTS = [30, 45, 60, 90, 120];
@@ -27,6 +29,7 @@ export function renfoEditor(box, boot) {
     echauffement: saved.echauffement !== false,
     etirements: saved.etirements !== false,
     jours: Array.isArray(saved.jours) ? [...saved.jours] : [],
+    couleurs_carte: saved.couleurs_carte || null,
   };
   const touched = { any: Boolean(boot.reglages.renfo) };
   const value = () => (touched.any ? {
@@ -82,12 +85,21 @@ export function renfoEditor(box, boot) {
 
       <div class="rr-block">
         <h3>Matériel à disposition</h3>
-        <div class="rr-gear-mode" role="radiogroup" aria-label="Matériel">
-          <label class="check"><input type="radio" name="rr-gear" data-gear-mode="all" ${z.materiel === null ? "checked" : ""}>Tous les exercices (je ne précise pas)</label>
-          <label class="check"><input type="radio" name="rr-gear" data-gear-mode="mine" ${z.materiel !== null ? "checked" : ""}>Seulement ce que je peux faire avec :</label>
+        <div data-gear-picker></div>
+        <p class="hint">Le même choix que « Mon matériel » dans l'Atelier : les exercices conseillés, le catalogue et les séances proposées passent par ce matériel.</p>
+      </div>
+
+      <div class="rr-block">
+        <h3>Couleurs de la carte du corps</h3>
+        <div class="zc-choices rr-colors" role="radiogroup" aria-label="Dégradé de la carte du corps">
+          ${(opts.couleurs_carte || []).map((c) => `<button type="button" role="radio" class="zc-choice" data-bmc="${c.cle}" aria-checked="${(z.couleurs_carte?.style || "bleu") === c.cle}">
+            <span class="rr-grad">${gradient(c.cle)}</span><span><b>${F.escape(c.libelle)}</b></span></button>`).join("")}
         </div>
-        ${z.materiel !== null ? `<div class="rr-gear">${opts.materiel.map((g) => `<label class="check"><input type="checkbox" data-gear="${g.cle}" ${z.materiel.includes(g.cle) ? "checked" : ""}>${F.escape(g.libelle)}</label>`).join("")}</div>
-          <p class="hint">${z.materiel.length ? "" : "Rien de coché : au poids du corps, avec ce qu'on trouve chez soi (un mur, une chaise, une marche, une table solide). "}Les exercices conseillés pour rééquilibrer passent d'abord par ce matériel.</p>` : ""}
+        ${z.couleurs_carte?.style === "perso" ? `<div class="rr-perso-colors">
+          <label class="ap-pick"><input type="color" data-bmc-low value="${z.couleurs_carte.perso[0]}"><span>Peu travaillé</span></label>
+          <label class="ap-pick"><input type="color" data-bmc-high value="${z.couleurs_carte.perso[1]}"><span>Beaucoup travaillé</span></label></div>` : ""}
+        <div class="rr-bm-preview">${bodyMap(SAMPLE, LABELS)}${legend()}</div>
+        <p class="hint">Du muscle peu travaillé au plus travaillé, sur la tuile « Renfo : muscles travaillés » et dans l'Atelier. En thème sombre, le plus travaillé est le plus lumineux.</p>
       </div>
 
       <div class="rr-block">
@@ -116,6 +128,9 @@ export function renfoEditor(box, boot) {
   }
 
   const changed = () => { touched.any = true; };
+  function mountGear() {
+    gearPicker(box.querySelector("[data-gear-picker]"), opts, z.materiel, (gear) => { z.materiel = gear; changed(); });
+  }
   box.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -125,22 +140,33 @@ export function renfoEditor(box, boot) {
     else if (b.dataset.rday) {
       const d = Number(b.dataset.rday);
       z.jours = z.jours.includes(d) ? z.jours.filter((x) => x !== d) : [...z.jours, d].sort();
+    } else if (b.dataset.bmc) {
+      const style = b.dataset.bmc;
+      const pairs = pairsOf(z.couleurs_carte) || BODY_COLORS.rouge;
+      z.couleurs_carte = style === "bleu" ? null : style === "perso" ? { style, perso: z.couleurs_carte?.perso || [...pairs.light] } : { style };
+      applyBodyColors(z.couleurs_carte);
     } else return;
     changed();
     render();
+    mountGear();
   });
   box.addEventListener("change", (e) => {
     const t = e.target;
-    if (t.dataset.gearMode) z.materiel = t.dataset.gearMode === "all" ? null : (z.materiel || []);
-    else if (t.dataset.gear) z.materiel = [...box.querySelectorAll("[data-gear]:checked")].map((x) => x.dataset.gear);
-    else if (t.matches("[data-rest]")) z.recup_s = Number(t.value);
+    if (t.closest("[data-gear-picker]")) return;
+    if (t.matches("[data-rest]")) z.recup_s = Number(t.value);
     else if (t.matches("[data-warm]")) z.echauffement = t.checked;
     else if (t.matches("[data-stretch]")) z.etirements = t.checked;
     else return;
     changed();
-    if (t.dataset.gearMode) render();
   });
   box.addEventListener("input", (e) => {
+    if (e.target.matches("[data-bmc-low], [data-bmc-high]")) {
+      z.couleurs_carte = { style: "perso", perso: [box.querySelector("[data-bmc-low]").value, box.querySelector("[data-bmc-high]").value] };
+      applyBodyColors(z.couleurs_carte);
+      box.querySelector('[data-bmc="perso"] .rr-grad').innerHTML = gradient("perso");
+      changed();
+      return;
+    }
     if (!e.target.matches("[data-low], [data-high]")) return;
     const low = num(box.querySelector("[data-low]").value);
     const high = num(box.querySelector("[data-high]").value);
@@ -156,6 +182,22 @@ export function renfoEditor(box, boot) {
     box.querySelector(".rr-scale").innerHTML = scale(current());
     box.querySelector('[data-target="perso"] .rr-range').textContent = targetText(current());
   });
+  // Le dégradé d'un choix, en petits pavés (couleurs du thème affiché)
+  function gradient(style) {
+    const dark = document.documentElement.dataset.theme === "dark"
+      || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+    const pairs = style === "perso" ? pairsOf(z.couleurs_carte?.style === "perso" ? z.couleurs_carte : { style: "rouge" }) : BODY_COLORS[style];
+    const colors = pairs ? steps(dark ? pairs.dark : pairs.light) : [1, 2, 3, 4].map((i) => `var(--seq-${i})`);
+    return colors.map((c) => `<i style="background:${c}"></i>`).join("");
+  }
+
   render();
+  mountGear();
+  applyBodyColors(z.couleurs_carte);
   return { value };
 }
+
+// L'aperçu de la carte : une séance type, du peu au beaucoup travaillé
+const SAMPLE = { fessiers: 6, ischios: 4.5, quadriceps: 3, mollets: 3, abdos: 2, lombaires: 1.5, epaules: 1, dorsaux: 2.5, obliques: 1 };
+const LABELS = { fessiers: "Fessiers", ischios: "Ischio-jambiers", quadriceps: "Quadriceps", mollets: "Mollets", abdos: "Abdominaux",
+  lombaires: "Lombaires", epaules: "Épaules", dorsaux: "Dorsaux", obliques: "Obliques" };

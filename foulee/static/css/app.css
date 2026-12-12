@@ -1562,18 +1562,22 @@ a.chip:hover { box-shadow: inset 0 0 0 1px var(--base); }
 .bodymap path, .bodymap ellipse { stroke: var(--surface); stroke-width: 1.8; stroke-linejoin: round; }
 .bm-neutral, .bm-off { fill: var(--bm-off); }
 .bm-m.bm-l0 { fill: var(--bm-idle); }
-.bm-l1 { fill: var(--seq-1); }
-.bm-l2 { fill: var(--seq-2); }
-.bm-l3 { fill: var(--seq-3); }
-.bm-l4 { fill: var(--seq-4); }
+.bm-l1 { fill: var(--bm-1, var(--seq-1)); }
+.bm-l2 { fill: var(--bm-2, var(--seq-2)); }
+.bm-l3 { fill: var(--bm-3, var(--seq-3)); }
+.bm-l4 { fill: var(--bm-4, var(--seq-4)); }
 .bm-m { transition: filter .15s; }
 .bm-m:hover { filter: brightness(1.12) saturate(1.1); }
+.bm-interactive .bm-m { cursor: pointer; }
+.bodymap .bm-m.bm-hl { stroke: var(--ink); stroke-width: 2.6; }
+.bodymap .bm-m.bm-pv { stroke: var(--gr-red, #d3263a); stroke-width: 2.4; stroke-dasharray: 4 3; }
+.bodymap .bm-m.bm-sel { stroke: var(--gr-red, #d3263a); stroke-width: 3; }
 .bm-legend { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 12px; color: var(--muted); }
 .bm-legend i { width: 18px; height: 10px; border-radius: 3px; display: inline-block; }
-.bm-legend i.bm-l1 { background: var(--seq-1); }
-.bm-legend i.bm-l2 { background: var(--seq-2); }
-.bm-legend i.bm-l3 { background: var(--seq-3); }
-.bm-legend i.bm-l4 { background: var(--seq-4); }
+.bm-legend i.bm-l1 { background: var(--bm-1, var(--seq-1)); }
+.bm-legend i.bm-l2 { background: var(--bm-2, var(--seq-2)); }
+.bm-legend i.bm-l3 { background: var(--bm-3, var(--seq-3)); }
+.bm-legend i.bm-l4 { background: var(--bm-4, var(--seq-4)); }
 .bm-legend span:first-child { margin-right: 2px; }
 .bm-legend span:last-child { margin-left: 2px; }
 
@@ -2962,7 +2966,7 @@ details.co-cal > summary:focus-visible { outline: 2px solid var(--focus); outlin
 .at-sketch .sketch { width: 100%; height: 34px; margin: 6px 0 8px; }
 .at-sum { font-weight: 600; color: var(--ink) !important; }
 .at-muscles { display: flex; flex-wrap: wrap; gap: 6px; }
-.at-muscles span { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 99px; background: var(--surface-2);
+.at-muscles span, .at-muscles button { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 99px; background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--hair); font-size: 13px; }
 .at-muscles small { color: var(--muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 1400px) {
@@ -3232,3 +3236,72 @@ a.brand-club:hover img { filter: brightness(1.08); }
 .ap-pick { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink-2); cursor: pointer; margin: 0; }
 .ap-pick input[type="color"] { width: 38px; height: 30px; padding: 2px; border: 1px solid var(--hair); border-radius: 7px; background: var(--surface); cursor: pointer; }
 .ap-from { min-width: 180px; margin: 0; }
+
+/* Atelier, renfo : mon matériel, une séance pour moi, la carte du corps, le sélecteur d'exercices */
+.at-muscles button { border: 0; font: inherit; color: var(--ink); cursor: pointer; }
+.at-muscles button:hover { background: color-mix(in srgb, var(--s1) 14%, var(--surface-2)); }
+.at-gaps button { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink-2); }
+.at-gaps button svg { width: 13px; height: 13px; }
+.at-gear-sum { display: flex; align-items: flex-start; gap: 8px; margin: 0 4px 4px; font-size: 14px; color: var(--ink-2); }
+.at-gear-sum svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--s1); }
+.at-prop .field { margin: 0 2px 8px; }
+.at-prop .field select { width: 100%; }
+.at-prop-dur { display: flex; width: 100%; margin: 0 0 8px; }
+.at-prop-dur button { flex: 1; padding: 5px 2px; font-size: 13px; }
+.at-prop .btn-block svg { width: 16px; height: 16px; }
+.at-bm { margin: 6px 0 4px; }
+.at-bm .bodymap { max-width: 320px; margin: 0 auto; }
+.at-bm .bm-legend { margin-top: 4px; }
+.at-bm-hint { text-align: center; margin: 4px 0 6px !important; font-size: 12.5px; }
+.rs-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.rs-add .hint { margin: 0; font-size: 13px; }
+.rs-row.rs-hl { background: color-mix(in srgb, var(--s1) 10%, transparent); box-shadow: inset 3px 0 0 var(--s1); border-radius: 6px; }
+.rs-row.rs-new { animation: rs-new 1.6s ease-out; }
+@keyframes rs-new { from { background: color-mix(in srgb, var(--s1) 22%, transparent); } to { background: transparent; } }
+.rs-warn { color: var(--warn) !important; cursor: help; }
+.xp { margin: 8px 0 10px; padding: 12px; border-radius: 12px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair); }
+.xp-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.xp-bar .xp-search { grid-column: 1 / -1; }
+.xp-bar select { width: 100%; min-width: 0; }
+.xp-search { position: relative; display: block; }
+.xp-search svg { position: absolute; left: 10px; top: 50%; translate: 0 -50%; width: 16px; height: 16px; color: var(--muted); pointer-events: none; }
+.xp-search input { width: 100%; padding-left: 32px; }
+.xp-opts { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 8px 2px 2px; }
+.xp-opts .check { margin: 2px 0 6px; font-size: 13.5px; }
+.xp-list { display: grid; gap: 2px; max-height: 360px; overflow: auto; margin: 2px -4px 0; padding: 0 4px; }
+.xp-item { display: grid; grid-template-columns: minmax(0, 1fr) 28px; grid-template-areas: "name add" "info add"; gap: 1px 8px; align-items: center;
+  width: 100%; padding: 7px 8px; border: 0; border-radius: 9px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.xp-item:hover, .xp-item:focus-visible { background: var(--surface); box-shadow: 0 0 0 1px var(--hair); }
+.xp-name { grid-area: name; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.xp-name b { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xp-item small { grid-area: info; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xp-add { grid-area: add; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--s1); }
+.xp-add svg { width: 17px; height: 17px; }
+.xp-item:hover .xp-add { background: color-mix(in srgb, var(--s1) 14%, transparent); }
+.xp-star { display: inline-grid; color: #e0a100; flex: none; }
+.xp-star svg { width: 14px; height: 14px; fill: currentColor; }
+.xp-lvl { font-style: normal; font-size: 9px; letter-spacing: 1px; color: var(--muted); flex: none; }
+.xp-nogear { opacity: .62; }
+.xp-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
+
+/* Le choix du matériel (Réglages → Renfo, Atelier → Mon matériel) */
+dialog:has(.dlg-gear) { width: min(760px, calc(100vw - 32px)); }
+.gp-modes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.gp-mode { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 9px; border: 1px solid var(--hair);
+  background: var(--surface-2); color: var(--ink-2); font: inherit; font-size: 14px; cursor: pointer; }
+.gp-mode svg { width: 15px; height: 15px; }
+.gp-mode[aria-pressed="true"] { border-color: var(--s1); color: var(--ink); font-weight: 600; background: color-mix(in srgb, var(--s1) 10%, var(--surface-2)); }
+.gp-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 14px; }
+.gp-group { margin: 0; padding: 0; border: 0; min-width: 0; }
+.gp-group legend { padding: 0; margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.gp-chip { display: flex; align-items: center; gap: 8px; padding: 5px 8px; margin: 0 0 3px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+.gp-chip:hover { background: var(--surface-2); }
+.gp-chip input { width: 16px; height: 16px; accent-color: var(--btn-ink); flex: none; }
+.gp-chip:has(input:checked) { background: color-mix(in srgb, var(--s1) 10%, var(--surface-2)); }
+
+/* Réglages → Renfo : le dégradé de la carte du corps */
+.rr-colors { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.rr-grad { display: flex; gap: 3px; }
+.rr-grad i { flex: 1; height: 14px; border-radius: 3px; }
+.rr-perso-colors { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 10px 0 4px; }
+.rr-bm-preview { max-width: 260px; margin: 12px 0 4px; }

@@ -21,8 +21,9 @@ def test_session_becomes_watch_blocks():
     assert item["sport"] == "renfo" and item["date"] == "2026-12-01"
     warm, bridge, plank, row, stretch = item["blocs"]
     assert warm["genre"] == "echauffement" and stretch["genre"] == "calme"
-    assert bridge == {"genre": "corps", "nom": "Pont fessier", "repetitions": 3, "libre": True,
-                      "note": "15 répétitions", "recup_min": 0.75}
+    # l'exercice conseillé retrouve son exercice Garmin (la montre l'affiche) et la montre compte les 15 répétitions
+    assert bridge == {"genre": "corps", "nom": "Pont fessier", "repetitions": 3, "libre": True, "reps": 15,
+                      "garmin": "hip_raise/hip_raise", "note": "15 répétitions", "recup_min": 0.75}
     assert plank["duree_min"] == 0.5 and "libre" not in plank   # une série en secondes est chronométrée
     assert row["note"] == "8 à 12 répétitions"
     # sans échauffement ni étirements, et le fichier .fit se fabrique

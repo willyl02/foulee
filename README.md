@@ -888,6 +888,19 @@ relais, `sudo foulee relais garmin recus` compte ce qui est arrivé (jamais le c
 séance (« En faire une séance pour ma montre ») ; l'élève la règle, la garde dans « Mes séances de renfo » et
 l'envoie sur sa montre par le même chemin (ou en fichier .fit, sans relais).
 
+**Catalogue d'exercices de l'Atelier** (`foulee/renfo_catalogue.py`, `static/js/atelier-renfo.js`) : la base
+d'exercices de Garmin, lue dans le profil FIT du paquet `garmin-fit-sdk` (rien n'est recopié dans le dépôt), en
+français (`renfo._translate`), sans les variantes « lestées » ni le cardio pur : un peu plus de 700 exercices. Le
+matériel se lit dans le nom et la catégorie (`gear_needs` : des groupes tous nécessaires, chacun satisfait par l'un de
+ses éléments), les muscles et la famille de mouvement viennent de `renfo.py`. Les exercices conseillés de Foulée passent
+en tête, reliés à leur exercice Garmin (`LIBRARY_KEYS`). Une séance garde la clé Garmin de chaque exercice
+(`"garmin": "squat/goblet_squat"`) : son bilan prend les muscles exacts, et le fichier .fit porte `exercise_category` /
+`exercise_name` (la montre affiche l'exercice) et des répétitions comptées (`duration_type = reps`) quand le nombre est
+simple. `suggest()` compose une séance (objectif, durée, graine) avec le matériel et le niveau des réglages.
+Le matériel (`renfo.GEAR_GROUPS`, 27 éléments en 6 familles, « salle » pour tout) se déclare dans Réglages → Renfo ou
+dans l'Atelier (« Mon matériel ») ; `couleurs_carte` règle le dégradé de la carte du corps (`bodymap.applyBodyColors`).
+API : `GET /api/renfo/catalogue`, `POST /api/renfo/proposer`.
+
 **Avec un câble** : chaque séance se télécharge aussi en **fichier .fit** (« Fichier .fit »). Montre branchée en
 USB, il se copie dans le dossier `GARMIN\NewFiles` ; débranchée, la montre la range dans Entraînement →
 Entraînements. Le coach peut télécharger le même fichier, avec les allures de l'élève, depuis sa fiche.

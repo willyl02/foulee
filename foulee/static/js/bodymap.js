@@ -48,17 +48,18 @@ function level(value, max) {
   return Math.min(4, Math.max(1, Math.ceil((value / max) * 4)));
 }
 
-function half(shapes, scores, max, labels) {
+function half(shapes, scores, max, labels, interactive) {
   return shapes.map((s) => {
     if (!s.m) return `<path class="bm-off" d="${s.d}"/>`;
     const v = scores[s.m] || 0;
     const tip = `${labels[s.m] || s.m} : ${v ? `${F.dec1(v).replace(/,0$/, "")} série${v >= 2 ? "s" : ""}` : "pas travaillé"}`;
-    return `<path class="bm-m bm-l${level(v, max)}" data-muscle="${s.m}" d="${s.d}"><title>${F.escape(tip)}</title></path>`;
+    const more = interactive ? ` — clic : les exercices pour ce muscle` : "";
+    return `<path class="bm-m bm-l${level(v, max)}" data-muscle="${s.m}" d="${s.d}"><title>${F.escape(tip + more)}</title></path>`;
   }).join("");
 }
 
-function figure(shapes, scores, max, labels, caption) {
-  const body = half(shapes, scores, max, labels);
+function figure(shapes, scores, max, labels, caption, interactive) {
+  const body = half(shapes, scores, max, labels, interactive);
   return `<figure class="bm-fig">
       <svg viewBox="0 6 200 432" aria-hidden="true" focusable="false">
         <g class="bm-neutral">${HEAD}${NECK}</g>
@@ -73,16 +74,56 @@ function figure(shapes, scores, max, labels, caption) {
  * Carte face + dos. scores : { muscle: séries }, labels : { muscle: libellé }.
  * Le texte alternatif liste les muscles travaillés, du plus au moins sollicité.
  */
-export function bodyMap(scores = {}, labels = {}) {
+export function bodyMap(scores = {}, labels = {}, { interactive = false } = {}) {
   const max = Math.max(0, ...Object.values(scores));
   const worked = Object.entries(scores).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const alt = worked.length
     ? `Muscles travaillés : ${worked.map(([m, v]) => `${labels[m] || m} (${F.dec1(v).replace(/,0$/, "")} séries)`).join(", ")}.`
     : "Aucun muscle travaillé sur cette période.";
-  return `<div class="bodymap" role="img" aria-label="${F.escape(alt)}">
-      ${figure(HALF_FRONT, scores, max, labels, "Face")}
-      ${figure(HALF_BACK, scores, max, labels, "Dos")}
+  return `<div class="bodymap${interactive ? " bm-interactive" : ""}" role="img" aria-label="${F.escape(alt)}">
+      ${figure(HALF_FRONT, scores, max, labels, "Face", interactive)}
+      ${figure(HALF_BACK, scores, max, labels, "Dos", interactive)}
     </div>`;
+}
+
+/** Souligne des muscles sur une carte (« hl » : ceux de l'exercice survolé ; « pv » : un aperçu en pointillés). */
+export function mark(root, muscles = [], cls = "bm-hl") {
+  root?.querySelectorAll(`.${cls}`).forEach((el) => el.classList.remove(cls));
+  for (const m of muscles) root?.querySelectorAll(`[data-muscle="${m}"]`).forEach((el) => el.classList.add(cls));
+}
+
+// ------------------------------------------------------------ dégradés (Réglages → Renfo)
+// Du peu au beaucoup travaillé ; en sombre, le plus travaillé est le plus lumineux (comme les palettes de app.css).
+export const BODY_COLORS = {
+  bleu: null,  // celui de Foulée : les couleurs séquentielles de app.css
+  rouge: { light: ["#f6cfd2", "#9f1239"], dark: ["#4a1a22", "#ff8b94"] },
+  chaleur: { light: ["#fde68a", "#b91c1c"], dark: ["#5a4512", "#ff5a3c"] },
+  vert: { light: ["#cdeedd", "#0f6b45"], dark: ["#173b2c", "#6ee7a8"] },
+  violet: { light: ["#e3d8f8", "#5b2a9e"], dark: ["#2e1f4d", "#c9adff"] },
+};
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const toHex = (c) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
+/** Les 4 niveaux d'un dégradé, du plus clair (peu) au plus marqué (beaucoup). */
+export function steps([low, high]) {
+  const a = rgb(low), b = rgb(high);
+  return [0, 1 / 3, 2 / 3, 1].map((t) => toHex(a.map((v, i) => v + (b[i] - v) * t)));
+}
+/** Les deux couleurs d'un réglage, pour le thème clair et le sombre (null : celles de Foulée). */
+export function pairsOf(conf) {
+  if (!conf || !conf.style || conf.style === "bleu") return null;
+  if (conf.style === "perso") return Array.isArray(conf.perso) && conf.perso.length === 2 ? { light: conf.perso, dark: conf.perso } : null;
+  return BODY_COLORS[conf.style] || null;
+}
+/** Pose le dégradé choisi (une feuille de style : il suit tout seul le passage en clair ou en sombre). */
+export function applyBodyColors(conf) {
+  let tag = document.getElementById("bm-colors");
+  const pairs = pairsOf(conf);
+  if (!pairs) { tag?.remove(); return; }
+  if (!tag) { tag = document.createElement("style"); tag.id = "bm-colors"; document.head.append(tag); }
+  const vars = (pair) => steps(pair).map((c, i) => `--bm-${i + 1}: ${c};`).join(" ");
+  tag.textContent = `:root { ${vars(pairs.light)} }
+    @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { ${vars(pairs.dark)} } }
+    :root[data-theme="dark"] { ${vars(pairs.dark)} }`;
 }
 
 /** Légende des niveaux de couleur. */

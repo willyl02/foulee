@@ -19,7 +19,7 @@ import sqlite3
 from datetime import date
 from typing import Any
 
-from . import db, renfo
+from . import db, renfo, renfo_catalogue
 
 META_KEY = "renfo_mes_seances"
 MAX_SESSIONS = 40
@@ -78,8 +78,12 @@ def clean(raw: Any) -> dict:
             rest = max(0, min(600, int(float(item.get("recup_s") or 0))))
         except (TypeError, ValueError):
             rest = 0
-        exercises.append({"nom": _text(item.get("nom"), 60), "series": sets, "reps": _text(item.get("reps"), 40),
-                          "recup_s": rest})
+        exercise = {"nom": _text(item.get("nom"), 60), "series": sets, "reps": _text(item.get("reps"), 40),
+                    "recup_s": rest}
+        # l'exercice de la base de Garmin (catalogue de l'Atelier) : la montre l'affiche, et ses muscles sont connus
+        if item.get("garmin") and renfo_catalogue.garmin_key_ok(item["garmin"]):
+            exercise["garmin"] = str(item["garmin"])
+        exercises.append(exercise)
     if not exercises:
         raise SessionError("Ajoute au moins un exercice à ta séance.")
     ident = str(raw.get("id") or "")
@@ -96,11 +100,16 @@ def to_item(session: dict, day: str | None = None) -> dict:
     blocks = [dict(WARMUP)] if session["echauffement"] else []
     for e in session["exercices"]:
         block: dict[str, Any] = {"genre": "corps", "nom": e["nom"], "repetitions": e["series"]}
+        key = e.get("garmin") or (renfo_catalogue.by_name(e["nom"]) or {}).get("cle")
+        if key:
+            block["garmin"] = key  # sur la montre (fichier .fit) : l'exercice de Garmin, son nom et son animation
         seconds = _seconds(e["reps"])
         if seconds:
             block["duree_min"] = round(seconds / 60, 2)
         else:
             block["libre"] = True  # jusqu'à la touche Lap : la série finie, on appuie
+            if re.fullmatch(r"\d{1,3}", e["reps"]) and block.get("garmin"):
+                block["reps"] = int(e["reps"])  # la montre compte les répétitions (fichier .fit)
             note = _reps_note(e["reps"])
             if note:
                 block["note"] = note
@@ -226,11 +235,19 @@ def composed_balance(session: Any, settings: dict | None = None) -> dict:
             sets = max(1, min(10, int(e.get("series") or 1)))
         except (TypeError, ValueError):
             sets = 1
-        rows.append({"category": "texte", "name": name, "sets": sets})
+        # l'exercice du catalogue (par sa clé Garmin, ou par son nom) : ses muscles et sa famille exacts ;
+        # sinon, ce que le nom écrit laisse deviner
+        entry = renfo_catalogue.by_key(e.get("garmin")) or renfo_catalogue.by_name(name)
+        if entry and entry["categorie"] and not entry["conseille"]:
+            row = {"category": entry["categorie"], "name": entry["cle"].split("/", 1)[1], "sets": sets}
+        else:
+            row = {"category": "texte", "name": name, "sets": sets}
+        row["muscles"] = entry["muscles"] if entry else renfo.text_muscles(name)
+        rows.append(row)
     target = renfo.target_of(settings)
     muscles: dict[str, float] = {}
     for r in rows:
-        for muscle, weight in renfo.text_muscles(r["name"]).items():
+        for muscle, weight in r["muscles"].items():
             muscles[muscle] = muscles.get(muscle, 0.0) + r["sets"] * weight
     return {"equilibre": renfo.balance(rows, target), "cible": target,
             "muscles": [{"cle": m, "nom": renfo.MUSCLE_LABELS[m], "series": round(muscles[m], 1)}

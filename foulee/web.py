@@ -65,6 +65,7 @@ from . import (
     profile,
     reglages,
     renfo,
+    renfo_catalogue,
     renfo_seances,
     retours,
     schedule,
@@ -1982,6 +1983,34 @@ def create_app(online=None) -> FastAPI:
                     "montre": role in ("eleve", "solo"), "relie": bool(link.get("relie")), "role": role,
                     "vma": settings.get("vma_kmh"), "renfo_reglages": conf,
                     "date_renfo": atelier.next_day(conf["jours"]), "niveaux": renfo.options()["niveaux"]}
+
+    # Le catalogue d'exercices de l'Atelier (la base de Garmin en français, le matériel, les muscles) et les séances
+    # proposées avec le matériel des réglages
+    @app.get("/api/renfo/catalogue")
+    def renfo_catalogue_page() -> dict:
+        with db.session(readonly=True) as conn:
+            conf = renfo.settings_of(db.get_settings(conn))
+        return {"exercices": renfo_catalogue.public(conf["materiel"]), "materiel_reglage": conf["materiel"],
+                "familles": [{"cle": k, "nom": v[0], "chaine": v[1]} for k, v in renfo.CHAIN_FAMILIES.items()],
+                "muscles": [{"cle": k, "nom": v} for k, v in renfo.MUSCLES],
+                "focus": [{"cle": k, "nom": v[0], "pour": v[1]} for k, v in renfo_catalogue.FOCUS.items()],
+                "durees": list(renfo_catalogue.DURATIONS), "options": renfo.options()}
+
+    @app.post("/api/renfo/proposer")
+    def renfo_propose(payload: dict = Body(...)) -> dict:
+        with db.session(readonly=True) as conn:
+            settings = db.get_settings(conn)
+        try:
+            seed = int(payload.get("graine")) if payload.get("graine") is not None else None
+            minutes = int(payload.get("duree") or 20)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Durée ou tirage illisible.") from None
+        result = renfo_catalogue.suggest(str(payload.get("focus") or "coureur"), minutes, settings, seed,
+                                         muscle=payload.get("muscle") or None)
+        if not result["exercices"]:
+            raise HTTPException(400, "Aucun exercice possible avec ce matériel et ce niveau : coche un peu plus de "
+                                     "matériel, ou choisis un autre objectif.")
+        return result
 
     @app.put("/api/atelier/seances")
     def atelier_save(payload: dict = Body(...)) -> dict:

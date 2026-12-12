@@ -1,0 +1,353 @@
+"""Le catalogue d'exercices de renfo de l'Atelier : la base d'exercices de Garmin, en français, avec le matériel
+qu'il faut, les muscles travaillés et la famille de mouvement de chacun ; et les propositions de séances faites avec
+le matériel qu'on a.
+
+La base vient du profil FIT de Garmin (paquet ``garmin-fit-sdk``, installé avec Foulée) : catégorie et nom de chaque
+exercice, ceux que la montre connaît. On n'y garde que ce qui se traduit en français (``renfo._translate``), sans les
+variantes « lestées » ni les exercices en fauteuil, et pas le cardio pur (course, vélo, rameur…). Le matériel se lit
+dans le nom (« dumbbell », « swiss_ball », « cable »…) et dans la catégorie (« banded_exercises », « suspension »…) ;
+les muscles et la famille viennent de renfo.py, comme pour les séances faites. Les exercices conseillés de Foulée
+(renfo.EXERCISE_LIBRARY, avec leur consigne et leur dosage) passent en tête, reliés à leur exercice Garmin quand il
+existe : c'est ce que la montre affiche.
+
+Un exercice du catalogue :
+    {"cle": "hip_raise/single_leg_hip_raise", "nom": "Pont fessier sur une jambe", "categorie": "hip_raise",
+     "muscles": {"fessiers": 1.0, "ischios": 0.5}, "famille": "hanche", "chaine": "arriere",
+     "materiel": [["banc", "box"]], "niveau": 2, "reps": "10 par jambe", "series": 3,
+     "conseille": True, "consigne": "…"}
+"""
+
+from __future__ import annotations
+
+import random
+import re
+from functools import lru_cache
+from typing import Any
+
+from . import renfo
+
+# Pas du renfo : on les fait, mais ils n'ont rien à faire dans une séance composée exercice par exercice
+SKIP_CATEGORIES = {"run", "bike", "run_indoor", "bike_outdoor", "elliptical", "indoor_bike", "indoor_row",
+                   "stair_stepper", "floor_climb", "cardio_sensors", "unknown"}
+MOBILITY = {"warm_up", "move", "pose"}  # échauffement, mobilité, étirements : dans le catalogue, à part
+# Le nom français ne dit pas le matériel de ces catégories : on le précise
+CATEGORY_SUFFIX = {"banded_exercises": "avec élastique", "suspension": "en suspension (TRX)",
+                   "sandbag": "au sac lesté", "battle_rope": "aux cordes ondulatoires", "sled": "au traîneau",
+                   "tire": "au pneu", "sledge_hammer": "à la masse"}
+# Les exercices conseillés de Foulée → leur exercice chez Garmin (ce que la montre affiche), s'il y en a un
+LIBRARY_KEYS = {
+    "Pont fessier": "hip_raise/hip_raise", "Pont fessier sur une jambe": "hip_raise/single_leg_hip_raise",
+    "Soulevé de terre roumain": "deadlift/romanian_deadlift", "Hip thrust": "hip_raise/barbell_hip_thrust_with_bench",
+    "Kettlebell swing": "hip_raise/kettlebell_swing", "Rowing inversé": "row/inverted_row",
+    "Tirage horizontal à l'élastique": "banded_exercises/row", "Rowing haltère un bras": "row/one_arm_bent_over_row",
+    "Oiseau": "lateral_raise/bent_over_lateral_raise", "Face pull": "row/face_pull", "Tractions": "pull_up/pull_up",
+    "Bird dog": "warm_up/opposite_arm_and_leg_balance", "Superman": "hyperextension/superman_from_floor",
+    "Planche inversée": "plank/lying_reverse_plank", "Extensions lombaires": "hyperextension/spine_extension",
+    "Élévations des mollets sur une jambe": "calf_raise/single_leg_standing_calf_raise",
+    "Élévations des mollets genoux fléchis": "calf_raise/single_leg_bent_knee_calf_raise",
+    "Dips sur une chaise": "triceps_extension/bench_dip",
+    "Extension des triceps à l'élastique": "banded_exercises/tricep_extension", "Squat": "squat/squat",
+    "Step-up": "squat/step_up", "Chaise contre le mur": "squat/body_weight_wall_squat", "Planche": "plank/plank",
+    "Dead bug": "hip_stability/dead_bug", "Relevés de jambes": "leg_raise/lying_straight_leg_raise",
+    "Mountain climbers": "plank/mountain_climber", "Pompes": "push_up/push_up",
+    "Développé militaire": "shoulder_press/dumbbell_shoulder_press",
+    "Curl biceps": "curl/alternating_dumbbell_biceps_curl",
+}
+# Niveau des exercices conseillés (1 facile, 2 moyen, 3 exigeant) quand l'ordre de la bibliothèque ne suffit pas
+LIBRARY_LEVEL = {"Ischios nordiques": 3, "Tractions": 3, "Squat bulgare": 3, "Hip thrust": 2, "Pompes": 2,
+                 "Kettlebell swing": 2}
+# Les muscles de quelques exercices conseillés, quand leur exercice Garmin est rangé dans l'échauffement
+LIBRARY_MUSCLES = {"Bird dog": {"lombaires": renfo.P, "fessiers": renfo.S, "abdos": renfo.S},
+                   "Ischios nordiques": {"ischios": renfo.P, "fessiers": renfo.S},
+                   "Élévations des orteils": {"mollets": renfo.S},
+                   "Chaise contre le mur": {"quadriceps": renfo.P, "fessiers": renfo.S},
+                   "Planche inversée": {"fessiers": renfo.P, "lombaires": renfo.S, "ischios": renfo.S}}
+
+# Matériel lu dans le nom de Garmin (encadré de « _ ») : motif → un groupe (l'un des éléments suffit)
+NAME_GEAR: list[tuple[str, set[str]]] = [
+    (r"_dumbbells?_", {"halteres"}),
+    (r"_kettlebell_", {"kettlebell"}),
+    (r"_goblet_", {"halteres", "kettlebell"}),
+    (r"_ez_bar_", {"barre_ez", "barre"}),
+    (r"_barbell_|_bar_good|_landmine_|_zercher_|_plate_", {"barre"}),
+    (r"_smith_machine_|_machine_|_leg_press_|_ghd_|_pec_deck_", {"machines"}),
+    (r"_cable_|_pulldown_|_pull_down_", {"poulie"}),
+    (r"_swiss_ball_|_stability_ball_", {"swiss_ball"}),
+    (r"_bosu_", {"bosu"}),
+    (r"_medicine_ball_|_med_ball_|_wall_ball_|_slam_", {"medecine_ball"}),
+    (r"_foam_roll", {"rouleau"}),
+    (r"_ab_wheel_|_wheel_", {"roue"}),
+    (r"_sliding_|_slider", {"disques_glissants"}),
+    (r"_ring_|_rings_", {"anneaux", "sangles"}),
+    (r"_trx_|_suspended_", {"sangles", "anneaux"}),
+    (r"_bands?_|_banded_|_resistance_band", {"elastique", "mini_bande"}),
+    (r"_sandbag_", {"sac_leste"}),
+    (r"_jump_rope|_double_under|_triple_under", {"corde"}),
+    (r"_box_|_onto_box_", {"box", "banc"}),
+]
+CATEGORY_GEAR: dict[str, set[str]] = {
+    "banded_exercises": {"elastique", "mini_bande"}, "suspension": {"sangles", "anneaux"}, "sandbag": {"sac_leste"},
+    "battle_rope": {"cordes_ondulatoires"}, "sled": {"traineau"}, "tire": {"pneu"}, "sledge_hammer": {"pneu"},
+    "ladder": {"echelle"},
+}
+# Catégories qui demandent une charge quand le nom ne dit pas laquelle (sauf au poids du corps)
+LOADED = {"bench_press", "shoulder_press", "curl", "triceps_extension", "lateral_raise", "shrug", "flye", "deadlift",
+          "olympic_lift", "carry", "row", "hip_swing"}
+BODYWEIGHT = re.compile(r"_body_weight_|_bodyweight_|_inverted_|_towel_|_circles?_|_wall_slide_|_plank|_push_up"
+                        r"|_dips?_|_bench_dip|_single_leg_deadlift_|_superman")
+HARD = re.compile(r"_pistol_|_nordic_|_muscle_up_|_kipping_|_l_sit_|_handstand|_dragon_|_toes_to_bar_|_hanging_"
+                  r"|_overhead_squat_|_turkish_|_clean|_snatch|_jerk_|_depth_jump|_plyometric_|_explosive_"
+                  r"|_box_jump|_burpee_pull|_one_arm_push_up|_archer_")
+EASY = re.compile(r"_kneeling_|_modified_|_wall_|_assisted_|_supported_|_machine_|_seated_|_lying_|_quadruped_|_clam"
+                  r"|_bridge_|^_hip_raise_$|_glute_bridge_|_calf_raises?_$|_dead_?bug_|^_plank_$|^_crunch_$"
+                  r"|_cat_|_childs_|_stretch")
+PER_LEG = re.compile(r"_single_leg_|_one_leg|_lunge|_split_|_step_up|_bulgarian|_pistol_|_curtsy")
+PER_ARM = re.compile(r"_single_arm_|_one_arm_")
+TIMED = re.compile(r"plank|_hold_|_static_|_wall_squat|_wall_sit|_isometric_|_hang_|_hollow_|_l_sit_|_carry_"
+                   r"|_walk_|_farmers_")
+
+
+def _profile_names() -> dict[str, list[str]]:
+    from garmin_fit_sdk.profile import Profile
+
+    types = Profile["types"]
+    return {key[:-len("_exercise_name")]: list(values.values())
+            for key, values in types.items() if key.endswith("_exercise_name")}
+
+
+def garmin_key_ok(key: str) -> bool:
+    """« squat/goblet_squat » est-il un exercice de la base de Garmin ?"""
+    category, _, name = str(key or "").partition("/")
+    return bool(name) and name in _profile_names().get(category, [])
+
+
+def fit_ids(key: str | None) -> tuple[str, int] | None:
+    """« squat/goblet_squat » → (« squat », numéro de l'exercice dans sa catégorie) : ce que le fichier FIT attend."""
+    category, _, name = str(key or "").partition("/")
+    from garmin_fit_sdk.profile import Profile
+
+    values = Profile["types"].get(f"{category}_exercise_name") or {}
+    number = next((int(k) for k, v in values.items() if v == name), None)
+    return (category, number) if number is not None else None
+
+
+def gear_needs(category: str, name: str) -> list[set[str]]:
+    """Le matériel d'un exercice de Garmin : des groupes, tous nécessaires, chacun satisfait par l'un de ses
+    éléments. Vide : au poids du corps (ou avec ce qu'on trouve chez soi)."""
+    padded = f"_{name}_"
+    groups: list[set[str]] = []
+
+    def need(keys: set[str]) -> None:
+        if not any(keys == g for g in groups):
+            groups.append(set(keys))
+
+    if category in CATEGORY_GEAR:
+        need(CATEGORY_GEAR[category])
+    for pattern, keys in NAME_GEAR:
+        if re.search(pattern, padded):
+            need(keys)
+    if category == "bench_press" and not re.search(r"_floor_|_swiss_ball_|_cable_", padded):
+        need({"banc"})
+    elif re.search(r"_bench_", padded) and not re.search(r"_bench_dip|_bench_press", padded):
+        need({"banc", "box"})
+    if category == "pull_up" and not re.search(r"_pulldown_|_pull_down_|_cable_|_pullover_|_suspended_", padded):
+        need({"traction", "anneaux"})
+    elif re.search(r"_chin_up_|_hanging_|_toes_to_bar_|_muscle_up_", padded):
+        need({"traction", "anneaux"})
+    if re.search(r"_body_weight_dip_|^_dip_$|_triceps_dip_", padded):
+        need({"barres_dips"})
+    if category == "leg_curl" and name in ("leg_curl",):
+        need({"machines"})
+    load_given = any(g & (renfo.LOAD | {"elastique", "poulie", "machines", "barre_ez", "sangles"}) for g in groups)
+    if category in LOADED and not load_given and not BODYWEIGHT.search(padded):
+        need(set(renfo.LOAD) | {"elastique"})
+    return groups
+
+
+def _level(category: str, name: str) -> int:
+    padded = f"_{name}_"
+    if category == "olympic_lift" or HARD.search(padded):
+        return 3
+    if EASY.search(padded) and not PER_LEG.search(padded):
+        return 1
+    return 2
+
+
+def default_dose(category: str, name: str) -> str:
+    """Le dosage proposé : « 30 s », « 10 par jambe », « 12 »…"""
+    padded = f"_{name}_"
+    side = " par côté" if re.search(r"side_plank|_lateral_|_side_", padded) else ""
+    if category in ("plank", "pose") or TIMED.search(padded):
+        return f"30 s{side}"
+    if category in ("cardio", "battle_rope", "ladder"):
+        return "30 s"
+    if category == "plyo":
+        return "8"
+    if PER_LEG.search(padded):
+        return "10 par jambe"
+    if PER_ARM.search(padded):
+        return "10 par bras"
+    return "12"
+
+
+def _entry(category: str, name: str, label: str) -> dict[str, Any]:
+    info = renfo.chain_info(category, name)
+    return {"cle": f"{category}/{name}", "nom": label, "categorie": category,
+            "muscles": renfo.exercise_muscles(category, name),
+            "famille": info["famille"] if info else None, "chaine": info["chaine"] if info else None,
+            "materiel": [sorted(g) for g in gear_needs(category, name)], "niveau": _level(category, name),
+            "reps": default_dose(category, name), "series": 3, "conseille": False,
+            "mobilite": category in renfo.LIGHT}
+
+
+@lru_cache(maxsize=1)
+def catalogue() -> tuple[dict, ...]:
+    """Tous les exercices : les conseillés de Foulée d'abord, puis ceux de Garmin (un seul par nom français)."""
+    out: list[dict] = []
+    names: set[str] = set()
+    keys: set[str] = set()
+    for family, exercises in renfo.EXERCISE_LIBRARY.items():
+        for index, (label, gear_text, dosage, cue) in enumerate(exercises):
+            key = LIBRARY_KEYS.get(label)
+            category, _, name = (key or "").partition("/")
+            muscles = LIBRARY_MUSCLES.get(label) or (renfo.exercise_muscles(category, name) if key
+                                                     and category not in renfo.LIGHT else renfo.text_muscles(label))
+            series, reps = _dose(dosage)
+            out.append({"cle": key, "nom": label, "categorie": category or None, "muscles": dict(muscles),
+                        "famille": family, "chaine": renfo.CHAIN_FAMILIES[family][1],
+                        "materiel": [sorted(g) for g in renfo.EXERCISE_GEAR.get(label, [])],
+                        "materiel_texte": gear_text, "niveau": LIBRARY_LEVEL.get(label, 1 if index == 0 else 2),
+                        "reps": reps, "series": series, "conseille": True, "consigne": cue, "mobilite": False})
+            names.add(label.lower())
+            if key:
+                keys.add(key)
+    for category, exercise_names in _profile_names().items():
+        if category in SKIP_CATEGORIES:
+            continue
+        for name in exercise_names:
+            if name.startswith("weighted_") or "wheelchair" in name or f"{category}/{name}" in keys:
+                continue
+            label = renfo._translate(name)
+            if not label:
+                continue
+            suffix = CATEGORY_SUFFIX.get(category)
+            if suffix and suffix.split()[-1] not in label.lower():
+                label = f"{label} {suffix}"
+            if label.lower() in names:
+                continue
+            names.add(label.lower())
+            out.append(_entry(category, name, label))
+    return tuple(out)
+
+
+def _dose(dosage: str) -> tuple[int, str]:
+    from .renfo_seances import parse_dosage
+
+    return parse_dosage(dosage)
+
+
+def by_key(key: str | None) -> dict | None:
+    if not key:
+        return None
+    return next((e for e in catalogue() if e["cle"] == key), None)
+
+
+def by_name(label: str | None) -> dict | None:
+    low = (label or "").strip().lower()
+    return next((e for e in catalogue() if e["nom"].lower() == low), None) if low else None
+
+
+def fits(entry: dict, gear: list[str] | None) -> bool:
+    return renfo.gear_ok([set(g) for g in entry["materiel"]], gear)
+
+
+def public(gear: list[str] | None = None) -> list[dict]:
+    """Le catalogue tel que l'Atelier le reçoit, avec « possible » selon le matériel des réglages."""
+    return [{**e, "possible": fits(e, gear)} for e in catalogue()]
+
+
+# ------------------------------------------------------------------ proposer une séance
+FOCUS: dict[str, tuple[str, str, list[str]]] = {  # clé → (nom, pour quoi, familles dans l'ordre)
+    "coureur": ("Renfo du coureur", "L'essentiel pour courir : arrière d'abord, cuisses, mollets, gainage.",
+                ["hanche", "genou", "mollets", "lombaires", "abdos", "m:abducteurs", "tirage", "hanche", "releveurs",
+                 "genou"]),
+    "arriere": ("Chaîne postérieure", "Fessiers, ischios, dos et mollets : ce qui manque souvent aux coureurs.",
+                ["hanche", "tirage", "lombaires", "mollets", "hanche", "tirage", "lombaires", "hanche"]),
+    "bas": ("Bas du corps", "Cuisses, fessiers, mollets et hanches.",
+            ["genou", "hanche", "mollets", "m:abducteurs", "genou", "hanche", "m:adducteurs", "mollets"]),
+    "gainage": ("Gainage", "Le tronc, devant, derrière et sur les côtés.",
+                ["abdos", "lombaires", "m:obliques", "abdos", "lombaires", "m:obliques", "abdos", "lombaires"]),
+    "haut": ("Haut du corps", "Dos, épaules, pectoraux et bras, pour la posture.",
+             ["tirage", "poussee", "tirage", "abdos", "triceps", "biceps", "poussee", "tirage"]),
+    "complet": ("Corps entier", "Un peu de tout, en équilibre.",
+                ["genou", "tirage", "hanche", "poussee", "abdos", "lombaires", "mollets", "m:obliques", "hanche",
+                 "tirage"]),
+    "pieds": ("Pieds, chevilles et mollets", "Tendon d'Achille, releveurs et équilibre : la prévention.",
+              ["mollets", "releveurs", "mollets", "m:abducteurs", "genou", "mollets"]),
+}
+DURATIONS = (15, 20, 30, 45, 60)
+COUNT = {15: 4, 20: 5, 30: 6, 45: 8, 60: 10}
+
+
+def suggest(focus: str, minutes: int, settings: dict | None = None, seed: int | None = None,
+            muscle: str | None = None) -> dict:
+    """Une séance faite avec le matériel des réglages (au poids du corps sans matériel), au niveau des réglages.
+    ``seed`` change le tirage (« Une autre proposition ») ; ``muscle`` : tous les exercices pour ce muscle."""
+    conf = renfo.settings_of(settings)
+    gear = conf["materiel"]
+    level = {"debutant": 1, "intermediaire": 2, "confirme": 3}[conf["niveau"]]
+    series = renfo.LEVELS[conf["niveau"]][1]
+    focus = focus if focus in FOCUS else "coureur"
+    minutes = min(DURATIONS, key=lambda d: abs(d - int(minutes or 20)))
+    count = COUNT[minutes]
+    rng = random.Random(seed)
+    pool = [e for e in catalogue() if not e["mobilite"] and e["famille"] and fits(e, gear)
+            and e["niveau"] <= max(level, 1) + (1 if level >= 2 else 0)]
+    if muscle in renfo.MUSCLE_LABELS:
+        pool = [e for e in pool if e["muscles"].get(muscle, 0) >= renfo.P]
+        title, why = f"Pour les {renfo.MUSCLE_LABELS[muscle].lower()}", "Tous les exercices visent ce muscle."
+        families = [None] * count
+    else:
+        title, why, order = FOCUS[focus]
+        families = [order[i % len(order)] for i in range(count)]
+
+    def score(e: dict) -> float:
+        value = rng.random() * 1.5
+        if e["conseille"]:
+            value += 2.5
+        if gear and e["materiel"]:
+            value += 1.2  # le matériel déclaré sert à quelque chose
+        value -= abs(e["niveau"] - level) * 0.8
+        return value
+
+    chosen: list[dict] = []
+    for family in families:
+        options = [e for e in pool if _slot_ok(e, family) and e not in chosen
+                   and not any(_same_move(e, c) for c in chosen)]
+        if not options:
+            continue
+        chosen.append(max(options, key=score))
+    rest = conf["recup_s"]
+    exercises = [{"nom": e["nom"], "series": series, "reps": e["reps"],
+                  "recup_s": min(30, rest) if re.search(r"\bs\b", e["reps"]) else rest,
+                  **({"garmin": e["cle"]} if e["cle"] else {})} for e in chosen]
+    # l'arrière d'abord, quand on est frais (Réglages → Renfo, conseils)
+    exercises.sort(key=lambda x: 0 if (by_name(x["nom"]) or {}).get("chaine") == "arriere" else 1)
+    gear_text = ("au poids du corps" if gear == [] else "avec ton matériel" if gear else "avec tout le matériel")
+    return {"titre": f"{title} · {minutes} min", "consigne": f"{why} Proposée {gear_text}.",
+            "exercices": exercises, "focus": focus, "duree_min": minutes}
+
+
+def _slot_ok(entry: dict, slot: str | None) -> bool:
+    """Une place de la séance : une famille (« hanche »), ou un muscle principal (« m:obliques »)."""
+    if slot is None:
+        return True
+    if slot.startswith("m:"):
+        return entry["muscles"].get(slot[2:], 0) >= renfo.P
+    return entry["famille"] == slot
+
+
+def _same_move(a: dict, b: dict) -> bool:
+    """Deux variantes du même mouvement (« Squat » et « Squat sur swiss ball ») : une seule par séance."""
+    first = lambda e: re.split(r"[ ,(]", e["nom"].lower())[0]  # noqa: E731
+    return a["famille"] == b["famille"] and first(a) == first(b)

@@ -16,6 +16,8 @@ from typing import Any
 from garmin_fit_sdk import Decoder, Encoder, Stream
 from garmin_fit_sdk.profile import Profile
 
+from . import renfo_catalogue
+
 MESG = Profile["mesg_num"]
 PACE_SPORTS = {"course", "trail", "marche"}  # une allure n'a de sens qu'à pied
 TOLERANCE = 0.03   # fourchette d'allure : ± 3 % de vitesse autour de la cible
@@ -71,9 +73,17 @@ def steps_for(item: dict, vma: float | None) -> list[dict]:
         target, said = _target(block, sport, vma)
         first = len(steps)
         notes = " · ".join(x for x in (said, block.get("note")) if x)
-        steps.append({"wkt_step_name": (block.get("nom") or GENRE_NAMES.get(genre, "Étape"))[:32],
-                      "duration_type": kind, "duration_value": value, **target,
-                      "intensity": INTENSITY.get(genre, "active"), **({"notes": notes[:80]} if notes else {})})
+        step = {"wkt_step_name": (block.get("nom") or GENRE_NAMES.get(genre, "Étape"))[:32],
+                "duration_type": kind, "duration_value": value, **target,
+                "intensity": INTENSITY.get(genre, "active"), **({"notes": notes[:80]} if notes else {})}
+        # Renfo : l'exercice de la base de Garmin (la montre l'affiche avec son animation), et les répétitions
+        # qu'elle compte quand le nombre est simple
+        ids = renfo_catalogue.fit_ids(block.get("garmin")) if block.get("garmin") else None
+        if ids:
+            step["exercise_category"], step["exercise_name"] = ids
+            if block.get("reps") and kind == "open":
+                step["duration_type"], step["duration_value"] = "reps", int(block["reps"])
+        steps.append(step)
         if reps > 1:
             rest = float(block.get("recup_min") or 0)
             if rest or block.get("recup_texte") or block.get("recup_libre"):

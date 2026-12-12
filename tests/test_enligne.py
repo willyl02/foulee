@@ -26,7 +26,7 @@ OPEN = {
     "GET /api/club/logo", "GET /api/fast-laps", "GET /api/forme", "GET /api/horaires", "GET /api/jour",
     "GET /api/jour/meteo", "GET /api/journee", "GET /api/kpi", "GET /api/load", "GET /api/logos",
     "GET /api/logos/{logo_id}/image", "GET /api/objectifs", "GET /api/objective", "GET /api/profil",
-    "GET /api/profil/photo", "GET /api/records", "GET /api/reglages/export", "GET /api/renfo", "GET /api/renfo/seances",
+    "GET /api/profil/photo", "GET /api/records", "GET /api/reglages/export", "GET /api/renfo", "GET /api/renfo/seances", "GET /api/renfo/catalogue", "POST /api/renfo/proposer",
     "GET /api/retours", "GET /api/scatter", "GET /api/semaine", "GET /api/series", "GET /api/settings", "GET /api/shifts",
     "GET /api/sites/{site_id}/logo", "GET /api/views", "GET /api/zones", "GET /api/zones/montre",
     "GET /manifest.webmanifest", "GET /static", "GET /sw.js", "POST /api/atelier/renfo/bilan",

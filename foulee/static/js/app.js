@@ -5,6 +5,7 @@ import { renderAtelier } from "./atelier.js";
 import { opensInTab, renderPartnerPage, siteIcon } from "./appli-externe.js";
 import * as C from "./charts.js";
 import { applyAppearance } from "./apparence.js";
+import { applyBodyColors } from "./bodymap.js";
 import * as E from "./editor.js";
 import * as F from "./format.js";
 import { renderHelp } from "./faq.js";
@@ -199,6 +200,7 @@ async function loadBoot() {
   state.views = state.boot.vues;
   C.applyZoneColors(state.boot.reglages?.couleurs_zones);
   applyAppearance(state.boot.reglages?.apparence);
+  applyBodyColors(state.boot.reglages?.renfo?.couleurs_carte);
   watchCoach(state.boot, { toast });
 }
 
