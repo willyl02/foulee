@@ -3392,19 +3392,23 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
   color: var(--ink); box-shadow: 0 0 0 1px var(--hair), var(--shadow); pointer-events: none; animation: anim-in .12s ease-out; }
 .anim-tip b { display: block; margin-top: 4px; font-size: 14px; font-weight: 600; }
 .anim-tip p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.35; color: var(--ink-2); }
+.anim-leg { display: flex; gap: 10px; margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+.anim-leg i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 50%; vertical-align: -1px; }
+.anim-leg .l2 { background: var(--bm-3, var(--seq-3)); }
+.anim-leg .l1 { background: var(--bm-2, var(--seq-2)); }
 @keyframes anim-in { from { opacity: 0; transform: translateY(3px); } }
 .anim-stage { border-radius: 8px; background: var(--surface-2); }
-.an-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.an-svg { display: block; width: 100%; height: auto; overflow: hidden; }
 .an-svg line { stroke-linecap: round; }
-.an-fig line { stroke: var(--ink); stroke-width: 3.4; }
-.an-fig .an-tronc { stroke-width: 4.6; }
-.an-fig .an-cou { stroke-width: 3.4; }
-.an-fig .an-pied { stroke-width: 2.8; }
-.an-fig .an-far { opacity: .35; }
-.an-fig .an-hl { stroke: var(--bm-3, var(--seq-3)); }
-.an-fig .an-far.an-hl { opacity: .5; }
-.an-tete { fill: var(--ink); }
-.an-blob { fill: var(--bm-3, var(--seq-3)); }
+/* la silhouette : le gris des muscles au repos de la carte du corps, les muscles travaillés dans son dégradé */
+:root { --an-corps: #b9c4be; --an-loin: #97a49d; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --an-corps: #5a6862; --an-loin: #3e4b45; } }
+:root[data-theme="dark"] { --an-corps: #5a6862; --an-loin: #3e4b45; }
+.an-corps { fill: var(--an-corps); stroke: var(--surface-2); stroke-width: .6; stroke-linejoin: round; }
+.an-corps.an-loin { fill: var(--an-loin); }
+.an-m2 { fill: var(--bm-3, var(--seq-3)); }
+.an-m1 { fill: var(--bm-2, var(--seq-2)); }
+.an-m2.an-loin, .an-m1.an-loin { opacity: .7; }
 .an-ghost { opacity: .22; }
 .an-sol { stroke: var(--base); stroke-width: 1.2; }
 .an-banc, .an-box { fill: var(--hair); stroke: var(--base); stroke-width: 1; }
@@ -3412,9 +3416,9 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .an-barre { stroke: var(--ink-2); stroke-width: 2.6; }
 .an-ancre { fill: var(--ink-2); }
 .an-poids { fill: var(--ink-2); }
-.an-fig .an-anse { stroke: var(--ink-2); stroke-width: 1.6; }
+.an-anse { fill: none; stroke: var(--ink-2); stroke-width: 1.6; stroke-linecap: round; }
 .an-disque { fill: color-mix(in srgb, var(--ink-2) 22%, transparent); stroke: var(--ink-2); stroke-width: 2; }
-.an-elastique { stroke: #e0a100; stroke-width: 1.4; stroke-dasharray: 2.5 2; }
+.an-elastique { fill: none; stroke: #e0a100; stroke-width: 1.4; stroke-dasharray: 2.5 2; }
 .an-tenir-fond { fill: var(--hair); }
 .an-tenir-plein { fill: var(--bm-3, var(--seq-3)); }
 .an-tenir-mot { fill: var(--muted); font-size: 5px; font-weight: 600; }

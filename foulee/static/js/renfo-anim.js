@@ -597,12 +597,47 @@ export function timeline(anim) {
 
 // ------------------------------------------------------------------------------------------------ dessin (SVG)
 const NS = "http://www.w3.org/2000/svg";
-// Les muscles travaillés et le segment qui les porte sur la silhouette.
-const SEGMENTS = {
-  quadriceps: ["cuisse"], ischios: ["cuisse"], adducteurs: ["cuisse"], abducteurs: ["cuisse", "bassin"],
-  fessiers: ["bassin"], mollets: ["tibia"], abdos: ["tronc"], obliques: ["tronc"], lombaires: ["tronc"],
-  dorsaux: ["tronc"], pectoraux: ["tronc"], trapezes: ["tronc"], epaules: ["epaule"], biceps: ["bras"],
-  triceps: ["bras"], avant_bras: ["avbras"],
+
+// La silhouette : chaque segment a sa forme (demi-largeurs devant et derrière, le long du segment, de 0 à 1), pour
+// un corps qui ressemble à un corps (mollet, cuisse, fesses, poitrine) plutôt qu'à des traits.
+const PROFILS = {
+  tronc: { u: [-0.14, 0, 0.2, 0.45, 0.7, 0.88, 1, 1.06], f: [3, 4.8, 4.9, 4.4, 5.6, 5.4, 4, 2.6], b: [4.4, 6.4, 5.4, 4.3, 4.8, 5.2, 4.6, 3] },
+  cou: { u: [0, 1], f: [2.1, 2], b: [2.3, 2.1] },
+  bras: { u: [0, 0.3, 0.65, 1], f: [3.3, 2.9, 2.5, 1.9], b: [3.5, 3.1, 2.6, 2] },
+  avbras: { u: [0, 0.3, 1], f: [2, 2.2, 1.3], b: [2, 2, 1.2] },
+  cuisse: { u: [0, 0.3, 0.7, 1], f: [4.4, 4.3, 3.6, 2.8], b: [4.6, 4.2, 3.4, 2.7] },
+  tibia: { u: [0, 0.3, 0.6, 1], f: [2.7, 2.3, 1.9, 1.5], b: [2.7, 3.4, 2.6, 1.5] },
+  pied: { u: [0, 0.45, 1], f: [1.9, 1.7, 1], b: [1.3, 1.2, 0.9] },
+};
+// Les muscles et la zone qui les porte : le segment, le côté (devant, derrière, milieu, tout ; dedans et dehors de
+// face) et la portion du segment (0 à l'articulation de départ, 1 à l'arrivée).
+const ZONES = {
+  quadriceps: [["cuisse", "devant", 0.06, 0.92]],
+  ischios: [["cuisse", "derriere", 0.1, 0.92]],
+  adducteurs: [["cuisse", "milieu", 0.12, 0.6]],
+  abducteurs: [["tronc", "milieu", -0.12, 0.12], ["cuisse", "milieu", 0, 0.3]],
+  fessiers: [["tronc", "derriere", -0.14, 0.22]],
+  mollets: [["tibia", "derriere", 0.06, 0.64]],
+  abdos: [["tronc", "devant", 0.06, 0.6]],
+  obliques: [["tronc", "milieu", 0.12, 0.62]],
+  pectoraux: [["tronc", "devant", 0.64, 0.97]],
+  dorsaux: [["tronc", "derriere", 0.42, 0.88]],
+  lombaires: [["tronc", "derriere", 0.14, 0.44]],
+  trapezes: [["tronc", "derriere", 0.84, 1.06], ["cou", "derriere", 0, 1]],
+  epaules: [["bras", "tout", -0.12, 0.32]],
+  biceps: [["bras", "devant", 0.24, 0.92]],
+  triceps: [["bras", "derriere", 0.22, 0.92]],
+  avant_bras: [["avbras", "tout", 0.04, 0.72]],
+};
+// De face, on voit l'avant des membres (le buste a ses propres zones, plus bas).
+const ZONES_FACE = {
+  quadriceps: [["cuisse", "milieu", 0.06, 0.9]],
+  adducteurs: [["cuisse", "dedans", 0.08, 0.62]],
+  abducteurs: [["cuisse", "dehors", 0, 0.34]],
+  mollets: [["tibia", "dehors", 0.06, 0.55], ["tibia", "dedans", 0.06, 0.55]],
+  epaules: [["bras", "tout", -0.12, 0.32]],
+  biceps: [["bras", "milieu", 0.26, 0.9]],
+  avant_bras: [["avbras", "tout", 0.04, 0.72]],
 };
 
 function node(tag, attrs, parent) {
@@ -611,8 +646,63 @@ function node(tag, attrs, parent) {
   parent?.append(el);
   return el;
 }
-const setLine = (el, a, b) => { el.setAttribute("x1", a[0].toFixed(1)); el.setAttribute("y1", a[1].toFixed(1)); el.setAttribute("x2", b[0].toFixed(1)); el.setAttribute("y2", b[1].toFixed(1)); };
-const setAt = (el, p) => { el.setAttribute("cx", p[0].toFixed(1)); el.setAttribute("cy", p[1].toFixed(1)); };
+
+const add = (a, v, k = 1) => [a[0] + v[0] * k, a[1] + v[1] * k];
+const unit = (v) => { const n = Math.hypot(v[0], v[1]) || 1; return [v[0] / n, v[1] / n]; };
+const f1 = (x) => Math.round(x * 10) / 10;
+/** Une forme fermée et lisse qui passe par ces points (Catmull-Rom). */
+function smooth(pts) {
+  const n = pts.length;
+  let d = `M${f1(pts[0][0])},${f1(pts[0][1])}`;
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += `C${f1(c1[0])},${f1(c1[1])} ${f1(c2[0])},${f1(c2[1])} ${f1(p2[0])},${f1(p2[1])}`;
+  }
+  return `${d}Z`;
+}
+function ellipse(c, rx, ry, axis = [0, -1]) {
+  const [ux, uy] = unit(axis), side = [-uy, ux];
+  return smooth(Array.from({ length: 10 }, (_, i) => {
+    const a = (i / 10) * 2 * Math.PI;
+    return add(add(c, side, Math.cos(a) * rx), [ux, uy], Math.sin(a) * ry);
+  }));
+}
+function widthAt(prof, key, u) {
+  const us = prof.u, ws = prof[key];
+  if (u <= us[0]) return ws[0];
+  for (let i = 1; i < us.length; i++) {
+    if (u <= us[i]) return ws[i - 1] + (ws[i] - ws[i - 1]) * (u - us[i - 1]) / (us[i] - us[i - 1]);
+  }
+  return ws[ws.length - 1];
+}
+// Un segment de A à B : sa direction et son côté « devant » (le buste a son devant de l'autre côté du calcul).
+function frame(A, B, flip) {
+  const d = [B[0] - A[0], B[1] - A[1]];
+  const t = unit(d);
+  const n = flip ? [-t[1], t[0]] : [t[1], -t[0]];
+  return { d, t, n, at: (u, w) => add(add(A, d, u), n, w) };
+}
+function limbPath(A, B, prof, flip = false) {
+  const { t, at } = frame(A, B, flip);
+  const us = prof.u, last = us.length - 1;
+  const fe = prof.f[last], be = prof.b[last], f0 = prof.f[0], b0 = prof.b[0];
+  return smooth([
+    ...us.map((u, i) => at(u, prof.f[i])),
+    add(at(us[last], (fe - be) / 2), t, (fe + be) / 2 * 0.85),
+    ...us.map((u, i) => at(u, -prof.b[i])).reverse(),
+    add(at(us[0], (f0 - b0) / 2), t, -(f0 + b0) / 2 * 0.85),
+  ]);
+}
+function zonePath(A, B, prof, flip, side, u1, u2) {
+  const { at } = frame(A, B, flip);
+  const [hi, lo] = { devant: [0.97, -0.12], derriere: [0.12, -0.97], milieu: [0.45, -0.45], tout: [0.97, -0.97] }[side];
+  // un fuseau : plus étroit aux deux bouts, comme un muscle
+  const steps = 6, ks = Array.from({ length: steps + 1 }, (_, k) => k);
+  const u = (k) => u1 + (u2 - u1) * k / steps, e = (k) => 0.45 + 0.55 * Math.sin(Math.PI * k / steps);
+  return smooth([...ks.map((k) => at(u(k), hi * e(k) * widthAt(prof, "f", u(k)))), ...ks.reverse().map((k) => at(u(k), lo * e(k) * widthAt(prof, "b", u(k))))]);
+}
 
 function drawDecor(svg, anim) {
   const g = node("g", { class: "an-decor" }, svg);
@@ -632,58 +722,165 @@ function drawDecor(svg, anim) {
   }
 }
 
-// Une silhouette (et ses objets) : les éléments, créés une fois, puis déplacés à chaque image.
+// Le dessin d'une silhouette : des chemins créés à la première image, dans l'ordre où on les peint (ce qui est
+// derrière d'abord), puis seulement redessinés.
+function painter(g) {
+  const cache = new Map();
+  return (key, cls, d) => {
+    let el = cache.get(key);
+    if (!el) { el = node("path", { class: cls }, g); cache.set(key, el); }
+    el.setAttribute("d", d);
+  };
+}
+
+/** Les muscles à colorier : { muscle: 2 (surtout) ou 1 (aussi) } ; une liste = les muscles principaux. */
+function levels(muscles) {
+  if (Array.isArray(muscles)) return Object.fromEntries(muscles.map((m) => [m, 2]));
+  return muscles || {};
+}
+
+// Une silhouette (et ses objets).
 function figure(svg, anim, muscles, cls = "") {
-  const hl = new Set(muscles.flatMap((m) => SEGMENTS[m] || []));
-  const g = node("g", { class: `an-fig ${cls}`.trim() }, svg);
-  const seg = (name, extra = "") => node("line", { class: `an-${name}${hl.has(name) ? " an-hl" : ""}${extra}` }, g);
+  const lv = levels(muscles);
   const face = anim.vue === "face";
-  const far = face ? "" : " an-far";
-  const parts = { b: { bras: seg("bras", far), avbras: seg("avbras", far), cuisse: seg("cuisse", far), tibia: seg("tibia", far), pied: seg("pied", far) } };
-  parts.tronc = seg("tronc");
-  if (face) { parts.epaules = seg("tronc"); parts.hanches = seg("tronc"); }
-  parts.cou = seg("cou");
-  parts.tete = node("circle", { r: L.tete, class: "an-tete" }, g);
-  parts.bassin = hl.has("bassin") ? node("circle", { r: 3.6, class: "an-blob" }, g) : null;
-  parts.epaule = hl.has("epaule") ? node("circle", { r: 3.4, class: "an-blob" }, g) : null;
-  parts.a = { cuisse: seg("cuisse"), tibia: seg("tibia"), pied: seg("pied"), bras: seg("bras"), avbras: seg("avbras") };
-  const objets = (anim.objets || []).map((o) => {
-    if (o.haltere) return { o, el: node("circle", { r: 3.3, class: "an-poids" }, g) };
-    if (o.kb) return { o, el: node("circle", { r: 4.6, class: "an-poids" }, g), anse: node("line", { class: "an-anse" }, g) };
-    if (o.disque) return { o, el: node("circle", { r: o.disque === "nuque" ? 6.5 : 8, class: "an-disque" }, g), axe: node("circle", { r: 1.6, class: "an-poids" }, g) };
-    if (o.elastique) return { o, el: node("line", { class: "an-elastique" }, svg) };
-    return null;
-  }).filter(Boolean);
-  // l'élastique passe derrière la silhouette
-  objets.filter((x) => x.o.elastique).forEach((x) => svg.insertBefore(x.el, g));
+  const back = node("g", { class: "an-objets" }, svg);  // l'élastique, derrière la silhouette
+  const g = node("g", { class: `an-fig ${cls}`.trim() }, svg);
+  const put = painter(g), putBack = painter(back);
+  // les zones d'un segment, les muscles « aussi » d'abord pour que les « surtout » passent par-dessus
+  const order = Object.keys(lv).sort((a, b) => lv[a] - lv[b]);
+  const zonesOf = (seg) => order.flatMap((m) => ((face ? ZONES_FACE : ZONES)[m] || []).filter((z) => z[0] === seg).map((z) => [m, z]));
+  function part(key, seg, A, B, far, center) {
+    const prof = PROFILS[seg], flip = seg === "tronc" || seg === "cou";
+    const loin = far ? " an-loin" : "";
+    put(key, `an-corps${loin}`, limbPath(A, B, prof, flip));
+    for (const [m, [, side, u1, u2]] of zonesOf(seg)) {
+      let s = side;
+      if (side === "dedans" || side === "dehors") {
+        // de face : le côté tourné vers le milieu du corps, ou l'autre
+        const { n } = frame(A, B, flip);
+        const inward = (center[0] - A[0]) * n[0] + (center[1] - A[1]) * n[1] > 0;
+        s = (side === "dedans") === inward ? "devant" : "derriere";
+      }
+      put(`${key}:${m}:${u1}`, `an-m${lv[m]}${loin}`, zonePath(A, B, prof, flip, s, u1, u2));
+    }
+  }
+  function limbs(p, side, far, what) {
+    const l = p.limbs[side];
+    if (what === "jambe") {
+      part(`cuisse${side}`, "cuisse", p.hp[side], l.knee, far, p.h);
+      const foot = unit([l.toe[0] - l.ankle[0], l.toe[1] - l.ankle[1]]);
+      part(`pied${side}`, "pied", add(l.ankle, foot, -1.6), add(l.ankle, foot, 6.6), far, p.h);
+      part(`tibia${side}`, "tibia", l.knee, l.ankle, far, p.h);
+    } else {
+      part(`bras${side}`, "bras", p.sh[side], l.elbow, far, p.s);
+      part(`avbras${side}`, "avbras", l.elbow, l.hand, far, p.s);
+      const fwd = unit([l.hand[0] - l.elbow[0], l.hand[1] - l.elbow[1]]);
+      put(`main${side}`, `an-corps${far ? " an-loin" : ""}`, ellipse(add(l.hand, fwd, 0.8), 1.7, 2.3, fwd));
+    }
+  }
+  function head(p) {
+    const up = unit([p.head[0] - p.neck[0], p.head[1] - p.neck[1]]);
+    part("cou", "cou", p.s, add(p.neck, up, 1.5), false, p.s);
+    if (!face) {
+      // le nez dit de quel côté regarde la silhouette
+      const fr = [-up[1], up[0]];
+      put("nez", "an-corps", smooth([add(add(p.head, fr, 4), up, 1.6), add(add(p.head, fr, 6.9), up, -0.6), add(add(p.head, fr, 4.6), up, -2)]));
+    }
+    put("tete", "an-corps an-tete", ellipse(p.head, face ? 4.9 : 5.1, 5.9, up));
+  }
+  function torsoFace(p) {
+    const t = Math.atan2(p.s[0] - p.h[0], -(p.s[1] - p.h[1]));
+    const rv = [Math.cos(t), Math.sin(t)], uv = [Math.sin(t), -Math.cos(t)];
+    const L = (base, x, y) => add(add(base, rv, x), uv, y);
+    const mid = (k) => [p.h[0] + (p.s[0] - p.h[0]) * k, p.h[1] + (p.s[1] - p.h[1]) * k];
+    put("tronc", "an-corps", smooth([L(p.s, -2.6, 0.6), L(p.s, -8, -0.4), L(p.s, -9.4, -2.8), L(mid(0.72), -7, 0), L(mid(0.4), -5.4, 0),
+      L(p.h, -7.2, -0.4), L(p.h, -5, -4), L(p.h, 0, -3.4), L(p.h, 5, -4), L(p.h, 7.2, -0.4), L(mid(0.4), 5.4, 0),
+      L(mid(0.72), 7, 0), L(p.s, 9.4, -2.8), L(p.s, 8, -0.4), L(p.s, 2.6, 0.6)]));
+    const zones = {
+      trapezes: () => smooth([L(p.s, -7, -0.6), L(p.s, -2.4, 1.8), L(p.s, 2.4, 1.8), L(p.s, 7, -0.6), L(p.s, 0, -2.4)]),
+      pectoraux: () => `${ellipse(L(p.s, -3.8, -4.2), 3.6, 2.8, uv)}${ellipse(L(p.s, 3.8, -4.2), 3.6, 2.8, uv)}`,
+      dorsaux: () => `${ellipse(L(mid(0.66), -5.6, 0), 1.8, 4, uv)}${ellipse(L(mid(0.66), 5.6, 0), 1.8, 4, uv)}`,
+      obliques: () => `${ellipse(L(mid(0.4), -4.4, 0), 1.6, 4.2, uv)}${ellipse(L(mid(0.4), 4.4, 0), 1.6, 4.2, uv)}`,
+      abdos: () => smooth([L(mid(0.4), -2.6, 4.4), L(mid(0.4), 2.6, 4.4), L(mid(0.4), 2.3, -5.4), L(mid(0.4), -2.3, -5.4)]),
+    };
+    for (const m of order) if (zones[m]) put(`tronc:${m}`, `an-m${lv[m]}`, zones[m]());
+  }
+  const objets = anim.objets || [];
   return {
     g,
     draw(p) {
-      for (const side of ["a", "b"]) {
-        const l = p.limbs[side], part = parts[side];
-        setLine(part.bras, p.sh[side], l.elbow);
-        setLine(part.avbras, l.elbow, l.hand);
-        setLine(part.cuisse, p.hp[side], l.knee);
-        setLine(part.tibia, l.knee, l.ankle);
-        setLine(part.pied, l.ankle, l.toe);
+      if (face) {
+        limbs(p, "a", false, "jambe");
+        limbs(p, "b", false, "jambe");
+        torsoFace(p);
+        head(p);
+        limbs(p, "a", false, "bras");
+        limbs(p, "b", false, "bras");
+      } else {
+        limbs(p, "b", true, "bras");
+        limbs(p, "b", true, "jambe");
+        part("tronc", "tronc", p.h, p.s, false, p.h);
+        head(p);
+        limbs(p, "a", false, "jambe");
+        limbs(p, "a", false, "bras");
       }
-      setLine(parts.tronc, p.h, p.s);
-      if (face) { setLine(parts.epaules, p.sh.a, p.sh.b); setLine(parts.hanches, p.hp.a, p.hp.b); }
-      setLine(parts.cou, p.s, p.neck);
-      setAt(parts.tete, p.head);
-      if (parts.bassin) setAt(parts.bassin, p.h);
-      if (parts.epaule) setAt(parts.epaule, p.s);
       // la barre sur les épaules : derrière la nuque (vue de profil, on ne voit que le disque)
       const nuque = () => { const dx = p.s[0] - p.h[0], dy = p.s[1] - p.h[1], n = Math.hypot(dx, dy) || 1; return [p.s[0] + dy / n * 3.5 - dx / n * 0.5, p.s[1] - dx / n * 3.5 - dy / n * 0.5]; };
       const where = (key) => key === "mains" ? lerp2(p.limbs.a.hand, p.limbs.b.hand, 0.5) : key === "h" ? p.h : key === "s" ? p.s : key === "nuque" ? nuque() : p.limbs[key === "hb" ? "b" : "a"].hand;
-      for (const x of objets) {
-        if (x.o.haltere) setAt(x.el, where(x.o.haltere));
-        else if (x.o.kb) { const at = where(x.o.kb); setAt(x.el, [at[0], at[1] + 5]); setLine(x.anse, at, [at[0], at[1] + 2]); }
-        else if (x.o.disque) { const at = where(x.o.disque); setAt(x.el, at); setAt(x.axe, at); }
-        else if (x.o.elastique) setLine(x.el, x.o.de, where(x.o.elastique));
-      }
+      objets.forEach((o, i) => {
+        if (o.haltere) {
+          const at = where(o.haltere);
+          put(`o${i}`, "an-poids", `${ellipse(at, 3.4, 3.4)}`);
+        } else if (o.kb) {
+          const at = where(o.kb);
+          put(`o${i}a`, "an-anse", `M${f1(at[0] - 2.2)},${f1(at[1] + 2.6)}Q${f1(at[0])},${f1(at[1] - 2.4)} ${f1(at[0] + 2.2)},${f1(at[1] + 2.6)}`);
+          put(`o${i}`, "an-poids", ellipse([at[0], at[1] + 5.6], 4.6, 4.3));
+        } else if (o.disque) {
+          const at = where(o.disque), r = o.disque === "nuque" ? 6.5 : 8;
+          put(`o${i}`, "an-disque", ellipse(at, r, r));
+          put(`o${i}a`, "an-poids", ellipse(at, 1.6, 1.6));
+        } else if (o.elastique) {
+          const to = where(o.elastique);
+          putBack(`o${i}`, "an-elastique", `M${f1(o.de[0])},${f1(o.de[1])}L${f1(to[0])},${f1(to[1])}`);
+        }
+      });
     },
   };
+}
+
+// Le cadre de l'animation : ce que parcourt la silhouette (et son matériel), avec une marge, aux proportions de la
+// scène ; la silhouette remplit la bulle au lieu d'y flotter (un exercice au sol est vu de plus près).
+export function fitView(anim, line = timeline(anim)) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const grow = (x, y, r = 0) => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); };
+  const held = anim.objets?.length ? 9 : 4;
+  for (let k = 0; k < 48; k++) {
+    const { pose } = line.at(line.total * k / 48);
+    grow(...pose.head, 7.5);
+    grow(...pose.h, 7);
+    grow(...pose.s, 6);
+    for (const side of ["a", "b"]) {
+      const l = pose.limbs[side];
+      [l.elbow, l.knee, l.ankle, l.toe].forEach((pt) => grow(...pt, 4.5));
+      grow(...l.hand, held);
+    }
+  }
+  for (const d of anim.decor || []) {
+    const r = d.banc || d.box || d.cale;
+    if (r) { grow(r[0], r[1]); grow(r[0] + r[2], r[1] + r[3]); }
+    if (d.barre) grow(d.barre[0], d.barre[1], 4);
+    if (d.ancre) grow(d.ancre[0], d.ancre[1], 4);
+    if (d.mur != null) grow(d.mur, (y0 + y1) / 2, 3);
+  }
+  if (anim.sol) grow((x0 + x1) / 2, SOL + 4);
+  let w = x1 - x0 + 8, h = y1 - y0 + 8;
+  const ratio = VIEW[2] / VIEW[3];
+  if (w / h < ratio) w = h * ratio; else h = w / ratio;
+  w = Math.min(VIEW[2], Math.max(78, w));
+  h = w / ratio;
+  const cx = Math.min(Math.max((x0 + x1) / 2, VIEW[0] + w / 2), VIEW[0] + VIEW[2] - w / 2);
+  const cy = Math.min(Math.max((y0 + y1) / 2, VIEW[1] + h / 2), VIEW[1] + VIEW[3] - h / 2);
+  return [cx - w / 2, cy - h / 2, w, h].map(f1);
 }
 
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -692,10 +889,10 @@ const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-r
 export function still(host, id, { pose = 0, muscles = [], ghost = null } = {}) {
   const anim = build(id);
   if (!anim) return;
-  const svg = node("svg", { viewBox: VIEW.join(" "), class: "an-svg" });
+  const line_ = timeline(anim);
+  const svg = node("svg", { viewBox: fitView(anim, line_).join(" "), class: "an-svg" });
   host.replaceChildren(svg);
   drawDecor(svg, anim);
-  const line_ = timeline(anim);
   if (ghost != null) figure(svg, anim, muscles, "an-ghost").draw(line_.keyPose(ghost));
   figure(svg, anim, muscles).draw(line_.keyPose(pose));
 }
@@ -707,11 +904,14 @@ export function still(host, id, { pose = 0, muscles = [], ghost = null } = {}) {
 export function play(host, id, { muscles = [] } = {}) {
   const anim = build(id);
   if (!anim) return () => {};
-  const svg = node("svg", { viewBox: VIEW.join(" "), class: "an-svg", role: "img", "aria-label": `Le mouvement : ${anim.nom}` });
+  const line_ = timeline(anim);
+  const vb = fitView(anim, line_);
+  const svg = node("svg", { viewBox: vb.join(" "), class: "an-svg", role: "img", "aria-label": `Le mouvement : ${anim.nom}` });
   host.replaceChildren(svg);
   drawDecor(svg, anim);
-  const line_ = timeline(anim);
-  const bar = node("g", { class: "an-tenir", visibility: "hidden" }, svg);
+  // la barre « Tenir » est dessinée pour la scène entière : ramenée en bas du cadre
+  const k = vb[2] / VIEW[2];
+  const bar = node("g", { class: "an-tenir", visibility: "hidden", transform: `translate(${vb[0]} ${vb[1]}) scale(${f1(k * 100) / 100}) translate(0 ${-VIEW[1]})` }, svg);
   node("rect", { x: 34, y: 96, width: 52, height: 3, rx: 1.5, class: "an-tenir-fond" }, bar);
   const fill = node("rect", { x: 34, y: 96, width: 0, height: 3, rx: 1.5, class: "an-tenir-plein" }, bar);
   node("text", { x: 31, y: 99, "text-anchor": "end", class: "an-tenir-mot" }, bar).textContent = "Tenir";
@@ -738,7 +938,8 @@ export function play(host, id, { muscles = [] } = {}) {
 /** Les attributs d'un élément qui ouvre la bulle d'un exercice du catalogue (vide s'il n'a pas d'animation). */
 export function animAttrs(entry) {
   if (!entry?.anim || !build(entry.anim)) return "";
-  const main = Object.entries(entry.muscles || {}).filter(([, w]) => w >= 1).map(([m]) => m).join(",");
+  // « surtout » (principal) et « aussi » (secondaire) : deux teintes sur la silhouette
+  const main = Object.entries(entry.muscles || {}).filter(([, w]) => w > 0).map(([m, w]) => `${m}:${w >= 1 ? 2 : 1}`).join(",");
   return `data-anim="${escape(entry.anim)}" data-anim-nom="${escape(entry.nom)}" data-anim-muscles="${escape(main)}"${entry.consigne ? ` data-anim-conseil="${escape(entry.consigne)}"` : ""}`;
 }
 /** Le petit bouton ▷ d'un exercice (un span dans un autre bouton, un vrai bouton ailleurs). */
@@ -769,10 +970,15 @@ function show(from) {
   tip.el.className = "anim-tip";
   tip.el.setAttribute("role", "tooltip");
   const conseil = from.dataset.animConseil || anim.conseil;
-  tip.el.innerHTML = `<div class="anim-stage"></div><b>${escape(from.dataset.animNom || anim.nom)}</b>${conseil ? `<p>${escape(conseil)}</p>` : ""}`;
+  const muscles = Object.fromEntries((from.dataset.animMuscles || "").split(",").filter(Boolean).map((x) => {
+    const [m, w] = x.split(":");
+    return [m, Number(w) || 2];
+  }));
+  const both = Object.values(muscles).includes(1) && Object.values(muscles).includes(2);
+  tip.el.innerHTML = `<div class="anim-stage"></div><b>${escape(from.dataset.animNom || anim.nom)}</b>${conseil ? `<p>${escape(conseil)}</p>` : ""}${both ? `<div class="anim-leg"><span><i class="l2"></i>surtout</span><span><i class="l1"></i>aussi</span></div>` : ""}`;
   // dans une fenêtre (dialog), la bulle doit y être pour passer au-dessus
   (from.closest("dialog") || document.body).append(tip.el);
-  tip.stop = play(tip.el.querySelector(".anim-stage"), id, { muscles: (from.dataset.animMuscles || "").split(",").filter(Boolean) });
+  tip.stop = play(tip.el.querySelector(".anim-stage"), id, { muscles });
   tip.from = from;
   place(from);
 }

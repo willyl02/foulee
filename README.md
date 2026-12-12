@@ -902,9 +902,11 @@ dans l'Atelier (« Mon matériel ») ; `couleurs_carte` règle le dégradé de l
 API : `GET /api/renfo/catalogue`, `POST /api/renfo/proposer`, `POST /api/renfo/remplacer`.
 
 **Le mouvement en animation** (`foulee/static/js/renfo-anim.js`) : le bouton ▷ d'un exercice (sélecteur, lignes de la
-séance, « Remplacer ») ouvre une bulle où une silhouette au trait fait le mouvement en boucle, avec la consigne ; les
-segments des muscles travaillés prennent la couleur de la carte du corps, une barre « Tenir » se remplit pour le
-gainage. Tout est dessiné en SVG (aucune image venue d'ailleurs) : une pose donne la hanche, le buste, les mains et les
+séance, « Remplacer ») ouvre une bulle où un petit mannequin fait le mouvement en boucle, avec la consigne : chaque
+segment a sa forme (cuisse, mollet, fesses, poitrine, tête de profil), et les muscles travaillés sont coloriés à leur
+place (quadriceps devant la cuisse, ischios derrière, fessiers, pectoraux, dorsaux…) dans le dégradé de la carte du
+corps, foncé pour « surtout », plus clair pour « aussi ». Le cadre suit le mouvement (un exercice au sol est vu de plus
+près) ; une barre « Tenir » se remplit pour le gainage. Tout est dessiné en SVG (aucune image venue d'ailleurs) : une pose donne la hanche, le buste, les mains et les
 pieds, les coudes et les genoux se calculent (cinématique inverse), et une charge (`:halteres`, `:barre`, `:kb`)
 s'ajoute aux mains. `renfo_catalogue.ANIMATIONS` relie les exercices (clé Garmin, ou nom) à leur animation : les plus
 courants d'abord (85 exercices, tous les conseillés) ; `tests/test_renfo_anim.py` vérifie que chaque pose tient debout.
