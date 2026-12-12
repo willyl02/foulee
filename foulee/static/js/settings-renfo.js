@@ -4,6 +4,7 @@ import { applyBodyColors, BODY_COLORS, bodyMap, legend, pairsOf, steps } from ".
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { gearPicker } from "./renfo-materiel.js";
+import { limitsPicker } from "./atelier-renfo.js";
 
 const DAYS = ["L", "M", "M", "J", "V", "S", "D"];
 const RESTS = [30, 45, 60, 90, 120];
@@ -30,6 +31,8 @@ export function renfoEditor(box, boot) {
     etirements: saved.etirements !== false,
     jours: Array.isArray(saved.jours) ? [...saved.jours] : [],
     couleurs_carte: saved.couleurs_carte || null,
+    eviter: Array.isArray(saved.eviter) ? [...saved.eviter] : [],
+    exclus: Array.isArray(saved.exclus) ? [...saved.exclus] : [],
   };
   const touched = { any: Boolean(boot.reglages.renfo) };
   const value = () => (touched.any ? {
@@ -90,6 +93,11 @@ export function renfoEditor(box, boot) {
       </div>
 
       <div class="rr-block">
+        <h3>À éviter</h3>
+        <div data-limits></div>
+      </div>
+
+      <div class="rr-block">
         <h3>Couleurs de la carte du corps</h3>
         <div class="zc-choices rr-colors" role="radiogroup" aria-label="Dégradé de la carte du corps">
           ${(opts.couleurs_carte || []).map((c) => `<button type="button" role="radio" class="zc-choice" data-bmc="${c.cle}" aria-checked="${(z.couleurs_carte?.style || "bleu") === c.cle}">
@@ -130,6 +138,7 @@ export function renfoEditor(box, boot) {
   const changed = () => { touched.any = true; };
   function mountGear() {
     gearPicker(box.querySelector("[data-gear-picker]"), opts, z.materiel, (gear) => { z.materiel = gear; changed(); });
+    limitsPicker(box.querySelector("[data-limits]"), opts, z, (limits) => { z.eviter = limits.eviter; z.exclus = limits.exclus; changed(); });
   }
   box.addEventListener("click", (e) => {
     const b = e.target.closest("button");
@@ -152,7 +161,7 @@ export function renfoEditor(box, boot) {
   });
   box.addEventListener("change", (e) => {
     const t = e.target;
-    if (t.closest("[data-gear-picker]")) return;
+    if (t.closest("[data-gear-picker], [data-limits]")) return;
     if (t.matches("[data-rest]")) z.recup_s = Number(t.value);
     else if (t.matches("[data-warm]")) z.echauffement = t.checked;
     else if (t.matches("[data-stretch]")) z.etirements = t.checked;

@@ -1391,7 +1391,20 @@ SETTINGS_DEFAULT: dict[str, Any] = {
     "echauffement": True, "etirements": True,  # 5 min au début, 5 min à la fin des séances composées
     "jours": [],                # jours préférés (1 = lundi … 7 = dimanche) : la date proposée pour l'envoi
     "couleurs_carte": None,     # dégradé de la carte du corps : {"style": "bleu"…, "perso": ["#peu", "#beaucoup"]}
+    "eviter": [],               # mouvements à éviter (AVOID : sauts, genoux…) : ni proposés, ni conseillés
+    "exclus": [],               # exercices écartés un par un (clé Garmin « squat/pistol_squat » ou nom français)
 }
+# Ce qu'on peut demander d'éviter (une douleur, une blessure, un âge…) : le catalogue range chaque exercice
+AVOID: dict[str, tuple[str, str]] = {  # clé → (libellé, exemples)
+    "sauts": ("Sauts et impacts", "pliométrie, burpees, corde à sauter, bonds"),
+    "genoux": ("Genoux très pliés", "fentes, squat bulgare, pistol, sauts en squat"),
+    "dos": ("Charge sur le dos", "soulevé de terre, squat à la barre, good morning, swing"),
+    "epaules": ("Bras au-dessus de la tête", "développés, tractions, dips"),
+    "poignets": ("Appui sur les mains", "pompes, mountain climbers, burpees"),
+    "sol": ("Au sol", "se coucher et se relever : planche, crunchs, ponts"),
+    "rotation": ("Rotations du buste", "rotation russe, bûcheron, twists"),
+}
+MAX_EXCLUDED = 200
 # Les dégradés de la carte du corps (static/js/bodymap.js les dessine, en clair et en sombre)
 BODY_COLORS = {"bleu": "Bleu (Foulée)", "rouge": "Rouge", "chaleur": "Chaleur (jaune → rouge)", "vert": "Vert",
                "violet": "Violet", "perso": "À mes couleurs"}
@@ -1446,6 +1459,15 @@ def clean_settings(value: Any) -> dict | None:
     if not isinstance(days, list) or any(not isinstance(d, int) or not 1 <= d <= 7 for d in days):
         raise ValueError("Renfo : jours de 1 (lundi) à 7 (dimanche).")
     out["jours"] = sorted(set(days))
+    avoid = value.get("eviter") or []
+    if not isinstance(avoid, list) or any(a not in AVOID for a in avoid):
+        raise ValueError("Renfo : mouvement à éviter inconnu.")
+    out["eviter"] = [k for k in AVOID if k in avoid]
+    excluded = value.get("exclus") or []
+    if not isinstance(excluded, list):
+        raise ValueError("Renfo : liste d'exercices écartés illisible.")
+    out["exclus"] = list(dict.fromkeys(re.sub(r"\s+", " ", str(x)).strip()[:80] for x in excluded
+                                       if str(x or "").strip()))[:MAX_EXCLUDED]
     colors = value.get("couleurs_carte")
     if colors not in (None, {}):
         style = colors.get("style") if isinstance(colors, dict) else None
@@ -1494,5 +1516,6 @@ def options() -> dict:
         "materiel": [{"cle": k, "libelle": v, "groupe": g} for g, _, items in GEAR_GROUPS for k, v in items],
         "groupes_materiel": [{"cle": g, "libelle": label} for g, label, _ in GEAR_GROUPS],
         "couleurs_carte": [{"cle": k, "libelle": v} for k, v in BODY_COLORS.items()],
+        "eviter": [{"cle": k, "libelle": v[0], "exemples": v[1]} for k, v in AVOID.items()],
         "jours": WEEKDAYS,
     }

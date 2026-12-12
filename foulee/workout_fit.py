@@ -63,34 +63,64 @@ def _target(block: dict, sport: str, vma: float | None) -> tuple[dict, str]:
     return {"target_type": "open"}, text
 
 
+def _rest_step(minutes: float, text: str | None = None, name: str = "Récup") -> dict:
+    return {"wkt_step_name": name, "intensity": "recovery", "target_type": "open",
+            "duration_type": "time" if minutes else "open",
+            "duration_value": round(minutes * 60 * 1000) if minutes else 0,
+            **({"notes": text[:80]} if text else {})}
+
+
+def _effort_step(block: dict, sport: str, vma: float | None) -> dict:
+    genre = block.get("genre") or "corps"
+    kind, value = _duration(block)
+    target, said = _target(block, sport, vma)
+    notes = " · ".join(x for x in (said, block.get("note")) if x)
+    step = {"wkt_step_name": (block.get("nom") or GENRE_NAMES.get(genre, "Étape"))[:32],
+            "duration_type": kind, "duration_value": value, **target,
+            "intensity": INTENSITY.get(genre, "active"), **({"notes": notes[:80]} if notes else {})}
+    # Renfo : l'exercice de la base de Garmin (la montre l'affiche avec son animation), les répétitions qu'elle
+    # compte quand le nombre est simple, et la charge
+    ids = renfo_catalogue.fit_ids(block.get("garmin")) if block.get("garmin") else None
+    if ids:
+        step["exercise_category"], step["exercise_name"] = ids
+        if block.get("reps") and kind == "open":
+            step["duration_type"], step["duration_value"] = "reps", int(block["reps"])
+    if block.get("charge_kg"):
+        step["exercise_weight"], step["weight_display_unit"] = float(block["charge_kg"]), "kilogram"
+    return step
+
+
 def steps_for(item: dict, vma: float | None) -> list[dict]:
     sport = item.get("sport") or "course"
+    circuit = item.get("circuit")
     steps: list[dict] = []
-    for block in item.get("blocs") or []:
+    blocks = item.get("blocs") or []
+    loop_start: int | None = None
+    for index, block in enumerate(blocks):
         genre = block.get("genre") or "corps"
         reps = max(1, min(50, int(block.get("repetitions") or 1)))
-        kind, value = _duration(block)
-        target, said = _target(block, sport, vma)
+        if circuit and genre == "corps":
+            # En circuit : les exercices s'enchaînent, une série chacun (avec la transition), puis le tour se répète
+            if loop_start is None:
+                loop_start = len(steps)
+            steps.append(_effort_step(block, sport, vma))
+            last = index + 1 >= len(blocks) or (blocks[index + 1].get("genre") or "corps") != "corps"
+            if not last and block.get("recup_min"):
+                steps.append(_rest_step(float(block["recup_min"]), name="Transition"))
+            if last:
+                rest = float(circuit.get("repos_min") or 0)
+                if rest:
+                    steps.append(_rest_step(rest, name="Repos du tour"))
+                steps.append({"duration_type": "repeat_until_steps_cmplt", "duration_value": loop_start,
+                              "target_type": "open", "target_value": max(2, min(10, int(circuit["tours"])))})
+                loop_start = None
+            continue
         first = len(steps)
-        notes = " · ".join(x for x in (said, block.get("note")) if x)
-        step = {"wkt_step_name": (block.get("nom") or GENRE_NAMES.get(genre, "Étape"))[:32],
-                "duration_type": kind, "duration_value": value, **target,
-                "intensity": INTENSITY.get(genre, "active"), **({"notes": notes[:80]} if notes else {})}
-        # Renfo : l'exercice de la base de Garmin (la montre l'affiche avec son animation), et les répétitions
-        # qu'elle compte quand le nombre est simple
-        ids = renfo_catalogue.fit_ids(block.get("garmin")) if block.get("garmin") else None
-        if ids:
-            step["exercise_category"], step["exercise_name"] = ids
-            if block.get("reps") and kind == "open":
-                step["duration_type"], step["duration_value"] = "reps", int(block["reps"])
-        steps.append(step)
+        steps.append(_effort_step(block, sport, vma))
         if reps > 1:
             rest = float(block.get("recup_min") or 0)
             if rest or block.get("recup_texte") or block.get("recup_libre"):
-                steps.append({"wkt_step_name": "Récup", "intensity": "recovery", "target_type": "open",
-                              "duration_type": "time" if rest else "open",
-                              "duration_value": round(rest * 60 * 1000) if rest else 0,
-                              **({"notes": block["recup_texte"][:80]} if block.get("recup_texte") else {})})
+                steps.append(_rest_step(rest, block.get("recup_texte")))
             steps.append({"duration_type": "repeat_until_steps_cmplt", "duration_value": first,
                           "target_type": "open", "target_value": reps})
     if not steps:

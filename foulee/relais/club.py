@@ -19,7 +19,7 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
-from .. import metrics, renfo
+from .. import metrics, renfo, renfo_catalogue
 from .. import appariement
 from . import garmin, notifs
 from .store import RelayError, local_now, now
@@ -386,6 +386,16 @@ def clean_blocks(raw: Any) -> list[dict]:
             block["libre"] = True  # jusqu'à la touche Lap (sur piste, de ligne à ligne)
         if item.get("recup_libre") and block["recup_min"] is None:
             block["recup_libre"] = True
+        # Renfo de l'Atelier : l'exercice de la base de Garmin, les répétitions comptées et la charge (la montre les
+        # affiche) ; contrôlés comme dans renfo_seances
+        if item.get("garmin") and renfo_catalogue.garmin_key_ok(str(item["garmin"])):
+            block["garmin"] = str(item["garmin"])
+            reps = _num(item.get("reps"), 1, 200, 0)
+            if reps and block.get("libre"):
+                block["reps"] = int(reps)
+        load = _num(item.get("charge_kg"), 0.5, 500, 1)
+        if load:
+            block["charge_kg"] = load
         if block["duree_min"] is None and block["distance_m"] is None and not block["note"] and not block.get("libre"):
             raise RelayError(f"Bloc « {block['nom']} » : indique une durée ou une distance (ou « libre », à la "
                              "touche Lap).")

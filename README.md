@@ -899,7 +899,25 @@ en tête, reliés à leur exercice Garmin (`LIBRARY_KEYS`). Une séance garde la
 simple. `suggest()` compose une séance (objectif, durée, graine) avec le matériel et le niveau des réglages.
 Le matériel (`renfo.GEAR_GROUPS`, 27 éléments en 6 familles, « salle » pour tout) se déclare dans Réglages → Renfo ou
 dans l'Atelier (« Mon matériel ») ; `couleurs_carte` règle le dégradé de la carte du corps (`bodymap.applyBodyColors`).
-API : `GET /api/renfo/catalogue`, `POST /api/renfo/proposer`.
+API : `GET /api/renfo/catalogue`, `POST /api/renfo/proposer`, `POST /api/renfo/remplacer`.
+
+**Suivi du renfo** (`foulee/renfo_suivi.py`, rendu par `POST /api/atelier/renfo/bilan` avec la séance et la date) :
+- *Progression* : pour chaque exercice, la dernière fois (séances faites, table `exercises`, « weighted_X » compte pour
+  X) et le conseil de la double progression : en haut de la fourchette à toutes les séries, un cran de charge
+  (+1 kg sous 8 kg, +2 sous 20, +2,5 sous 40, +5 au-delà) et on repart du bas ; au poids du corps, +2 répétitions ou une
+  variante plus dure (`alternatives(…, harder=True)`) ; en secondes, +5 ou +10 s. « Appliquer » le reporte.
+- *Récupération* : une série laisse sa fatigue sur ses muscles (1 en principal, ½ en secondaire), effacée en 72 h ;
+  la course en laisse sur les jambes (0,3 série par km sur mollets et quadriceps, 0,2 sur ischios et fessiers, × 1,5
+  pour une séance dure, quadriceps × 1,3 en trail). Fatigué au-delà de 6 séries « résiduelles », en récupération
+  au-delà de 2,5. Alerte : une séance qui charge les jambes (6 séries ou plus) la veille ou le jour d'une séance clé du
+  calendrier (fractionné, seuil, VMA, côtes, compétition…), ou des jambes encore fatiguées.
+- *Charges* (`charge_kg` par exercice), *circuits* (`circuit: {tours, repos_s}` : une série de chaque exercice par
+  tour, la récup devient la transition) : dans le .fit (`exercise_weight`, une seule boucle) et par le relais
+  (`weightValue`, `WorkoutRepeatStep`). Par le relais, les étapes portent aussi `exerciseCategory` / `exerciseName` et
+  `durationType = REPS` ; si Garmin refuse la séance (400), elle repart sans ces champs (`has_exercises`).
+- *À éviter* (`renfo.AVOID` : sauts, genoux, dos, épaules, poignets, sol, rotation ; `AVOID_RULES` les lit dans la
+  catégorie et le nom) et exercices écartés un par un (`exclus`) : retirés des propositions, de « Remplacer » et du
+  catalogue (une case les remontre).
 
 **Avec un câble** : chaque séance se télécharge aussi en **fichier .fit** (« Fichier .fit »). Montre branchée en
 USB, il se copie dans le dossier `GARMIN\NewFiles` ; débranchée, la montre la range dans Entraînement →

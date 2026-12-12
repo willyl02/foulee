@@ -7,7 +7,8 @@ import { B, blockForm, clone, EXAMPLES, readBlock, SPORTS } from "./bloc-editor.
 import { blocksHtml, sportIcon, totalMinutes } from "./coach-ui.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
-import { allMuscles, drawPicker, entryOf, gearDialog, loadCatalogue, RUNNER_MUSCLES } from "./atelier-renfo.js";
+import { allMuscles, avoided, drawPicker, entryOf, gearDialog, limitsSummary, loadCatalogue, RUNNER_MUSCLES } from "./atelier-renfo.js";
+import { openDialog } from "./editor.js";
 import { bodyMap, legend, mark } from "./bodymap.js";
 import { gearOk, gearSummary, gearText } from "./renfo-materiel.js";
 import { takePending } from "./renfo-seance.js";
@@ -27,11 +28,20 @@ function download({ blob, name }) {
 }
 
 const blankRun = () => ({ id: "", titre: "", sport: "course", consigne: "", blocs: clone(RUN_EXAMPLES[1].blocs) });
-const blankRenfo = (conf) => ({ id: "", titre: "", consigne: "", echauffement: conf.echauffement !== false, etirements: conf.etirements !== false, exercices: [] });
+const blankRenfo = (conf) => ({ id: "", titre: "", consigne: "", echauffement: conf.echauffement !== false, etirements: conf.etirements !== false, exercices: [], circuit: null });
+const setsOf = (s) => s.exercices.reduce((a, e) => a + (s.circuit ? s.circuit.tours : e.series), 0);
 
 /** Durée estimée d'une séance de renfo : 40 s par série (ou la durée écrite), la récup, 30 s entre deux exercices. */
 function renfoMinutes(s) {
   let sec = (s.echauffement ? 300 : 0) + (s.etirements ? 300 : 0);
+  if (s.circuit) {  // en circuit : une série de chaque exercice par tour, la transition, puis le repos du tour
+    let lap = 0;
+    for (const e of s.exercices) {
+      const m = /^(\d+)(?:\s*à\s*\d+)?\s*s\b/i.exec(e.reps || "");
+      lap += (m ? Number(m[1]) : 40) * (/par (jambe|côté|bras)/i.test(e.reps || "") ? 2 : 1) + (e.recup_s || 0);
+    }
+    return Math.round((sec + s.circuit.tours * lap + Math.max(0, s.circuit.tours - 1) * (s.circuit.repos_s || 0)) / 60);
+  }
   for (const e of s.exercices) {
     const m = /^(\d+)(?:\s*à\s*\d+)?\s*s\b/i.exec(e.reps || "");
     const per = (m ? Number(m[1]) : 40) * (/par (jambe|côté|bras)/i.test(e.reps || "") ? 2 : 1);
@@ -63,10 +73,13 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     link: null,
     xp: { open: false, q: "", muscle: "", famille: "", mine: true, mobilite: false, secondaires: false },  // sélecteur
     prop: { focus: "coureur", duree: 20, graine: 0, faite: false },  // « Une séance pour moi »
+    view: "seance",  // la carte de droite : la séance, ou la récupération des muscles
   };
   const gearOf = () => conf.materiel ?? null;
   // Le matériel manquant des séances toutes faites, recalculé quand « Mon matériel » change
   const missingOf = (t) => t.exercices.filter((e) => { const x = entryOf(CAT, e); return x && !gearOk(x.materiel, gearOf()); }).map((e) => e.nom);
+  // … et les exercices qu'on m'a demandé d'éviter (à remplacer d'un clic sur ⟳)
+  const avoidedOf = (t) => t.exercices.filter((e) => { const x = entryOf(CAT, e); return x && avoided(x, conf); }).map((e) => e.nom);
   if (data.seances.length) S.course = clone(data.seances[0]);
   if (pending) S.renfo = { ...blankRenfo(conf), ...pending, id: "" };
   else if (data.renfo.length) S.renfo = clone(data.renfo[0]);
@@ -100,8 +113,9 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       <span class="co-ico">${ico}</span><span><b>${F.escape(title)}</b>${sub ? `<small>${F.escape(sub)}</small>` : ""}</span></button>`;
     const labels = CAT?.labels || {};
     const extra = !course && CAT ? `
-      <section class="at-box at-gear"><div class="at-box-h"><h2>Mon matériel</h2><button type="button" class="btn btn-small btn-ghost" data-gear-edit>${icon("edit")}Modifier</button></div>
-        <p class="at-gear-sum">${icon("dumbbell")}<span>${F.escape(gearSummary(gearOf(), labels))}</span></p></section>
+      <section class="at-box at-gear"><div class="at-box-h"><h2>Mon matériel et mes limites</h2><button type="button" class="btn btn-small btn-ghost" data-gear-edit>${icon("edit")}Modifier</button></div>
+        <p class="at-gear-sum">${icon("dumbbell")}<span>${F.escape(gearSummary(gearOf(), labels))}</span></p>
+        ${limitsSummary(conf, CAT.options) ? `<p class="at-gear-sum">${icon("warning")}<span>À éviter : ${F.escape(limitsSummary(conf, CAT.options))}</span></p>` : ""}</section>
       <section class="at-box at-prop"><div class="at-box-h"><h2>Une séance pour moi</h2></div>
         <label class="field"><span>Objectif</span><select data-prop-focus>${CAT.focus.map((x) => `<option value="${x.cle}" ${S.prop.focus === x.cle ? "selected" : ""}>${F.escape(x.nom)}</option>`).join("")}</select></label>
         <div class="segmented at-prop-dur" role="radiogroup" aria-label="Durée">${CAT.durees.map((d) => `<button type="button" role="radio" data-pdur="${d}" aria-pressed="${S.prop.duree === d}" aria-checked="${S.prop.duree === d}">${d} min</button>`).join("")}</div>
@@ -117,7 +131,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       <section class="at-box"><div class="at-box-h"><h2>Toutes faites</h2></div>
         ${course ? RUN_EXAMPLES.map((e, i) => item(`data-example="${i}"`, sportIcon(e.sport), e.titre, `≈ ${F.duration(totalMinutes(e.blocs, data.vma).minutes * 60, { short: true })}`)).join("")
           : data.modeles_renfo.map((t, i) => item(`data-template="${i}"`, icon("dumbbell"), t.titre,
-            `≈ ${t.duree_min} min${(CAT ? missingOf(t) : t.materiel_manquant).length ? " · matériel à prévoir" : ""}`)).join("")}
+            `≈ ${t.duree_min} min${(CAT ? missingOf(t) : t.materiel_manquant).length ? " · matériel à prévoir" : ""}${CAT && avoidedOf(t).length ? " · à adapter" : ""}`)).join("")}
       </section>
       ${!course ? `<section class="at-box"><div class="at-box-h"><h2>D'après une séance faite</h2></div>
         ${data.faites.length ? data.faites.slice(0, 8).map((f, i) => item(`data-done="${i}"`, icon("activity"), f.nom,
@@ -177,6 +191,12 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
           ${data.bibliotheque.map((f) => `<optgroup label="${F.escape(`${f.nom} (${f.chaine})`)}">${f.exercices.map((e) => `<option value="${F.escape(e.nom)}">${F.escape(`${e.nom} · ${e.dosage}${e.materiel_ok === false ? " · matériel : " + e.materiel : ""}`)}</option>`).join("")}</optgroup>`).join("")}
           <option value="__libre">Un autre exercice (à écrire)</option></select>`}</div>
         <div class="xp" data-xp ${S.xp.open && CAT ? "" : "hidden"}></div>
+        <div class="rs-circuit${s.circuit ? " on" : ""}">
+          <label class="check"><input type="checkbox" data-f="circuit" ${s.circuit ? "checked" : ""}> <b>En circuit</b> : les exercices s'enchaînent, une série chacun, puis le tour recommence</label>
+          ${s.circuit ? `<div class="rs-circuit-f"><label class="field"><span>Tours</span><input type="number" data-f="tours" min="2" max="10" value="${s.circuit.tours}"></label>
+            <label class="field"><span>Repos entre les tours (s)</span><input type="number" data-f="repos_tours" min="0" max="600" step="15" value="${s.circuit.repos_s}"></label>
+            <p class="hint">La « récup » de chaque exercice devient la transition vers le suivant (15 s suffisent).</p></div>` : ""}
+        </div>
         <div class="rs-opts"><label class="check"><input type="checkbox" data-f="echauffement" ${s.echauffement !== false ? "checked" : ""}> Échauffement de 5 min au début</label>
           <label class="check"><input type="checkbox" data-f="etirements" ${s.etirements !== false ? "checked" : ""}> Étirements de 5 min à la fin</label></div>
         <label class="field"><span>Consigne (facultatif)</span><input type="text" data-f="consigne" maxlength="500" value="${F.escape(s.consigne || "")}" placeholder="Ce qui compte, en une phrase"></label>
@@ -231,10 +251,18 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     s.consigne = $('[data-f="consigne"]').value.trim();
     s.echauffement = $('[data-f="echauffement"]').checked;
     s.etirements = $('[data-f="etirements"]').checked;
+    s.circuit = $('[data-f="circuit"]').checked ? {
+      tours: Math.max(2, Math.min(10, Number($('[data-f="tours"]')?.value) || 3)),
+      repos_s: Math.max(0, Math.min(600, Number($('[data-f="repos_tours"]')?.value ?? 60) || 0)),
+    } : null;
+    const before = s.exercices;
     s.exercices = [...$("[data-list]").querySelectorAll("[data-row]")].map((row) => {
+      const kg = Number(String(row.querySelector("[data-r=kg]").value).replace(",", "."));
       const e = {
+        ...(kg > 0 ? { charge_kg: Math.round(Math.min(kg, 500) * 2) / 2 } : {}),
         nom: row.querySelector("[data-r=nom]").value.trim(),
-        series: Math.max(1, Math.min(10, Number(row.querySelector("[data-r=series]").value) || 1)),
+        // en circuit, la colonne dit les tours : les séries de l'exercice restent celles d'avant (sans circuit)
+        series: Math.max(1, Math.min(10, Number(row.querySelector("[data-r=series]")?.value ?? before[Number(row.dataset.row)]?.series) || 1)),
         reps: row.querySelector("[data-r=reps]").value.trim(),
         recup_s: Math.max(0, Math.min(600, Number(row.querySelector("[data-r=recup]").value) || 0)),
       };
@@ -247,13 +275,16 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   function drawRows() {
     const s = S.renfo;
     const list = $("[data-list]");
-    list.innerHTML = s.exercices.length ? `<div class="rs-head"><span>Exercice</span><span>Séries</span><span>Répétitions ou durée</span><span>Récup (s)</span><span></span></div>
+    list.classList.toggle("rs-is-circuit", Boolean(s.circuit));
+    list.innerHTML = s.exercices.length ? `<div class="rs-head"><span>Exercice</span><span>${s.circuit ? "Tours" : "Séries"}</span><span>Répétitions ou durée</span><span>Charge (kg)</span><span>${s.circuit ? "Transition (s)" : "Récup (s)"}</span><span></span></div>
       ${s.exercices.map((e, i) => { const x = entryOf(CAT, e); const lacks = x && !gearOk(x.materiel, gearOf()); return `<div class="rs-row" data-row="${i}" data-garmin="${F.escape(e.garmin || "")}">
         <input type="text" data-r="nom" list="at-names" maxlength="60" value="${F.escape(e.nom)}" aria-label="Exercice">
-        <input type="number" data-r="series" min="1" max="10" value="${e.series}" aria-label="Séries">
+        ${s.circuit ? `<input type="number" value="${s.circuit.tours}" disabled title="En circuit : une série par tour" aria-label="Tours">` : `<input type="number" data-r="series" min="1" max="10" value="${e.series}" aria-label="Séries">`}
         <input type="text" data-r="reps" maxlength="40" value="${F.escape(e.reps || "")}" placeholder="15, 10 par jambe, 30 s" aria-label="Répétitions ou durée">
-        <input type="number" data-r="recup" min="0" max="600" step="15" value="${e.recup_s ?? conf.recup_s ?? 45}" aria-label="Récupération en secondes">
-        <span class="rs-tools">${lacks ? `<span class="co-mini rs-warn" title="${F.escape(`Matériel : ${gearText(x.materiel, CAT.labels)} — pas dans ton matériel`)}">${icon("warning")}</span>` : ""}${i ? `<button type="button" class="co-mini" data-up="${i}" title="Monter">${icon("moveup")}</button>` : ""}<button type="button" class="co-mini" data-del-row="${i}" title="Retirer">${icon("trash")}</button></span>
+        <input type="text" inputmode="decimal" data-r="kg" maxlength="6" value="${e.charge_kg ? String(e.charge_kg).replace(".", ",") : ""}" placeholder="—" aria-label="Charge en kilos">
+        <input type="number" data-r="recup" min="0" max="600" step="15" value="${e.recup_s ?? conf.recup_s ?? 45}" aria-label="${s.circuit ? "Transition" : "Récupération"} en secondes">
+        <span class="rs-tools">${lacks ? `<span class="co-mini rs-warn" title="${F.escape(`Matériel : ${gearText(x.materiel, CAT.labels)} — pas dans ton matériel`)}">${icon("warning")}</span>` : ""}${x && avoided(x, conf) ? `<span class="co-mini rs-warn" title="À éviter pour toi (Réglages → Renfo) : ⟳ pour un exercice proche">${icon("info")}</span>` : ""}${x && CAT ? `<button type="button" class="co-mini" data-swap="${i}" title="Remplacer par un exercice proche">${icon("sync")}</button>` : ""}${i ? `<button type="button" class="co-mini" data-up="${i}" title="Monter">${icon("moveup")}</button>` : ""}<button type="button" class="co-mini" data-del-row="${i}" title="Retirer">${icon("trash")}</button></span>
+        <div class="rs-prog" data-prog="${i}" hidden></div>
       </div>`; }).join("")}` : `<p class="co-empty">Aucun exercice : ajoute-en ci-dessous, fais-toi proposer une séance, ou pars d'une séance toute faite.</p>`;
     drawSide();
   }
@@ -261,15 +292,107 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   // ------------------------------------------------------------ renfo : carte du corps et sélecteur d'exercices
   const bm = { html: "" };  // la dernière carte dessinée : redessinée telle quelle pendant le calcul suivant
   const mapEl = () => $("[data-bm]");
+  const last = { bilan: null };  // le dernier bilan reçu (muscles, progression, récupération)
   function drawMap(muscles) {
     const box = mapEl();
     if (!box) return;
+    if (S.view === "recup") {
+      // la fatigue qui reste sur chaque muscle au jour choisi : plus c'est marqué, moins il est prêt
+      const rec = last.bilan?.recuperation;
+      const scores = Object.fromEntries((rec?.muscles || []).map((m) => [m.cle, m.reste]));
+      bm.html = `<div class="bm-recup">${bodyMap(scores, CAT?.muscleNames || {}, { interactive: Boolean(CAT), max: 6 })}</div>
+        <div class="bm-legend bm-recup-legend" aria-hidden="true"><span>Frais</span>${[1, 2, 3, 4].map((l) => `<i class="bm-r${l}"></i>`).join("")}<span>Fatigué</span></div>`;
+      box.innerHTML = bm.html;
+      return;
+    }
+    if (!muscles) muscles = last.bilan?.muscles || [];
     const scores = Object.fromEntries(muscles.map((m) => [m.cle, m.series]));
     const labels = CAT?.muscleNames || Object.fromEntries(muscles.map((m) => [m.cle, m.nom]));
     bm.html = `${bodyMap(scores, labels, { interactive: Boolean(CAT) })}${legend()}
       ${CAT ? `<p class="hint at-bm-hint">Un muscle au clic : les exercices qui le font travailler.</p>` : ""}`;
     box.innerHTML = bm.html;
     if (S.xp.open && S.xp.muscle) mark(box, [S.xp.muscle], "bm-sel");
+  }
+  const hoursText = (h) => (h < 24 ? `${h} h` : `${Math.round(h / 24 * 2) / 2} j`.replace(".", ","));
+  function drawRecovery(rec) {
+    const alert = $("[data-alert]");
+    if (alert) {
+      alert.hidden = !rec?.alerte;
+      alert.innerHTML = rec?.alerte ? `${icon("warning")}<span>${F.escape(rec.alerte)}</span>` : "";
+    }
+    const box = $("[data-recup]");
+    if (!box || !rec) return;
+    const states = { fatigue: "fatigué", recup: "en récupération", leger: "presque frais" };
+    const tired = rec.muscles.filter((m) => m.etat !== "leger").sort((a, b) => b.reste - a.reste);
+    const day = F.dateLong(rec.pour.slice(0, 10), { weekday: true });
+    box.innerHTML = `<p class="hint">Pour le ${F.escape(day.charAt(0).toLowerCase() + day.slice(1))}${rec.pour.slice(0, 10) === today ? ", maintenant" : ", vers 17 h"} : ce qu'il reste des 72 dernières heures (renfo${rec.course_km ? ` et ${F.dec1(rec.course_km)} km de course` : ""}).</p>
+      ${tired.length ? `<ul class="at-recup">${tired.map((m) => `<li class="at-recup-${m.etat}"><b>${F.escape(m.nom)}</b><span>${states[m.etat]}${m.pret_dans_h ? ` · prêt dans ${hoursText(m.pret_dans_h)}` : ""}</span></li>`).join("")}</ul>`
+        : `<p class="at-recup-ok">${icon("check")}Tous tes muscles sont frais pour ce jour-là.</p>`}
+      ${rec.cle ? `<p class="hint">${icon("calendar")} ${rec.cle.course ? "Course" : "Séance clé"} ${rec.cle.jours === 0 ? "le jour même" : rec.cle.jours === 1 ? "le lendemain" : "dans 2 jours"} : « ${F.escape(rec.cle.titre)} ».</p>` : ""}
+      ${rec.seances.length ? `<p class="hint">Renfo pris en compte : ${rec.seances.map((x) => `${F.escape(x.nom)} (${F.dateShort(x.date)}, ${x.series} séries)`).join(", ")}.</p>` : ""}
+      <p class="hint">Un repère pour placer tes séances (une série laisse sa trace 72 h), pas une mesure.</p>`;
+  }
+  // La dernière fois et le conseil de progression, sous chaque exercice
+  function drawProgress(list) {
+    $("[data-list]")?.querySelectorAll("[data-prog]").forEach((box) => {
+      const p = list[Number(box.dataset.prog)];
+      box.hidden = !p?.conseil;
+      if (!p?.conseil) { box.innerHTML = ""; return; }
+      const c = p.conseil;
+      const can = c.charge_kg || c.reps || c.variante;
+      box.innerHTML = `${icon("trend")}<span>${F.escape(c.texte)}${p.fois > 1 ? ` <small>(${p.fois} fois${p.meilleure_charge ? `, record ${String(p.meilleure_charge).replace(".", ",")} kg` : ""})</small>` : ""}</span>
+        ${can ? `<button type="button" class="btn btn-small btn-ghost" data-apply="${box.dataset.prog}">${c.variante && !c.charge_kg ? "Prendre la variante" : "Appliquer"}</button>` : ""}`;
+    });
+  }
+  function applyAdvice(i) {
+    readRenfo();
+    const advice = last.bilan?.historique?.[i]?.conseil;
+    const e = S.renfo.exercices[i];
+    if (!advice || !e) return;
+    if (advice.variante && !advice.charge_kg) Object.assign(e, { nom: advice.variante.nom, garmin: advice.variante.garmin, reps: advice.variante.reps });
+    else {
+      if (advice.charge_kg) e.charge_kg = advice.charge_kg;
+      if (advice.reps) e.reps = advice.reps;
+    }
+    drawRows();
+    toast(`« ${e.nom} » ajusté pour progresser.`);
+  }
+  async function swapExercise(i) {
+    readRenfo();
+    const e = S.renfo.exercices[i];
+    let found;
+    try { found = (await api.post("/api/renfo/remplacer", { nom: e.nom, garmin: e.garmin || null })).exercices; } catch (err) { toast(err.message, { error: true }); return; }
+    const dialog = openDialog(`<div class="dlg dlg-swap"><div class="dlg-head"><h2>Remplacer « ${F.escape(e.nom)} »</h2>
+        <p>Le même mouvement, les mêmes muscles d'abord, avec ton matériel et sans ce que tu évites.</p></div>
+      <div class="dlg-body">${found.length ? `<div class="xp-list">${found.map((x, k) => `<button type="button" class="xp-item" data-pick="${k}">
+          <span class="xp-name">${x.conseille ? `<b class="xp-star">${icon("star")}</b>` : ""}<b>${F.escape(x.nom)}</b><i class="xp-lvl" title="Niveau ${x.niveau} sur 3">${"●".repeat(x.niveau)}${"○".repeat(3 - x.niveau)}</i>${x.plus_dur ? `<em class="xp-tag">plus dur</em>` : x.plus_facile ? `<em class="xp-tag">plus facile</em>` : ""}</span>
+          <small>${F.escape(Object.entries(x.muscles).filter(([, w]) => w >= 1).map(([m]) => CAT.muscleNames[m]).join(", "))} · ${F.escape(x.conseille && x.materiel_texte ? x.materiel_texte : gearText(x.materiel, CAT.labels))} · ${Math.round(x.proche * 100)} % des mêmes muscles</small>
+          <span class="xp-add" aria-hidden="true">${icon("sync")}</span></button>`).join("")}</div>`
+        : `<p class="hint">Pas d'autre exercice de ce mouvement avec ton matériel.</p>`}</div>
+      <div class="dlg-foot"><button type="button" class="btn btn-ghost" data-exclude>${icon("close")}Ne plus me proposer « ${F.escape(e.nom)} »</button><span class="rs-spacer"></span><button type="button" class="btn" data-cancel>Annuler</button></div></div>`);
+    dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("click", (ev) => {
+      const pick = ev.target.closest("[data-pick]");
+      if (!pick) return;
+      const x = found[Number(pick.dataset.pick)];
+      Object.assign(e, { nom: x.nom, reps: x.reps, ...(x.cle ? { garmin: x.cle } : {}) });
+      if (!x.cle) delete e.garmin;
+      delete e.charge_kg;
+      dialog.close();
+      drawRows();
+      toast(`« ${x.nom} » à la place.`);
+    });
+    dialog.querySelector("[data-exclude]").addEventListener("click", async (ev) => {
+      const button = ev.currentTarget;
+      button.disabled = true;
+      try {
+        const exclus = [...new Set([...(conf.exclus || []), e.garmin || e.nom])];
+        const res = await api.put("/api/settings", { renfo: { ...conf, exclus } });
+        if (res.reglages) boot.reglages = res.reglages;
+        conf = { ...conf, ...(res.reglages?.renfo || { exclus }) };
+        toast(`« ${e.nom} » ne te sera plus proposé (Réglages → Renfo pour le reprendre).`);
+      } catch (err) { toast(err.message, { error: true }); button.disabled = false; }
+    });
   }
   function addExercise(entry) {
     readRenfo();
@@ -296,6 +419,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       onPreview: (entry) => mark(mapEl(), entry ? allMuscles(entry) : [], "bm-pv"),
       onFilters: () => mark(mapEl(), S.xp.muscle ? [S.xp.muscle] : [], "bm-sel"),
       onClose: () => { S.xp.open = false; drawPickerPanel(); },
+      limits: conf,
     });
   }
   function openPicker(filters = {}) {
@@ -310,6 +434,15 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   // le sélecteur s'ouvre sur ce muscle
   const side = $("[data-side]");
   side.addEventListener("click", (e) => {
+    const view = e.target.closest("[data-view]");
+    if (view) {
+      S.view = view.dataset.view;
+      side.querySelectorAll("[data-view]").forEach((x) => { const on = x.dataset.view === S.view; x.setAttribute("aria-selected", String(on)); x.setAttribute("aria-pressed", String(on)); });
+      $("[data-recup]").hidden = S.view !== "recup";
+      $("[data-balance]").hidden = S.view === "recup";
+      drawMap();
+      return;
+    }
     const m = e.target.closest("[data-muscle], [data-mfilter]");
     if (!m) return;
     openPicker({ muscle: m.dataset.muscle || m.dataset.mfilter });
@@ -359,17 +492,23 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     }
     const s = S.renfo;
     side.innerHTML = `<section class="coach-card at-preview"><h2>${icon("balance")}Ta séance</h2>
-      <p class="at-sum">${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""} · ${s.exercices.reduce((a, e) => a + e.series, 0)} séries · ≈ ${renfoMinutes(s)} min</p>
+      <p class="at-sum">${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""}${s.circuit ? ` en circuit × ${s.circuit.tours}` : ""} · ${setsOf(s)} séries · ≈ ${renfoMinutes(s)} min</p>
+      <div class="at-alert" data-alert hidden></div>
+      ${CAT ? `<div class="segmented at-view" role="tablist" aria-label="Carte">${[["seance", "Ta séance"], ["recup", "Récupération"]].map(([k, l]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${S.view === k}" aria-pressed="${S.view === k}">${l}</button>`).join("")}</div>` : ""}
       <div class="at-bm" data-bm>${bm.html || ""}</div>
-      <div data-balance><p class="hint">Calcul de l'équilibre…</p></div></section>`;
+      <div data-recup ${S.view === "recup" ? "" : "hidden"}></div>
+      <div data-balance ${S.view === "recup" ? "hidden" : ""}><p class="hint">Calcul de l'équilibre…</p></div></section>`;
     clearTimeout(balanceTimer);
     balanceTimer = setTimeout(async () => {
       const box = $("[data-balance]");
       if (!box) return;
       try {
-        const r = await api.post("/api/atelier/renfo/bilan", { seance: s });
+        const r = await api.post("/api/atelier/renfo/bilan", { seance: s, date: S.date.renfo });
         const b = r.equilibre;
-        drawMap(r.muscles);
+        last.bilan = r;
+        drawProgress(r.historique || []);
+        drawRecovery(r.recuperation);
+        drawMap(S.view === "recup" ? null : r.muscles);
         const worked = new Set(r.muscles.map((m) => m.cle));
         const gaps = RUNNER_MUSCLES.filter((m) => !worked.has(m));
         box.innerHTML = `${b.zone === "vide" ? `<p class="hint">Rien à ranger devant ou derrière pour l'instant.</p>`
@@ -466,7 +605,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     box.querySelector("[data-drop]")?.addEventListener("click", drop);
     box.querySelector("[data-watch]")?.addEventListener("click", (e) => toWatch(e.currentTarget));
     box.querySelector("[data-fit]").addEventListener("click", toFit);
-    box.querySelector("[data-date]").addEventListener("change", (e) => { S.date[S.tab] = e.target.value; });
+    box.querySelector("[data-date]").addEventListener("change", (e) => { S.date[S.tab] = e.target.value; if (S.tab === "renfo") drawSide(); });
     ["titre", "consigne"].forEach((k) => box.querySelector(`[data-f="${k}"]`).addEventListener("input", () => { read(); drawSide(); }));
     if (S.tab === "course") {
       box.querySelector('[data-f="sport"]').addEventListener("change", () => { readRun(); drawSide(); });
@@ -492,6 +631,10 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     list.addEventListener("click", (e) => {
       const up = e.target.closest("[data-up]");
       const del = e.target.closest("[data-del-row]");
+      const apply = e.target.closest("[data-apply]");
+      const swap = e.target.closest("[data-swap]");
+      if (apply) { applyAdvice(Number(apply.dataset.apply)); return; }
+      if (swap) { swapExercise(Number(swap.dataset.swap)); return; }
       if (!up && !del) return;
       readRenfo();
       const ex = S.renfo.exercices;
@@ -500,6 +643,13 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       drawRows();
     });
     box.querySelectorAll('[data-f="echauffement"], [data-f="etirements"]').forEach((c) => c.addEventListener("change", () => { readRenfo(); drawSide(); }));
+    box.querySelector('[data-f="circuit"]').addEventListener("change", (e) => {
+      readRenfo();
+      S.renfo.circuit = e.target.checked ? { tours: 3, repos_s: 60 } : null;
+      if (e.target.checked) S.renfo.exercices.forEach((x) => { x.recup_s = Math.min(x.recup_s ?? 15, 15); });
+      drawEdit();
+    });
+    box.querySelector(".rs-circuit")?.addEventListener("input", (e) => { if (e.target.dataset.f !== "circuit") { readRenfo(); drawRows(); } });
     box.querySelector("[data-add]")?.addEventListener("change", (e) => {
       const value = e.target.value;
       e.target.value = "";
@@ -531,7 +681,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         drawLib();
         drawRows();
         drawPickerPanel();
-        toast(`Matériel enregistré : ${gearSummary(gearOf(), CAT.labels).toLowerCase()}.`);
+        toast(`Enregistré : ${gearSummary(gearOf(), CAT.labels).toLowerCase()}${limitsSummary(conf, CAT.options) ? ` ; à éviter : ${limitsSummary(conf, CAT.options).toLowerCase()}` : ""}.`);
       } });
       return;
     }
@@ -547,7 +697,9 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       const t = data.modeles_renfo[Number(b.dataset.template)];
       next = fromTemplate(t);
       const missing = CAT ? missingOf(t) : t.materiel_manquant;
-      note = missing.length ? `Matériel à prévoir pour : ${missing.join(", ")}. Remplace-les si besoin (Ajouter un exercice → avec mon matériel).` : `« ${t.titre} » chargée : ${t.pour}`;
+      const avoid = CAT ? avoidedOf(t) : [];
+      note = missing.length ? `Matériel à prévoir pour : ${missing.join(", ")}. Remplace-les si besoin (bouton ⟳ de chaque exercice).`
+        : avoid.length ? `À éviter pour toi : ${avoid.join(", ")}. Le bouton ⟳ propose un exercice proche.` : `« ${t.titre} » chargée : ${t.pour}`;
     } else if (b.dataset.done) {
       const f = data.faites[Number(b.dataset.done)];
       next = { ...blankRenfo(conf), titre: `${f.nom}`.slice(0, 80), exercices: clone(f.exercices) };

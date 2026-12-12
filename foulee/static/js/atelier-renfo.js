@@ -33,14 +33,22 @@ export function entryOf(cat, e) {
 export const mainMuscles = (entry) => Object.entries(entry?.muscles || {}).filter(([, w]) => w >= 1).map(([m]) => m);
 export const allMuscles = (entry) => Object.keys(entry?.muscles || {});
 
+/** Ce que j'ai demandé d'éviter (Réglages → Renfo) : un mouvement, ou cet exercice écarté. */
+export function avoided(e, limits) {
+  const tags = (e.eviter || []).filter((t) => (limits?.eviter || []).includes(t));
+  const out = (limits?.exclus || []).some((x) => x.toLowerCase() === (e.cle || "").toLowerCase() || x.toLowerCase() === e.nom.toLowerCase());
+  return tags.length || out ? { tags, exclu: out } : null;
+}
+
 /** Les exercices qui passent les filtres, les conseillés et ceux qu'on peut faire d'abord. */
-export function search(cat, f, gear) {
+export function search(cat, f, gear, limits = null) {
   const words = fold(f.q).split(/\s+/).filter(Boolean);
   const out = cat.exercices.filter((e) => {
     if (!f.mobilite && e.mobilite) return false;
     if (f.famille && e.famille !== f.famille) return false;
     if (f.muscle && !((e.muscles[f.muscle] || 0) >= (f.secondaires ? 0.5 : 1))) return false;
     if (f.mine && gear != null && !gearOk(e.materiel, gear)) return false;
+    if (f.limites !== false && avoided(e, limits)) return false;
     if (words.length) {
       const hay = fold(`${e.nom} ${gearText(e.materiel, cat.labels)} ${Object.keys(e.muscles).map((m) => cat.muscleNames[m]).join(" ")} ${cat.familyNames[e.famille] || ""}`);
       if (!words.every((w) => hay.includes(w))) return false;
@@ -54,7 +62,8 @@ export function search(cat, f, gear) {
 }
 
 /** Le panneau « Ajouter un exercice ». f : filtres (modifiés sur place). onAdd(entry | null) ; onPreview(entry | null). */
-export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onClose }) {
+export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onClose, limits = null }) {
+  const hasLimits = Boolean(limits?.eviter?.length || limits?.exclus?.length);
   box.innerHTML = `<div class="xp-bar">
       <label class="xp-search">${icon("search")}<input type="search" data-xq placeholder="Chercher : squat, élastique, fessiers…" value="${F.escape(f.q)}" aria-label="Chercher un exercice"></label>
       <select data-xmuscle aria-label="Muscle"><option value="">Tous les muscles</option>${cat.muscles.map((m) => `<option value="${m.cle}" ${f.muscle === m.cle ? "selected" : ""}>${F.escape(m.nom)}</option>`).join("")}</select>
@@ -62,6 +71,7 @@ export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onC
     </div>
     <div class="xp-opts">
       ${gear != null ? `<label class="check"><input type="checkbox" data-xmine ${f.mine ? "checked" : ""}>Avec mon matériel seulement</label>` : ""}
+      ${hasLimits ? `<label class="check"><input type="checkbox" data-xlim ${f.limites !== false ? "checked" : ""}>Sans ce que j'évite</label>` : ""}
       <label class="check"><input type="checkbox" data-xmob ${f.mobilite ? "checked" : ""}>Échauffement, mobilité, étirements</label>
       ${f.muscle ? `<label class="check"><input type="checkbox" data-xsec ${f.secondaires ? "checked" : ""}>Muscle secondaire aussi</label>` : ""}
     </div>
@@ -71,14 +81,16 @@ export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onC
   const list = box.querySelector("[data-xlist]");
   let found = [];
   const results = () => {
-    found = search(cat, f, gear);
+    found = search(cat, f, gear, limits);
     const shown = found.slice(0, MAX_SHOWN);
     list.innerHTML = shown.length ? shown.map((e, i) => {
       const ok = gearOk(e.materiel, gear);
       const main = mainMuscles(e).map((m) => cat.muscleNames[m]).join(", ");
+      const avoid = avoided(e, limits);
+      const avoidText = avoid ? ` · à éviter${avoid.tags.length ? ` (${avoid.tags.map((t) => (cat.options.eviter || []).find((x) => x.cle === t)?.libelle.toLowerCase() || t).join(", ")})` : " (écarté)"}` : "";
       return `<button type="button" class="xp-item${ok ? "" : " xp-nogear"}" data-xi="${i}">
         <span class="xp-name">${e.conseille ? `<b class="xp-star" title="Conseillé pour les coureurs">${icon("star")}</b>` : ""}<b>${F.escape(e.nom)}</b><i class="xp-lvl" title="Niveau ${e.niveau} sur 3">${"●".repeat(e.niveau)}${"○".repeat(3 - e.niveau)}</i></span>
-        <small>${main ? `${F.escape(main)} · ` : ""}${F.escape(e.materiel_texte && e.conseille ? e.materiel_texte : gearText(e.materiel, cat.labels))}${ok ? "" : " · matériel manquant"}</small>
+        <small>${main ? `${F.escape(main)} · ` : ""}${F.escape(e.materiel_texte && e.conseille ? e.materiel_texte : gearText(e.materiel, cat.labels))}${ok ? "" : " · matériel manquant"}${avoid ? `<b class="xp-avoid">${F.escape(avoidText)}</b>` : ""}</small>
         <span class="xp-add" aria-hidden="true">${icon("plus")}</span></button>`;
     }).join("") + (found.length > MAX_SHOWN ? `<p class="hint">${found.length - MAX_SHOWN} autres : précise ta recherche.</p>` : "")
       : `<p class="hint">Aucun exercice avec ces filtres${f.mine && gear != null ? " et ton matériel" : ""}.</p>`;
@@ -86,7 +98,8 @@ export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onC
   results();
   const refilter = () => { onFilters?.(f); results(); };
   box.querySelector("[data-xq]").addEventListener("input", (e) => { f.q = e.target.value; refilter(); });
-  box.querySelector("[data-xmuscle]").addEventListener("change", (e) => { f.muscle = e.target.value; drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onClose }); onFilters?.(f); });
+  box.querySelector("[data-xmuscle]").addEventListener("change", (e) => { f.muscle = e.target.value; drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onClose, limits }); onFilters?.(f); });
+  box.querySelector("[data-xlim]")?.addEventListener("change", (e) => { f.limites = e.target.checked; refilter(); });
   box.querySelector("[data-xfam]").addEventListener("change", (e) => { f.famille = e.target.value; refilter(); });
   box.querySelector("[data-xmine]")?.addEventListener("change", (e) => { f.mine = e.target.checked; refilter(); });
   box.querySelector("[data-xmob]").addEventListener("change", (e) => { f.mobilite = e.target.checked; refilter(); });
@@ -102,22 +115,56 @@ export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onC
   return { focus: () => box.querySelector("[data-xq]").focus() };
 }
 
-/** « Mon matériel » : le choix dans une fenêtre, enregistré dans Réglages → Renfo. onSaved(conf). */
+/** Ce que j'évite, en clair : « Genoux très pliés, au sol · 2 exercices écartés ». */
+export function limitsSummary(limits, opts) {
+  const names = (limits?.eviter || []).map((k) => (opts?.eviter || []).find((x) => x.cle === k)?.libelle || k);
+  const out = limits?.exclus?.length ? `${limits.exclus.length} exercice${limits.exclus.length > 1 ? "s" : ""} écarté${limits.exclus.length > 1 ? "s" : ""}` : "";
+  return [names.join(", "), out].filter(Boolean).join(" · ");
+}
+
+/** Ce qu'on évite : les mouvements (cases) et les exercices écartés un par un (à reprendre). */
+export function limitsPicker(box, opts, conf, onChange) {
+  const z = { eviter: [...(conf.eviter || [])], exclus: [...(conf.exclus || [])] };
+  function render() {
+    box.innerHTML = `<div class="lp-avoid">${(opts.eviter || []).map((a) => `<label class="gp-chip lp-chip"><input type="checkbox" data-av="${a.cle}" ${z.eviter.includes(a.cle) ? "checked" : ""}>
+        <span><b>${F.escape(a.libelle)}</b><small>${F.escape(a.exemples)}</small></span></label>`).join("")}</div>
+      ${z.exclus.length ? `<p class="co-lbl">Exercices écartés</p><div class="lp-out">${z.exclus.map((x, i) => `<span class="lp-tag">${F.escape(x.includes("/") ? x.split("/")[1].replaceAll("_", " ") : x)}<button type="button" data-unex="${i}" title="Le reprendre" aria-label="Reprendre ${F.escape(x)}">${icon("close")}</button></span>`).join("")}</div>` : ""}
+      <p class="hint">Ces exercices ne sont plus proposés (séances toutes prêtes, « Remplacer », séance pour moi) ; dans le catalogue, une case les remontre. Une douleur qui dure : parles-en à ton kiné ou ton médecin.</p>`;
+  }
+  box.addEventListener("change", (e) => {
+    if (!e.target.dataset.av) return;
+    z.eviter = [...box.querySelectorAll("[data-av]:checked")].map((x) => x.dataset.av);
+    onChange?.(z);
+  });
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-unex]");
+    if (!b) return;
+    z.exclus.splice(Number(b.dataset.unex), 1);
+    render();
+    onChange?.(z);
+  });
+  render();
+  return { value: () => z };
+}
+
+/** « Mon matériel et mes limites » : le choix dans une fenêtre, enregistré dans Réglages → Renfo. onSaved(conf). */
 export function gearDialog(cat, conf, { toast, onSaved }) {
   const dialog = openDialog(`<div class="dlg dlg-gear">
-      <div class="dlg-head"><h2>Mon matériel</h2><p>Coche ce que tu as sous la main : le catalogue, les séances toutes faites et les séances proposées s'y adaptent. Le même réglage que Réglages → Renfo.</p></div>
-      <div class="dlg-body" data-gp></div>
+      <div class="dlg-head"><h2>Mon matériel et mes limites</h2><p>Coche ce que tu as sous la main, et ce que tu préfères éviter : le catalogue, les séances toutes faites et les séances proposées s'y adaptent. Le même réglage que Réglages → Renfo.</p></div>
+      <div class="dlg-body"><h3 class="dlg-sub">Mon matériel</h3><div data-gp></div><h3 class="dlg-sub">À éviter</h3><div data-lp></div></div>
       <div class="dlg-foot"><button type="button" class="btn" data-cancel>Annuler</button><button type="button" class="btn btn-primary" data-ok>${icon("check")}Enregistrer</button></div>
     </div>`);
   const picker = gearPicker(dialog.querySelector("[data-gp]"), cat.options, conf.materiel, null);
+  const limits = limitsPicker(dialog.querySelector("[data-lp]"), cat.options, conf, null);
   dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
   dialog.querySelector("[data-ok]").addEventListener("click", async (e) => {
     const button = e.currentTarget;  // plus là après l'attente
     button.disabled = true;
+    const next = { ...conf, materiel: picker.value(), ...limits.value() };
     try {
-      const res = await api.put("/api/settings", { renfo: { ...conf, materiel: picker.value() } });
+      const res = await api.put("/api/settings", { renfo: next });
       api.clearCache();
-      onSaved(res.reglages?.renfo || { ...conf, materiel: picker.value() }, res);
+      onSaved(res.reglages?.renfo || next, res);
       dialog.close();
     } catch (err) {
       toast(err.message, { error: true });

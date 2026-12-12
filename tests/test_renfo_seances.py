@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from foulee import coach, db, renfo, renfo_seances, workout_fit
+from foulee import coach, db, garmin_training, renfo, renfo_seances, workout_fit
 from foulee.web import create_app
 from test_relais_garmin import ADDRESS, PASSWORD, accept, fake, relay, token  # noqa: F401
 
@@ -76,10 +76,38 @@ def test_my_session_goes_to_my_watch_through_the_relay(relay, fake):
     (workout,) = fake.workouts.values()
     assert workout["sport"] == "STRENGTH_TRAINING" and workout["workoutName"] == "Renfo arrière"
     loop = workout["segments"][0]["steps"][1]
-    assert loop["repeatValue"] == 3 and loop["steps"][0]["durationType"] == "OPEN"
+    # l'exercice de la base de Garmin : la montre l'affiche et compte les 15 répétitions
+    assert loop["repeatValue"] == 3 and loop["steps"][0]["durationType"] == "REPS"
+    assert loop["steps"][0]["durationValue"] == 15 and loop["steps"][0]["exerciseName"] == "HIP_RAISE"
     assert loop["steps"][0]["description"] == "Pont fessier · 15 répétitions"
     assert loop["steps"][1]["intensity"] == "RECOVERY" and loop["steps"][1]["durationValue"] == 45
     (schedule,) = fake.schedules.values()
     assert schedule["date"] == day
     # le relais garde seulement l'envoi chez Garmin, pas la séance ; un coach ne s'en sert pas
     assert relay.post("/api/v1/garmin/perso", headers=sophie, json=item).status_code == 403
+
+
+def test_circuit_and_exercises_refused_by_garmin(relay, fake):
+    """Un circuit (une boucle de tous les exercices) avec une charge ; si Garmin refuse les exercices de sa base, la
+    séance repart sans eux, en clair dans la description."""
+    sophie = token(relay, "sophie")
+    code = relay.post("/api/v1/invitations", headers=sophie).json()["invitation"]["code"]
+    with db.session() as conn:
+        coach.join(conn, ADDRESS, code=code, ident="lucas", name="Lucas B.", password=PASSWORD)
+    circuit = {**SESSION, "circuit": {"tours": 4, "repos_s": 90},
+               "exercices": [{**SESSION["exercices"][0], "charge_kg": 10}, *SESSION["exercices"][1:]]}
+    item = renfo_seances.to_item(circuit, (date.today() + timedelta(days=1)).isoformat())
+    with db.session() as conn:
+        accept(relay, fake, coach.garmin_personal(conn, item)["adresse"])
+    fake.reject_exercises = True
+    with db.session() as conn:
+        assert "envoi" in coach.garmin_personal(conn, item)
+    (workout,) = fake.workouts.values()
+    loop = workout["segments"][0]["steps"][1]
+    assert loop["repeatValue"] == 4 and len([s for s in loop["steps"] if s["intensity"] == "INTERVAL"]) == 3
+    assert loop["steps"][-1]["description"] == "Repos du tour" and loop["steps"][-1]["durationValue"] == 90
+    assert not garmin_training.has_exercises(workout) and "10 kg" in loop["steps"][0]["description"]
+    # le même circuit en .fit : une seule boucle de 4 tours, la charge sur l'étape
+    steps = workout_fit.decode(workout_fit.build(item, None))["workout_step_mesgs"]
+    assert [s["target_value"] for s in steps if s["duration_type"] == "repeat_until_steps_cmplt"] == [4]
+    assert next(s for s in steps if s.get("wkt_step_name") == "Pont fessier")["exercise_weight"] == 10

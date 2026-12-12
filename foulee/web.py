@@ -67,6 +67,7 @@ from . import (
     renfo,
     renfo_catalogue,
     renfo_seances,
+    renfo_suivi,
     retours,
     schedule,
     telephone,
@@ -2042,9 +2043,26 @@ def create_app(online=None) -> FastAPI:
 
     @app.post("/api/atelier/renfo/bilan")
     def atelier_renfo_balance(payload: dict = Body(...)) -> dict:
-        """L'équilibre avant / arrière et les muscles de la séance de renfo en cours de composition."""
+        """L'équilibre avant / arrière et les muscles de la séance de renfo en cours de composition ; pour chaque
+        exercice, la dernière fois et le conseil de progression ; et la récupération des muscles au jour choisi."""
+        session = payload.get("seance")
+        try:
+            day = date.fromisoformat(str(payload.get("date"))) if payload.get("date") else None
+        except ValueError:
+            day = None
         with db.session(readonly=True) as conn:
-            return renfo_seances.composed_balance(payload.get("seance"), db.get_settings(conn))
+            settings = db.get_settings(conn)
+            return {**renfo_seances.composed_balance(session, settings),
+                    "historique": renfo_suivi.progression(conn, session, settings),
+                    "recuperation": renfo_suivi.recovery(conn, day, session=session)}
+
+    @app.post("/api/renfo/remplacer")
+    def renfo_replace(payload: dict = Body(...)) -> dict:
+        """Des exercices pour remplacer celui-ci (même mouvement, mêmes muscles, avec mon matériel)."""
+        with db.session(readonly=True) as conn:
+            settings = db.get_settings(conn)
+        return {"exercices": renfo_catalogue.alternatives(str(payload.get("nom") or ""), payload.get("garmin"),
+                                                          settings)}
 
     @app.get("/api/coach/seances/{proposal_id}.fit")
     def coach_workout_fit(proposal_id: int) -> Response:

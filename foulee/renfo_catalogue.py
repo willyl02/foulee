@@ -164,13 +164,21 @@ def gear_needs(category: str, name: str) -> list[set[str]]:
     return groups
 
 
+# Ce qui rend un mouvement plus dur que sa version de base (une jambe, pieds surélevés, explosif…)
+HARDER = re.compile(r"_single_leg_|_one_leg|_single_arm_|_one_arm_|_decline_|_feet_elevated|_elevated_feet|_diamond_"
+                    r"|_clap|_spiderman_|_pike_|_deficit_|_plyo|_jump|_explosive_|_swiss_ball_|_bosu_|_suspended_"
+                    r"|_on_sliding|_staggered_|_alternating_.*_on_")
+
+
 def _level(category: str, name: str) -> int:
+    """1 facile, 2 moyen, 3 exigeant : une estimation d'après le nom (assez pour trier et proposer)."""
     padded = f"_{name}_"
     if category == "olympic_lift" or HARD.search(padded):
         return 3
     if EASY.search(padded) and not PER_LEG.search(padded):
         return 1
-    return 2
+    return 3 if HARDER.search(padded) and category in ("push_up", "plank", "hip_raise", "squat", "lunge", "pull_up",
+                                                           "core", "crunch", "leg_raise", "calf_raise") else 2
 
 
 def default_dose(category: str, name: str) -> str:
@@ -190,6 +198,43 @@ def default_dose(category: str, name: str) -> str:
     return "12"
 
 
+# Les mouvements à éviter (renfo.AVOID) : catégorie de Garmin, motif sur le nom de Garmin encadré de « _ », et motif
+# sur le nom français (pour les exercices conseillés de Foulée, qui n'ont pas toujours d'exercice Garmin)
+AVOID_RULES: dict[str, tuple[set[str], str, str]] = {
+    "sauts": ({"plyo", "ladder"}, r"_jump|_hop_|_hops_|_bound|_burpee|_skip|_jacks?_|_jump_rope|_leap|_double_under"
+                                  r"|_split_jump|_depth_|_tuck_|_skater", r"saut|bond|burpee|jacks|corde à sauter"),
+    "genoux": ({"lunge"}, r"_pistol_|_bulgarian_|_split_squat|_sissy_|_jump_squat|_squat_jump|_curtsy_|_deep_"
+                          r"|_step_down|_shrimp_", r"fente|bulgare|pistol|sauté"),
+    "dos": ({"deadlift", "olympic_lift", "hip_swing"}, r"_good_morning|_back_squat|_barbell_.*squat|_front_squat"
+                                                       r"|_barbell_.*row|_swing|_zercher", r"soulevé|good morning|swing"),
+    "epaules": ({"shoulder_press"}, r"_overhead|_push_press|_jerk|_snatch|_military|_handstand|_pull_?ups?_"
+                                    r"|_chin_up|_dips?_|_muscle_up|_pike_push", r"développé militaire|dips|traction"),
+    "poignets": ({"push_up"}, r"_push_?ups?_|_mountain_climber|_bear_crawl|_burpee|_handstand|_dips?_|_inchworm"
+                              r"|_high_plank|_plank_jacks|_walkout", r"pompe|mountain|burpee|dips"),
+    "sol": ({"plank", "crunch", "sit_up", "leg_raise", "hip_raise", "pose", "core"},
+            r"_lying_|_floor_|_supine_|_prone_|_quadruped|_kneeling_|_bird_dog|_dead_?bug|_superman|_cobra|_bridge"
+            r"|_side_plank|_clam|_hollow|_v_up|_russian_twist|_hundred|_nordic|_spine_extension|_back_extension",
+            r"planche|pont|crunch|dead bug|bird dog|superman|relevés? de jambes|allongé|au sol|quatre pattes|nordique"
+            r"|extensions? lombaires?|criss|pilates|ciseaux|battements|hollow"),
+    "rotation": ({"chop"}, r"_russian_twist|_twist|_rotation|_wood_?chop|_windmill|_rotational_",
+                 r"rotation|bûcheron|twist|moulin"),
+}
+
+
+def avoid_tags(category: str | None, name: str | None, label: str) -> list[str]:
+    """Les mouvements à éviter que fait cet exercice (« genoux », « sol »…)."""
+    padded = f"_{name or ''}_"
+    low = label.lower()
+    standing = re.search(r"_swing|_standing_|_cable_|_band_|_banded_|_hanging_|_pallof", padded)
+
+    def by_category(key: str, cats: set[str]) -> bool:
+        # debout, la catégorie ne dit plus rien (le swing de Garmin est rangé avec les ponts fessiers)
+        return category in cats and not (key == "sol" and standing)
+
+    return [key for key, (cats, pattern, words) in AVOID_RULES.items()
+            if by_category(key, cats) or (name and re.search(pattern, padded)) or re.search(words, low)]
+
+
 def _entry(category: str, name: str, label: str) -> dict[str, Any]:
     info = renfo.chain_info(category, name)
     return {"cle": f"{category}/{name}", "nom": label, "categorie": category,
@@ -197,7 +242,7 @@ def _entry(category: str, name: str, label: str) -> dict[str, Any]:
             "famille": info["famille"] if info else None, "chaine": info["chaine"] if info else None,
             "materiel": [sorted(g) for g in gear_needs(category, name)], "niveau": _level(category, name),
             "reps": default_dose(category, name), "series": 3, "conseille": False,
-            "mobilite": category in renfo.LIGHT}
+            "mobilite": category in renfo.LIGHT, "eviter": avoid_tags(category, name, label)}
 
 
 @lru_cache(maxsize=1)
@@ -217,7 +262,8 @@ def catalogue() -> tuple[dict, ...]:
                         "famille": family, "chaine": renfo.CHAIN_FAMILIES[family][1],
                         "materiel": [sorted(g) for g in renfo.EXERCISE_GEAR.get(label, [])],
                         "materiel_texte": gear_text, "niveau": LIBRARY_LEVEL.get(label, 1 if index == 0 else 2),
-                        "reps": reps, "series": series, "conseille": True, "consigne": cue, "mobilite": False})
+                        "reps": reps, "series": series, "conseille": True, "consigne": cue, "mobilite": False,
+                        "eviter": avoid_tags(category or None, name or None, label)})
             names.add(label.lower())
             if key:
                 keys.add(key)
@@ -266,6 +312,52 @@ def public(gear: list[str] | None = None) -> list[dict]:
     return [{**e, "possible": fits(e, gear)} for e in catalogue()]
 
 
+def allowed(entry: dict, conf: dict) -> bool:
+    """Ni un mouvement à éviter, ni un exercice écarté (Réglages → Renfo)."""
+    if set(entry["eviter"]) & set(conf.get("eviter") or []):
+        return False
+    excluded = {x.lower() for x in conf.get("exclus") or []}
+    return not ((entry["cle"] or "").lower() in excluded or entry["nom"].lower() in excluded)
+
+
+def _similarity(a: dict, b: dict) -> float:
+    """Les muscles en commun (pondérés), de 0 à 1."""
+    keys = set(a["muscles"]) | set(b["muscles"])
+    if not keys:
+        return 0.0
+    shared = sum(min(a["muscles"].get(k, 0), b["muscles"].get(k, 0)) for k in keys)
+    total = sum(max(a["muscles"].get(k, 0), b["muscles"].get(k, 0)) for k in keys)
+    return shared / total if total else 0.0
+
+
+def alternatives(label: str, key: str | None, settings: dict | None = None, limit: int = 8,
+                 harder: bool = False) -> list[dict]:
+    """Des exercices pour remplacer celui-ci : même famille de mouvement, les mêmes muscles d'abord, faisables avec
+    son matériel, sans ce qu'on évite ; les conseillés et ceux de son niveau en tête. ``harder`` : seulement des
+    variantes plus dures, qui travaillent les mêmes muscles."""
+    conf = renfo.settings_of(settings)
+    entry = by_key(key) or by_name(label)
+    if entry is None:
+        return []
+    level = {"debutant": 1, "intermediaire": 2, "confirme": 3}[conf["niveau"]]
+    pool = [e for e in catalogue() if e is not entry and not e["mobilite"] and e["famille"] == entry["famille"]
+            and e["nom"].lower() != entry["nom"].lower() and fits(e, conf["materiel"]) and allowed(e, conf)
+            and (not harder or (e["niveau"] > entry["niveau"] and _similarity(entry, e) >= 0.5))]
+    # une variante plus dure d'un exercice sans matériel : sans matériel aussi, d'abord
+    bare = 0.8 if harder and not entry["materiel"] else 0.0
+    ranked = sorted(pool, key=lambda e: -(_similarity(entry, e) * 3 + (0.6 if e["conseille"] else 0)
+                                          - abs(e["niveau"] - level) * 0.4 + (0.3 if e["materiel"] else 0)
+                                          + (bare if not e["materiel"] else 0)))
+    out = []
+    for e in ranked:
+        if len(out) >= limit:
+            break
+        if not any(_same_move(e, x) for x in out):
+            out.append({**e, "proche": round(_similarity(entry, e), 2),
+                        "plus_dur": e["niveau"] > entry["niveau"], "plus_facile": e["niveau"] < entry["niveau"]})
+    return out
+
+
 # ------------------------------------------------------------------ proposer une séance
 FOCUS: dict[str, tuple[str, str, list[str]]] = {  # clé → (nom, pour quoi, familles dans l'ordre)
     "coureur": ("Renfo du coureur", "L'essentiel pour courir : arrière d'abord, cuisses, mollets, gainage.",
@@ -301,7 +393,7 @@ def suggest(focus: str, minutes: int, settings: dict | None = None, seed: int | 
     minutes = min(DURATIONS, key=lambda d: abs(d - int(minutes or 20)))
     count = COUNT[minutes]
     rng = random.Random(seed)
-    pool = [e for e in catalogue() if not e["mobilite"] and e["famille"] and fits(e, gear)
+    pool = [e for e in catalogue() if not e["mobilite"] and e["famille"] and fits(e, gear) and allowed(e, conf)
             and e["niveau"] <= max(level, 1) + (1 if level >= 2 else 0)]
     if muscle in renfo.MUSCLE_LABELS:
         pool = [e for e in pool if e["muscles"].get(muscle, 0) >= renfo.P]

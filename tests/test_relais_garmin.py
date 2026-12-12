@@ -35,6 +35,7 @@ class FakeGarmin:
         self.permissions = ["WORKOUT_IMPORT"]
         self.refused_access = set()
         self.reject_zones = False
+        self.reject_exercises = False  # « exerciseName » refusé : le relais renvoie la séance sans
         self.registered = True
         self.tokens = 0
 
@@ -80,6 +81,8 @@ class FakeGarmin:
         if path == "/workoutportal/workout/v2" and method == "POST":
             if self.reject_zones and garmin_training.has_zones(body):
                 return 400, {"message": "invalid target"}
+            if self.reject_exercises and garmin_training.has_exercises(body):
+                return 400, {"message": "invalid exercise"}
             self.next_id += 1
             self.workouts[self.next_id] = body
             return 200, {"workoutId": self.next_id, **body}

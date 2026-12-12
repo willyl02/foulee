@@ -74,8 +74,9 @@ function figure(shapes, scores, max, labels, caption, interactive) {
  * Carte face + dos. scores : { muscle: séries }, labels : { muscle: libellé }.
  * Le texte alternatif liste les muscles travaillés, du plus au moins sollicité.
  */
-export function bodyMap(scores = {}, labels = {}, { interactive = false } = {}) {
-  const max = Math.max(0, ...Object.values(scores));
+export function bodyMap(scores = {}, labels = {}, { interactive = false, max: ceiling = null } = {}) {
+  // « max » : une échelle fixe (la récupération : 6 séries qui restent, c'est fatigué), sinon le plus travaillé
+  const max = ceiling || Math.max(0, ...Object.values(scores));
   const worked = Object.entries(scores).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const alt = worked.length
     ? `Muscles travaillés : ${worked.map(([m, v]) => `${labels[m] || m} (${F.dec1(v).replace(/,0$/, "")} séries)`).join(", ")}.`

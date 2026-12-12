@@ -639,6 +639,10 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
             raise GarminError("Donne un nom à ta séance.")
         item = {"titre": title, "sport": payload.get("sport") if payload.get("sport") in garmin_training.SPORTS else "renfo",
                 "blocs": club.clean_blocks(payload.get("blocs")), "consigne": club._txt(payload.get("consigne"), 1500)}
+        circuit = payload.get("circuit")
+        if isinstance(circuit, dict) and club._num(circuit.get("tours"), 2, 10, 0):
+            item["circuit"] = {"tours": int(club._num(circuit.get("tours"), 2, 10, 0)),
+                               "repos_min": club._num(circuit.get("repos_min"), 0, 10, 2) or 0}
     except store.RelayError as exc:
         raise GarminError(str(exc)) from None
     today = store.local_now().date().isoformat()
@@ -656,6 +660,11 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
         raise GarminError(str(exc)) from None
     try:
         status, data = _with_retry(conn, account["id"], "POST", "/workoutportal/workout/v2", workout)
+        if status == 400 and garmin_training.has_exercises(workout):
+            # exercices de la base de Garmin refusés : la séance repart sans eux (ils restent écrits dans les étapes)
+            log.info("Exercices Garmin refusés (HTTP 400) : séance renvoyée sans eux")
+            workout = garmin_training.build(item, vma if 8 <= vma <= 30 else None, exercises=False)
+            status, data = _with_retry(conn, account["id"], "POST", "/workoutportal/workout/v2", workout)
     except NeedLink as need:
         return {"a_relier": True, "adresse": need.url, "raison": need.reason or None}
     workout_id = data.get("workoutId") if isinstance(data, dict) else None
