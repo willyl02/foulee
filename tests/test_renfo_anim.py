@@ -1,0 +1,63 @@
+"""Les animations des exercices (static/js/renfo-anim.js) : chaque exercice qui en annonce une l'a, et chaque pose
+tient debout (membres à la bonne longueur, rien sous le sol ni hors du cadre)."""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from foulee import renfo_catalogue
+
+ANIM_JS = Path(__file__).resolve().parents[1] / "foulee" / "static" / "js" / "renfo-anim.js"
+CHARGES = {"", "halteres", "barre", "kb"}
+
+CHECK = """
+import { ANIMS, build, timeline, SOL, VIEW } from %s;
+const ids = %s;
+const problems = [];
+const points = (p) => [p.h, p.s, p.head, ...["a", "b"].flatMap((k) => Object.values(p.limbs[k]))];
+for (const id of ids) {
+  const a = build(id);
+  if (!a) { problems.push(`${id} : inconnue`); continue; }
+  const line = timeline(a);
+  a.poses.forEach((_, i) => { const p = line.keyPose(i); if (p.over > 1) problems.push(`${id} pose ${i} : membre trop court`); });
+  for (let k = 0; k < 80; k++) {
+    const { pose } = line.at(line.total * k / 80);
+    if (points(pose).some(([x, y]) => !(x >= VIEW[0] && x <= VIEW[0] + VIEW[2] && y >= VIEW[1] && y <= VIEW[1] + VIEW[3]))) {
+      problems.push(`${id} : hors du cadre`); break;
+    }
+    const low = Math.max(pose.head[1] + 5.5, ...["a", "b"].flatMap((s) => [pose.limbs[s].toe[1], pose.limbs[s].knee[1], pose.limbs[s].hand[1]]));
+    if (a.sol && low > SOL + 1.2) { problems.push(`${id} : sous le sol`); break; }
+  }
+}
+console.log(JSON.stringify({ ids: Object.keys(ANIMS), problems }));
+"""
+
+
+def test_every_recommended_exercise_has_an_animation():
+    missing = [e["nom"] for e in renfo_catalogue.catalogue() if e["conseille"] and not e["anim"]]
+    assert missing == []
+
+
+def test_animation_references_exist_in_the_catalogue():
+    refs = {r.lower() for e in renfo_catalogue.catalogue() for r in (e["cle"] or "", e["nom"])}
+    unknown = [r for rs in renfo_catalogue.ANIMATIONS.values() for r in rs if r.lower() not in refs]
+    assert unknown == []
+    assert renfo_catalogue.by_key("squat/goblet_squat")["anim"] == "squat:kb"
+    assert renfo_catalogue.by_name("Fente arrière")["anim"] == "fente_arriere"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js absent")
+def test_animations_are_drawable(tmp_path):
+    ids = sorted(renfo_catalogue.ANIMATIONS)
+    assert all(i.partition(":")[2] in CHARGES for i in ids)
+    script = tmp_path / "check.mjs"
+    script.write_text(CHECK % (json.dumps(ANIM_JS.as_uri()), json.dumps(ids)), encoding="utf-8")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    result = json.loads(out.stdout)
+    assert result["problems"] == []
+    # chaque animation dessinée sert à au moins un exercice (sinon : la brancher, ou l'enlever)
+    used = {i.partition(":")[0] for i in ids}
+    assert set(result["ids"]) == used

@@ -4,6 +4,7 @@ import * as api from "./api.js";
 import { openDialog } from "./editor.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { animButton } from "./renfo-anim.js";
 import { gearOk, gearPicker, gearText } from "./renfo-materiel.js";
 
 const fold = (text) => String(text || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -89,7 +90,7 @@ export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onC
       const avoid = avoided(e, limits);
       const avoidText = avoid ? ` · à éviter${avoid.tags.length ? ` (${avoid.tags.map((t) => (cat.options.eviter || []).find((x) => x.cle === t)?.libelle.toLowerCase() || t).join(", ")})` : " (écarté)"}` : "";
       return `<button type="button" class="xp-item${ok ? "" : " xp-nogear"}" data-xi="${i}">
-        <span class="xp-name">${e.conseille ? `<b class="xp-star" title="Conseillé pour les coureurs">${icon("star")}</b>` : ""}<b>${F.escape(e.nom)}</b><i class="xp-lvl" title="Niveau ${e.niveau} sur 3">${"●".repeat(e.niveau)}${"○".repeat(3 - e.niveau)}</i></span>
+        <span class="xp-name">${e.conseille ? `<b class="xp-star" title="Conseillé pour les coureurs">${icon("star")}</b>` : ""}<b>${F.escape(e.nom)}</b><i class="xp-lvl" title="Niveau ${e.niveau} sur 3">${"●".repeat(e.niveau)}${"○".repeat(3 - e.niveau)}</i>${animButton(e, { inside: true })}</span>
         <small>${main ? `${F.escape(main)} · ` : ""}${F.escape(e.materiel_texte && e.conseille ? e.materiel_texte : gearText(e.materiel, cat.labels))}${ok ? "" : " · matériel manquant"}${avoid ? `<b class="xp-avoid">${F.escape(avoidText)}</b>` : ""}</small>
         <span class="xp-add" aria-hidden="true">${icon("plus")}</span></button>`;
     }).join("") + (found.length > MAX_SHOWN ? `<p class="hint">${found.length - MAX_SHOWN} autres : précise ta recherche.</p>` : "")

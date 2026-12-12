@@ -8,6 +8,7 @@ import { blocksHtml, sportIcon, totalMinutes } from "./coach-ui.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { allMuscles, avoided, drawPicker, entryOf, gearDialog, limitsSummary, loadCatalogue, RUNNER_MUSCLES } from "./atelier-renfo.js";
+import { animButton, installAnimTips } from "./renfo-anim.js";
 import { openDialog } from "./editor.js";
 import { bodyMap, legend, mark } from "./bodymap.js";
 import { gearOk, gearSummary, gearText } from "./renfo-materiel.js";
@@ -51,6 +52,7 @@ function renfoMinutes(s) {
 }
 
 export async function renderAtelier(page, boot, { toast, params = new URLSearchParams() }) {
+  installAnimTips();
   page.innerHTML = `<div class="at"><p class="hint">Ouverture de l'Atelier…</p></div>`;
   let data;
   let CAT = null;  // le catalogue d'exercices (renfo), chargé à côté
@@ -278,7 +280,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     list.classList.toggle("rs-is-circuit", Boolean(s.circuit));
     list.innerHTML = s.exercices.length ? `<div class="rs-head"><span>Exercice</span><span>${s.circuit ? "Tours" : "Séries"}</span><span>Répétitions ou durée</span><span>Charge (kg)</span><span>${s.circuit ? "Transition (s)" : "Récup (s)"}</span><span></span></div>
       ${s.exercices.map((e, i) => { const x = entryOf(CAT, e); const lacks = x && !gearOk(x.materiel, gearOf()); return `<div class="rs-row" data-row="${i}" data-garmin="${F.escape(e.garmin || "")}">
-        <input type="text" data-r="nom" list="at-names" maxlength="60" value="${F.escape(e.nom)}" aria-label="Exercice">
+        <span class="rs-name"><input type="text" data-r="nom" list="at-names" maxlength="60" value="${F.escape(e.nom)}" aria-label="Exercice">${animButton(x)}</span>
         ${s.circuit ? `<input type="number" value="${s.circuit.tours}" disabled title="En circuit : une série par tour" aria-label="Tours">` : `<input type="number" data-r="series" min="1" max="10" value="${e.series}" aria-label="Séries">`}
         <input type="text" data-r="reps" maxlength="40" value="${F.escape(e.reps || "")}" placeholder="15, 10 par jambe, 30 s" aria-label="Répétitions ou durée">
         <input type="text" inputmode="decimal" data-r="kg" maxlength="6" value="${e.charge_kg ? String(e.charge_kg).replace(".", ",") : ""}" placeholder="—" aria-label="Charge en kilos">
@@ -365,7 +367,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const dialog = openDialog(`<div class="dlg dlg-swap"><div class="dlg-head"><h2>Remplacer « ${F.escape(e.nom)} »</h2>
         <p>Le même mouvement, les mêmes muscles d'abord, avec ton matériel et sans ce que tu évites.</p></div>
       <div class="dlg-body">${found.length ? `<div class="xp-list">${found.map((x, k) => `<button type="button" class="xp-item" data-pick="${k}">
-          <span class="xp-name">${x.conseille ? `<b class="xp-star">${icon("star")}</b>` : ""}<b>${F.escape(x.nom)}</b><i class="xp-lvl" title="Niveau ${x.niveau} sur 3">${"●".repeat(x.niveau)}${"○".repeat(3 - x.niveau)}</i>${x.plus_dur ? `<em class="xp-tag">plus dur</em>` : x.plus_facile ? `<em class="xp-tag">plus facile</em>` : ""}</span>
+          <span class="xp-name">${x.conseille ? `<b class="xp-star">${icon("star")}</b>` : ""}<b>${F.escape(x.nom)}</b><i class="xp-lvl" title="Niveau ${x.niveau} sur 3">${"●".repeat(x.niveau)}${"○".repeat(3 - x.niveau)}</i>${animButton(x, { inside: true })}${x.plus_dur ? `<em class="xp-tag">plus dur</em>` : x.plus_facile ? `<em class="xp-tag">plus facile</em>` : ""}</span>
           <small>${F.escape(Object.entries(x.muscles).filter(([, w]) => w >= 1).map(([m]) => CAT.muscleNames[m]).join(", "))} · ${F.escape(x.conseille && x.materiel_texte ? x.materiel_texte : gearText(x.materiel, CAT.labels))} · ${Math.round(x.proche * 100)} % des mêmes muscles</small>
           <span class="xp-add" aria-hidden="true">${icon("sync")}</span></button>`).join("")}</div>`
         : `<p class="hint">Pas d'autre exercice de ce mouvement avec ton matériel.</p>`}</div>
@@ -618,7 +620,16 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       return;
     }
     const list = box.querySelector("[data-list]");
-    list.addEventListener("input", () => { readRenfo(); drawSide(); });
+    list.addEventListener("input", (e) => {
+      readRenfo();
+      drawSide();
+      // un autre nom : le bouton ▷ suit l'exercice écrit (ou disparaît s'il n'a pas d'animation)
+      const name = e.target.closest("[data-r=nom]");
+      if (name) {
+        name.parentElement.querySelector(".anim-btn")?.remove();
+        name.insertAdjacentHTML("afterend", animButton(entryOf(CAT, { nom: name.value.trim() })));
+      }
+    });
     list.addEventListener("mouseover", (e) => {
       const row = e.target.closest("[data-row]");
       const x = row && entryOf(CAT, S.renfo.exercices[Number(row.dataset.row)]);

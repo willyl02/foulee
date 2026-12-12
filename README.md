@@ -901,6 +901,15 @@ Le matériel (`renfo.GEAR_GROUPS`, 27 éléments en 6 familles, « salle » pour
 dans l'Atelier (« Mon matériel ») ; `couleurs_carte` règle le dégradé de la carte du corps (`bodymap.applyBodyColors`).
 API : `GET /api/renfo/catalogue`, `POST /api/renfo/proposer`, `POST /api/renfo/remplacer`.
 
+**Le mouvement en animation** (`foulee/static/js/renfo-anim.js`) : le bouton ▷ d'un exercice (sélecteur, lignes de la
+séance, « Remplacer ») ouvre une bulle où une silhouette au trait fait le mouvement en boucle, avec la consigne ; les
+segments des muscles travaillés prennent la couleur de la carte du corps, une barre « Tenir » se remplit pour le
+gainage. Tout est dessiné en SVG (aucune image venue d'ailleurs) : une pose donne la hanche, le buste, les mains et les
+pieds, les coudes et les genoux se calculent (cinématique inverse), et une charge (`:halteres`, `:barre`, `:kb`)
+s'ajoute aux mains. `renfo_catalogue.ANIMATIONS` relie les exercices (clé Garmin, ou nom) à leur animation : les plus
+courants d'abord (85 exercices, tous les conseillés) ; `tests/test_renfo_anim.py` vérifie que chaque pose tient debout.
+Mouvements réduits (réglage du système) : la pose de départ en filigrane sous la pose d'effort, sans animation.
+
 **Suivi du renfo** (`foulee/renfo_suivi.py`, rendu par `POST /api/atelier/renfo/bilan` avec la séance et la date) :
 - *Progression* : pour chaque exercice, la dernière fois (séances faites, table `exercises`, « weighted_X » compte pour
   X) et le conseil de la double progression : en haut de la fourchette à toutes les séries, un cran de charge

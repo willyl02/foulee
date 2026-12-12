@@ -235,6 +235,87 @@ def avoid_tags(category: str | None, name: str | None, label: str) -> list[str]:
             if by_category(key, cats) or (name and re.search(pattern, padded)) or re.search(words, low)]
 
 
+# Les animations de l'interface (static/js/renfo-anim.js) : « mouvement:charge » → les exercices qui la montrent, par
+# clé Garmin, ou par nom pour les exercices de la bibliothèque de Foulée qui n'en ont pas. Les plus courants d'abord ;
+# un exercice absent d'ici n'a simplement pas de bouton ▷.
+ANIMATIONS: dict[str, tuple[str, ...]] = {
+    "squat": ("squat/squat", "squat/squats_with_band"),
+    "squat:halteres": ("squat/dumbbell_squat",),
+    "squat:kb": ("squat/goblet_squat",),
+    "squat:barre": ("squat/barbell_back_squat",),
+    "squat_saute": ("plyo/jump_squat", "plyo/body_weight_jump_squat"),
+    "squat_saute:halteres": ("plyo/dumbbell_jump_squat",),
+    "chaise": ("squat/body_weight_wall_squat",),
+    "fente_avant": ("lunge/lunge", "lunge/walking_lunge"),
+    "fente_avant:halteres": ("lunge/dumbbell_lunge", "lunge/walking_dumbbell_lunge"),
+    "fente_avant:barre": ("lunge/barbell_lunge", "lunge/walking_barbell_lunge"),
+    "fente_arriere": ("Fente arrière",),
+    "fente_bulgare": ("Squat bulgare",),
+    "fente_laterale": ("lunge/side_lunge",),
+    "sdt_roumain": ("deadlift/straight_leg_deadlift",),
+    "sdt_roumain:halteres": ("deadlift/romanian_deadlift", "deadlift/dumbbell_straight_leg_deadlift"),
+    "sdt_roumain:barre": ("deadlift/barbell_straight_leg_deadlift",),
+    "sdt:barre": ("deadlift/barbell_deadlift", "deadlift/wide_grip_barbell_deadlift"),
+    "sdt:halteres": ("deadlift/dumbbell_deadlift",),
+    "sdt:kb": ("deadlift/kettlebell_deadlift",),
+    "sdt_une_jambe:halteres": ("deadlift/single_leg_romanian_deadlift_with_dumbbell", "deadlift/one_arm_one_leg_deadlift"),
+    "sdt_une_jambe:barre": ("deadlift/single_leg_barbell_straight_leg_deadlift", "deadlift/single_leg_barbell_deadlift"),
+    "pont": ("hip_raise/hip_raise",),
+    "pont_une_jambe": ("hip_raise/single_leg_hip_raise",),
+    "hip_thrust:barre": ("hip_raise/barbell_hip_thrust_with_bench",),
+    "kb_swing": ("hip_raise/kettlebell_swing",),
+    "nordique": ("Ischios nordiques",),
+    "rowing_inverse": ("row/inverted_row",),
+    "tirage_elastique": ("banded_exercises/row",),
+    "rowing_un_bras": ("row/one_arm_bent_over_row",),
+    "oiseau": ("lateral_raise/bent_over_lateral_raise",),
+    "face_pull": ("row/face_pull",),
+    "tractions": ("pull_up/pull_up", "pull_up/chin_up", "pull_up/banded_pull_ups"),
+    "releve_genoux_suspendu": ("leg_raise/hanging_knee_raise",),
+    "releve_jambes_suspendu": ("leg_raise/hanging_leg_raise",),
+    "bird_dog": ("warm_up/opposite_arm_and_leg_balance",),
+    "superman": ("hyperextension/superman_from_floor",),
+    "planche_inversee": ("plank/lying_reverse_plank",),
+    "extensions_lombaires": ("hyperextension/spine_extension",),
+    "mollets": ("calf_raise/standing_calf_raise",),
+    "mollets:halteres": ("calf_raise/standing_dumbbell_calf_raise",),
+    "mollets:barre": ("calf_raise/standing_barbell_calf_raise",),
+    "mollets_une_jambe": ("calf_raise/single_leg_standing_calf_raise",),
+    "mollets_une_jambe:halteres": ("calf_raise/single_leg_standing_dumbbell_calf_raise",),
+    "mollets_genoux": ("calf_raise/single_leg_bent_knee_calf_raise",),
+    "orteils": ("Élévations des orteils",),
+    "dips": ("triceps_extension/bench_dip",),
+    "triceps_elastique": ("banded_exercises/tricep_extension",),
+    "triceps_nuque": ("triceps_extension/overhead_dumbbell_triceps_extension",),
+    "planche": ("plank/plank",),
+    "planche_laterale": ("plank/side_plank",),
+    "dead_bug": ("hip_stability/dead_bug",),
+    "releve_jambes": ("leg_raise/lying_straight_leg_raise",),
+    "mountain_climber": ("plank/mountain_climber",),
+    "pompes": ("push_up/push_up",),
+    "pompes_genoux": ("push_up/kneeling_push_up",),
+    "developpe_militaire:halteres": ("shoulder_press/dumbbell_shoulder_press", "shoulder_press/dumbbell_push_press"),
+    "developpe_militaire:barre": ("shoulder_press/barbell_shoulder_press", "shoulder_press/barbell_push_press"),
+    "curl_alterne:halteres": ("curl/alternating_dumbbell_biceps_curl",),
+    "curl:halteres": ("curl/dumbbell_biceps_curl", "curl/dumbbell_hammer_curl"),
+    "curl:barre": ("curl/barbell_biceps_curl",),
+    "crunch": ("crunch/crunch",),
+    "releve_buste": ("sit_up/sit_up", "sit_up/crossed_arms_sit_up"),
+    "step_up": ("squat/step_up",),
+    "burpee": ("total_body/burpee",),
+    "jumping_jacks": ("cardio/jumping_jacks",),
+    "elevation_laterale:halteres": ("lateral_raise/dumbbell_lateral_raise",),
+    "developpe_couche:halteres": ("bench_press/dumbbell_bench_press",),
+    "developpe_couche:barre": ("bench_press/barbell_bench_press",),
+    "montees_genoux": ("warm_up/walking_high_knees", "warm_up/marching_in_place"),
+}
+ANIM_OF = {ref.lower(): anim for anim, refs in ANIMATIONS.items() for ref in refs}
+
+
+def anim_of(key: str | None, label: str | None) -> str | None:
+    return ANIM_OF.get((key or "").lower()) or ANIM_OF.get((label or "").lower())
+
+
 def _entry(category: str, name: str, label: str) -> dict[str, Any]:
     info = renfo.chain_info(category, name)
     return {"cle": f"{category}/{name}", "nom": label, "categorie": category,
@@ -242,7 +323,8 @@ def _entry(category: str, name: str, label: str) -> dict[str, Any]:
             "famille": info["famille"] if info else None, "chaine": info["chaine"] if info else None,
             "materiel": [sorted(g) for g in gear_needs(category, name)], "niveau": _level(category, name),
             "reps": default_dose(category, name), "series": 3, "conseille": False,
-            "mobilite": category in renfo.LIGHT, "eviter": avoid_tags(category, name, label)}
+            "mobilite": category in renfo.LIGHT, "eviter": avoid_tags(category, name, label),
+            "anim": anim_of(f"{category}/{name}", label)}
 
 
 @lru_cache(maxsize=1)
@@ -263,7 +345,7 @@ def catalogue() -> tuple[dict, ...]:
                         "materiel": [sorted(g) for g in renfo.EXERCISE_GEAR.get(label, [])],
                         "materiel_texte": gear_text, "niveau": LIBRARY_LEVEL.get(label, 1 if index == 0 else 2),
                         "reps": reps, "series": series, "conseille": True, "consigne": cue, "mobilite": False,
-                        "eviter": avoid_tags(category or None, name or None, label)})
+                        "eviter": avoid_tags(category or None, name or None, label), "anim": anim_of(key, label)})
             names.add(label.lower())
             if key:
                 keys.add(key)
