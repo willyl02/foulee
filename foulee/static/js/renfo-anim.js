@@ -789,6 +789,132 @@ export const ANIMS = {
       { h: [60, 52], t: 8, fa: [96, 50], fb: [62, 90], pa: -30, ra: [-6, 25], rb: [24, 11], d: 0.5, hold: 0.15 },
     ],
   },
+  // ---------------------------------------------------------------- le cœur du coureur : hanches, pieds, étirements
+  pigeon: {
+    nom: "Posture du pigeon", conseil: "La jambe avant pliée devant toi, l'autre tendue derrière : descends le buste doucement, le bassin bien droit.",
+    poses: [
+      { h: [50, 82], t: 45, fa: [56, 89], fb: [12, 88], pa: 175, pb: 175, ha: [72, 90], hb: [73, 90], d: 0.8 },
+      { h: [50, 82], t: 95, fa: [56, 89], fb: [12, 88], pa: 175, pb: 175, ha: [97, 89], hb: [98, 89], d: 1.2, hold: 3 },
+    ],
+  },
+  etirement_fessiers: {
+    nom: "Étirement des fessiers", conseil: "Allongé, la cheville posée sur le genou opposé : ramène les jambes vers toi jusqu'à sentir la fesse.",
+    poses: [
+      { ...ALLONGE, fa: [76, 70], fb: [80, 90], pa: -20, ka: 1, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, d: 0.8 },
+      { ...ALLONGE, fa: [70, 62], fb: [72, 70], pa: -20, pb: -30, ka: 1, ha: [60, 72], hb: [61, 72], d: 1, hold: 3 },
+    ],
+  },
+  etirement_bandelette: {
+    nom: "Étirement de la bandelette ilio-tibiale", vue: "face", conseil: "Croise une jambe derrière l'autre et penche-toi du côté opposé, le bras au-dessus de la tête.",
+    poses: [
+      { h: [60, 52], t: 0, fa: [64, 90], fb: [56, 90], pa: 160, pb: 20, ra: [5, 21], rb: [-5, 21], d: 0.8 },
+      { h: [62, 52], t: -16, fa: [64, 90], fb: [56, 90], pa: 160, pb: 20, ra: [5, 21], rb: [-10, -23], d: 1, hold: 3 },
+    ],
+  },
+  papillon: {
+    nom: "Papillon", vue: "face", conseil: "Assis, les plantes de pieds l'une contre l'autre : laisse descendre les genoux, le dos droit.",
+    poses: [
+      { h: [60, 80], t: 0, fa: [57, 89], pa: 20, ra: [6, 25.5], hold: 3 },
+    ],
+  },
+  fire_hydrant: {
+    nom: "Fire hydrant", conseil: "À quatre pattes, monte le genou plié sur le côté sans tourner le bassin.",
+    poses: [
+      { h: [49, 68], t: 90, fa: [31, 90], fb: [32, 90], pa: 175, pb: 175, ha: [73, 90], hb: [74, 90] },
+      { h: [49, 67], t: 90, fa: [31, 74], fb: [32, 90], pa: 175, pb: 175, ka: -1, ha: [73, 90], hb: [74, 90], d: 0.7, hold: 0.4 },
+    ],
+  },
+  clamshell: {
+    nom: "Clamshell", vue: "face", conseil: "Allongé sur le côté, genoux pliés et pieds joints : ouvre le genou du dessus sans bouger le bassin.",
+    poses: [
+      { h: [64, 82], t: -90, fa: [66, 90], fb: [67, 82], pa: 0, pb: 0, ka: -1, kb: -1, ha: [16, 88], hb: [65, 76], ea: 1, eb: -1 },
+      { h: [64, 82], t: -90, fa: [66, 90], fb: [70, 72], pa: 0, pb: 0, ka: -1, kb: -1, ha: [16, 88], hb: [65, 76], ea: 1, eb: -1, d: 0.7, hold: 0.5 },
+    ],
+  },
+  abduction_debout: {
+    nom: "Abduction de hanche debout", vue: "face", conseil: "Debout bien droit, écarte la jambe tendue sur le côté, sans pencher le buste.",
+    poses: [
+      { h: [60, 52], t: 0, fa: [55, 90], fb: [65, 90], pa: 160, pb: 20, ra: [5, 21], rb: [-5, 21] },
+      { h: [61, 52], t: 4, fa: [42, 85], fb: [65, 90], pa: 160, pb: 20, ra: [5, 21], rb: [-5, 21], d: 0.7, hold: 0.4 },
+    ],
+  },
+  adduction_debout: {
+    nom: "Adduction de hanche debout", vue: "face", conseil: "Debout, ramène la jambe tendue devant l'autre en croisant, sans tourner le bassin.",
+    poses: [
+      { h: [60, 52], t: 0, fa: [50, 88], fb: [65, 90], pa: 160, pb: 20, ra: [5, 21], rb: [-5, 21] },
+      { h: [59, 52], t: -3, fa: [70, 86], fb: [65, 90], pa: 160, pb: 20, ra: [5, 21], rb: [-5, 21], d: 0.7, hold: 0.4 },
+    ],
+  },
+  extension_hanche_debout: {
+    nom: "Extension de hanche debout", conseil: "Les mains au mur, monte la jambe tendue vers l'arrière en serrant la fesse, sans creuser le dos.",
+    decor: [{ mur: 88 }],
+    poses: [
+      { h: [60, 52], t: 6, fa: [60, 90], fb: [62, 90], ha: [86, 40], hb: [86, 42] },
+      { h: [60, 52], t: 10, fa: [38, 82], fb: [62, 90], pa: 60, ha: [86, 40], hb: [86, 42], d: 0.7, hold: 0.4 },
+    ],
+  },
+  extension_hanche_4p: {
+    nom: "Extension de hanche à quatre pattes", conseil: "À quatre pattes, tends une jambe vers l'arrière dans l'axe du dos, sans le creuser.",
+    poses: [
+      { h: [49, 68], t: 90, fa: [31, 90], fb: [32, 90], pa: 175, pb: 175, ha: [73, 90], hb: [74, 90] },
+      { h: [49, 68], t: 90, fa: [11, 64], fb: [32, 90], pa: 175, pb: 175, ha: [73, 90], hb: [74, 90], d: 0.8, hold: 0.4 },
+    ],
+  },
+  leg_curl_ventre: {
+    nom: "Leg curl allongé", conseil: "Allongé sur le ventre, ramène le talon vers la fesse, les hanches collées au sol.",
+    poses: [
+      { h: [50, 86], s: [74, 86], fa: [12, 87], fb: [13, 87], pa: 178, pb: 178, ka: 1, kb: 1, ha: [86, 89], hb: [87, 89], ea: -1, eb: -1 },
+      { h: [50, 86], s: [74, 86], fa: [33, 68], fb: [34, 68], pa: -90, pb: -90, ka: 1, kb: 1, ha: [86, 89], hb: [87, 89], ea: -1, eb: -1, d: 0.8, hold: 0.3 },
+    ],
+  },
+  pont_marche: {
+    nom: "Pont fessier en marchant", conseil: "Le bassin en haut, monte un genou puis l'autre, sans que les hanches bougent.",
+    poses: [
+      { h: [57, 71], s: [38, 86], n: 38, fa: [76, 90], fb: [78, 90], ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1 },
+      { h: [57, 71], s: [38, 86], n: 38, fa: [76, 58], fb: [78, 90], pa: -30, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, d: 0.6, hold: 0.3 },
+      { h: [57, 71], s: [38, 86], n: 38, fa: [76, 90], fb: [77, 58], pb: -30, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, d: 0.6, hold: 0.3 },
+    ],
+    seq: [0, 1, 0, 2],
+  },
+  saut_etoile: {
+    nom: "Saut en étoile", vue: "face", conseil: "Du squat, saute en écartant bras et jambes en étoile, et retombe en squat, genoux souples.",
+    poses: [
+      { h: [60, 67], t: 0, fa: [50, 90], ra: [4, 24], d: 0.45 },
+      { h: [60, 45], t: 0, fa: [44, 82], pa: 120, ra: [-19, -18], d: 0.35, hold: 0.05 },
+    ],
+  },
+  squat_ecart: {
+    nom: "Squat sauté écart-serré", vue: "face", conseil: "En squat, saute pour serrer les pieds puis pour les écarter, sans te relever entre deux.",
+    poses: [
+      { h: [60, 68], t: 0, fa: [44, 90], ra: [6, 13], d: 0.35 },
+      { h: [60, 56], t: 0, fa: [52, 84], pa: 120, ra: [6, 13], d: 0.25, hold: 0 },
+      { h: [60, 65], t: 0, fa: [56, 90], ra: [6, 13], d: 0.25 },
+    ],
+    seq: [0, 1, 2, 1],
+  },
+  bonds_lateraux: {
+    nom: "Bonds latéraux", vue: "face", conseil: "Bondis d'un pied sur l'autre de côté, comme un patineur, et stabilise la réception.",
+    poses: [
+      { h: [44, 62], t: -12, fa: [40, 90], fb: [56, 82], pa: 160, pb: 160, kb: 1, ra: [10, 19], rb: [14, 14], d: 0.35 },
+      { h: [60, 46], t: 0, fa: [55, 80], fb: [65, 80], pa: 120, pb: 60, ra: [3, 22], rb: [-3, 22], d: 0.25, hold: 0 },
+      { h: [76, 62], t: 12, fa: [64, 82], fb: [80, 90], pa: 20, pb: 20, ka: -1, ra: [-14, 14], rb: [-10, 19], d: 0.25 },
+    ],
+    seq: [0, 1, 2, 1],
+  },
+  corde: {
+    nom: "Corde à sauter", objets: [{ corde: true }], conseil: "Petits sauts sur l'avant des pieds, les coudes près du corps : ce sont les poignets qui font tourner.",
+    poses: [
+      { h: [60, 52], t: 0, fa: [61, 87], fb: [63, 87], pa: 55, pb: 55, ra: [7, 22], rb: [7, 22], d: 0.22, hold: 0 },
+      { h: [60, 47], t: 0, fa: [61, 82], fb: [63, 82], pa: 65, pb: 65, ra: [7, 22], rb: [7, 22], d: 0.22, hold: 0 },
+    ],
+  },
+  mobilite_cheville: {
+    nom: "Mobilité de la cheville", conseil: "Sur une jambe, pointe le pied puis ramène les orteils vers toi, lentement, dans toute l'amplitude.",
+    poses: [
+      { h: [60, 52], t: 0, fa: [72, 80], fb: [62, 90], pa: 65, ra: [5, 21], rb: [5, 21], d: 0.7, hold: 0.2 },
+      { h: [60, 52], t: 0, fa: [72, 80], fb: [62, 90], pa: -35, ra: [5, 21], rb: [5, 21], d: 0.7, hold: 0.2 },
+    ],
+  },
 };
 
 // Les charges : où vont les mains quand elles tiennent (libres), et ce qu'on dessine.
@@ -1237,6 +1363,10 @@ function figure(svg, anim, muscles, cls = "") {
           const at = add(where(o.roue), [0, 4.6]);
           put(`o${i}`, "an-disque", ellipse(at, 4.6, 4.6));
           put(`o${i}a`, "an-poids", ellipse(at, 1.4, 1.4));
+        } else if (o.corde) {
+          // la corde passe sous les pieds, d'une main à l'autre
+          const ha = p.limbs.a.hand, toe = p.limbs.a.toe, heel = p.limbs.b.ankle;
+          putBack(`o${i}`, "an-corde", `M${f1(ha[0])},${f1(ha[1])}C${f1(ha[0] + 20)},${f1(ha[1] + 14)} ${f1(toe[0] + 14)},${f1(toe[1] + 4)} ${f1((toe[0] + heel[0]) / 2)},${f1(Math.max(toe[1], heel[1]) + 3)}S${f1(ha[0] - 22)},${f1(ha[1] + 10)} ${f1(ha[0] - 1)},${f1(ha[1])}`);
         } else if (o.poignee) {
           put(`o${i}`, "an-poids", ellipse(where(o.poignee), 2.2, 2.2));
         } else if (o.cable) {
