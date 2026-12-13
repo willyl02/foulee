@@ -1778,6 +1778,7 @@ export function play(host, id, { muscles = [] } = {}) {
   let raf = 0;
   const t0 = performance.now();
   const frame = (now) => {
+    if (!host.isConnected) return;
     const { pose, tenir } = line_.at((now - t0) / 1000);
     fig.draw(pose);
     bar.setAttribute("visibility", tenir == null ? "hidden" : "visible");
@@ -1805,6 +1806,45 @@ export function animButton(entry, { inside = false } = {}) {
     : `<button type="button" class="anim-btn" ${attrs} title="${label}" aria-label="${label}">${icon("play")}</button>`;
 }
 
+// -------------------------------------------------------------------------------------------- la vignette
+// Dans les lignes d'une séance : la pose d'effort figée (la pose de départ en filigrane dessous), les muscles en
+// couleur ; d'un coup d'œil on reconnaît l'exercice. Au survol, la vignette fait le mouvement ; un clic ouvre la bulle
+// (le mouvement en grand et la consigne), comme le ▷.
+/** La vignette d'un exercice (une case vide avec un haltère s'il n'a pas d'animation, pour garder l'alignement). */
+export function thumbHTML(entry) {
+  const attrs = animAttrs(entry);
+  return attrs ? `<span class="an-thumb" ${attrs} aria-hidden="true"></span>`
+    : `<span class="an-thumb an-thumb-vide" aria-hidden="true">${icon("dumbbell")}</span>`;
+}
+function musclesOf(el) {
+  return Object.fromEntries((el.dataset.animMuscles || "").split(",").filter(Boolean).map((x) => {
+    const [m, w] = x.split(":");
+    return [m, Number(w) || 2];
+  }));
+}
+function freeze(el) {
+  const anim = build(el.dataset.anim);
+  if (!anim) return;
+  still(el, el.dataset.anim, { pose: Math.max(...anim.seq), ghost: anim.seq.length > 1 ? anim.seq[0] : null, muscles: musclesOf(el) });
+}
+/** Dessine les vignettes d'un bloc de la page (après l'avoir rempli). */
+export function drawThumbs(root) {
+  root.querySelectorAll(".an-thumb[data-anim]").forEach(freeze);
+}
+const live = { el: null, stop: () => {} };
+function playThumb(el) {
+  if (live.el === el) return;
+  stopThumb();
+  live.el = el;
+  live.stop = play(el, el.dataset.anim, { muscles: musclesOf(el) });
+}
+function stopThumb() {
+  live.stop();
+  if (live.el?.isConnected) freeze(live.el);
+  live.el = null;
+  live.stop = () => {};
+}
+
 const tip = { el: null, stop: () => {}, from: null, pinned: false, timer: 0 };
 function hide() {
   clearTimeout(tip.timer);
@@ -1824,10 +1864,7 @@ function show(from) {
   tip.el.className = "anim-tip";
   tip.el.setAttribute("role", "tooltip");
   const conseil = from.dataset.animConseil || anim.conseil;
-  const muscles = Object.fromEntries((from.dataset.animMuscles || "").split(",").filter(Boolean).map((x) => {
-    const [m, w] = x.split(":");
-    return [m, Number(w) || 2];
-  }));
+  const muscles = musclesOf(from);
   const both = Object.values(muscles).includes(1) && Object.values(muscles).includes(2);
   tip.el.innerHTML = `<div class="anim-stage"></div><b>${escape(from.dataset.animNom || anim.nom)}</b>${conseil ? `<p>${escape(conseil)}</p>` : ""}${both ? `<div class="anim-leg"><span><i class="l2"></i>surtout</span><span><i class="l1"></i>aussi</span></div>` : ""}`;
   // dans une fenêtre (dialog), la bulle doit y être pour passer au-dessus
@@ -1858,13 +1895,17 @@ export function installAnimTips() {
   const target = (e) => e.target instanceof Element ? e.target.closest("[data-anim]") : null;
   document.addEventListener("pointerover", (e) => {
     const from = target(e);
-    if (!from || e.pointerType === "touch" || tip.pinned) return;
+    if (!from || e.pointerType === "touch") return;
+    // la vignette bouge sur place ; la bulle, c'est le ▷ ou un clic
+    if (from.classList.contains("an-thumb")) { playThumb(from); return; }
+    if (tip.pinned) return;
     clearTimeout(tip.timer);
     tip.timer = setTimeout(() => show(from), 120);
   });
   document.addEventListener("pointerout", (e) => {
     const from = target(e);
     if (!from || from.contains(e.relatedTarget)) return;
+    if (from === live.el) { stopThumb(); return; }
     clearTimeout(tip.timer);
     if (!tip.pinned) hide();
   });

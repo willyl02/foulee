@@ -8,7 +8,7 @@ import { blocksHtml, sportIcon, totalMinutes } from "./coach-ui.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { allMuscles, avoided, drawPicker, entryOf, gearDialog, limitsSummary, loadCatalogue, RUNNER_MUSCLES } from "./atelier-renfo.js";
-import { animButton, installAnimTips } from "./renfo-anim.js";
+import { animButton, drawThumbs, installAnimTips, thumbHTML } from "./renfo-anim.js";
 import { openDialog } from "./editor.js";
 import { bodyMap, legend, mark } from "./bodymap.js";
 import { gearOk, gearSummary, gearText } from "./renfo-materiel.js";
@@ -291,16 +291,17 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const s = S.renfo;
     const list = $("[data-list]");
     list.classList.toggle("rs-is-circuit", Boolean(s.circuit));
-    list.innerHTML = s.exercices.length ? `<div class="rs-head"><span>Exercice</span><span>${s.circuit ? "Tours" : "Séries"}</span><span>Répétitions ou durée</span><span>Charge (kg)</span><span>${s.circuit ? "Transition (s)" : "Récup (s)"}</span><span></span></div>
+    list.innerHTML = s.exercices.length ? `<div class="rs-head"><span class="rs-c-name">Exercice</span><span class="rs-c-series">${s.circuit ? "Tours" : "Séries"}</span><span class="rs-c-reps">Répétitions ou durée</span><span class="rs-c-kg">Charge (kg)</span><span class="rs-c-recup">${s.circuit ? "Transition (s)" : "Récup (s)"}</span></div>
       ${s.exercices.map((e, i) => { const x = entryOf(CAT, e); const lacks = x && !gearOk(x.materiel, gearOf()); return `<div class="rs-row" data-row="${i}" data-garmin="${F.escape(e.garmin || "")}">
-        <span class="rs-name"><input type="text" data-r="nom" list="at-names" maxlength="60" value="${F.escape(e.nom)}" aria-label="Exercice">${animButton(x)}</span>
-        ${s.circuit ? `<input type="number" value="${s.circuit.tours}" disabled title="En circuit : une série par tour" aria-label="Tours">` : `<input type="number" data-r="series" min="1" max="10" value="${e.series}" aria-label="Séries">`}
-        <input type="text" data-r="reps" maxlength="40" value="${F.escape(e.reps || "")}" placeholder="15, 10 par jambe, 30 s" aria-label="Répétitions ou durée">
-        <input type="text" inputmode="decimal" data-r="kg" maxlength="6" value="${e.charge_kg ? String(e.charge_kg).replace(".", ",") : ""}" placeholder="—" aria-label="Charge en kilos">
-        <input type="number" data-r="recup" min="0" max="600" step="15" value="${e.recup_s ?? conf.recup_s ?? 45}" aria-label="${s.circuit ? "Transition" : "Récupération"} en secondes">
+        ${thumbHTML(x)}<span class="rs-name"><input type="text" data-r="nom" list="at-names" maxlength="60" value="${F.escape(e.nom)}" aria-label="Exercice">${animButton(x)}</span>
+        ${s.circuit ? `<input type="number" class="rs-c-series" value="${s.circuit.tours}" disabled title="En circuit : une série par tour" aria-label="Tours">` : `<input type="number" class="rs-c-series" data-r="series" min="1" max="10" value="${e.series}" aria-label="Séries">`}
+        <input type="text" class="rs-c-reps" data-r="reps" maxlength="40" value="${F.escape(e.reps || "")}" placeholder="15, 10 par jambe, 30 s" aria-label="Répétitions ou durée">
+        <input type="text" class="rs-c-kg" inputmode="decimal" data-r="kg" maxlength="6" value="${e.charge_kg ? String(e.charge_kg).replace(".", ",") : ""}" placeholder="—" aria-label="Charge en kilos">
+        <input type="number" class="rs-c-recup" data-r="recup" min="0" max="600" step="15" value="${e.recup_s ?? conf.recup_s ?? 45}" aria-label="${s.circuit ? "Transition" : "Récupération"} en secondes">
         <span class="rs-tools">${lacks ? `<span class="co-mini rs-warn" title="${F.escape(`Matériel : ${gearText(x.materiel, CAT.labels)} — pas dans ton matériel`)}">${icon("warning")}</span>` : ""}${x && avoided(x, conf) ? `<span class="co-mini rs-warn" title="À éviter pour toi (Réglages → Renfo) : ⟳ pour un exercice proche">${icon("info")}</span>` : ""}${x && CAT ? `<button type="button" class="co-mini" data-swap="${i}" title="Remplacer par un exercice proche">${icon("sync")}</button>` : ""}<button type="button" class="co-mini" data-del-row="${i}" title="Retirer">${icon("trash")}</button><button type="button" class="co-mini rs-grip" data-grip="${i}" title="Glisse pour changer l'ordre (ou ↑ ↓ au clavier)" aria-label="Déplacer « ${F.escape(e.nom)} »">${icon("grip")}</button></span>
         <div class="rs-prog" data-prog="${i}" hidden></div>
       </div>`; }).join("")}` : `<p class="co-empty">Aucun exercice : ajoute-en ci-dessous, fais-toi proposer une séance, ou pars d'une séance toute faite.</p>`;
+    drawThumbs(list);
     drawSide();
   }
 
@@ -651,11 +652,18 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     list.addEventListener("input", (e) => {
       readRenfo();
       drawSide();
-      // un autre nom : le bouton ▷ suit l'exercice écrit (ou disparaît s'il n'a pas d'animation)
+      // un autre nom : la vignette et le bouton ▷ suivent l'exercice écrit (ou disparaissent s'il n'a pas d'animation)
       const name = e.target.closest("[data-r=nom]");
       if (name) {
+        const x = entryOf(CAT, { nom: name.value.trim() });
+        const row = name.closest("[data-row]"), thumb = row.querySelector(":scope > .an-thumb");
+        if (thumb && (thumb.dataset.anim || "") !== (x?.anim || "")) {
+          thumb.insertAdjacentHTML("beforebegin", thumbHTML(x));
+          thumb.remove();
+          drawThumbs(row);
+        }
         name.parentElement.querySelector(".anim-btn")?.remove();
-        name.insertAdjacentHTML("afterend", animButton(entryOf(CAT, { nom: name.value.trim() })));
+        name.insertAdjacentHTML("afterend", animButton(x));
       }
     });
     list.addEventListener("mouseover", (e) => {

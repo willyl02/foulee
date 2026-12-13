@@ -916,6 +916,10 @@ pieds, les coudes et les genoux se calculent (cinématique inverse), et une char
 s'ajoute aux mains. `renfo_catalogue.ANIMATIONS` relie les exercices (clé Garmin, ou nom) à leur animation : les plus
 courants d'abord (196 mouvements pour 498 exercices après le contrôle nom / dessin, dont tous les conseillés et les étirements du coureur ; les variantes reprennent le mouvement de base, avec leur charge : `:halteres`, `:barre`, `:kb`, `:haut`, `:halteres_haut`, `:barre_haut`, `:barre_avant`) ; `tests/test_renfo_anim.py` vérifie que chaque pose tient debout.
 Mouvements réduits (réglage du système) : la pose de départ en filigrane sous la pose d'effort, sans animation.
+**Vignettes** (`thumbHTML` / `drawThumbs` dans `renfo-anim.js`) : chaque ligne de la séance montre la pose d'effort
+figée, la pose de départ en filigrane et les muscles en couleur ; au survol la vignette fait le mouvement sur place, un
+clic ouvre la bulle. Les lignes s'adaptent à la largeur de l'éditeur (requête de conteneur sur `.rs-list`) : une ligne
+quand il est large, deux à côté de la vignette sinon, trois sur un téléphone.
 
 **Favoris** : l'étoile d'un exercice du sélecteur (réglage `renfo.favoris`, clé Garmin ou nom, comme `exclus`) ; les
 favoris passent en tête sous « Mes favoris », et une case n'affiche qu'eux. Le petit coureur vert marque les conseillés.

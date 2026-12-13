@@ -3388,6 +3388,42 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .anim-btn svg { width: 17px; height: 17px; }
 .rs-name { position: relative; min-width: 0; }
 .rs-name input { width: 100%; }
+/* la vignette de l'exercice : la pose d'effort figée, le mouvement au survol, la bulle au clic */
+.an-thumb { display: grid; place-items: center; width: 100%; aspect-ratio: 120 / 108; border-radius: 8px;
+  background: var(--surface-2); overflow: hidden; cursor: pointer; transition: box-shadow .12s; }
+.an-thumb:hover { box-shadow: 0 0 0 2px var(--bm-3, var(--seq-3)); }
+.an-thumb .an-svg { width: 100%; }
+.an-thumb-vide { cursor: default; color: var(--muted); }
+.an-thumb-vide:hover { box-shadow: none; }
+.an-thumb-vide svg { width: 20px; height: 20px; opacity: .5; }
+/* les lignes de la séance : la vignette à gauche, puis tout sur une ligne quand l'éditeur est large ; plus étroit
+   (écran moyen, téléphone), deux lignes à côté d'une vignette plus grande : le nom et les outils en haut, séries,
+   répétitions, charge et récup dessous. Le nom garde toujours de la place. */
+.rs-list { container-type: inline-size; }
+.rs-list > .rs-head, .rs-list > .rs-row { display: grid; gap: 5px 6px; align-items: center;
+  grid-template-columns: 66px minmax(40px, .7fr) minmax(64px, 1.4fr) minmax(44px, .8fr) minmax(44px, .8fr) auto;
+  grid-template-areas: "thumb name name name name tools" "thumb series reps kg recup ."; }
+.rs-list > .rs-head { display: grid; align-items: end; padding: 0 2px 4px; }
+.rs-list > .rs-row { padding: 6px 0; }
+.rs-list > .rs-row > .an-thumb { grid-area: thumb; }
+.rs-list > * > .rs-name, .rs-list > .rs-head > .rs-c-name { grid-area: name; }
+.rs-list > * > .rs-c-series { grid-area: series; }
+.rs-list > * > .rs-c-reps { grid-area: reps; }
+.rs-list > * > .rs-c-kg { grid-area: kg; }
+.rs-list > * > .rs-c-recup { grid-area: recup; }
+.rs-list > .rs-row > .rs-tools { grid-area: tools; }
+.rs-list > .rs-head > .rs-c-name { padding-left: 2px; }
+/* très étroit (téléphone) : la récup et les outils passent sur une troisième ligne */
+@container (max-width: 379px) {
+  .rs-list > .rs-head, .rs-list > .rs-row { grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+    grid-template-areas: "thumb name name name" "thumb series reps kg" "thumb recup tools tools"; }
+}
+@container (min-width: 660px) {
+  .rs-list > .rs-head, .rs-list > .rs-row { row-gap: 0;
+    grid-template-columns: 58px minmax(110px, 1fr) 48px minmax(68px, 120px) 58px 58px auto;
+    grid-template-areas: "thumb name series reps kg recup tools"; }
+  .rs-list > .rs-head > .rs-c-name { padding-left: 0; }
+}
 .rs-name:has(.anim-btn) input { padding-right: 30px; }
 .rs-name .anim-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
 /* à la souris, le ▷ des lignes n'apparaît qu'au survol de la ligne : le nom de l'exercice garde toute la place */
