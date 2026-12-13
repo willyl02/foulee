@@ -3380,6 +3380,17 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .lp-tag button:hover { background: var(--surface); color: var(--ink); }
 .lp-tag svg { width: 13px; height: 13px; }
 .xp-item small .xp-avoid { font-weight: 600; }
+/* la vignette dans le catalogue et « Remplacer » : on choisit en voyant l'exercice */
+.xp-item:has(> .an-thumb) { grid-template-columns: 52px minmax(0, 1fr) 28px; grid-template-areas: "thumb name add" "thumb info add"; column-gap: 10px; }
+.xp-item > .an-thumb { grid-area: thumb; width: 52px; border-radius: 7px; }
+.xp-item:hover > .an-thumb { background: var(--surface-2); }
+/* la frise d'une séance (Mes séances, Toutes faites…) : ses exercices en petites images */
+.at-frise { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-top: 6px; }
+.at-frise .an-thumb { width: 30px; border-radius: 5px; cursor: inherit; }
+.at-frise .an-thumb:hover { box-shadow: none; }
+.at-frise .an-thumb-vide svg { width: 13px; height: 13px; }
+.at-frise i { font-style: normal; font-size: 12px; color: var(--muted); padding-left: 3px; }
+.at-item.active .at-frise .an-thumb { background: color-mix(in srgb, var(--surface) 70%, transparent); }
 
 /* ---------------------------------------------------------------- renfo : le mouvement d'un exercice (renfo-anim.js) */
 .anim-btn { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
@@ -3398,10 +3409,11 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .an-thumb-vide svg { width: 20px; height: 20px; opacity: .5; }
 /* les lignes de la séance : la vignette à gauche, puis tout sur une ligne quand l'éditeur est large ; plus étroit
    (écran moyen, téléphone), deux lignes à côté d'une vignette plus grande : le nom et les outils en haut, séries,
-   répétitions, charge et récup dessous. Le nom garde toujours de la place. */
+   répétitions, charge et récup dessous. Le nom garde toujours de la place. Chaque ligne est sa propre grille : des
+   colonnes de largeur fixe (les outils aussi) gardent les cases alignées d'une ligne à l'autre. */
 .rs-list { container-type: inline-size; }
 .rs-list > .rs-head, .rs-list > .rs-row { display: grid; gap: 5px 6px; align-items: center;
-  grid-template-columns: 66px minmax(40px, .7fr) minmax(64px, 1.4fr) minmax(44px, .8fr) minmax(44px, .8fr) auto;
+  grid-template-columns: 66px minmax(40px, .7fr) minmax(64px, 1.4fr) minmax(44px, .8fr) minmax(44px, .8fr) 84px;
   grid-template-areas: "thumb name name name name tools" "thumb series reps kg recup ."; }
 .rs-list > .rs-head { display: grid; align-items: end; padding: 0 2px 4px; }
 .rs-list > .rs-row { padding: 6px 0; }
@@ -3420,7 +3432,7 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 }
 @container (min-width: 660px) {
   .rs-list > .rs-head, .rs-list > .rs-row { row-gap: 0;
-    grid-template-columns: 58px minmax(110px, 1fr) 48px minmax(68px, 120px) 58px 58px auto;
+    grid-template-columns: 58px minmax(110px, 1fr) 48px minmax(68px, 120px) 58px 58px 84px;
     grid-template-areas: "thumb name series reps kg recup tools"; }
   .rs-list > .rs-head > .rs-c-name { padding-left: 0; }
 }
@@ -3487,3 +3499,66 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .rs-row.rs-dragging { position: relative; z-index: 3; opacity: .9; box-shadow: 0 6px 18px rgb(0 0 0 / .18); border-radius: 10px; background: var(--surface); }
 .rs-row.drop-before { box-shadow: 0 -2px 0 var(--bm-3, var(--seq-3)); }
 .rs-row.drop-after { box-shadow: 0 2px 0 var(--bm-3, var(--seq-3)); }
+
+/* ---------------------------------------------------------------- Atelier renfo : le côté jeu
+   Les semaines d'affilée (la flamme), l'objectif de la semaine, les records battus (le trophée). */
+:root { --trophee: #c98a00; --flamme: #e8663c; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --trophee: #f0b429; --flamme: #ff8a5c; } }
+:root[data-theme="dark"] { --trophee: #f0b429; --flamme: #ff8a5c; }
+.at-streak { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; padding: 2px 8px 2px 5px; border-radius: 99px;
+  font-size: 13px; font-weight: 700; color: var(--flamme); background: color-mix(in srgb, var(--flamme) 13%, transparent); }
+.at-streak svg { width: 15px; height: 15px; }
+.at-preview h2:has(.at-streak) { display: flex; align-items: center; }
+.at-streak-big { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 6px; font-size: 14.5px; }
+.at-streak-big svg { flex: none; width: 22px; height: 22px; color: var(--flamme); }
+.at-streak-big b { font-size: 16px; }
+.at-week-goal { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 6px; font-size: 14px; }
+.at-dots { display: inline-flex; gap: 4px; }
+.at-dots i { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--base); }
+.at-dots i.on { background: var(--good); box-shadow: none; }
+.at-records { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.at-records li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 8px;
+  border-radius: 8px; font-size: 13.5px; background: color-mix(in srgb, var(--trophee) 10%, transparent); }
+.at-records svg { width: 17px; height: 17px; color: var(--trophee); }
+.at-records small { color: var(--muted); }
+.rs-prog.rs-prog-record { background: color-mix(in srgb, var(--trophee) 12%, transparent); }
+.rs-prog.rs-prog-record > svg { color: var(--trophee); }
+.rs-record { font-weight: 600; color: var(--ink); }
+
+/* ---------------------------------------------------------------- la fiche de séance à imprimer (Atelier renfo)
+   Toujours en clair, quel que soit le thème : elle part sur papier blanc (ou en PDF). */
+.print-sheet { display: none; }
+@media print {
+  @page { size: A4; margin: 11mm 12mm; }
+  body.printing > *:not(.print-sheet) { display: none !important; }
+  html:has(body.printing), body.printing { background: #fff !important; }
+  body.printing .print-sheet { display: block; }
+}
+.print-sheet { color-scheme: light; --page: #fff; --surface: #fff; --surface-2: #f2f5f3; --ink: #15201b; --ink-2: #4a5751;
+  --muted: #6c7872; --hair: #d7dfda; --base: #bac5bf; --bm-off: #e2e8e4; --bm-idle: #d4dcd7; --an-corps: #aab6b0; --an-loin: #8d9a93;
+  --seq-1: #9ec5f4; --seq-2: #5598e7; --seq-3: #256abf; --seq-4: #0d366b;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  color: var(--ink); background: #fff; font-family: var(--font); font-size: 10.5pt; line-height: 1.35; }
+.ps-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
+.ps-head h1 { margin: 0; font-size: 20pt; line-height: 1.1; }
+.ps-head p { margin: 3px 0 0; color: var(--ink-2); }
+.ps-brand { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.ps-brand svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.ps-consigne { margin: 8px 0 0; font-style: italic; }
+.ps-plan { margin: 6px 0 10px; color: var(--ink-2); font-size: 9.5pt; }
+.ps-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.ps-ex { display: grid; grid-template-columns: 30mm minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px;
+  border: 1px solid var(--hair); border-radius: 8px; break-inside: avoid; }
+.ps-pic .an-thumb { width: 100%; border-radius: 6px; }
+.ps-txt h3 { display: flex; gap: 6px; align-items: baseline; margin: 0; font-size: 11.5pt; line-height: 1.2; }
+.ps-n { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--ink);
+  color: #fff; font-size: 9pt; }
+.ps-dose { margin: 3px 0 0; }
+.ps-tip { margin: 3px 0 0; font-size: 9pt; color: var(--ink-2); }
+.ps-mus { margin: 2px 0 0; font-size: 8.5pt; color: var(--muted); }
+.ps-boxes { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0 0; }
+.ps-boxes i { width: 12px; height: 12px; border: 1.5px solid var(--ink-2); border-radius: 3px; }
+.ps-foot { display: flex; align-items: center; gap: 14px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--hair);
+  break-inside: avoid; font-size: 9pt; color: var(--ink-2); }
+.ps-map { flex: none; width: 52mm; }
+.ps-foot p { margin: 0; }

@@ -42,9 +42,9 @@ def _keys(category: str, name: str | None) -> list[str]:
     return keys
 
 
-def history(conn: sqlite3.Connection, days: int = 365) -> dict[str, dict[str, list[dict]]]:
+def history(conn: sqlite3.Connection, days: int = 365, today: date | None = None) -> dict[str, dict[str, list[dict]]]:
     """Ce que j'ai fait de chaque exercice, du plus récent au plus ancien : {"cle": {…}, "nom": {…}}."""
-    since = (date.today() - timedelta(days=days)).isoformat()
+    since = ((today or date.today()) - timedelta(days=days)).isoformat()
     marks = ",".join("?" * len(RENFO_SPORTS))
     rows = conn.execute(
         f"SELECT a.id, a.date, e.category, e.name, e.sets, e.reps, e.duration_s, e.max_kg FROM exercises e "
@@ -57,7 +57,7 @@ def history(conn: sqlite3.Connection, days: int = 365) -> dict[str, dict[str, li
         sets = max(1, int(r["sets"] or 1))
         reps, seconds = r["reps"] or 0, r["duration_s"] or 0
         timed = reps <= sets and seconds / sets >= 10
-        done = {"date": r["date"], "seance": r["id"], "series": sets,
+        done = {"date": r["date"], "seance": r["id"], "nom": renfo.exercise_name(r["category"], r["name"]), "series": sets,
                 "reps": None if timed or not reps else round(reps / sets),
                 "duree_s": round(seconds / sets) if timed else None,
                 "charge_kg": round(r["max_kg"], 1) if r["max_kg"] else None}
@@ -90,6 +90,30 @@ def _fmt(kg: float) -> str:
     return f"{kg:g}".replace(".", ",")
 
 
+def beaten(this: dict, earlier: list[dict]) -> dict | None:
+    """Ce que cette fois bat de toutes les fois d'avant (il en faut au moins une) : la charge ; à la même charge
+    record, les répétitions par série ; au poids du corps, les répétitions ; en secondes, la durée."""
+    if not earlier:
+        return None
+    kg = this["charge_kg"]
+    if kg:
+        best = max((d["charge_kg"] or 0 for d in earlier), default=0)
+        if best and kg > best:
+            return {"type": "charge", "texte": f"{_fmt(kg)} kg (avant : {_fmt(best)} kg)"}
+        before = max((d["reps"] or 0 for d in earlier if d["charge_kg"] == kg), default=0)
+        if best and kg == best and before and (this["reps"] or 0) > before:
+            return {"type": "reps", "texte": f"{this['reps']} répétitions par série à {_fmt(kg)} kg (avant : {before})"}
+        return None
+    if this["duree_s"]:
+        before = max((d["duree_s"] or 0 for d in earlier), default=0)
+        return {"type": "duree", "texte": f"{this['duree_s']} s (avant : {before} s)"} \
+            if before and this["duree_s"] > before else None
+    before = max((d["reps"] or 0 for d in earlier if not d["charge_kg"]), default=0)
+    if this["reps"] and before and this["reps"] > before:
+        return {"type": "reps", "texte": f"{this['reps']} répétitions par série (avant : {before})"}
+    return None
+
+
 def advise(exercise: dict, done: list[dict], settings: dict | None = None) -> dict | None:
     """Le conseil pour la prochaine fois, d'après la dernière séance de cet exercice."""
     if not done:
@@ -97,7 +121,8 @@ def advise(exercise: dict, done: list[dict], settings: dict | None = None) -> di
     last = done[0]
     planned_sets = max(1, int(exercise.get("series") or 1))
     best = max((d["charge_kg"] or 0 for d in done), default=0) or None
-    out: dict[str, Any] = {"derniere": last, "fois": len(done), "meilleure_charge": best}
+    out: dict[str, Any] = {"derniere": last, "fois": len(done), "meilleure_charge": best,
+                           "record": beaten(last, done[1:])}  # la dernière fois a battu un record : le trophée
     when = datetime.fromisoformat(last["date"]).strftime("%d/%m")
     span = _range(exercise.get("reps") or "")
     target_s = _seconds(exercise.get("reps") or "")
@@ -157,6 +182,59 @@ def progression(conn: sqlite3.Connection, session: Any, settings: dict | None = 
             or known["nom"].get(name.lower()) or []
         out.append(advise(e, done, settings))
     return out
+
+
+# ------------------------------------------------------------------ ma semaine (le côté jeu)
+RECORDS_DAYS = 30
+
+
+def week(conn: sqlite3.Connection, today: date | None = None, settings: dict | None = None) -> dict:
+    """Ma semaine de renfo, de lundi à aujourd'hui : les séances, les séries par muscle (la carte du corps qui se
+    remplit au fil de la semaine), l'objectif de Réglages → Renfo ; les semaines d'affilée avec au moins une séance
+    (celle-ci comprise si elle en a une) ; et les records battus ces 30 derniers jours."""
+    today = today or date.today()
+    monday = today - timedelta(days=today.weekday())
+    # une séance de renfo : comme le bilan du renfo (sport « renfo », ou des exercices enregistrés)
+    weeks: set[date] = set()
+    this_week = []
+    for a in conn.execute(
+            "SELECT a.id, a.date, a.name FROM activities a WHERE a.date BETWEEN ? AND ? AND (a.sport = 'renfo' "
+            "OR EXISTS (SELECT 1 FROM exercises e WHERE e.activity_id = a.id)) ORDER BY a.start_local",
+            ((monday - timedelta(weeks=104)).isoformat(), today.isoformat())):
+        day = date.fromisoformat(a["date"])
+        weeks.add(day - timedelta(days=day.weekday()))
+        if day >= monday:
+            this_week.append(a)
+    streak, w = 0, monday if monday in weeks else monday - timedelta(weeks=1)
+    while w in weeks:
+        streak += 1
+        w -= timedelta(weeks=1)
+    muscles: dict[str, float] = defaultdict(float)
+    sets_total = 0
+    for a in this_week:
+        for e in conn.execute("SELECT category, name, sets FROM exercises WHERE activity_id = ?", (a["id"],)):
+            if e["category"] in ("unknown", "warm_up"):
+                continue
+            sets_total += e["sets"] or 0
+            for muscle, weight in renfo.exercise_muscles(e["category"], e["name"]).items():
+                muscles[muscle] += (e["sets"] or 0) * weight
+    # les records : chaque exercice, la dernière fois qu'il a battu toutes celles d'avant (sur l'année)
+    since = (today - timedelta(days=RECORDS_DAYS)).isoformat()
+    records = []
+    for done in history(conn, today=today)["nom"].values():
+        for i, d in enumerate(done):
+            if d["date"] < since:
+                break
+            got = beaten(d, done[i + 1:])
+            if got:
+                records.append({"nom": d["nom"], "date": d["date"], **got})
+                break
+    records.sort(key=lambda r: r["date"], reverse=True)
+    return {"debut": monday.isoformat(), "seances": [{"date": a["date"], "nom": a["name"] or "Renfo"} for a in this_week],
+            "series": sets_total, "objectif": renfo.settings_of(settings)["objectif_semaine"],
+            "muscles": [{"cle": k, "nom": label, "series": round(muscles[k], 1)} for k, label in renfo.MUSCLES
+                        if muscles.get(k)],
+            "affilee": streak, "cette_semaine": monday in weeks, "records": records[:6]}
 
 
 # ------------------------------------------------------------------ récupération musculaire

@@ -4,7 +4,7 @@ import * as api from "./api.js";
 import { openDialog } from "./editor.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
-import { animButton } from "./renfo-anim.js";
+import { animButton, drawThumbs, thumbHTML } from "./renfo-anim.js";
 import { gearOk, gearPicker, gearText } from "./renfo-materiel.js";
 
 const fold = (text) => String(text || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -101,12 +101,13 @@ export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onC
       const main = mainMuscles(e).map((m) => cat.muscleNames[m]).join(", ");
       const avoid = avoided(e, limits);
       const avoidText = avoid ? ` · à éviter${avoid.tags.length ? ` (${avoid.tags.map((t) => (cat.options.eviter || []).find((x) => x.cle === t)?.libelle.toLowerCase() || t).join(", ")})` : " (écarté)"}` : "";
-      return `${head(i)}<button type="button" class="xp-item${ok ? "" : " xp-nogear"}" data-xi="${i}">
+      return `${head(i)}<button type="button" class="xp-item${ok ? "" : " xp-nogear"}" data-xi="${i}">${thumbHTML(e)}
         <span class="xp-name">${onFavorite ? `<span class="xp-fav${fav ? " on" : ""}" data-fav="${i}" role="button" title="${fav ? "Retirer de mes favoris" : "Ajouter à mes favoris"}">${icon("star")}</span>` : ""}${e.conseille ? `<b class="xp-reco" title="Conseillé pour les coureurs">${icon("run")}</b>` : ""}<b>${F.escape(e.nom)}</b><i class="xp-lvl" title="Niveau ${e.niveau} sur 3">${"●".repeat(e.niveau)}${"○".repeat(3 - e.niveau)}</i>${animButton(e, { inside: true })}</span>
         <small>${main ? `${F.escape(main)} · ` : ""}${F.escape(e.materiel_texte && e.conseille ? e.materiel_texte : gearText(e.materiel, cat.labels))}${ok ? "" : " · matériel manquant"}${avoid ? `<b class="xp-avoid">${F.escape(avoidText)}</b>` : ""}</small>
         <span class="xp-add" aria-hidden="true">${icon("plus")}</span></button>`;
     }).join("") + (found.length > shown.length ? `<p class="hint">${found.length - shown.length} autres : précise ta recherche.</p>` : "")
       : `<p class="hint">${f.favoris ? "Aucun favori avec ces filtres : touche l'étoile d'un exercice pour l'ajouter." : `Aucun exercice avec ces filtres${f.mine && gear != null ? " et ton matériel" : ""}.`}</p>`;
+    drawThumbs(list, { lazy: true });
   };
   results();
   const refilter = () => { onFilters?.(f); results(); };

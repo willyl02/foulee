@@ -2044,7 +2044,8 @@ def create_app(online=None) -> FastAPI:
     @app.post("/api/atelier/renfo/bilan")
     def atelier_renfo_balance(payload: dict = Body(...)) -> dict:
         """L'équilibre avant / arrière et les muscles de la séance de renfo en cours de composition ; pour chaque
-        exercice, la dernière fois et le conseil de progression ; et la récupération des muscles au jour choisi."""
+        exercice, la dernière fois, le conseil de progression et le record battu ; la récupération des muscles au
+        jour choisi ; et ma semaine (séances, carte, semaines d'affilée, records du mois)."""
         session = payload.get("seance")
         try:
             day = date.fromisoformat(str(payload.get("date"))) if payload.get("date") else None
@@ -2054,7 +2055,8 @@ def create_app(online=None) -> FastAPI:
             settings = db.get_settings(conn)
             return {**renfo_seances.composed_balance(session, settings),
                     "historique": renfo_suivi.progression(conn, session, settings),
-                    "recuperation": renfo_suivi.recovery(conn, day, session=session)}
+                    "recuperation": renfo_suivi.recovery(conn, day, session=session),
+                    "semaine": renfo_suivi.week(conn, settings=settings)}
 
     @app.post("/api/renfo/remplacer")
     def renfo_replace(payload: dict = Body(...)) -> dict:

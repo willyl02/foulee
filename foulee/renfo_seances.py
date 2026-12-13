@@ -323,6 +323,11 @@ def done_sessions(conn: sqlite3.Connection, limit: int = 12) -> list[dict]:
             for key in (f"{e['category']}/{e['name']}", f"{e['category']}/{name}"):
                 if e["name"] and renfo_catalogue.garmin_key_ok(key):
                     exercise["garmin"] = key
+                    # le nom du catalogue, celui de l'Atelier : la séance reprise retrouve la vignette de chaque
+                    # exercice, son ▷ et le bouton « Remplacer »
+                    entry = renfo_catalogue.by_key(key)
+                    if entry:
+                        exercise["nom"] = entry["nom"][:60]
                     break
             exercises.append(exercise)
         if exercises:

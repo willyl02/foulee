@@ -122,3 +122,42 @@ def test_favorites_are_kept_in_the_renfo_settings():
     assert renfo.clean_settings({})["favoris"] == []
     with pytest.raises(ValueError):
         renfo.clean_settings({"favoris": "squat"})
+
+
+def test_records_are_spotted():
+    """Le trophée : la dernière fois bat toutes celles d'avant (charge, répétitions à la même charge, durée)."""
+    before = [{"date": "2026-11-01", "series": 3, "reps": 10, "duree_s": None, "charge_kg": 20.0}]
+    up = {"date": "2026-12-01", "series": 3, "reps": 8, "duree_s": None, "charge_kg": 22.5}
+    assert renfo_suivi.beaten(up, before) == {"type": "charge", "texte": "22,5 kg (avant : 20 kg)"}
+    more = {**before[0], "date": "2026-12-01", "reps": 12}
+    assert renfo_suivi.beaten(more, before)["type"] == "reps"
+    assert renfo_suivi.beaten({**before[0], "reps": 9}, before) is None
+    assert renfo_suivi.beaten(up, []) is None  # la première fois n'est pas un record
+    plank = [{"date": "2026-11-01", "series": 3, "reps": None, "duree_s": 30, "charge_kg": None}]
+    assert renfo_suivi.beaten({**plank[0], "duree_s": 40}, plank)["texte"] == "40 s (avant : 30 s)"
+    pushups = [{"date": "2026-11-01", "series": 3, "reps": 10, "duree_s": None, "charge_kg": None}]
+    assert renfo_suivi.beaten({**pushups[0], "reps": 13}, pushups)["type"] == "reps"
+    advice = renfo_suivi.advise({"nom": "Squat goblet", "series": 3, "reps": "8 à 12"}, [up, *before])
+    assert advice["record"]["type"] == "charge"
+
+
+def test_week_streak_and_records():
+    today = date(2026, 12, 10)  # un jeudi
+    monday = date(2026, 12, 7)
+    with db.session() as conn:
+        # trois semaines d'affilée (dont celle-ci), un trou avant
+        _renfo(conn, "garmin:w0", datetime(2026, 11, 9, 18), [("squat", "goblet_squat", 3, 30, 90, 10.0)])
+        _renfo(conn, "garmin:w1", datetime(2026, 11, 24, 18), [("squat", "goblet_squat", 3, 30, 90, 12.0)])
+        _renfo(conn, "garmin:w2", datetime(2026, 12, 2, 18), [("squat", "goblet_squat", 3, 30, 90, 12.0)])
+        _renfo(conn, "garmin:w3", datetime(2026, 12, 8, 18), [("squat", "goblet_squat", 3, 30, 90, 14.0),
+                                                               ("plank", "plank", 3, 3, 120, None)])
+        out = renfo_suivi.week(conn, today)
+        assert out["debut"] == monday.isoformat() and out["affilee"] == 3 and out["cette_semaine"]
+        assert len(out["seances"]) == 1 and out["series"] == 6 and out["objectif"] == 2
+        assert {m["cle"] for m in out["muscles"]} >= {"quadriceps", "fessiers", "abdos"}
+        assert [r["nom"] for r in out["records"]] == ["Squat goblet"] and out["records"][0]["date"] == "2026-12-08"
+        # le lundi suivant, pas encore de séance : la série tient (3 semaines), elle attend celle-ci
+        later = renfo_suivi.week(conn, date(2026, 12, 14))
+        assert later["affilee"] == 3 and not later["cette_semaine"] and later["series"] == 0
+        # une semaine sans renfo : la série retombe à zéro
+        assert renfo_suivi.week(conn, date(2026, 12, 22))["affilee"] == 0

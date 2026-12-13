@@ -1790,12 +1790,16 @@ export function play(host, id, { muscles = [] } = {}) {
 }
 
 // ------------------------------------------------------------------------------------------------ la bulle
+// « surtout » (principal) et « aussi » (secondaire) : deux teintes sur la silhouette
+const musclesAttr = (entry) => escape(Object.entries(entry.muscles || {}).filter(([, w]) => w > 0).map(([m, w]) => `${m}:${w >= 1 ? 2 : 1}`).join(","));
 /** Les attributs d'un élément qui ouvre la bulle d'un exercice du catalogue (vide s'il n'a pas d'animation). */
 export function animAttrs(entry) {
   if (!entry?.anim || !build(entry.anim)) return "";
-  // « surtout » (principal) et « aussi » (secondaire) : deux teintes sur la silhouette
-  const main = Object.entries(entry.muscles || {}).filter(([, w]) => w > 0).map(([m, w]) => `${m}:${w >= 1 ? 2 : 1}`).join(",");
-  return `data-anim="${escape(entry.anim)}" data-anim-nom="${escape(entry.nom)}" data-anim-muscles="${escape(main)}"${entry.consigne ? ` data-anim-conseil="${escape(entry.consigne)}"` : ""}`;
+  return `data-anim="${escape(entry.anim)}" data-anim-nom="${escape(entry.nom)}" data-anim-muscles="${musclesAttr(entry)}"${entry.consigne ? ` data-anim-conseil="${escape(entry.consigne)}"` : ""}`;
+}
+/** La consigne d'un exercice : celle du catalogue (exercices conseillés), sinon celle de son animation. */
+export function tipOf(entry) {
+  return entry?.consigne || (entry?.anim && build(entry.anim)?.conseil) || "";
 }
 /** Le petit bouton ▷ d'un exercice (un span dans un autre bouton, un vrai bouton ailleurs). */
 export function animButton(entry, { inside = false } = {}) {
@@ -1810,10 +1814,18 @@ export function animButton(entry, { inside = false } = {}) {
 // Dans les lignes d'une séance : la pose d'effort figée (la pose de départ en filigrane dessous), les muscles en
 // couleur ; d'un coup d'œil on reconnaît l'exercice. Au survol, la vignette fait le mouvement ; un clic ouvre la bulle
 // (le mouvement en grand et la consigne), comme le ▷.
-/** La vignette d'un exercice (une case vide avec un haltère s'il n'a pas d'animation, pour garder l'alignement). */
-export function thumbHTML(entry) {
-  const attrs = animAttrs(entry);
-  return attrs ? `<span class="an-thumb" ${attrs} aria-hidden="true"></span>`
+/**
+ * La vignette d'un exercice (une case vide avec un haltère s'il n'a pas d'animation, pour garder l'alignement).
+ * still : une simple image (la frise d'une séance, la fiche imprimée), sans mouvement ni bulle ; nom : son titre.
+ */
+export function thumbHTML(entry, { still = false, nom = "" } = {}) {
+  const ok = Boolean(entry?.anim && build(entry.anim));
+  if (still) {
+    const title = escape(entry?.nom || nom);
+    return ok ? `<span class="an-thumb an-still" data-still="${escape(entry.anim)}" data-anim-muscles="${musclesAttr(entry)}" title="${title}"></span>`
+      : `<span class="an-thumb an-still an-thumb-vide" title="${title}">${icon("dumbbell")}</span>`;
+  }
+  return ok ? `<span class="an-thumb" ${animAttrs(entry)} aria-hidden="true"></span>`
     : `<span class="an-thumb an-thumb-vide" aria-hidden="true">${icon("dumbbell")}</span>`;
 }
 function musclesOf(el) {
@@ -1823,13 +1835,25 @@ function musclesOf(el) {
   }));
 }
 function freeze(el) {
-  const anim = build(el.dataset.anim);
+  const id = el.dataset.anim || el.dataset.still;
+  const anim = build(id);
   if (!anim) return;
-  still(el, el.dataset.anim, { pose: Math.max(...anim.seq), ghost: anim.seq.length > 1 ? anim.seq[0] : null, muscles: musclesOf(el) });
+  still(el, id, { pose: Math.max(...anim.seq), ghost: anim.seq.length > 1 ? anim.seq[0] : null, muscles: musclesOf(el) });
 }
-/** Dessine les vignettes d'un bloc de la page (après l'avoir rempli). */
-export function drawThumbs(root) {
-  root.querySelectorAll(".an-thumb[data-anim]").forEach(freeze);
+let watcher = null;
+/**
+ * Dessine les vignettes d'un bloc de la page (après l'avoir rempli). lazy : seulement quand elles arrivent à l'écran
+ * (les longues listes du catalogue restent rapides à filtrer, lettre après lettre).
+ */
+export function drawThumbs(root, { lazy = false } = {}) {
+  const thumbs = root.querySelectorAll(".an-thumb[data-anim], .an-thumb[data-still]");
+  if (!lazy || typeof IntersectionObserver !== "function") { thumbs.forEach(freeze); return; }
+  watcher ??= new IntersectionObserver((seen) => seen.forEach((x) => {
+    if (!x.isIntersecting) return;
+    watcher.unobserve(x.target);
+    freeze(x.target);
+  }), { rootMargin: "120px" });
+  thumbs.forEach((t) => watcher.observe(t));
 }
 const live = { el: null, stop: () => {} };
 function playThumb(el) {

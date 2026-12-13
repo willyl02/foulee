@@ -919,7 +919,21 @@ Mouvements réduits (réglage du système) : la pose de départ en filigrane sou
 **Vignettes** (`thumbHTML` / `drawThumbs` dans `renfo-anim.js`) : chaque ligne de la séance montre la pose d'effort
 figée, la pose de départ en filigrane et les muscles en couleur ; au survol la vignette fait le mouvement sur place, un
 clic ouvre la bulle. Les lignes s'adaptent à la largeur de l'éditeur (requête de conteneur sur `.rs-list`) : une ligne
-quand il est large, deux à côté de la vignette sinon, trois sur un téléphone.
+quand il est large, deux à côté de la vignette sinon, trois sur un téléphone. Le catalogue (« Ajouter un exercice »,
+« Remplacer ») a aussi ses vignettes, dessinées au fil du défilement (`drawThumbs(…, { lazy: true })`), et chaque
+séance de la colonne de gauche sa frise (`thumbHTML(…, { still: true })` : une image, sans mouvement ni bulle). Les
+séances reprises « D'après une séance faite » prennent le nom du catalogue de chaque exercice reconnu.
+
+**Fiche à imprimer** (Atelier renfo, `printSheet` dans `atelier.js`) : une page A4 en clair quel que soit le thème
+(dessin, dosage, consigne, une case par série, carte des muscles), seule à l'impression (`body.printing`) ;
+« Enregistrer au format PDF » du navigateur en fait un fichier.
+
+**Le côté jeu** (`renfo_suivi.week` et `renfo_suivi.beaten`, rendus par `POST /api/atelier/renfo/bilan` →
+`semaine` et `historique[].record`) : onglet « Ta semaine » de la carte de droite. Les semaines d'affilée avec au
+moins une séance de renfo (la flamme, aussi en pastille dans le titre), les séances de la semaine face à
+`objectif_semaine`, la carte du corps de la semaine (au plus foncé à 8 séries), et les records battus ces 30 jours (le
+trophée) : plus lourd ; à la même charge record, plus de répétitions par série ; au poids du corps, plus de
+répétitions ; en secondes, plus longtemps, par rapport à toutes les fois d'avant (la première n'est pas un record).
 
 **Favoris** : l'étoile d'un exercice du sélecteur (réglage `renfo.favoris`, clé Garmin ou nom, comme `exclus`) ; les
 favoris passent en tête sous « Mes favoris », et une case n'affiche qu'eux. Le petit coureur vert marque les conseillés.

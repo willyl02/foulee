@@ -8,7 +8,7 @@ import { blocksHtml, sportIcon, totalMinutes } from "./coach-ui.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { allMuscles, avoided, drawPicker, entryOf, gearDialog, limitsSummary, loadCatalogue, RUNNER_MUSCLES } from "./atelier-renfo.js";
-import { animButton, drawThumbs, installAnimTips, thumbHTML } from "./renfo-anim.js";
+import { animButton, drawThumbs, installAnimTips, thumbHTML, tipOf } from "./renfo-anim.js";
 import { openDialog } from "./editor.js";
 import { bodyMap, legend, mark } from "./bodymap.js";
 import { gearOk, gearSummary, gearText } from "./renfo-materiel.js";
@@ -77,7 +77,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     link: null,
     xp: { open: false, q: "", muscle: "", famille: "", mine: true, mobilite: false, secondaires: false },  // sélecteur
     prop: { focus: "coureur", duree: 20, graine: 0, faite: false },  // « Une séance pour moi »
-    view: "seance",  // la carte de droite : la séance, ou la récupération des muscles
+    view: "seance",  // la carte de droite : la séance, ma semaine, ou la récupération des muscles
   };
   const gearOf = () => conf.materiel ?? null;
   // Le matériel manquant des séances toutes faites, recalculé quand « Mon matériel » change
@@ -113,8 +113,14 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const course = S.tab === "course";
     const mine = course ? data.seances : data.renfo;
     const current = course ? S.course : S.renfo;
-    const item = (attrs, ico, title, sub, active) => `<button type="button" class="at-item${active ? " active" : ""}" ${attrs}>
-      <span class="co-ico">${ico}</span><span><b>${F.escape(title)}</b>${sub ? `<small>${F.escape(sub)}</small>` : ""}</span></button>`;
+    // renfo : la frise des exercices sous le nom, pour reconnaître une séance sans l'ouvrir
+    const frise = (exs) => {
+      if (course || !CAT || !exs?.length) return "";
+      const shown = exs.slice(0, 8);
+      return `<span class="at-frise">${shown.map((x) => thumbHTML(entryOf(CAT, x), { still: true, nom: x.nom })).join("")}${exs.length > shown.length ? `<i>+${exs.length - shown.length}</i>` : ""}</span>`;
+    };
+    const item = (attrs, ico, title, sub, active, exs = null) => `<button type="button" class="at-item${active ? " active" : ""}" ${attrs}>
+      <span class="co-ico">${ico}</span><span><b>${F.escape(title)}</b>${sub ? `<small>${F.escape(sub)}</small>` : ""}${frise(exs)}</span></button>`;
     const labels = CAT?.labels || {};
     const extra = !course && CAT ? `
       <section class="at-box at-gear"><div class="at-box-h"><h2>Mon matériel et mes limites</h2><button type="button" class="btn btn-small btn-ghost" data-gear-edit>${icon("edit")}Modifier</button></div>
@@ -129,23 +135,24 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       <section class="at-box"><div class="at-box-h"><h2>Mes séances</h2><button type="button" class="btn btn-small btn-ghost" data-new>${icon("plus")}Nouvelle</button></div>
         ${mine.length ? mine.map((s) => `<div class="at-mine">${item(`data-mine="${F.escape(s.id)}"`, course ? sportIcon(s.sport) : icon("dumbbell"), s.titre,
           course ? `${s.blocs.length} bloc${s.blocs.length > 1 ? "s" : ""} · ≈ ${F.duration(totalMinutes(s.blocs, data.vma).minutes * 60, { short: true })}`
-            : `${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""} · ≈ ${renfoMinutes(s)} min`, s.id === current.id)}<button type="button" class="co-mini at-mine-del" data-drop="${F.escape(s.id)}" title="Supprimer « ${F.escape(s.titre)} »" aria-label="Supprimer « ${F.escape(s.titre)} »">${icon("trash")}</button></div>`).join("")
+            : `${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""} · ≈ ${renfoMinutes(s)} min`, s.id === current.id, s.exercices)}<button type="button" class="co-mini at-mine-del" data-drop="${F.escape(s.id)}" title="Supprimer « ${F.escape(s.titre)} »" aria-label="Supprimer « ${F.escape(s.titre)} »">${icon("trash")}</button></div>`).join("")
           : `<p class="hint">Pas encore de séance à toi : pars d'une séance toute faite, ajuste-la, puis « Enregistrer ».</p>`}
       </section>
       ${(data.partagees?.[S.tab] || []).length ? `<section class="at-box"><div class="at-box-h"><h2>Partagées avec moi</h2></div>
         ${data.partagees[S.tab].map((s, i) => item(`data-shared="${i}"`, course ? sportIcon(s.sport) : icon("dumbbell"), s.titre,
-          `par ${s.de} · ${course ? `${s.blocs.length} bloc${s.blocs.length > 1 ? "s" : ""}` : `${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""}`}`)).join("")}
+          `par ${s.de} · ${course ? `${s.blocs.length} bloc${s.blocs.length > 1 ? "s" : ""}` : `${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""}`}`, false, s.exercices)).join("")}
       </section>` : ""}
       <section class="at-box"><div class="at-box-h"><h2>Toutes faites</h2></div>
         ${course ? RUN_EXAMPLES.map((e, i) => item(`data-example="${i}"`, sportIcon(e.sport), e.titre, `≈ ${F.duration(totalMinutes(e.blocs, data.vma).minutes * 60, { short: true })}`)).join("")
           : data.modeles_renfo.map((t, i) => item(`data-template="${i}"`, icon("dumbbell"), t.titre,
-            `≈ ${t.duree_min} min${(CAT ? missingOf(t) : t.materiel_manquant).length ? " · matériel à prévoir" : ""}${CAT && avoidedOf(t).length ? " · à adapter" : ""}`)).join("")}
+            `≈ ${t.duree_min} min${(CAT ? missingOf(t) : t.materiel_manquant).length ? " · matériel à prévoir" : ""}${CAT && avoidedOf(t).length ? " · à adapter" : ""}`, false, t.exercices)).join("")}
       </section>
       ${!course ? `<section class="at-box"><div class="at-box-h"><h2>D'après une séance faite</h2></div>
         ${data.faites.length ? data.faites.slice(0, 8).map((f, i) => item(`data-done="${i}"`, icon("activity"), f.nom,
-          `${F.dateShort(f.date)} · ${f.exercices.length} exercice${f.exercices.length > 1 ? "s" : ""}`)).join("")
+          `${F.dateShort(f.date)} · ${f.exercices.length} exercice${f.exercices.length > 1 ? "s" : ""}`, false, f.exercices)).join("")
           : `<p class="hint">Tes séances de renfo enregistrées exercice par exercice par ta montre apparaîtront ici, à reprendre telles quelles.</p>`}
       </section>` : ""}`;
+    drawThumbs($("[data-lib]"), { lazy: true });
   }
 
   // ------------------------------------------------------------ éditeur (colonne du milieu)
@@ -160,6 +167,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         <button type="button" class="btn btn-primary" data-save>${icon("check")}${mine ? "Enregistrer" : "Garder dans mes séances"}</button>
         ${mine ? `<button type="button" class="btn" data-save-as>${icon("copy")}Enregistrer sous…</button>
           <button type="button" class="btn btn-ghost btn-danger" data-drop>${icon("trash")}Supprimer</button>` : ""}
+        ${course ? "" : `<button type="button" class="btn btn-ghost" data-print title="La fiche de la séance, avec les dessins : à imprimer, ou « Enregistrer au format PDF » dans la fenêtre d'impression">${icon("print")}Fiche à imprimer</button>`}
       </div>
       <div class="at-send">
         <label class="field"><span>Date sur la montre</span><input type="date" data-date value="${S.date[S.tab]}" min="${today}"></label>
@@ -321,6 +329,13 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       box.innerHTML = bm.html;
       return;
     }
+    if (S.view === "semaine") {
+      // la carte qui se remplit au fil de la semaine : un muscle est au plus foncé à partir de 8 séries
+      const scores = Object.fromEntries((last.bilan?.semaine?.muscles || []).map((m) => [m.cle, m.series]));
+      bm.html = `${bodyMap(scores, CAT?.muscleNames || {}, { interactive: Boolean(CAT), max: WEEK_FULL })}${legend()}`;
+      box.innerHTML = bm.html;
+      return;
+    }
     if (!muscles) muscles = last.bilan?.muscles || [];
     const scores = Object.fromEntries(muscles.map((m) => [m.cle, m.series]));
     const labels = CAT?.muscleNames || Object.fromEntries(muscles.map((m) => [m.cle, m.nom]));
@@ -328,6 +343,28 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       ${CAT ? `<p class="hint at-bm-hint">Un muscle au clic : les exercices qui le font travailler.</p>` : ""}`;
     box.innerHTML = bm.html;
     if (S.xp.open && S.xp.muscle) mark(box, [S.xp.muscle], "bm-sel");
+  }
+  // Ma semaine : les semaines d'affilée, l'objectif, et les records du mois (le côté jeu du renfo)
+  const WEEK_FULL = 8;
+  const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
+  function drawWeek(w) {
+    const pill = $("[data-streak]");
+    if (pill && w) {
+      pill.hidden = !w.affilee;
+      pill.innerHTML = `${icon("flame")}${w.affilee}`;
+      pill.title = `${plural(w.affilee, "semaine")} de renfo d'affilée`;
+    }
+    const box = $("[data-week]");
+    if (!box || !w) return;
+    const done = w.seances.length;
+    const next = w.cette_semaine ? "" : w.affilee ? ` Une séance cette semaine pour passer à ${w.affilee + 1}.` : " Une séance cette semaine pour lancer ta série.";
+    box.innerHTML = `<p class="at-streak-big">${icon("flame")}<span><b>${plural(w.affilee, "semaine")}</b> de renfo d'affilée.${F.escape(next)}</span></p>
+      <p class="at-week-goal">Cette semaine : <b>${plural(done, "séance")}</b>${w.objectif ? ` sur ${w.objectif}` : ""}${w.series ? ` · ${w.series} séries` : ""}
+        ${w.objectif ? `<span class="at-dots" aria-hidden="true">${Array.from({ length: Math.max(w.objectif, done) }, (_, k) => `<i class="${k < done ? "on" : ""}"></i>`).join("")}</span>` : ""}</p>
+      <p class="hint">La carte se remplit au fil de la semaine (depuis lundi) : un muscle est au plus foncé à partir de ${WEEK_FULL} séries.</p>
+      <p class="co-lbl" style="margin-top:12px">Tes records du mois</p>
+      ${w.records.length ? `<ul class="at-records">${w.records.map((r) => `<li>${icon("trophy")}<span><b>${F.escape(r.nom)}</b> ${F.escape(r.texte)}</span><small>${F.escape(F.dateShort(r.date))}</small></li>`).join("")}</ul>`
+        : `<p class="hint">Bats ta charge, tes répétitions ou ta durée sur un exercice : ton record arrivera ici, avec son trophée.</p>`}`;
   }
   const hoursText = (h) => (h < 24 ? `${h} h` : `${Math.round(h / 24 * 2) / 2} j`.replace(".", ","));
   function drawRecovery(rec) {
@@ -356,7 +393,9 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       if (!p?.conseil) { box.innerHTML = ""; return; }
       const c = p.conseil;
       const can = c.charge_kg || c.reps || c.variante;
-      box.innerHTML = `${icon("trend")}<span>${F.escape(c.texte)}${p.fois > 1 ? ` <small>(${p.fois} fois${p.meilleure_charge ? `, record ${String(p.meilleure_charge).replace(".", ",")} kg` : ""})</small>` : ""}</span>
+      const record = p.record ? `<b class="rs-record">Record battu le ${F.escape(F.dateShort(p.derniere.date))} : ${F.escape(p.record.texte)}.</b> ` : "";
+      box.classList.toggle("rs-prog-record", Boolean(p.record));
+      box.innerHTML = `${icon(p.record ? "trophy" : "trend")}<span>${record}${F.escape(c.texte)}${p.fois > 1 ? ` <small>(${p.fois} fois${p.meilleure_charge ? `, record ${String(p.meilleure_charge).replace(".", ",")} kg` : ""})</small>` : ""}</span>
         ${can ? `<button type="button" class="btn btn-small btn-ghost" data-apply="${box.dataset.prog}">${c.variante && !c.charge_kg ? "Prendre la variante" : "Appliquer"}</button>` : ""}`;
     });
   }
@@ -380,12 +419,13 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     try { found = (await api.post("/api/renfo/remplacer", { nom: e.nom, garmin: e.garmin || null })).exercices; } catch (err) { toast(err.message, { error: true }); return; }
     const dialog = openDialog(`<div class="dlg dlg-swap"><div class="dlg-head"><h2>Remplacer « ${F.escape(e.nom)} »</h2>
         <p>Le même mouvement, les mêmes muscles d'abord, avec ton matériel et sans ce que tu évites.</p></div>
-      <div class="dlg-body">${found.length ? `<div class="xp-list">${found.map((x, k) => `<button type="button" class="xp-item" data-pick="${k}">
+      <div class="dlg-body">${found.length ? `<div class="xp-list">${found.map((x, k) => `<button type="button" class="xp-item" data-pick="${k}">${thumbHTML(x)}
           <span class="xp-name">${x.conseille ? `<b class="xp-reco" title="Conseillé pour les coureurs">${icon("run")}</b>` : ""}<b>${F.escape(x.nom)}</b><i class="xp-lvl" title="Niveau ${x.niveau} sur 3">${"●".repeat(x.niveau)}${"○".repeat(3 - x.niveau)}</i>${animButton(x, { inside: true })}${x.plus_dur ? `<em class="xp-tag">plus dur</em>` : x.plus_facile ? `<em class="xp-tag">plus facile</em>` : ""}</span>
           <small>${F.escape(Object.entries(x.muscles).filter(([, w]) => w >= 1).map(([m]) => CAT.muscleNames[m]).join(", "))} · ${F.escape(x.conseille && x.materiel_texte ? x.materiel_texte : gearText(x.materiel, CAT.labels))} · ${Math.round(x.proche * 100)} % des mêmes muscles</small>
           <span class="xp-add" aria-hidden="true">${icon("sync")}</span></button>`).join("")}</div>`
         : `<p class="hint">Pas d'autre exercice de ce mouvement avec ton matériel.</p>`}</div>
       <div class="dlg-foot"><button type="button" class="btn btn-ghost" data-exclude>${icon("close")}Ne plus me proposer « ${F.escape(e.nom)} »</button><span class="rs-spacer"></span><button type="button" class="btn" data-cancel>Annuler</button></div></div>`);
+    drawThumbs(dialog, { lazy: true });
     dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
     dialog.addEventListener("click", (ev) => {
       const pick = ev.target.closest("[data-pick]");
@@ -469,7 +509,8 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       S.view = view.dataset.view;
       side.querySelectorAll("[data-view]").forEach((x) => { const on = x.dataset.view === S.view; x.setAttribute("aria-selected", String(on)); x.setAttribute("aria-pressed", String(on)); });
       $("[data-recup]").hidden = S.view !== "recup";
-      $("[data-balance]").hidden = S.view === "recup";
+      $("[data-week]").hidden = S.view !== "semaine";
+      $("[data-balance]").hidden = S.view !== "seance";
       drawMap();
       return;
     }
@@ -521,13 +562,14 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       return;
     }
     const s = S.renfo;
-    side.innerHTML = `<section class="coach-card at-preview"><h2>${icon("balance")}Ta séance</h2>
+    side.innerHTML = `<section class="coach-card at-preview"><h2>${icon("balance")}Ta séance<span class="at-streak" data-streak hidden></span></h2>
       <p class="at-sum">${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""}${s.circuit ? ` en circuit × ${s.circuit.tours}` : ""} · ${setsOf(s)} séries · ≈ ${renfoMinutes(s)} min</p>
       <div class="at-alert" data-alert hidden></div>
-      ${CAT ? `<div class="segmented at-view" role="tablist" aria-label="Carte">${[["seance", "Ta séance"], ["recup", "Récupération"]].map(([k, l]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${S.view === k}" aria-pressed="${S.view === k}">${l}</button>`).join("")}</div>` : ""}
+      ${CAT ? `<div class="segmented at-view" role="tablist" aria-label="Carte">${[["seance", "Ta séance"], ["semaine", "Ta semaine"], ["recup", "Récupération"]].map(([k, l]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${S.view === k}" aria-pressed="${S.view === k}">${l}</button>`).join("")}</div>` : ""}
       <div class="at-bm" data-bm>${bm.html || ""}</div>
       <div data-recup ${S.view === "recup" ? "" : "hidden"}></div>
-      <div data-balance ${S.view === "recup" ? "hidden" : ""}><p class="hint">Calcul de l'équilibre…</p></div></section>`;
+      <div data-week ${S.view === "semaine" ? "" : "hidden"}></div>
+      <div data-balance ${S.view === "seance" ? "" : "hidden"}><p class="hint">Calcul de l'équilibre…</p></div></section>`;
     clearTimeout(balanceTimer);
     balanceTimer = setTimeout(async () => {
       const box = $("[data-balance]");
@@ -538,7 +580,8 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         last.bilan = r;
         drawProgress(r.historique || []);
         drawRecovery(r.recuperation);
-        drawMap(S.view === "recup" ? null : r.muscles);
+        drawWeek(r.semaine);
+        drawMap(S.view === "seance" ? r.muscles : null);
         const worked = new Set(r.muscles.map((m) => m.cle));
         const gaps = RUNNER_MUSCLES.filter((m) => !worked.has(m));
         box.innerHTML = `${b.zone === "vide" ? `<p class="hint">Rien à ranger devant ou derrière pour l'instant.</p>`
@@ -547,6 +590,50 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
           ${CAT && s.exercices.length && gaps.length ? `<p class="co-lbl" style="margin-top:12px">À compléter pour un coureur</p><div class="at-muscles at-gaps">${gaps.map((m) => `<button type="button" data-mfilter="${m}" title="Les exercices pour ce muscle">${icon("plus")}${F.escape(CAT.muscleNames[m] || m)}</button>`).join("")}</div>` : ""}`;
       } catch (err) { box.innerHTML = `<p class="hint">${F.escape(err.message)}</p>`; }
     }, 250);
+  }
+
+  // ------------------------------------------------------------ la fiche à imprimer (ou à garder en PDF)
+  // Une page A4 : chaque exercice avec son dessin, son dosage, sa consigne et une case par série à cocher pendant la
+  // séance ; la carte des muscles en bas. Elle s'imprime seule (le reste de la page est caché à l'impression).
+  function printSheet() {
+    readRenfo();
+    const s = S.renfo;
+    if (!s.exercices.length) { toast("Ajoute au moins un exercice."); return; }
+    const kg = (v) => String(v).replace(".", ",");
+    const rounds = s.circuit ? s.circuit.tours : null;
+    const cards = s.exercices.map((e, i) => {
+      const x = entryOf(CAT, e);
+      const sets = rounds || e.series;
+      const muscles = x ? Object.entries(x.muscles).filter(([, w]) => w >= 1).map(([m]) => CAT.muscleNames[m]).join(", ") : "";
+      const tip = tipOf(x);
+      return `<article class="ps-ex">
+        <div class="ps-pic">${thumbHTML(x, { still: true, nom: e.nom })}</div>
+        <div class="ps-txt"><h3><span class="ps-n">${i + 1}</span>${F.escape(e.nom)}</h3>
+          <p class="ps-dose"><b>${rounds ? F.escape(e.reps || "—") : `${sets} × ${F.escape(e.reps || "—")}`}</b>${e.charge_kg ? ` · ${kg(e.charge_kg)} kg` : ""} · ${rounds ? "transition" : "récup"} ${e.recup_s ?? 45} s</p>
+          ${tip ? `<p class="ps-tip">${F.escape(tip)}</p>` : ""}
+          ${muscles ? `<p class="ps-mus">${F.escape(muscles)}</p>` : ""}
+          <p class="ps-boxes" aria-label="${sets} ${rounds ? "tours" : "séries"} à cocher">${"<i></i>".repeat(sets)}</p></div>
+      </article>`;
+    }).join("");
+    const scores = Object.fromEntries((last.bilan?.muscles || []).map((m) => [m.cle, m.series]));
+    const day = S.date.renfo ? F.dateLong(S.date.renfo, { weekday: true }) : "";
+    const sheet = document.createElement("div");
+    sheet.className = "print-sheet";
+    sheet.innerHTML = `<header class="ps-head"><div><h1>${F.escape(s.titre || "Séance de renfo")}</h1>
+        <p>${[day && `Pour le ${day.charAt(0).toLowerCase()}${day.slice(1)}`, `${s.exercices.length} exercices`, `${setsOf(s)} séries`, `≈ ${renfoMinutes(s)} min`].filter(Boolean).map(F.escape).join(" · ")}</p></div>
+        <span class="ps-brand">${icon("dumbbell")}Foulée</span></header>
+      ${s.consigne ? `<p class="ps-consigne">« ${F.escape(s.consigne)} »</p>` : ""}
+      <p class="ps-plan">${[s.echauffement !== false ? "Échauffement 5 min" : "", rounds ? `${rounds} tours : une série de chaque exercice par tour, ${s.circuit.repos_s} s de repos entre les tours` : "Les exercices dans l'ordre", s.etirements !== false ? "Étirements 5 min" : ""].filter(Boolean).map(F.escape).join("  →  ")}</p>
+      <div class="ps-list">${cards}</div>
+      <footer class="ps-foot">${Object.keys(scores).length ? `<div class="ps-map">${bodyMap(scores, CAT?.muscleNames || {})}</div>` : ""}
+        <p>Coche une case à chaque ${rounds ? "tour" : "série"}. Les muscles en couleur : ceux que la séance fait travailler, plus c'est foncé, plus ils travaillent.</p></footer>`;
+    document.querySelector(".print-sheet")?.remove();
+    document.body.append(sheet);
+    drawThumbs(sheet);
+    document.body.classList.add("printing");
+    const done = () => { document.body.classList.remove("printing"); sheet.remove(); };
+    addEventListener("afterprint", done, { once: true });
+    window.print();
   }
 
   // ------------------------------------------------------------ actions
@@ -636,6 +723,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     box.querySelector("[data-drop]")?.addEventListener("click", () => drop());
     box.querySelector("[data-watch]")?.addEventListener("click", (e) => toWatch(e.currentTarget));
     box.querySelector("[data-fit]").addEventListener("click", toFit);
+    box.querySelector("[data-print]")?.addEventListener("click", printSheet);
     box.querySelector("[data-date]").addEventListener("change", (e) => { S.date[S.tab] = e.target.value; if (S.tab === "renfo") drawSide(); });
     ["titre", "consigne"].forEach((k) => box.querySelector(`[data-f="${k}"]`).addEventListener("input", () => { read(); drawSide(); }));
     if (S.tab === "course") {
