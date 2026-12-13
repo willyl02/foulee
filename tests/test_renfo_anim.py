@@ -10,7 +10,7 @@ import pytest
 from foulee import renfo_catalogue
 
 ANIM_JS = Path(__file__).resolve().parents[1] / "foulee" / "static" / "js" / "renfo-anim.js"
-CHARGES = {"", "halteres", "barre", "kb"}
+CHARGES = {"", "halteres", "barre", "kb", "haut", "halteres_haut", "barre_haut", "barre_avant"}
 
 CHECK = """
 import { ANIMS, build, timeline, SOL, VIEW } from %s;

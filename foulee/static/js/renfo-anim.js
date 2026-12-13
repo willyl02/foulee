@@ -725,10 +725,83 @@ export const ANIMS = {
       { h: [54, 70], t: 2, fa: [74, 90], fb: [36, 86], pb: 65, ra: [4, 21], d: 0.9 },
     ],
   },
+  // ---------------------------------------------------------------- variantes du gainage, de l'échauffement
+  fente_croisee: {
+    nom: "Fente croisée", vue: "face", libres: true, conseil: "Croise une jambe loin derrière l'autre et descends, le genou avant dans l'axe du pied.",
+    poses: [
+      { h: [60, 53], t: 0, fa: [55, 90], ra: [6, 13] },
+      { h: [57, 67], t: 4, fa: [52, 90], fb: [41, 88], pb: 200, ka: 1, kb: 1, ra: [6, 13], rb: [-6, 13], d: 0.9 },
+    ],
+  },
+  planche_haute: {
+    nom: "Planche bras tendus", conseil: "Les mains sous les épaules, bras tendus, le corps aligné des épaules aux talons.",
+    poses: [{ ...line([76, 64], [17, 86]), ha: [76, 90], hb: [77, 90], fa: [17, 86], fb: [18, 86], pa: 72, pb: 72, hold: 3 }],
+  },
+  planche_genoux: {
+    nom: "Planche sur les genoux", conseil: "Sur les avant-bras et les genoux, le corps aligné des épaules aux genoux.",
+    poses: [{ ...line([73, 76], [36, 89], 24), ha: [86, 90], hb: [87, 90], fa: [19, 83], fb: [20, 83], pa: 195, pb: 195, ka: 1, kb: 1, hold: 3 }],
+  },
+  planche_pieds_sureleves: {
+    nom: "Planche pieds surélevés", conseil: "Les pieds sur un banc, sur les avant-bras : le bassin ne s'affaisse pas.",
+    decor: [{ banc: [2, 72, 26, 20] }],
+    poses: [{ ...line([74, 77], [16, 69]), ha: [87, 90], hb: [88, 90], fa: [16, 69], fb: [17, 69], pa: 80, pb: 80, hold: 3 }],
+  },
+  planche_jambe_levee: {
+    nom: "Planche jambe levée", conseil: "Bras tendus, monte une jambe tendue sans tourner le bassin.",
+    poses: [
+      { ...line([76, 64], [17, 86]), ha: [76, 90], hb: [77, 90], fa: [17, 86], fb: [18, 86], pa: 72, pb: 72 },
+      { ...line([76, 64], [17, 86]), ha: [76, 90], hb: [77, 90], fa: [17, 66], fb: [18, 86], pa: 100, pb: 72, d: 0.7, hold: 0.5 },
+    ],
+  },
+  rowing_assis: {
+    nom: "Rowing assis", conseil: "Assis le dos droit, tire la poignée vers le ventre, les coudes près du corps, sans te pencher en arrière.",
+    decor: [{ ancre: [110, 76] }], objets: [{ cable: "mains", de: [110, 76] }, { poignee: "mains" }],
+    poses: [
+      { h: [40, 86], t: 4, fa: [78, 87], fb: [79, 87], pa: -60, pb: -60, ra: [26.4, 4], rb: [26.4, 4] },
+      { h: [40, 86], t: -6, fa: [78, 87], fb: [79, 87], pa: -60, pb: -60, ra: [3, 12], rb: [3, 12], d: 0.8, hold: 0.3 },
+    ],
+  },
+  genou_poitrine_debout: {
+    nom: "Genou à la poitrine debout", conseil: "Debout, ramène un genou contre la poitrine avec les mains, tiens une seconde, change de jambe.",
+    poses: [
+      { ...DEBOUT, ra: [1.5, 26.4], rb: [1.5, 26.4] },
+      { h: [60, 51], t: 0, fa: [72, 54], fb: [62, 90], pa: 40, ka: -1, ha: [72, 40], hb: [73, 40], d: 0.6, hold: 1 },
+    ],
+  },
+  bascule_quatre_pattes: {
+    nom: "Bascule à quatre pattes", conseil: "À quatre pattes, recule les fesses vers les talons puis reviens, le dos long.",
+    poses: [
+      { h: [49, 68], t: 90, fa: [31, 90], fb: [32, 90], pa: 175, pb: 175, ha: [73, 90], hb: [74, 90] },
+      { h: [40, 75], t: 84, fa: [31, 90], fb: [32, 90], pa: 175, pb: 175, ha: [73, 90], hb: [74, 90], d: 0.9, hold: 0.4 },
+    ],
+  },
+  balance_laterale: {
+    nom: "Balancés de jambe latéraux", vue: "face", conseil: "Les mains sur les hanches, balance une jambe de côté, devant l'autre puis vers l'extérieur.",
+    poses: [
+      { h: [60, 52], t: 2, fa: [36, 78], fb: [65, 90], pa: 160, ra: [6, 21], rb: [-6, 21], d: 0.6, hold: 0 },
+      { h: [60, 52], t: -2, fa: [68, 82], fb: [65, 90], pa: 20, ra: [6, 21], rb: [-6, 21], d: 0.6, hold: 0 },
+    ],
+  },
+  jambe_tendue: {
+    nom: "Jambe tendue en marchant", conseil: "Monte une jambe tendue devant toi et va toucher le pied avec la main opposée.",
+    poses: [
+      { ...DEBOUT, ra: [1.5, 26.4], rb: [1.5, 26.4], d: 0.5 },
+      { h: [60, 52], t: 8, fa: [96, 50], fb: [62, 90], pa: -30, ra: [-6, 25], rb: [24, 11], d: 0.5, hold: 0.15 },
+    ],
+  },
 };
 
 // Les charges : où vont les mains quand elles tiennent (libres), et ce qu'on dessine.
-const PORTS = { halteres: { ra: [1.5, 26.4], rb: [1.5, 26.4] }, barre: { ra: [-3, -1], rb: [-3, -1], ea: 1, eb: 1 }, kb: { ra: [9, 6], rb: [9, 6], ea: 1, eb: 1 } };
+const HAUT = { ra: [1, -26.2], rb: [1, -26.2] };
+const PORTS = {
+  halteres: { ra: [1.5, 26.4], rb: [1.5, 26.4] }, barre: { ra: [-3, -1], rb: [-3, -1], ea: 1, eb: 1 }, kb: { ra: [9, 6], rb: [9, 6], ea: 1, eb: 1 },
+  // bras tendus au-dessus de la tête (fente, squat « overhead »), la barre posée devant les épaules (squat avant)
+  haut: HAUT, halteres_haut: HAUT, barre_haut: HAUT, barre_avant: { ra: [7, 1], rb: [7, 1], ea: 1, eb: 1 },
+};
+const OBJETS = {
+  halteres: [{ haltere: "ha" }, { haltere: "hb" }], halteres_haut: [{ haltere: "ha" }, { haltere: "hb" }],
+  kb: [{ kb: "ha" }], barre_haut: [{ disque: "mains" }], barre_avant: [{ disque: "mains" }],
+};
 
 /** L'animation d'une clé (« squat », « squat:halteres »), charge appliquée, ou null. */
 export function build(id) {
@@ -744,8 +817,7 @@ export function build(id) {
         return { ...rest, ...PORTS[charge] };
       });
     }
-    objets = [...objets, ...(a.charges?.[charge] || (charge === "halteres" ? [{ haltere: "ha" }, { haltere: "hb" }]
-      : charge === "kb" ? [{ kb: "ha" }] : charge === "barre" ? [{ disque: a.libres ? "nuque" : "mains" }] : []))];
+    objets = [...objets, ...(a.charges?.[charge] || OBJETS[charge] || (charge === "barre" ? [{ disque: a.libres ? "nuque" : "mains" }] : []))];
   }
   const seq = a.seq || poses.map((_, i) => i);
   return { ...a, id, poses, objets, seq, vue: a.vue || "cote", sol: a.sol !== false };
