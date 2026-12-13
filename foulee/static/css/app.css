@@ -3531,7 +3531,7 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 @media print {
   @page { size: A4; margin: 11mm 12mm; }
   body.printing > *:not(.print-sheet) { display: none !important; }
-  html:has(body.printing), body.printing { background: #fff !important; }
+  html:has(body.printing), body.printing { color-scheme: light; background: #fff !important; }
   body.printing .print-sheet { display: block; }
 }
 .print-sheet { color-scheme: light; --page: #fff; --surface: #fff; --surface-2: #f2f5f3; --ink: #15201b; --ink-2: #4a5751;
