@@ -74,14 +74,15 @@ for (const id of %s) {
 }
 console.log(JSON.stringify(out));
 """
-SEATED = {"rowing_assis", "tirage_vertical", "papillon", "etirement_ischios_assis"}
+SEATED = {"rowing_assis", "tirage_vertical", "papillon", "etirement_ischios_assis", "curl_assis", "curl_assis_alterne",
+          "triceps_nuque_assis"}
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js absent")
 def test_each_exercise_shows_what_its_name_says(tmp_path):
     """Demande de William : « contrôle bien l'adéquation titre / animation ». Un exercice « avec élastique » montre un
-    élastique, « à la poulie » un câble, « avec haltères » des haltères… ; ce que le dessin ne sait pas montrer
-    (swiss ball, Bosu, TRX, assis, rotation…) n'a pas d'animation."""
+    élastique, « à la poulie » un câble, « sur swiss ball » le ballon, « aux anneaux » les sangles, « incliné » le banc
+    incliné… ; ce que le dessin ne sait pas montrer (une rotation du buste vue de profil) n'a pas d'animation."""
     import re
     import unicodedata
 
@@ -91,19 +92,25 @@ def test_each_exercise_shows_what_its_name_says(tmp_path):
     script.write_text(DUMP % (json.dumps(ANIM_JS.as_uri()), json.dumps(ids)), encoding="utf-8")
     drawn = json.loads(subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60).stdout)
     fold = lambda s: unicodedata.normalize("NFD", s.lower()).encode("ascii", "ignore").decode()
-    needs = [(r"elastique", {"elastique", "bande"}), (r"haltere", {"haltere"}), (r"kettlebell", {"kb"}),
-             (r"medecine", {"ballon"}), (r"poulie", {"cable"})]
+    # (mot du nom, objets tenus qui le montrent, décor qui le montre)
+    needs = [(r"elastique", {"elastique", "bande"}, set()), (r"haltere", {"haltere"}, set()), (r"kettlebell", {"kb"}, set()),
+             (r"medecine", {"ballon"}, {"medball"}), (r"poulie", {"cable"}, set()),
+             (r"a la barre|barre ez|smith", {"disque"}, {"barre", "barres", "plaque"}),
+             (r"swiss", {"gros"}, {"swiss"}), (r"bosu", set(), {"bosu"}), (r"rouleau", set(), {"rouleau"}),
+             (r"trx|suspension|anneaux", {"sangle"}, set()), (r"rotation|torsion", {"gros"}, set()),
+             (r"inclin|declin", {"gros"}, {"incline"})]
+    # le banc est dessiné : pompes mains ou pieds sur le banc, rowing aux anneaux les pieds sur le banc
+    sloped = {"pompes_inclinees", "pompes_declinees", "rowing_anneaux_pieds"}
     wrong = []
     for e in catalogue:
         if not e["anim"]:
             continue
         name, d = fold(e["nom"]), drawn[e["anim"]]
-        wrong += [f"{e['nom']} ({e['anim']})" for pattern, objects in needs if re.search(pattern, name) and not objects & set(d["obj"])]
-        if re.search(r"a la barre|barre ez|smith", name) and not ({"disque"} & set(d["obj"]) or {"barre", "barres"} & set(d["decor"])):
-            wrong.append(f"{e['nom']} ({e['anim']})")
-        if re.search(r"swiss|bosu|trx|suspension|anneaux|rouleau|rotation|torsion|inclin|declin", name) and not d["gros"] \
-                and e["anim"] not in ("pompes_inclinees", "pompes_declinees"):  # le banc est dessiné
-            wrong.append(f"{e['nom']} ({e['anim']})")
+        shown = set(d["obj"]) | ({"gros"} if d["gros"] else set())
+        for pattern, objects, decor in needs:
+            if re.search(pattern, name) and not (objects & shown or decor & set(d["decor"])) \
+                    and not (pattern.startswith("inclin") and e["anim"].split(":")[0] in sloped):
+                wrong.append(f"{e['nom']} ({e['anim']})")
         if re.search(r"\bassis\b", name) and e["anim"].split(":")[0] not in SEATED:
             wrong.append(f"{e['nom']} ({e['anim']})")
     assert wrong == []

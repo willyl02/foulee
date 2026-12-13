@@ -945,6 +945,258 @@ export const ANIMS = {
   },
 };
 
+// ---------------------------------------------------------------- les variantes avec leur matériel
+// Dessinées à partir d'un mouvement : un appui en plus (swiss ball, banc, Bosu, rouleau, sangles…), une jambe ou un
+// bras en moins. pose(p, i) rend ce qui change dans chaque pose ; plus : le décor ajouté ; decor : le décor remplacé.
+function derive(base, { pose = () => ({}), plus = [], ...rest }) {
+  const a = ANIMS[base];
+  return { ...a, ...rest, decor: [...(rest.decor || a.decor || []), ...plus], poses: a.poses.map((p, i) => ({ ...p, ...pose(p, i) })) };
+}
+const SANS = { ha: undefined, hb: undefined, ra: undefined, rb: undefined, ma: undefined, mb: undefined };
+// la jambe lointaine levée dans l'axe (planches, ponts, leg curls sur une jambe) : depuis la hanche de la pose
+const legUp = (p, dir, len = 38) => { const h = p.h || [0, 0]; return [h[0] + dir[0] * len, h[1] + dir[1] * len]; };
+// mountain climbers et pompes : épaules, appui des pieds, mains
+function climber(s, ankle, hand, more = {}) {
+  return [
+    { ...line(s, ankle), ha: hand, hb: [hand[0] + 1, hand[1]], fa: [s[0] - 16, ankle[1] - 4], fb: ankle, pa: 50, pb: 72, d: 0.3, hold: 0.05, ...more },
+    { ...line(s, ankle), ha: hand, hb: [hand[0] + 1, hand[1]], fa: ankle, fb: [s[0] - 15, ankle[1] - 4], pa: 72, pb: 50, d: 0.3, hold: 0.05, ...more },
+  ];
+}
+function pushups(s0, s1, ankle, hand, more = {}) {
+  return [
+    { ...line(s0, ankle), ha: hand, hb: [hand[0] + 1, hand[1]], fa: ankle, fb: [ankle[0] + 1, ankle[1]], pa: 72, pb: 72, ...more },
+    { ...line(s1, ankle), ha: hand, hb: [hand[0] + 1, hand[1]], fa: ankle, fb: [ankle[0] + 1, ankle[1]], pa: 72, pb: 72, d: 0.9, ...more },
+  ];
+}
+const INCLINE = [{ banc: [50, 75, 20, 17] }, { incline: [[57, 75], [35, 48], [31, 51], [53, 78]] }];
+const SEATED = { h: [52, 68], fa: [72, 90], fb: [74, 90] };
+const ASSIS_BANC = [{ banc: [38, 72, 30, 20] }];
+const ASSIS_SWISS = [{ swiss: [50, 82, 9.5] }];
+// rowing inversé, les pieds posés plus haut (banc ou swiss ball) : le corps presque à l'horizontale
+const PIEDS_HAUTS = [
+  { ...line([38, 72], [100, 70]), fa: [100, 70], fb: [101, 70], pa: -55, pb: -55, ha: [38, 45], hb: [40, 45] },
+  { ...line([44, 53], [100, 70]), fa: [100, 70], fb: [101, 70], pa: -55, pb: -55, ha: [38, 45], hb: [40, 45], ea: 1, eb: 1, d: 0.8, hold: 0.3 },
+];
+// les épaules posées sur le Bosu : 5 plus haut que sur le sol, le bassin suit pour garder la longueur du buste
+const SUR_BOSU = (p, i) => ({ s: [38, 81], ...(i ? { h: [58, 67] } : {}), ha: [62, 88.5], hb: [63, 88.5] });
+
+Object.assign(ANIMS, {
+  // bancs inclinés et déclinés
+  developpe_incline: {
+    nom: "Développé couché incliné", decor: INCLINE, conseil: "Le dos calé sur le banc incliné, pousse la charge vers le haut au-dessus des épaules.",
+    poses: [
+      { h: [60, 72], s: [45, 53], fa: [80, 90], fb: [82, 90], ra: [5, 0], rb: [5, 0] },
+      { h: [60, 72], s: [45, 53], fa: [80, 90], fb: [82, 90], ra: [7, -25.6], rb: [7, -25.6], d: 0.8, hold: 0.2 },
+    ],
+  },
+  developpe_decline: {
+    nom: "Développé couché décliné", decor: [{ incline: [[64, 70], [30, 82], [30, 92], [64, 92]] }],
+    conseil: "La tête plus basse que le bassin, les jambes calées : pousse la charge au-dessus de la poitrine.",
+    poses: [
+      { h: [60, 66], s: [37, 74], fa: [78, 78], fb: [80, 78], pa: 60, pb: 60, ra: [4, -2], rb: [4, -2] },
+      { h: [60, 66], s: [37, 74], fa: [78, 78], fb: [80, 78], pa: 60, pb: 60, ra: [3, -26.2], rb: [3, -26.2], d: 0.8, hold: 0.2 },
+    ],
+  },
+  curl_incline: {
+    nom: "Curl biceps incliné", decor: INCLINE, conseil: "Calé sur le banc incliné, les bras pendent en arrière : plie seulement les coudes.",
+    poses: [
+      { h: [60, 72], s: [45, 53], fa: [80, 90], fb: [82, 90], ra: [0, 26.3], rb: [0, 26.3] },
+      { h: [60, 72], s: [45, 53], fa: [80, 90], fb: [82, 90], ra: [8, 4], rb: [8, 4], d: 0.8, hold: 0.2 },
+    ],
+  },
+  barre_front_incline: {
+    nom: "Extension des triceps allongé incliné", decor: INCLINE, conseil: "Calé sur le banc incliné, les coudes fixes : descends la charge derrière la tête, puis tends les bras.",
+    poses: [
+      { h: [60, 72], s: [45, 53], fa: [80, 90], fb: [82, 90], ra: [6, -25.8], rb: [6, -25.8] },
+      { h: [60, 72], s: [45, 53], fa: [80, 90], fb: [82, 90], ra: [-6, -10], rb: [-6, -10], ea: -1, eb: -1, d: 0.9, hold: 0.2 },
+    ],
+  },
+  curl_assis: {
+    nom: "Curl biceps assis", decor: ASSIS_BANC, conseil: "Assis le dos droit, les coudes collés au corps : monte la charge en pliant seulement les coudes.",
+    poses: [{ ...SEATED, t: 0, ra: [2, 25], rb: [2, 25] }, { ...SEATED, t: 0, ra: [10, 4], rb: [10, 4], d: 0.8, hold: 0.2 }],
+  },
+  curl_assis_alterne: {
+    nom: "Curl biceps alterné assis", decor: ASSIS_BANC, conseil: "Assis le dos droit, un bras après l'autre, sans balancer le buste.",
+    poses: [
+      { ...SEATED, t: 0, ra: [2, 25], rb: [2, 25] },
+      { ...SEATED, t: 0, ra: [10, 4], rb: [2, 25], d: 0.7, hold: 0.15 },
+      { ...SEATED, t: 0, ra: [2, 25], rb: [10, 4], d: 0.7, hold: 0.15 },
+    ],
+    seq: [0, 1, 0, 2],
+  },
+  pont_swiss_pieds: {
+    nom: "Pont fessier pieds sur swiss ball", decor: [{ swiss: [86, 82, 9.5] }], conseil: "Les talons sur le ballon, monte le bassin sans laisser le ballon rouler.",
+    poses: [
+      { h: [62, 84], s: [38, 86], fa: [84, 72], fb: [85, 72], pa: -40, pb: -40, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1 },
+      { h: [58, 74], s: [38, 86], n: 34, fa: [84, 72], fb: [85, 72], pa: -40, pb: -40, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, d: 0.8, hold: 0.4 },
+    ],
+  },
+  rowing_anneaux: {
+    nom: "Rowing aux anneaux", objets: [{ sangle: "ha", de: [40, -8] }, { sangle: "hb", de: [41, -8] }],
+    conseil: "Penché en arrière, le corps gainé : tire la poitrine vers les poignées, les coudes près du corps.",
+    poses: [
+      { ...line([46, 64], [96, 89]), fa: [96, 89], fb: [97, 89], pa: -55, pb: -55, ha: [40, 40], hb: [41, 40] },
+      { ...line([50, 46], [96, 89]), fa: [96, 89], fb: [97, 89], pa: -55, pb: -55, ha: [40, 40], hb: [41, 40], d: 0.8, hold: 0.3 },
+    ],
+  },
+  pompe_sangles: {
+    nom: "Pompe aux sangles", sol: true, objets: [{ sangle: "ha", de: [84, -8] }, { sangle: "hb", de: [85, -8] }],
+    conseil: "Les mains dans les poignées, le corps gainé : descends la poitrine entre les mains sans laisser les sangles s'écarter.",
+    poses: pushups([74, 42], [84, 54], [32, 86], [80, 66]),
+  },
+  extension_swiss: {
+    nom: "Extension lombaire sur swiss ball", decor: [{ swiss: [52, 81, 10] }], conseil: "Le ventre sur le ballon, les pieds calés : relève le buste dans l'axe, sans cambrer.",
+    poses: [
+      { h: [50, 70], t: 114, fa: [16, 86], fb: [17, 86], pa: 72, pb: 72, ma: [6, -3], mb: [6, -3], ea: -1, eb: -1 },
+      { h: [50, 70], t: 82, fa: [16, 86], fb: [17, 86], pa: 72, pb: 72, ma: [6, -3], mb: [6, -3], ea: -1, eb: -1, d: 0.9, hold: 0.4 },
+    ],
+  },
+  superman_swiss: {
+    nom: "Superman sur swiss ball", decor: [{ swiss: [52, 81, 10] }], conseil: "Le ventre sur le ballon, tends les bras devant toi dans l'axe du corps.",
+    poses: [
+      { h: [50, 70], t: 114, fa: [16, 86], fb: [17, 86], pa: 72, pb: 72, ha: [72, 90], hb: [73, 90] },
+      { h: [50, 70], t: 84, fa: [16, 86], fb: [17, 86], pa: 72, pb: 72, ra: [26.5, -3], rb: [26.5, -3], d: 0.9, hold: 0.5 },
+    ],
+  },
+  bird_dog_swiss: {
+    nom: "Bras et jambe opposés sur swiss ball", decor: [{ swiss: [50, 81, 10] }], conseil: "Allongé sur le ballon, mains et pieds au sol : tends un bras et la jambe opposée.",
+    poses: [
+      { h: [48, 70], t: 100, fa: [20, 86], fb: [21, 86], pa: 72, pb: 72, ha: [74, 90], hb: [75, 90] },
+      { h: [48, 70], t: 100, fa: [11, 66], fb: [21, 86], pa: 175, pb: 72, ha: [74, 90], rb: [26.5, -2], d: 0.9, hold: 0.5 },
+    ],
+  },
+  fente_box: {
+    nom: "Fente sur box", libres: true, decor: [{ box: [70, 78, 26, 14] }], conseil: "Un grand pas en avant sur la box, descends le genou arrière vers le sol.",
+    poses: [
+      { h: [50, 52], t: 0, fa: [52, 90], fb: [50, 90], ra: [4, 21] },
+      { h: [53, 56], t: 0, fa: [66, 70], fb: [48, 90], ra: [4, 21], d: 0.4, hold: 0 },
+      { h: [56, 66], t: 2, fa: [80, 76], fb: [34, 86], pb: 65, ra: [4, 21], d: 0.5 },
+    ],
+    seq: [0, 1, 2, 1],
+  },
+  fente_box_inverse: {
+    nom: "Fente arrière depuis une box", libres: true, decor: [{ box: [54, 78, 28, 14] }], conseil: "Debout sur la box, recule une jambe jusqu'au sol et descends, puis remonte.",
+    poses: [
+      { h: [66, 38], t: 0, fa: [68, 76], fb: [66, 76], ra: [4, 21] },
+      { h: [60, 46], t: 0, fa: [68, 76], fb: [46, 80], pb: 40, ra: [4, 21], d: 0.4, hold: 0 },
+      { h: [54, 58], t: 4, fa: [68, 76], fb: [34, 86], pb: 65, ra: [4, 21], d: 0.5 },
+    ],
+    seq: [0, 1, 2, 1],
+  },
+  pompe_rowing: {
+    nom: "Pompe avec rowing", objets: [{ haltere: "ha" }, { haltere: "hb" }], conseil: "En planche sur les haltères, tire un haltère vers les côtes sans tourner le bassin, puis l'autre.",
+    poses: [
+      { ...line([76, 62], [17, 86]), ha: [76, 87], hb: [77, 87], fa: [17, 86], fb: [18, 86], pa: 72, pb: 72 },
+      { ...line([76, 62], [17, 86]), ra: [-6, 11], hb: [77, 87], fa: [17, 86], fb: [18, 86], pa: 72, pb: 72, ea: 1, d: 0.6, hold: 0.3 },
+      { ...line([76, 62], [17, 86]), ha: [76, 87], rb: [-6, 11], fa: [17, 86], fb: [18, 86], pa: 72, pb: 72, eb: 1, d: 0.6, hold: 0.3 },
+    ],
+    seq: [0, 1, 0, 2],
+  },
+  chaise_swiss: {
+    nom: "Squat contre le mur sur swiss ball", decor: [{ mur: 26 }], objets: [{ ballon: "dos", r: 8, gros: true }],
+    conseil: "Le ballon entre le bas du dos et le mur : descends en le faisant rouler, les genoux au-dessus des chevilles.",
+    poses: [
+      { h: [45, 54], t: -3, fa: [58, 90], fb: [60, 90], ra: [6, 22], rb: [6, 22] },
+      { h: [44, 72], t: -3, fa: [58, 90], fb: [60, 90], ra: [14, 18], rb: [14, 18], d: 1, hold: 0.4 },
+    ],
+  },
+  box_squat: {
+    nom: "Box squat", libres: true, decor: [{ box: [30, 72, 20, 20] }], conseil: "Descends jusqu'à t'asseoir sur la box, sans t'y affaler, puis pousse pour te relever.",
+    poses: ANIMS.squat.poses.map((p, i) => (i ? { ...p, h: [42, 70] } : p)),
+  },
+});
+
+Object.assign(ANIMS, {
+  developpe_couche_un_bras: derive("developpe_couche", { nom: "Développé couché à un bras", pose: () => ({ rb: [3, 14] }) }),
+  curl_incline_alterne: { ...ANIMS.curl_incline, nom: "Curl biceps alterné incliné", poses: [
+    ANIMS.curl_incline.poses[0], { ...ANIMS.curl_incline.poses[1], rb: [0, 26.3] }, { ...ANIMS.curl_incline.poses[1], ra: [0, 26.3] }], seq: [0, 1, 0, 2] },
+  curl_swiss_alterne: derive("curl_assis_alterne", { nom: "Curl biceps alterné sur swiss ball", decor: ASSIS_SWISS, pose: () => ({ h: [50, 70] }) }),
+  triceps_nuque_assis: derive("triceps_nuque", { nom: "Extension des triceps assis au-dessus de la tête", decor: ASSIS_BANC, pose: () => ({ ...SEATED, t: 0 }) }),
+  triceps_nuque_swiss: derive("triceps_nuque", { nom: "Extension des triceps sur swiss ball", decor: ASSIS_SWISS, pose: () => ({ ...SEATED, h: [50, 70], t: 0 }) }),
+  barre_front_swiss: derive("barre_front", { nom: "Extension des triceps allongé sur swiss ball", decor: [{ swiss: [38, 82, 9.5] }],
+    pose: () => ({ h: [62, 71], s: [38, 71], fa: [80, 90], fb: [82, 90] }) }),
+  pont_swiss_marche: { ...ANIMS.pont_swiss_pieds, nom: "Pont fessier pieds sur swiss ball en marchant", poses: [
+    ANIMS.pont_swiss_pieds.poses[1], { ...ANIMS.pont_swiss_pieds.poses[1], fa: [80, 58], pa: -30, d: 0.6 },
+    { ...ANIMS.pont_swiss_pieds.poses[1], fb: [81, 58], pb: -30, d: 0.6 }], seq: [0, 1, 0, 2] },
+  pont_tete_swiss: derive("hip_thrust", { nom: "Pont fessier tête sur swiss ball", decor: [{ swiss: [28, 80, 10] }], pose: (p) => ({ s: [30, 69] }) }),
+  pont_tete_bosu: derive("pont", { nom: "Pont fessier tête sur Bosu", plus: [{ bosu: [36, 26] }], pose: SUR_BOSU }),
+  pont_une_jambe_tete_bosu: derive("pont_une_jambe", { nom: "Pont fessier sur une jambe tête sur Bosu", plus: [{ bosu: [36, 26] }], pose: SUR_BOSU }),
+  pont_une_jambe_banc: derive("pont_une_jambe", { nom: "Pont fessier sur une jambe pied sur un banc", plus: [{ banc: [70, 76, 22, 16] }], pose: () => ({ fa: [78, 74], pa: 0 }) }),
+  pont_une_jambe_bosu: derive("pont_une_jambe", { nom: "Pont fessier sur une jambe pied sur Bosu", plus: [{ bosu: [78, 22] }], pose: () => ({ fa: [77, 83], pa: 0 }) }),
+  pont_une_jambe_rouleau: derive("pont_une_jambe", { nom: "Pont fessier sur une jambe pied sur un rouleau", plus: [{ rouleau: [78] }], pose: () => ({ fa: [77, 82], pa: 0 }) }),
+  pont_une_jambe_medecine: derive("pont_une_jambe", { nom: "Pont fessier sur une jambe pied sur un médecine-ball", plus: [{ medball: [78] }], pose: () => ({ fa: [77, 81], pa: 0 }) }),
+  leg_curl_ballon_une_jambe: derive("leg_curl_ballon", { nom: "Pont et leg curl sur swiss ball, sur une jambe", pose: (p, i) => ({ fb: i ? [62, 35] : [58, 44], pb: -80 }) }),
+  leg_curl_glisse_une_jambe: derive("leg_curl_glisse", { nom: "Leg curl glissé sur une jambe", pose: (p, i) => ({ fb: i ? [60, 36] : [57, 49], pb: -80 }) }),
+  extension_lombaire_une_jambe: derive("extensions_lombaires", { nom: "Extension lombaire sur une jambe", pose: () => ({ fb: [16, 78], pb: 170 }) }),
+  kb_swing_un_bras: derive("kb_swing", { nom: "Swing à un bras", pose: (p, i) => ({ rb: i ? [4, 21] : [-4, 22] }) }),
+  tirage_un_bras: derive("tirage_elastique", { nom: "Rowing à un bras", pose: () => ({ rb: [4, 21] }) }),
+  good_morning_une_jambe: derive("good_morning", { nom: "Good morning sur une jambe", pose: (p, i) => ({ fb: i ? [12, 52] : [57, 88], pb: i ? 100 : 30, kb: 1 }) }),
+  releve_jambe_suspendu_une: derive("releve_jambes_suspendu", { nom: "Relevé d'une jambe suspendu", pose: () => ({ fb: [61, 92], pb: 50 }) }),
+  descente_une_jambe: derive("releve_jambes", { nom: "Descente d'une jambe contrôlée", pose: () => ({ fb: [64, 48], pb: -170 }) }),
+  mc_banc: { ...ANIMS.mountain_climber, nom: "Mountain climber mains sur un banc", decor: [{ banc: [70, 70, 30, 22] }], poses: climber([78, 45], [30, 87], [78, 70]) },
+  mc_swiss: { ...ANIMS.mountain_climber, nom: "Mountain climber mains sur swiss ball", decor: [{ swiss: [79, 81, 10] }], poses: climber([78, 45], [30, 87], [78, 70]) },
+  mc_medecine: { ...ANIMS.mountain_climber, nom: "Mountain climber avec médecine-ball", decor: [{ medball: [76] }], poses: climber([76, 57], [20, 86], [76, 82]) },
+  mc_bosu: { ...ANIMS.mountain_climber, nom: "Mountain climber pieds sur Bosu", decor: [{ bosu: [24, 26] }], poses: climber([76, 64], [22, 81], [76, 90]) },
+  planche_swiss: { ...ANIMS.planche, nom: "Planche sur swiss ball", decor: [{ swiss: [84, 82, 10] }],
+    poses: [{ ...line([80, 58], [24, 86]), fa: [24, 86], fb: [25, 86], pa: 80, pb: 80, ha: [92, 72], hb: [93, 72], hold: 3 }] },
+  planche_swiss_jambe: { ...ANIMS.planche, nom: "Planche jambe levée sur swiss ball", decor: [{ swiss: [84, 82, 10] }], poses: [
+    { ...line([80, 58], [24, 86]), fa: [24, 86], fb: [25, 86], pa: 80, pb: 80, ha: [92, 72], hb: [93, 72] },
+    { ...line([80, 58], [24, 86]), fa: [22, 66], fb: [25, 86], pa: 100, pb: 80, ha: [92, 72], hb: [93, 72], d: 0.8, hold: 1.5 }] },
+  planche_laterale_swiss: { ...ANIMS.planche_laterale, nom: "Planche latérale sur swiss ball", decor: [{ swiss: [86, 82, 10] }],
+    poses: [{ ...line([82, 58], [26, 87]), fa: [26, 87], fb: [27, 85], pa: 20, pb: 20, ha: [92, 72], rb: [1, -25], hold: 3 }] },
+  planche_laterale_bosu: { ...ANIMS.planche_laterale, nom: "Planche latérale coude sur Bosu", decor: [{ bosu: [84, 26] }],
+    poses: [{ ...line([80, 69], [20, 88]), fa: [20, 88], fb: [21, 86], pa: 20, pb: 20, ha: [88, 84], rb: [1, -25], hold: 3 }] },
+  planche_laterale_banc: { ...ANIMS.planche_laterale, nom: "Planche latérale pieds sur un banc", decor: [{ banc: [4, 72, 24, 20] }],
+    poses: [{ ...line([79, 75], [18, 70]), fa: [18, 70], fb: [19, 68], pa: 20, pb: 20, ha: [84, 90], rb: [1, -25], hold: 3 }] },
+  planche_laterale_une_jambe: derive("planche_laterale", { nom: "Planche latérale sur une jambe", pose: () => ({ fb: [24, 60], pb: 10 }) }),
+  planche_pieds_sureleves_une: derive("planche_pieds_sureleves", { nom: "Planche sur une jambe pieds surélevés", pose: () => ({ fb: [14, 62], pb: 100 }) }),
+  pompe_bosu: { ...ANIMS.pompes, nom: "Pompe sur Bosu", decor: [{ bosu: [77, 28] }], poses: pushups([76, 58], [80, 74], [20, 86], [76, 84]) },
+  pompe_medecine: { ...ANIMS.pompes, nom: "Pompe avec médecine-ball", decor: [{ medball: [76] }], poses: pushups([76, 57], [80, 73], [20, 86], [76, 83]) },
+  pompe_swiss: { ...ANIMS.pompes, nom: "Pompe sur swiss ball", decor: [{ swiss: [78, 82, 10] }], poses: pushups([78, 45], [82, 59], [32, 86], [78, 71]) },
+  pompe_pieds_swiss: { ...ANIMS.pompes, nom: "Pompe pieds sur swiss ball", decor: [{ swiss: [20, 82, 10] }], poses: pushups([80, 64], [84, 80], [22, 71], [80, 90], { pa: 80, pb: 80 }) },
+  pompe_un_bras: derive("pompes", { nom: "Pompe à un bras", pose: () => ({ hb: undefined, mb: [-10, -5], eb: -1 }) }),
+  pompe_un_bras_medecine: derive("pompes", { nom: "Pompe à un bras avec médecine-ball", plus: [{ medball: [77] }], pose: (p, i) => ({ hb: [77, 83] }) }),
+  rowing_inverse_banc: { ...ANIMS.rowing_inverse, nom: "Rowing inversé pieds surélevés", decor: [{ barre: [38, 45] }, { banc: [88, 72, 30, 20] }], poses: PIEDS_HAUTS },
+  rowing_anneaux_pieds: { ...ANIMS.rowing_anneaux, nom: "Rowing aux anneaux pieds surélevés", decor: [{ banc: [88, 72, 30, 20] }], poses: [
+    { ...line([42, 68], [100, 70]), fa: [100, 70], fb: [101, 70], pa: -55, pb: -55, ha: [38, 42], hb: [39, 42] },
+    { ...line([46, 50], [100, 70]), fa: [100, 70], fb: [101, 70], pa: -55, pb: -55, ha: [38, 42], hb: [39, 42], d: 0.8, hold: 0.3 }],
+    objets: [{ sangle: "ha", de: [38, -8] }, { sangle: "hb", de: [39, -8] }] },
+  rowing_inverse_un_bras: derive("rowing_inverse", { nom: "Rowing inversé à un bras", pose: () => ({ hb: undefined, mb: [-BAS, 3] }) }),
+  rowing_une_jambe: derive("rowing_barre", { nom: "Rowing sur une jambe", pose: () => ({ fb: [9, 52], pb: 100, kb: 1 }) }),
+  releve_buste_un_bras: derive("releve_buste", { nom: "Relevé de buste complet à un bras", pose: () => ({ ma: [24, 9] }) }),
+  squat_un_bras_haut: derive("squat", { nom: "Squat à un bras tendu au-dessus de la tête", libres: false, pose: () => ({ ra: [1, -26.2], rb: [22, 8] }) }),
+  pistol_banc: derive("pistol", { nom: "Squat sur une jambe sur banc", plus: [{ banc: [34, 72, 22, 20] }] }),
+  wall_ball: derive("thruster", { nom: "Wall ball", decor: [{ mur: 106 }], objets: [{ ballon: "mains", r: 4.6, dy: -2 }],
+    pose: (p, i) => (i ? { ra: [8, -25], rb: [8, -25] } : { ra: [8, 3], rb: [8, 3] }) }),
+  burpee_barre: derive("burpee", { nom: "Burpee à la barre", plus: [{ plaque: [92] }] }),
+  burpee_un_bras: derive("burpee", { nom: "Burpee à un bras", pose: (p) => ({ hb: undefined, rb: undefined, mb: [-10, -5], eb: -1 }) }),
+  dips_anneaux: derive("dips_barres", { nom: "Dips aux anneaux", decor: [], objets: [{ sangle: "ha", de: [60, -8] }, { sangle: "hb", de: [61, -8] }] }),
+  dips_une_jambe: derive("dips", { nom: "Dips sur une jambe", pose: (p, i) => ({ fb: i ? [84, 70] : [84, 60], pb: -40 }) }),
+  crunch_inverse_une_jambe: derive("crunch_inverse", { nom: "Crunch inversé sur une jambe", pose: () => ({ fb: [100, 87], pb: -80 }) }),
+  crunch_inverse_banc: {
+    nom: "Crunch inversé sur banc", decor: [{ banc: [24, 70, 50, 22] }], charges: ANIMS.crunch_inverse.charges,
+    conseil: "Allongé sur le banc, les mains tiennent le banc derrière la tête : enroule le bassin pour amener les genoux vers la poitrine.",
+    poses: [
+      { h: [58, 66], s: [34, 66], ha: [25, 69], hb: [26, 69], ea: -1, eb: -1, fa: [80, 50], fb: [82, 50] },
+      { h: [58, 62], s: [34, 66], n: 14, ha: [25, 69], hb: [26, 69], ea: -1, eb: -1, fa: [66, 38], fb: [68, 38], d: 0.8, hold: 0.2 },
+    ],
+  },
+  // la tête en haut du banc incliné : les jambes montent contre la pente, c'est plus dur
+  crunch_inverse_incline: {
+    nom: "Crunch inversé incliné", charges: ANIMS.crunch_inverse.charges,
+    decor: [{ banc: [18, 62, 8, 30] }, { banc: [66, 80, 12, 12] }, { incline: [[18, 58], [78, 80], [78, 84], [18, 62]] }],
+    conseil: "La tête en haut du banc incliné, les mains tiennent le banc : enroule le bassin pour monter les genoux vers la poitrine.",
+    poses: [
+      { h: [54.5, 67], s: [32, 58.5], ha: [21, 57], hb: [22, 57], ea: -1, eb: -1, fa: [78, 50], fb: [80, 50] },
+      { h: [55, 62], s: [32, 58.5], n: 14, ha: [21, 57], hb: [22, 57], ea: -1, eb: -1, fa: [64, 36], fb: [66, 36], d: 0.8, hold: 0.2 },
+    ],
+  },
+  rowing_inverse_swiss: { ...ANIMS.rowing_inverse, nom: "Rowing inversé pieds sur swiss ball",
+    decor: [{ barre: [38, 45] }, { swiss: [101, 81, 10] }], poses: PIEDS_HAUTS },
+  rollout_swiss: derive("roue_abdos", { nom: "Rollout sur swiss ball", objets: [{ ballon: "mains", r: 9, dy: 9, gros: true }],
+    pose: (p, i) => (i ? { ha: [98, 74], hb: [99, 74] } : { ha: [70, 74], hb: [71, 74] }) }),
+});
+
 // Les charges : où vont les mains quand elles tiennent (libres), et ce qu'on dessine.
 const HAUT = { ra: [1, -26.2], rb: [1, -26.2] };
 const PORTS = {
@@ -1269,7 +1521,15 @@ function drawDecor(svg, anim) {
       node("line", { x1: d.barres[0] + 18, y1: d.barres[1], x2: d.barres[0] + 18, y2: VIEW[1] + VIEW[3], class: "an-mur" }, g);
     } else if (d.barre) {
       node("line", { x1: d.barre[0] - 16, y1: d.barre[1], x2: d.barre[0] + 16, y2: d.barre[1], class: "an-barre" }, g);
-    } else if (d.ancre) node("rect", { x: d.ancre[0] - 3, y: d.ancre[1] - 3, width: 6, height: 6, rx: 1.5, class: "an-ancre" }, g);
+    } else if (d.swiss) node("circle", { cx: d.swiss[0], cy: d.swiss[1], r: d.swiss[2], class: "an-ballon" }, g);
+    else if (d.bosu) {
+      const [x, w] = d.bosu;
+      node("path", { d: `M${x - w / 2},${SOL}Q${x},${SOL - 15} ${x + w / 2},${SOL}Z`, class: "an-ballon" }, g);
+    } else if (d.rouleau) node("circle", { cx: d.rouleau[0], cy: SOL - 4, r: 4, class: "an-banc" }, g);
+    else if (d.medball) node("circle", { cx: d.medball[0], cy: SOL - 4.6, r: 4.6, class: "an-poids" }, g);
+    else if (d.plaque) node("circle", { cx: d.plaque[0], cy: SOL - 8, r: 8, class: "an-disque" }, g);
+    else if (d.incline) node("polygon", { points: d.incline.map((pt) => pt.join(",")).join(" "), class: "an-banc" }, g);
+    else if (d.ancre) node("rect", { x: d.ancre[0] - 3, y: d.ancre[1] - 3, width: 6, height: 6, rx: 1.5, class: "an-ancre" }, g);
     else if (d.cale) {
       const [x, y, w, hh] = d.cale;
       node("rect", { x, y, width: w, height: hh, rx: 2, class: "an-banc" }, g);
@@ -1384,6 +1644,8 @@ function figure(svg, anim, muscles, cls = "") {
       const where = (key) => Array.isArray(key) ? key : key === "mains" ? lerp2(p.limbs.a.hand, p.limbs.b.hand, 0.5) : key === "h" ? p.h
         : key === "s" ? p.s : key === "nuque" ? nuque() : key === "fa" || key === "fb" ? add(p.limbs[key[1]].ankle, [0, -2])
           : key === "ka" || key === "kb" ? p.limbs[key[1]].knee : key === "ta" ? p.limbs.a.toe
+            : key === "dos" ? (() => { const dx = p.s[0] - p.h[0], dy = p.s[1] - p.h[1], n = Math.hypot(dx, dy) || 1;
+              return [(p.h[0] + p.s[0]) / 2 + dy / n * 9, (p.h[1] + p.s[1]) / 2 - dx / n * 9]; })()
           : p.limbs[key === "hb" ? "b" : "a"].hand;
       objets.forEach((o, i) => {
         if (o.haltere) {
@@ -1412,6 +1674,10 @@ function figure(svg, anim, muscles, cls = "") {
           // la corde passe sous les pieds, d'une main à l'autre
           const ha = p.limbs.a.hand, toe = p.limbs.a.toe, heel = p.limbs.b.ankle;
           putBack(`o${i}`, "an-corde", `M${f1(ha[0])},${f1(ha[1])}C${f1(ha[0] + 20)},${f1(ha[1] + 14)} ${f1(toe[0] + 14)},${f1(toe[1] + 4)} ${f1((toe[0] + heel[0]) / 2)},${f1(Math.max(toe[1], heel[1]) + 3)}S${f1(ha[0] - 22)},${f1(ha[1] + 10)} ${f1(ha[0] - 1)},${f1(ha[1])}`);
+        } else if (o.sangle) {
+          const to = where(o.sangle);
+          putBack(`o${i}`, "an-cable", `M${f1(o.de[0])},${f1(o.de[1])}L${f1(to[0])},${f1(to[1])}`);
+          put(`o${i}a`, "an-anse", ellipse(to, 2.4, 2.4));
         } else if (o.poignee) {
           put(`o${i}`, "an-poids", ellipse(where(o.poignee), 2.2, 2.2));
         } else if (o.cable) {
@@ -1453,6 +1719,10 @@ export function fitView(anim, line = timeline(anim)) {
     if (r) { grow(r[0], r[1]); grow(r[0] + r[2], r[1] + r[3]); }
     if (d.barre) grow(d.barre[0], d.barre[1], 4);
     if (d.barres) grow(d.barres[0], d.barres[1], 20);
+    if (d.swiss) grow(d.swiss[0], d.swiss[1], d.swiss[2]);
+    if (d.bosu) { grow(d.bosu[0] - d.bosu[1] / 2, SOL - 8); grow(d.bosu[0] + d.bosu[1] / 2, SOL); }
+    if (d.rouleau || d.medball || d.plaque) grow((d.rouleau || d.medball || d.plaque)[0], SOL - 8, 8);
+    if (d.incline) d.incline.forEach((pt) => grow(...pt));
     if (d.ancre) grow(d.ancre[0], d.ancre[1], 4);
     if (d.mur != null) grow(d.mur, (y0 + y1) / 2, 3);
   }
