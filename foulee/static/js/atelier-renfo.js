@@ -41,6 +41,11 @@ export function avoided(e, limits) {
   return tags.length || out ? { tags, exclu: out } : null;
 }
 
+/** Un exercice est-il dans mes favoris (clé Garmin ou nom, comme les exercices écartés) ? */
+export function isFavorite(e, favorites) {
+  return (favorites || []).some((x) => x.toLowerCase() === (e.cle || "").toLowerCase() || x.toLowerCase() === e.nom.toLowerCase());
+}
+
 /** Les exercices qui passent les filtres, les conseillés et ceux qu'on peut faire d'abord. */
 export function search(cat, f, gear, limits = null) {
   const words = fold(f.q).split(/\s+/).filter(Boolean);
@@ -50,6 +55,7 @@ export function search(cat, f, gear, limits = null) {
     if (f.muscle && !((e.muscles[f.muscle] || 0) >= (f.secondaires ? 0.5 : 1))) return false;
     if (f.mine && gear != null && !gearOk(e.materiel, gear)) return false;
     if (f.limites !== false && avoided(e, limits)) return false;
+    if (f.favoris && !isFavorite(e, limits?.favoris)) return false;
     if (words.length) {
       const hay = fold(`${e.nom} ${gearText(e.materiel, cat.labels)} ${Object.keys(e.muscles).map((m) => cat.muscleNames[m]).join(" ")} ${cat.familyNames[e.famille] || ""}`);
       if (!words.every((w) => hay.includes(w))) return false;
@@ -63,7 +69,7 @@ export function search(cat, f, gear, limits = null) {
 }
 
 /** Le panneau « Ajouter un exercice ». f : filtres (modifiés sur place). onAdd(entry | null) ; onPreview(entry | null). */
-export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onClose, limits = null }) {
+export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onClose, onFavorite, limits = null }) {
   const hasLimits = Boolean(limits?.eviter?.length || limits?.exclus?.length);
   box.innerHTML = `<div class="xp-bar">
       <label class="xp-search">${icon("search")}<input type="search" data-xq placeholder="Chercher : squat, élastique, fessiers…" value="${F.escape(f.q)}" aria-label="Chercher un exercice"></label>
@@ -73,6 +79,7 @@ export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onC
     <div class="xp-opts">
       ${gear != null ? `<label class="check"><input type="checkbox" data-xmine ${f.mine ? "checked" : ""}>Avec mon matériel seulement</label>` : ""}
       ${hasLimits ? `<label class="check"><input type="checkbox" data-xlim ${f.limites !== false ? "checked" : ""}>Sans ce que j'évite</label>` : ""}
+      ${onFavorite ? `<label class="check"><input type="checkbox" data-xfav ${f.favoris ? "checked" : ""}>Mes favoris seulement</label>` : ""}
       <label class="check"><input type="checkbox" data-xmob ${f.mobilite ? "checked" : ""}>Échauffement, mobilité, étirements</label>
       ${f.muscle ? `<label class="check"><input type="checkbox" data-xsec ${f.secondaires ? "checked" : ""}>Muscle secondaire aussi</label>` : ""}
     </div>
@@ -82,19 +89,24 @@ export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onC
   const list = box.querySelector("[data-xlist]");
   let found = [];
   const results = () => {
-    found = search(cat, f, gear, limits);
-    const shown = found.slice(0, MAX_SHOWN);
+    // mes favoris d'abord, sous leur titre (ceux qui passent les filtres), puis tous les autres
+    const all = search(cat, f, gear, limits);
+    const favs = onFavorite ? all.filter((e) => isFavorite(e, limits?.favoris)) : [];
+    found = [...favs, ...all.filter((e) => !favs.includes(e))];
+    const shown = found.slice(0, MAX_SHOWN + favs.length);
+    const head = (i) => !favs.length || f.favoris ? "" : i === 0 ? `<p class="xp-sec">${icon("star")}Mes favoris</p>` : i === favs.length ? `<p class="xp-sec">Tous les exercices</p>` : "";
     list.innerHTML = shown.length ? shown.map((e, i) => {
+      const fav = i < favs.length;
       const ok = gearOk(e.materiel, gear);
       const main = mainMuscles(e).map((m) => cat.muscleNames[m]).join(", ");
       const avoid = avoided(e, limits);
       const avoidText = avoid ? ` · à éviter${avoid.tags.length ? ` (${avoid.tags.map((t) => (cat.options.eviter || []).find((x) => x.cle === t)?.libelle.toLowerCase() || t).join(", ")})` : " (écarté)"}` : "";
-      return `<button type="button" class="xp-item${ok ? "" : " xp-nogear"}" data-xi="${i}">
-        <span class="xp-name">${e.conseille ? `<b class="xp-star" title="Conseillé pour les coureurs">${icon("star")}</b>` : ""}<b>${F.escape(e.nom)}</b><i class="xp-lvl" title="Niveau ${e.niveau} sur 3">${"●".repeat(e.niveau)}${"○".repeat(3 - e.niveau)}</i>${animButton(e, { inside: true })}</span>
+      return `${head(i)}<button type="button" class="xp-item${ok ? "" : " xp-nogear"}" data-xi="${i}">
+        <span class="xp-name">${onFavorite ? `<span class="xp-fav${fav ? " on" : ""}" data-fav="${i}" role="button" title="${fav ? "Retirer de mes favoris" : "Ajouter à mes favoris"}">${icon("star")}</span>` : ""}${e.conseille ? `<b class="xp-reco" title="Conseillé pour les coureurs">${icon("run")}</b>` : ""}<b>${F.escape(e.nom)}</b><i class="xp-lvl" title="Niveau ${e.niveau} sur 3">${"●".repeat(e.niveau)}${"○".repeat(3 - e.niveau)}</i>${animButton(e, { inside: true })}</span>
         <small>${main ? `${F.escape(main)} · ` : ""}${F.escape(e.materiel_texte && e.conseille ? e.materiel_texte : gearText(e.materiel, cat.labels))}${ok ? "" : " · matériel manquant"}${avoid ? `<b class="xp-avoid">${F.escape(avoidText)}</b>` : ""}</small>
         <span class="xp-add" aria-hidden="true">${icon("plus")}</span></button>`;
-    }).join("") + (found.length > MAX_SHOWN ? `<p class="hint">${found.length - MAX_SHOWN} autres : précise ta recherche.</p>` : "")
-      : `<p class="hint">Aucun exercice avec ces filtres${f.mine && gear != null ? " et ton matériel" : ""}.</p>`;
+    }).join("") + (found.length > shown.length ? `<p class="hint">${found.length - shown.length} autres : précise ta recherche.</p>` : "")
+      : `<p class="hint">${f.favoris ? "Aucun favori avec ces filtres : touche l'étoile d'un exercice pour l'ajouter." : `Aucun exercice avec ces filtres${f.mine && gear != null ? " et ton matériel" : ""}.`}</p>`;
   };
   results();
   const refilter = () => { onFilters?.(f); results(); };
@@ -104,8 +116,18 @@ export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onC
   box.querySelector("[data-xfam]").addEventListener("change", (e) => { f.famille = e.target.value; refilter(); });
   box.querySelector("[data-xmine]")?.addEventListener("change", (e) => { f.mine = e.target.checked; refilter(); });
   box.querySelector("[data-xmob]").addEventListener("change", (e) => { f.mobilite = e.target.checked; refilter(); });
+  box.querySelector("[data-xfav]")?.addEventListener("change", (e) => { f.favoris = e.target.checked; refilter(); });
   box.querySelector("[data-xsec]")?.addEventListener("change", (e) => { f.secondaires = e.target.checked; refilter(); });
-  list.addEventListener("click", (e) => {
+  list.addEventListener("click", async (e) => {
+    // l'étoile : favori ou pas, sans ajouter l'exercice à la séance
+    const star = e.target.closest("[data-fav]");
+    if (star) {
+      e.preventDefault();
+      const entry = found[Number(star.dataset.fav)];
+      const favorites = await onFavorite(entry, !isFavorite(entry, limits?.favoris));
+      if (favorites) { limits = { ...(limits || {}), favoris: favorites }; results(); }
+      return;
+    }
     const item = e.target.closest("[data-xi]");
     if (item) onAdd(found[Number(item.dataset.xi)]);
   });

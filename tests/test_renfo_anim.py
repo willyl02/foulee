@@ -10,7 +10,8 @@ import pytest
 from foulee import renfo_catalogue
 
 ANIM_JS = Path(__file__).resolve().parents[1] / "foulee" / "static" / "js" / "renfo-anim.js"
-CHARGES = {"", "halteres", "barre", "kb", "haut", "halteres_haut", "barre_haut", "barre_avant"}
+CHARGES = {"", "halteres", "barre", "kb", "haut", "halteres_haut", "barre_haut", "barre_avant", "elastique", "poulie",
+           "medecine", "medecine_haut", "haltere"}
 
 CHECK = """
 import { ANIMS, build, timeline, SOL, VIEW } from %s;
@@ -61,3 +62,48 @@ def test_animations_are_drawable(tmp_path):
     # chaque animation dessinée sert à au moins un exercice (sinon : la brancher, ou l'enlever)
     used = {i.partition(":")[0] for i in ids}
     assert set(result["ids"]) == used
+
+
+DUMP = """
+import { build } from %s;
+const out = {};
+for (const id of %s) {
+  const a = build(id);
+  out[id] = { obj: (a.objets || []).flatMap((o) => Object.keys(o)).map((k) => k), gros: (a.objets || []).some((o) => o.gros),
+              decor: (a.decor || []).flatMap((d) => Object.keys(d)) };
+}
+console.log(JSON.stringify(out));
+"""
+SEATED = {"rowing_assis", "tirage_vertical", "papillon", "etirement_ischios_assis"}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js absent")
+def test_each_exercise_shows_what_its_name_says(tmp_path):
+    """Demande de William : « contrôle bien l'adéquation titre / animation ». Un exercice « avec élastique » montre un
+    élastique, « à la poulie » un câble, « avec haltères » des haltères… ; ce que le dessin ne sait pas montrer
+    (swiss ball, Bosu, TRX, assis, rotation…) n'a pas d'animation."""
+    import re
+    import unicodedata
+
+    catalogue = renfo_catalogue.catalogue()
+    ids = sorted({e["anim"] for e in catalogue if e["anim"]})
+    script = tmp_path / "dump.mjs"
+    script.write_text(DUMP % (json.dumps(ANIM_JS.as_uri()), json.dumps(ids)), encoding="utf-8")
+    drawn = json.loads(subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60).stdout)
+    fold = lambda s: unicodedata.normalize("NFD", s.lower()).encode("ascii", "ignore").decode()
+    needs = [(r"elastique", {"elastique", "bande"}), (r"haltere", {"haltere"}), (r"kettlebell", {"kb"}),
+             (r"medecine", {"ballon"}), (r"poulie", {"cable"})]
+    wrong = []
+    for e in catalogue:
+        if not e["anim"]:
+            continue
+        name, d = fold(e["nom"]), drawn[e["anim"]]
+        wrong += [f"{e['nom']} ({e['anim']})" for pattern, objects in needs if re.search(pattern, name) and not objects & set(d["obj"])]
+        if re.search(r"a la barre|barre ez|smith", name) and not ({"disque"} & set(d["obj"]) or {"barre", "barres"} & set(d["decor"])):
+            wrong.append(f"{e['nom']} ({e['anim']})")
+        if re.search(r"swiss|bosu|trx|suspension|anneaux|rouleau|rotation|torsion|inclin|declin", name) and not d["gros"] \
+                and e["anim"] not in ("pompes_inclinees", "pompes_declinees"):  # le banc est dessiné
+            wrong.append(f"{e['nom']} ({e['anim']})")
+        if re.search(r"\bassis\b", name) and e["anim"].split(":")[0] not in SEATED:
+            wrong.append(f"{e['nom']} ({e['anim']})")
+    assert wrong == []

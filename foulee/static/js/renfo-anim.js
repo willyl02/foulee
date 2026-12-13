@@ -42,7 +42,7 @@ export const ANIMS = {
     poses: [{ ...DEBOUT, h: [58, 52], t: 4, ra: [3, 26.2] }, { h: [44, 71], t: 40, fa: [60, 90], fb: [62, 90], ra: [26.7, 0], d: 1 }],
   },
   squat_saute: {
-    nom: "Squat sauté", conseil: "Descends en squat, saute bras en haut, et amortis la réception genoux souples.",
+    nom: "Squat sauté", libres: true, conseil: "Descends en squat, saute bras en haut, et amortis la réception genoux souples.",
     poses: [{ h: [44, 71], t: 40, fa: [60, 90], fb: [62, 90], ra: [-6, 23], d: 0.6 }, { h: [60, 41.5], t: 2, fa: [61, 80], fb: [63, 80], pa: 70, pb: 70, ra: [4, -24.5], d: 0.35, hold: 0.05 }],
   },
   chaise: {
@@ -77,7 +77,7 @@ export const ANIMS = {
     ],
   },
   fente_laterale: {
-    nom: "Fente latérale", vue: "face", conseil: "Un grand pas de côté, les fesses en arrière sur la jambe pliée, l'autre jambe tendue.",
+    nom: "Fente latérale", libres: true, vue: "face", conseil: "Un grand pas de côté, les fesses en arrière sur la jambe pliée, l'autre jambe tendue.",
     poses: [
       { h: [60, 53], t: 0, fa: [46, 90], ra: [6, 13] },
       { h: [47, 67], t: -12, fa: [44, 90], fb: [82, 90], ra: [9, 14], rb: [-6, 14], d: 0.9 },
@@ -99,7 +99,7 @@ export const ANIMS = {
     ],
   },
   pont: {
-    nom: "Pont fessier", conseil: "Pousse dans les talons, monte le bassin et serre les fessiers en haut.", charges: { barre: [{ disque: "h", dy: -2 }] },
+    nom: "Pont fessier", conseil: "Pousse dans les talons, monte le bassin et serre les fessiers en haut.", charges: { barre: [{ disque: "h", dy: -2 }], elastique: [{ bande: "ka" }] },
     poses: [
       { ...ALLONGE, fa: [76, 90], fb: [78, 90], ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1 },
       { h: [57, 71], s: [38, 86], n: 38, fa: [76, 90], fb: [78, 90], ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, d: 0.8, hold: 0.5 },
@@ -147,6 +147,7 @@ export const ANIMS = {
     ],
   },
   tirage_elastique: {
+    poulie: { de: [108, 50] },
     nom: "Tirage à l'élastique", conseil: "Tire les coudes vers l'arrière et serre les omoplates, les épaules basses.",
     decor: [{ ancre: [108, 50] }], objets: [{ elastique: "ha", de: [108, 50] }],
     poses: [
@@ -179,6 +180,7 @@ export const ANIMS = {
     ],
   },
   tractions: {
+    charges: { elastique: [{ elastique: "fa", de: [61, 4] }] },
     nom: "Tractions", sol: false, conseil: "Pars bras tendus, tire jusqu'au menton au-dessus de la barre, sans balancer.",
     decor: [{ barre: [61, 9] }],
     poses: [
@@ -269,6 +271,7 @@ export const ANIMS = {
     ],
   },
   triceps_elastique: {
+    poulie: { de: [74, -4] },
     nom: "Extension des triceps à l'élastique", conseil: "Les coudes collés au corps, tends les bras vers le bas.",
     decor: [{ ancre: [74, -4] }], objets: [{ elastique: "ha", de: [74, -4] }],
     poses: [
@@ -277,6 +280,7 @@ export const ANIMS = {
     ],
   },
   triceps_nuque: {
+    poulie: { de: [36, 92] },
     nom: "Extension des triceps au-dessus de la tête", conseil: "Les coudes pointent vers le haut et ne bougent pas : seuls les avant-bras montent.",
     objets: [{ haltere: "ha" }],
     poses: [
@@ -285,14 +289,17 @@ export const ANIMS = {
     ],
   },
   planche: {
+    charges: { elastique: [{ bande: "fa" }] },
     nom: "Planche", conseil: "Sur les avant-bras, le corps aligné des épaules aux talons : ni fesses en l'air, ni dos creux.",
     poses: [{ ...line([73, 76], [11, 86]), fa: [11, 86], fb: [12, 86], pa: 80, pb: 80, ha: [86, 90], hb: [87, 90], hold: 3 }],
   },
   planche_laterale: {
+    charges: { elastique: [{ bande: "ka" }] },
     nom: "Planche latérale", conseil: "Sur un avant-bras, le coude sous l'épaule, le corps aligné : le bassin ne tombe pas.",
     poses: [{ ...line([79, 71], [18, 87]), fa: [18, 87], fb: [19, 85], pa: 20, pb: 20, ha: [84, 90], rb: [1, -25], hold: 3 }],
   },
   dead_bug: {
+    charges: { elastique: [{ elastique: "ha", de: [6, 84] }, { elastique: "hb", de: [6, 84] }] },
     nom: "Dead bug", conseil: "Le bas du dos collé au sol, tends un bras et la jambe opposée, sans cambrer.",
     poses: [
       { ...ALLONGE, ha: [38, 60], hb: [40, 60], fa: [81, 67], fb: [83, 67] },
@@ -302,6 +309,7 @@ export const ANIMS = {
     seq: [0, 1, 0, 2],
   },
   releve_jambes: {
+    charges: { medecine: [{ ballon: "fa", r: 4.6, dy: 2 }], kb: [{ kb: "fa" }] },
     nom: "Relevés de jambes", conseil: "Le bas du dos collé au sol, monte les jambes tendues puis redescends lentement.",
     poses: [
       { ...ALLONGE, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, fa: [100, 84], fb: [101, 84], pa: -70, pb: -70 },
@@ -316,6 +324,7 @@ export const ANIMS = {
     ],
   },
   pompes: {
+    charges: { elastique: [{ elastique: "ha", de: "s" }, { elastique: "hb", de: "s" }] },
     nom: "Pompes", conseil: "Le corps gainé d'un bloc, descends la poitrine près du sol, les coudes vers l'arrière.",
     poses: [
       { ...line([76, 64], [17, 86]), ha: [76, 90], hb: [77, 90], fa: [17, 86], fb: [18, 86], pa: 72, pb: 72 },
@@ -337,6 +346,7 @@ export const ANIMS = {
     ],
   },
   curl: {
+    poulie: { de: [72, 92] },
     nom: "Curl biceps", conseil: "Les coudes collés au corps, monte la charge en pliant seulement les coudes.",
     poses: [
       { ...DEBOUT, ra: [2, 25], rb: [2, 25] },
@@ -389,6 +399,7 @@ export const ANIMS = {
     seq: [0, 1, 4, 2, 4, 1, 3],
   },
   jumping_jacks: {
+    charges: { elastique: [{ elastique: "fa", de: "fb" }] },
     nom: "Jumping jacks", vue: "face", conseil: "Saute en écartant bras et jambes, puis reviens pieds joints, en souplesse.",
     poses: [
       { h: [60, 52], t: 0, fa: [56, 90], ra: [-2.5, 26.5], d: 0.35 },
@@ -418,6 +429,7 @@ export const ANIMS = {
     ],
   },  // ---------------------------------------------------------------- 40 de plus
   good_morning: {
+    charges: { elastique: [{ elastique: "nuque", de: "fa" }] },
     nom: "Good morning", libres: true, conseil: "Les genoux à peine fléchis, bascule le buste vers l'avant dos plat, puis redresse-toi avec les fessiers.",
     poses: [{ ...DEBOUT, ra: [4, 9], rb: [4, 9] }, { h: [46, 54], t: 80, fa: [60, 90], fb: [62, 90], ra: [4, 9], rb: [4, 9], d: 1.1 }],
   },
@@ -457,6 +469,7 @@ export const ANIMS = {
     ],
   },
   donkey_kick: {
+    charges: { elastique: [{ elastique: "fa", de: "ha" }] },
     nom: "Donkey kick", conseil: "À quatre pattes, le genou plié à angle droit : pousse le talon vers le plafond, le dos ne bouge pas.",
     poses: [
       { h: [49, 68], t: 90, fa: [31, 90], fb: [32, 90], pa: 175, pb: 175, ha: [73, 90], hb: [74, 90] },
@@ -464,6 +477,7 @@ export const ANIMS = {
     ],
   },
   abduction_cote: {
+    charges: { elastique: [{ elastique: "ka", de: "kb" }] },
     nom: "Élévation latérale de la jambe", vue: "face", conseil: "Allongé sur le côté, monte la jambe du dessus tendue, sans basculer le bassin vers l'arrière.",
     poses: [
       { h: [64, 82], t: -90, fa: [102, 88], fb: [102, 80], pa: 5, pb: -5, ka: -1, kb: 1, ha: [16, 88], hb: [65, 76], ea: 1, eb: -1 },
@@ -515,6 +529,7 @@ export const ANIMS = {
     ],
   },
   crunch_velo: {
+    charges: { elastique: [{ bande: "fa" }] },
     nom: "Crunch vélo", conseil: "Le haut du dos décollé, amène le coude vers le genou opposé en pédalant, sans tirer sur la nuque.",
     poses: [
       { h: [62, 86], t: -66, n: 10, fa: [66, 64], fb: [99, 76], pa: -20, pb: -60, ma: [8, -3], mb: [8, -3], ea: 1, eb: 1, d: 0.5 },
@@ -522,6 +537,7 @@ export const ANIMS = {
     ],
   },
   crunch_inverse: {
+    charges: { elastique: [{ bande: "ka" }] },
     nom: "Crunch inversé", conseil: "Les genoux pliés, enroule le bassin pour amener les genoux vers la poitrine, redescends lentement.",
     poses: [
       { ...ALLONGE, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, fa: [81, 67], fb: [83, 67] },
@@ -603,6 +619,7 @@ export const ANIMS = {
     ],
   },
   tirage_vertical: {
+    charges: { elastique: [{ elastique: "mains", de: [58, -5] }] },
     nom: "Tirage vertical", conseil: "Assis, la poitrine sortie : tire la barre vers le haut de la poitrine, les coudes vers le bas.",
     decor: [{ banc: [36, 70, 30, 22] }, { ancre: [58, -5] }], objets: [{ cable: "mains", de: [58, -5] }, { poignee: "mains" }],
     poses: [
@@ -615,6 +632,7 @@ export const ANIMS = {
     poses: [{ ...DEBOUT, ra: [2, 26.4], rb: [2, 26.4] }, { ...DEBOUT, ra: [26.5, -1], rb: [26.5, -1], d: 0.9, hold: 0.3 }],
   },
   barre_front: {
+    poulie: { de: [8, 82] },
     nom: "Extension des triceps allongé", conseil: "Les coudes pointés vers le plafond ne bougent pas : descends la charge vers le front, puis tends les bras.",
     decor: [{ banc: [24, 70, 50, 22] }],
     poses: [
@@ -623,6 +641,7 @@ export const ANIMS = {
     ],
   },
   kickback_triceps: {
+    poulie: { de: [98, 88] },
     nom: "Kickback triceps", conseil: "Penché en avant, le coude collé au corps : tends l'avant-bras vers l'arrière.",
     poses: [
       { h: [46, 56], t: 75, fa: [60, 90], fb: [62, 90], ra: [-13.5, 16.6], rb: [-13.5, 16.6], ea: -1, eb: -1 },
@@ -747,6 +766,7 @@ export const ANIMS = {
     poses: [{ ...line([74, 77], [16, 69]), ha: [87, 90], hb: [88, 90], fa: [16, 69], fb: [17, 69], pa: 80, pb: 80, hold: 3 }],
   },
   planche_jambe_levee: {
+    charges: { elastique: [{ elastique: "fa", de: "fb" }] },
     nom: "Planche jambe levée", conseil: "Bras tendus, monte une jambe tendue sans tourner le bassin.",
     poses: [
       { ...line([76, 64], [17, 86]), ha: [76, 90], hb: [77, 90], fa: [17, 86], fb: [18, 86], pa: 72, pb: 72 },
@@ -818,6 +838,7 @@ export const ANIMS = {
     ],
   },
   fire_hydrant: {
+    charges: { elastique: [{ bande: "ka" }] },
     nom: "Fire hydrant", conseil: "À quatre pattes, monte le genou plié sur le côté sans tourner le bassin.",
     poses: [
       { h: [49, 68], t: 90, fa: [31, 90], fb: [32, 90], pa: 175, pb: 175, ha: [73, 90], hb: [74, 90] },
@@ -825,6 +846,7 @@ export const ANIMS = {
     ],
   },
   clamshell: {
+    charges: { elastique: [{ elastique: "ka", de: "kb" }] },
     nom: "Clamshell", vue: "face", conseil: "Allongé sur le côté, genoux pliés et pieds joints : ouvre le genou du dessus sans bouger le bassin.",
     poses: [
       { h: [64, 82], t: -90, fa: [66, 90], fb: [67, 82], pa: 0, pb: 0, ka: -1, kb: -1, ha: [16, 88], hb: [65, 76], ea: 1, eb: -1 },
@@ -832,6 +854,8 @@ export const ANIMS = {
     ],
   },
   abduction_debout: {
+    poulie: { de: [94, 90], vers: "fa" },
+    charges: { elastique: [{ elastique: "fa", de: "fb" }] },
     nom: "Abduction de hanche debout", vue: "face", conseil: "Debout bien droit, écarte la jambe tendue sur le côté, sans pencher le buste.",
     poses: [
       { h: [60, 52], t: 0, fa: [55, 90], fb: [65, 90], pa: 160, pb: 20, ra: [5, 21], rb: [-5, 21] },
@@ -839,6 +863,7 @@ export const ANIMS = {
     ],
   },
   adduction_debout: {
+    charges: { elastique: [{ elastique: "fa", de: "fb" }] },
     nom: "Adduction de hanche debout", vue: "face", conseil: "Debout, ramène la jambe tendue devant l'autre en croisant, sans tourner le bassin.",
     poses: [
       { h: [60, 52], t: 0, fa: [50, 88], fb: [65, 90], pa: 160, pb: 20, ra: [5, 21], rb: [-5, 21] },
@@ -846,6 +871,7 @@ export const ANIMS = {
     ],
   },
   extension_hanche_debout: {
+    charges: { elastique: [{ elastique: "fa", de: "fb" }] },
     nom: "Extension de hanche debout", conseil: "Les mains au mur, monte la jambe tendue vers l'arrière en serrant la fesse, sans creuser le dos.",
     decor: [{ mur: 88 }],
     poses: [
@@ -861,6 +887,7 @@ export const ANIMS = {
     ],
   },
   leg_curl_ventre: {
+    charges: { elastique: [{ elastique: "fa", de: [3, 88] }] },
     nom: "Leg curl allongé", conseil: "Allongé sur le ventre, ramène le talon vers la fesse, les hanches collées au sol.",
     poses: [
       { h: [50, 86], s: [74, 86], fa: [12, 87], fb: [13, 87], pa: 178, pb: 178, ka: 1, kb: 1, ha: [86, 89], hb: [87, 89], ea: -1, eb: -1 },
@@ -909,6 +936,7 @@ export const ANIMS = {
     ],
   },
   mobilite_cheville: {
+    charges: { elastique: [{ elastique: "ta", de: "ha" }] },
     nom: "Mobilité de la cheville", conseil: "Sur une jambe, pointe le pied puis ramène les orteils vers toi, lentement, dans toute l'amplitude.",
     poses: [
       { h: [60, 52], t: 0, fa: [72, 80], fb: [62, 90], pa: 65, ra: [5, 21], rb: [5, 21], d: 0.7, hold: 0.2 },
@@ -924,10 +952,21 @@ const PORTS = {
   // bras tendus au-dessus de la tête (fente, squat « overhead »), la barre posée devant les épaules (squat avant)
   haut: HAUT, halteres_haut: HAUT, barre_haut: HAUT, barre_avant: { ra: [7, 1], rb: [7, 1], ea: 1, eb: 1 },
 };
+PORTS.haltere = PORTS.halteres;
+PORTS.medecine = PORTS.kb;
+PORTS.medecine_haut = HAUT;
+PORTS.elastique = { ra: [6, 1], rb: [6, 1], ea: 1, eb: 1 };  // les mains aux épaules, l'élastique sous les pieds
 const OBJETS = {
   halteres: [{ haltere: "ha" }, { haltere: "hb" }], halteres_haut: [{ haltere: "ha" }, { haltere: "hb" }],
   kb: [{ kb: "ha" }], barre_haut: [{ disque: "mains" }], barre_avant: [{ disque: "mains" }],
+  // un seul haltère, dans la main proche ; le médecine-ball dans les mains
+  haltere: [{ haltere: "ha" }], medecine: [{ ballon: "mains", r: 4.6 }], medecine_haut: [{ ballon: "mains", r: 4.6, dy: -3 }],
+  // l'élastique, par défaut sous les pieds et dans les mains (curl, squat, élévations…)
+  elastique: [{ elastique: "ha", de: "fa" }, { elastique: "hb", de: "fb" }],
 };
+// Avec une charge, ce que tient la silhouette change : haltères, barre, câble ou élastique de l'animation de base
+// laissent la place à ceux de la charge (un rowing « avec kettlebell » ne garde pas son haltère).
+const REMPLACES = new Set(["haltere", "kb", "disque", "cable", "poignee", "elastique", "roue", "bande"]);
 
 /** L'animation d'une clé (« squat », « squat:halteres »), charge appliquée, ou null. */
 export function build(id) {
@@ -943,7 +982,9 @@ export function build(id) {
         return { ...rest, ...PORTS[charge] };
       });
     }
-    objets = [...objets, ...(a.charges?.[charge] || OBJETS[charge] || (charge === "barre" ? [{ disque: a.libres ? "nuque" : "mains" }] : []))];
+    const added = a.charges?.[charge] || (charge === "poulie" ? [{ cable: a.poulie?.vers || "mains", de: a.poulie?.de || [110, 50] }]
+      : OBJETS[charge] || (charge === "barre" ? [{ disque: a.libres ? "nuque" : "mains" }] : []));
+    objets = [...objets.filter((o) => !Object.keys(o).some((k) => REMPLACES.has(k))), ...added];
   }
   const seq = a.seq || poses.map((_, i) => i);
   return { ...a, id, poses, objets, seq, vue: a.vue || "cote", sol: a.sol !== false };
@@ -1342,6 +1383,7 @@ function figure(svg, anim, muscles, cls = "") {
       const nuque = () => { const dx = p.s[0] - p.h[0], dy = p.s[1] - p.h[1], n = Math.hypot(dx, dy) || 1; return [p.s[0] + dy / n * 3.5 - dx / n * 0.5, p.s[1] - dx / n * 3.5 - dy / n * 0.5]; };
       const where = (key) => Array.isArray(key) ? key : key === "mains" ? lerp2(p.limbs.a.hand, p.limbs.b.hand, 0.5) : key === "h" ? p.h
         : key === "s" ? p.s : key === "nuque" ? nuque() : key === "fa" || key === "fb" ? add(p.limbs[key[1]].ankle, [0, -2])
+          : key === "ka" || key === "kb" ? p.limbs[key[1]].knee : key === "ta" ? p.limbs.a.toe
           : p.limbs[key === "hb" ? "b" : "a"].hand;
       objets.forEach((o, i) => {
         if (o.haltere) {
@@ -1351,9 +1393,12 @@ function figure(svg, anim, muscles, cls = "") {
           const at = where(o.kb);
           put(`o${i}a`, "an-anse", `M${f1(at[0] - 2.2)},${f1(at[1] + 2.6)}Q${f1(at[0])},${f1(at[1] - 2.4)} ${f1(at[0] + 2.2)},${f1(at[1] + 2.6)}`);
           put(`o${i}`, "an-poids", ellipse([at[0], at[1] + 5.6], 4.6, 4.3));
-        } else if (o.disque && face && o.disque === "mains") {
-          // de face, la barre se voit en long, les disques par la tranche
-          const ha = p.limbs.a.hand, hb = p.limbs.b.hand, y = (ha[1] + hb[1]) / 2;
+        } else if (o.bande) {
+          put(`o${i}`, "an-bande", ellipse(where(o.bande), 3.6, 2.4, [1, 0]));
+        } else if (o.disque && face) {
+          // de face, la barre se voit en long (dans les mains, ou sur les épaules), les disques par la tranche
+          const ha = o.disque === "mains" ? p.limbs.a.hand : p.sh.a, hb = o.disque === "mains" ? p.limbs.b.hand : p.sh.b;
+          const y = o.disque === "mains" ? (ha[1] + hb[1]) / 2 : p.s[1] - 1;
           put(`o${i}`, "an-barre-face", `M${f1(Math.min(ha[0], hb[0]) - 18)},${f1(y)}H${f1(Math.max(ha[0], hb[0]) + 18)}`);
           put(`o${i}a`, "an-poids", [-1, 1].map((k) => { const x = (ha[0] + hb[0]) / 2 + k * (Math.abs(hb[0] - ha[0]) / 2 + 15); return `M${f1(x - 1.6)},${f1(y - 8)}h3.2v16h-3.2Z`; }).join(""));
         } else if (o.ballon) {

@@ -112,3 +112,13 @@ def test_api_bilan_has_history_and_recovery():
     alt = client.post("/api/renfo/remplacer", headers=headers, json={"nom": "Squat goblet",
                                                                      "garmin": "squat/goblet_squat"}).json()
     assert alt["exercices"] and all(a["famille"] == "genou" for a in alt["exercices"])
+
+
+def test_favorites_are_kept_in_the_renfo_settings():
+    from foulee import renfo
+
+    out = renfo.clean_settings({"favoris": ["squat/goblet_squat", " Fente  arrière ", "squat/goblet_squat", ""]})
+    assert out["favoris"] == ["squat/goblet_squat", "Fente arrière"]
+    assert renfo.clean_settings({})["favoris"] == []
+    with pytest.raises(ValueError):
+        renfo.clean_settings({"favoris": "squat"})

@@ -33,6 +33,7 @@ export function renfoEditor(box, boot) {
     couleurs_carte: saved.couleurs_carte || null,
     eviter: Array.isArray(saved.eviter) ? [...saved.eviter] : [],
     exclus: Array.isArray(saved.exclus) ? [...saved.exclus] : [],
+    favoris: Array.isArray(saved.favoris) ? [...saved.favoris] : [],   // gardés tels quels (l'étoile est dans l'Atelier)
   };
   const touched = { any: Boolean(boot.reglages.renfo) };
   const value = () => (touched.any ? {

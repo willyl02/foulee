@@ -1393,6 +1393,7 @@ SETTINGS_DEFAULT: dict[str, Any] = {
     "couleurs_carte": None,     # dégradé de la carte du corps : {"style": "bleu"…, "perso": ["#peu", "#beaucoup"]}
     "eviter": [],               # mouvements à éviter (AVOID : sauts, genoux…) : ni proposés, ni conseillés
     "exclus": [],               # exercices écartés un par un (clé Garmin « squat/pistol_squat » ou nom français)
+    "favoris": [],              # exercices mis en favoris (étoile du catalogue), même écriture que « exclus »
 }
 # Ce qu'on peut demander d'éviter (une douleur, une blessure, un âge…) : le catalogue range chaque exercice
 AVOID: dict[str, tuple[str, str]] = {  # clé → (libellé, exemples)
@@ -1405,6 +1406,7 @@ AVOID: dict[str, tuple[str, str]] = {  # clé → (libellé, exemples)
     "rotation": ("Rotations du buste", "rotation russe, bûcheron, twists"),
 }
 MAX_EXCLUDED = 200
+MAX_FAVORITES = 300
 # Les dégradés de la carte du corps (static/js/bodymap.js les dessine, en clair et en sombre)
 BODY_COLORS = {"bleu": "Bleu (Foulée)", "rouge": "Rouge", "chaleur": "Chaleur (jaune → rouge)", "vert": "Vert",
                "violet": "Violet", "perso": "À mes couleurs"}
@@ -1468,6 +1470,11 @@ def clean_settings(value: Any) -> dict | None:
         raise ValueError("Renfo : liste d'exercices écartés illisible.")
     out["exclus"] = list(dict.fromkeys(re.sub(r"\s+", " ", str(x)).strip()[:80] for x in excluded
                                        if str(x or "").strip()))[:MAX_EXCLUDED]
+    favorites = value.get("favoris") or []
+    if not isinstance(favorites, list):
+        raise ValueError("Renfo : liste de favoris illisible.")
+    out["favoris"] = list(dict.fromkeys(re.sub(r"\s+", " ", str(x)).strip()[:80] for x in favorites
+                                        if str(x or "").strip()))[:MAX_FAVORITES]
     colors = value.get("couleurs_carte")
     if colors not in (None, {}):
         style = colors.get("style") if isinstance(colors, dict) else None

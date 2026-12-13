@@ -380,7 +380,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const dialog = openDialog(`<div class="dlg dlg-swap"><div class="dlg-head"><h2>Remplacer « ${F.escape(e.nom)} »</h2>
         <p>Le même mouvement, les mêmes muscles d'abord, avec ton matériel et sans ce que tu évites.</p></div>
       <div class="dlg-body">${found.length ? `<div class="xp-list">${found.map((x, k) => `<button type="button" class="xp-item" data-pick="${k}">
-          <span class="xp-name">${x.conseille ? `<b class="xp-star">${icon("star")}</b>` : ""}<b>${F.escape(x.nom)}</b><i class="xp-lvl" title="Niveau ${x.niveau} sur 3">${"●".repeat(x.niveau)}${"○".repeat(3 - x.niveau)}</i>${animButton(x, { inside: true })}${x.plus_dur ? `<em class="xp-tag">plus dur</em>` : x.plus_facile ? `<em class="xp-tag">plus facile</em>` : ""}</span>
+          <span class="xp-name">${x.conseille ? `<b class="xp-reco" title="Conseillé pour les coureurs">${icon("run")}</b>` : ""}<b>${F.escape(x.nom)}</b><i class="xp-lvl" title="Niveau ${x.niveau} sur 3">${"●".repeat(x.niveau)}${"○".repeat(3 - x.niveau)}</i>${animButton(x, { inside: true })}${x.plus_dur ? `<em class="xp-tag">plus dur</em>` : x.plus_facile ? `<em class="xp-tag">plus facile</em>` : ""}</span>
           <small>${F.escape(Object.entries(x.muscles).filter(([, w]) => w >= 1).map(([m]) => CAT.muscleNames[m]).join(", "))} · ${F.escape(x.conseille && x.materiel_texte ? x.materiel_texte : gearText(x.materiel, CAT.labels))} · ${Math.round(x.proche * 100)} % des mêmes muscles</small>
           <span class="xp-add" aria-hidden="true">${icon("sync")}</span></button>`).join("")}</div>`
         : `<p class="hint">Pas d'autre exercice de ce mouvement avec ton matériel.</p>`}</div>
@@ -409,6 +409,19 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       } catch (err) { toast(err.message, { error: true }); button.disabled = false; }
     });
   }
+  // Mes favoris : dans les réglages du renfo (le même ordre partout, sur tous mes appareils)
+  async function toggleFavorite(entry, on) {
+    const ref = entry.cle || entry.nom;
+    const same = (x) => x.toLowerCase() === (entry.cle || "").toLowerCase() || x.toLowerCase() === entry.nom.toLowerCase();
+    const favoris = on ? [...(conf.favoris || []).filter((x) => !same(x)), ref] : (conf.favoris || []).filter((x) => !same(x));
+    try {
+      const res = await api.put("/api/settings", { renfo: { ...conf, favoris } });
+      if (res.reglages) boot.reglages = res.reglages;
+      conf = { ...conf, ...(res.reglages?.renfo || { favoris }) };
+      toast(on ? `« ${entry.nom} » dans tes favoris.` : `« ${entry.nom} » retiré de tes favoris.`);
+      return conf.favoris;
+    } catch (err) { toast(err.message, { error: true }); return null; }
+  }
   function addExercise(entry) {
     readRenfo();
     const rest = conf.recup_s ?? 45;
@@ -434,6 +447,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       onPreview: (entry) => mark(mapEl(), entry ? allMuscles(entry) : [], "bm-pv"),
       onFilters: () => mark(mapEl(), S.xp.muscle ? [S.xp.muscle] : [], "bm-sel"),
       onClose: () => { S.xp.open = false; drawPickerPanel(); },
+      onFavorite: toggleFavorite,
       limits: conf,
     });
   }

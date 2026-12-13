@@ -914,8 +914,17 @@ corps, foncé pour « surtout », plus clair pour « aussi ». Le cadre suit le 
 près) ; une barre « Tenir » se remplit pour le gainage. Tout est dessiné en SVG (aucune image venue d'ailleurs) : une pose donne la hanche, le buste, les mains et les
 pieds, les coudes et les genoux se calculent (cinématique inverse), et une charge (`:halteres`, `:barre`, `:kb`)
 s'ajoute aux mains. `renfo_catalogue.ANIMATIONS` relie les exercices (clé Garmin, ou nom) à leur animation : les plus
-courants d'abord (123 mouvements pour 508 exercices, dont tous les conseillés et les étirements du coureur ; les variantes reprennent le mouvement de base, avec leur charge : `:halteres`, `:barre`, `:kb`, `:haut`, `:halteres_haut`, `:barre_haut`, `:barre_avant`) ; `tests/test_renfo_anim.py` vérifie que chaque pose tient debout.
+courants d'abord (123 mouvements pour 400 exercices après le contrôle nom / dessin, dont tous les conseillés et les étirements du coureur ; les variantes reprennent le mouvement de base, avec leur charge : `:halteres`, `:barre`, `:kb`, `:haut`, `:halteres_haut`, `:barre_haut`, `:barre_avant`) ; `tests/test_renfo_anim.py` vérifie que chaque pose tient debout.
 Mouvements réduits (réglage du système) : la pose de départ en filigrane sous la pose d'effort, sans animation.
+
+**Favoris** : l'étoile d'un exercice du sélecteur (réglage `renfo.favoris`, clé Garmin ou nom, comme `exclus`) ; les
+favoris passent en tête sous « Mes favoris », et une case n'affiche qu'eux. Le petit coureur vert marque les conseillés.
+
+**Contrôle nom / dessin** (`renfo_catalogue.ANIMATIONS_CORRIGEES`, vérifié par `tests/test_renfo_anim.py`) : un
+exercice « avec élastique » montre l'élastique (sous les pieds, autour des genoux, à un point fixe…), « à la poulie »
+le câble, « avec médecine-ball » le ballon, « avec un haltère » un seul haltère ; ce que la silhouette ne sait pas
+montrer (swiss ball, Bosu, TRX, anneaux, assis, à un bras, sur une jambe, rotation, banc incliné, appui surélevé) n'a
+pas d'animation plutôt qu'une fausse.
 
 **Suivi du renfo** (`foulee/renfo_suivi.py`, rendu par `POST /api/atelier/renfo/bilan` avec la séance et la date) :
 - *Progression* : pour chaque exercice, la dernière fois (séances faites, table `exercises`, « weighted_X » compte pour
