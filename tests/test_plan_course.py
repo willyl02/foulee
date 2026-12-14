@@ -263,3 +263,19 @@ def test_renfo_on_the_chosen_days():
     assert out["parametres"]["renfo"]["jours"] == [0, 2]  # autant que de séances, au plus
     charge = [w for w in out["semaines"] if w["type"] == "charge"]
     assert all(sorted(s["jour"] for s in w["seances"] if s["type"] == "renfo") == [0, 2] for w in charge)
+
+
+def test_block_lengths_by_hand_with_advice():
+    base = pc.generate(SEMI, today=TODAY)["resume"]
+    assert sum(base["blocs_semaines"].values()) == 15 - 2 and not base["blocs_alertes"]
+    adv = base["blocs_conseil"]
+    assert adv["specifique"] == [4, 6]
+    out = pc.generate({**SEMI, "foncier_semaines": 3, "developpement_semaines": 4}, today=TODAY)
+    r = out["resume"]
+    assert r["blocs_semaines"] == {"foncier": 3, "developpement": 4, "specifique": 6}
+    phases = [w["phase"] for w in out["semaines"]]
+    assert phases[:3] == ["foncier"] * 3 and phases[3:7] == ["developpement"] * 4 and phases[7:13] == ["specifique"] * 6
+    odd = pc.generate({**SEMI, "foncier_semaines": 1, "developpement_semaines": 1}, today=TODAY)
+    assert any(a.startswith("Foncier : 1 semaine") for a in odd["resume"]["blocs_alertes"])
+    assert any("Spécifique" in a for a in odd["resume"]["blocs_alertes"])
+    assert any("durée des blocs" in a for a in odd["avertissements"])

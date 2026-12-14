@@ -80,6 +80,9 @@ HARD = 75     # au-delà : une allure qui compte comme « dur » dans la répart
 RENFO_DURATIONS = (15, 20, 30, 45)
 SMALL_WEEK = 25  # km : en dessous, des échauffements plus courts (une semaine de 15 km ne loge pas 30 min d'échauffement)
 EASY_MAX = {"5k": 60, "10k": 70, "semi": 80, "marathon": 90}
+# la durée conseillée du bloc spécifique (semaines), par distance : assez pour s'installer à l'allure de course, pas
+# au point d'émousser la fraîcheur
+SPEC_WEEKS = {"5k": (3, 5), "10k": (3, 5), "semi": (4, 6), "marathon": (5, 8)}
 SHORT_NAME = {"5k": "5 km", "10k": "10 km", "semi": "semi", "marathon": "marathon"}
 HILLS = ("non", "foncier", "souvent")  # pas de côte · des côtes au foncier · aussi en développement et spécifique
 # la récupération après la course : jours sans courir, puis le volume de chaque semaine (part du pic de charge)
@@ -207,6 +210,10 @@ def clean(params: Any, today: date | None = None) -> dict:
         "gammes": params.get("gammes") is not False,
         "titres": "technique" if params.get("titres") == "technique" else "explicite",
         "recup_apres": bool(params.get("recup_apres")),
+        # la durée des blocs choisie à la main (semaines) ; le spécifique prend le reste
+        "foncier_semaines": int(params["foncier_semaines"]) if str(params.get("foncier_semaines", "")).isdigit() else None,
+        "developpement_semaines": (int(params["developpement_semaines"])
+                                   if str(params.get("developpement_semaines", "")).isdigit() else None),
         # quand le volume visé est trop petit pour toutes les séances : en retirer (le volume compte) ou les garder
         "priorite": "seances" if params.get("priorite") == "seances" else "volume",
         # les volumes réglés à la main, semaine par semaine (clé : le lundi de la semaine)
@@ -276,14 +283,66 @@ def _track(minutes: float, pct: float, vma: float, choices: tuple[int, ...]) -> 
     return min(choices, key=lambda c: abs(c - meters))
 
 
+def split_blocks(p: dict) -> tuple[int, int, int, int]:
+    """(semaines avant l'affûtage, foncier, développement, spécifique) : la durée choisie ; sinon le spécifique prend
+    sa durée conseillée pour la distance (≈ 30 % des semaines, dans ses bornes), et le foncier et le développement se
+    partagent le reste (le foncier d'abord)."""
+    build = p["semaines"] - max(p["affutage_semaines"], 1)  # la semaine de course est toujours à part
+    if build >= 3:
+        lo, hi = SPEC_WEEKS[p["distance"]]
+        spec = max(1, min(hi, max(lo, round(build * 0.3)), build - 2))
+        base = math.ceil((build - spec) / 2)
+        dev = build - spec - base
+    else:
+        base, dev = build, 0
+    if p.get("foncier_semaines") is not None:
+        base = max(0, min(p["foncier_semaines"], build))
+    if p.get("developpement_semaines") is not None:
+        dev = p["developpement_semaines"]
+    dev = max(0, min(dev, build - base))
+    return build, base, dev, build - base - dev
+
+
+def blocks_advice(p: dict) -> tuple[dict, dict, list[str]]:
+    """La durée de chaque bloc, la durée conseillée (bornes, en semaines) et ce qui s'écarte d'un plan classique."""
+    build, base, dev, spec = split_blocks(p)
+    lo_s, hi_s = SPEC_WEEKS[p["distance"]]
+    advice = {"foncier": [max(2, round(build * 0.25)), max(2, round(build * 0.45))],
+              "developpement": [max(2, round(build * 0.2)), max(2, round(build * 0.4))],
+              "specifique": [min(lo_s, build), min(hi_s, build)]}
+    now = {"foncier": base, "developpement": dev, "specifique": spec}
+    why = {
+        ("foncier", "court"): "la base aérobie et la force manquent : les fractions arrivent sur des jambes peu préparées "
+                              "(le risque de blessure monte).",
+        ("foncier", "long"): "le travail de VMA et d'allure arrive tard, avec peu de temps pour s'y installer.",
+        ("developpement", "court"): "peu de VMA longue et de seuil avant l'allure de course : le moteur aérobie a peu "
+                                    "progressé.",
+        ("developpement", "long"): "il reste peu de temps pour l'allure de l'objectif.",
+        ("specifique", "court"): "peu de semaines à l'allure de l'objectif : elle risque de ne pas être acquise le jour J.",
+        ("specifique", "long"): "l'allure de course répétée trop longtemps fatigue et émousse la fraîcheur ; mieux "
+                                "vaut plus de développement.",
+    }
+    alerts = []
+    need = sum(lo for lo, _ in advice.values())
+    if need > build:  # un plan trop court ne loge pas des blocs complets : un seul mot, pas trois
+        return now, advice, [f"Le plan est court pour des blocs complets : il faudrait au moins {need} semaines avant "
+                             f"l'affûtage (il y en a {build}). Les blocs sont raccourcis."]
+    for k, n in now.items():
+        lo, hi = advice[k]
+        if n < lo or n > hi:
+            side = "court" if n < lo else "long"
+            text = why[(k, side)]
+            alerts.append(f"{PHASES[k]} : {n} semaine{'s' if n > 1 else ''} (conseillé : "
+                          f"{lo if lo == hi else f'{lo} à {hi}'}). {text[0].upper()}{text[1:]}")
+    return now, advice, alerts
+
+
 def _shape(p: dict) -> tuple[list[dict], float]:
     """Le squelette : pour chaque semaine, la phase, le type (charge, décharge, affûtage, course) et le volume ; et la
     progression appliquée d'une semaine de charge à l'autre (sous le plafond si le pic est proche)."""
-    n, taper = p["semaines"], p["affutage_semaines"]
-    build = n - max(taper, 1)  # la semaine de course est toujours à part
+    taper = p["affutage_semaines"]
     taper_weeks = max(taper, 1)
-    base = max(1, round(build * 0.35)) if build >= 3 else build
-    dev = max(1, round(build * 0.35)) if build >= 3 else 0
+    build, base, dev, _spec = split_blocks(p)
     cycle = p["semaines_charge"]
     kinds = []
     for j in range(build):
@@ -913,6 +972,9 @@ def generate(params: Any, today: date | None = None) -> dict:
                                 "peu. Monte le volume, ou laisse Foulée retirer des séances."))
     if any(w["manuel"] for w in weeks):
         _drift(weeks, p, warnings)
+    split_now, split_advice, split_alerts = blocks_advice(p)
+    if split_alerts:
+        warnings.append("La durée des blocs s'écarte d'un plan classique (le détail : Volume et cycles → Les blocs).")
     peak = max(w["volume_km"] for w in weeks)
     charge = [w["volume_km"] for w in weeks if w["type"] == "charge"]
     deload = next((w for w in weeks if w["type"] == "decharge"), None)
@@ -927,6 +989,7 @@ def generate(params: Any, today: date | None = None) -> dict:
         "course_semaine_km": round(race_week["volume_km"] - (d["km"] if race_week["type"] == "course" else 0), 1),
         "pic_reel_km": round(max(charge, default=peak), 1),
         "recup_semaines": sum(1 for w in weeks if w["type"] == "recup"),
+        "blocs_semaines": split_now, "blocs_conseil": split_advice, "blocs_alertes": split_alerts,
         "recup_repos_jours": RECOVERY[p["distance"]]["repos"],
     }
     # les blocs : leurs semaines, leur volume, ce qu'ils visent et leurs séances de qualité

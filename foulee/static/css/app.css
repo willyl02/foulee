@@ -3720,6 +3720,23 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
   background: color-mix(in srgb, var(--ph) 14%, transparent); }
 .pl-block-nav button.on { background: var(--ph); color: #fff; font-weight: 600; }
 .pl-days input:disabled + span { opacity: .4; cursor: not-allowed; }
+/* la durée des blocs : une barre du découpage, un pas à pas par bloc, le conseil, les écarts */
+.pl-bbar { display: flex; height: 22px; border-radius: 7px; overflow: hidden; gap: 2px; margin: 6px 0 10px; }
+.pl-bbar span { display: grid; place-items: center; min-width: 18px; font: 600 12px var(--font-figures); color: #fff; background: var(--ph); }
+.pl-bsteps { display: grid; gap: 6px; }
+.pl-bstep { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name ctl" "adv adv"; align-items: center; gap: 0 10px; }
+.pl-bname { grid-area: name; display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); }
+.pl-bname i { width: 10px; height: 10px; border-radius: 3px; background: var(--ph); }
+.pl-bctl { grid-area: ctl; display: inline-flex; align-items: center; border-radius: 99px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); }
+.pl-bctl button { width: 30px; height: 28px; border: 0; background: none; font: 700 16px var(--font-figures); color: var(--coach, var(--seq-3)); cursor: pointer; border-radius: 99px; }
+.pl-bctl button:hover:not(:disabled) { background: var(--surface-2); }
+.pl-bctl button:disabled { opacity: .35; cursor: default; }
+.pl-bctl b { min-width: 54px; text-align: center; font: 600 14px var(--font-figures); }
+.pl-bstep small { grid-area: adv; font-size: 12px; color: var(--muted); padding-left: 18px; }
+.pl-bstep.pl-bout .pl-bctl { box-shadow: inset 0 0 0 1.5px var(--warn); }
+.pl-bstep.pl-bout small { color: var(--warn); }
+[data-balerts] .pl-week-warn { margin: 8px 0 0; }
+[data-balerts] .pl-week-warn:first-child { margin-top: 10px; }
 .pl-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; font-size: 12.5px; color: var(--ink-2); }
 .pl-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .pl-legend i { width: 11px; height: 11px; border-radius: 3px; background: var(--pl-charge); }
@@ -3729,7 +3746,7 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .pl-legend .pl-t-recup i { background: var(--pl-recup); }
 .pl-legend .pl-target-l { height: 0; border-top: 2px dashed var(--ink); background: none; border-radius: 0; opacity: .75; }
 .pl-legend .pl-manual-l { background: none; border: 1.5px dashed var(--ink); }
-.pl-legend .link-btn { border: 0; background: none; padding: 0; color: var(--coach, var(--seq-3)); cursor: pointer; font: inherit; text-decoration: underline; }
+.pl-legend .link-btn, .pl-form .link-btn { border: 0; background: none; padding: 0; color: var(--coach, var(--seq-3)); cursor: pointer; font: inherit; text-decoration: underline; }
 .pl-hand { display: inline-flex; align-items: center; gap: 4px; }
 .pl-hand svg { width: 12px; height: 12px; }
 .pl-hand button { border: 0; background: none; padding: 0 0 0 2px; cursor: pointer; color: var(--muted); font-size: 15px; line-height: 1; }

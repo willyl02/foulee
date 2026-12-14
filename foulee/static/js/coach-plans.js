@@ -14,7 +14,8 @@ const DISTANCES = [["5k", "5 km"], ["10k", "10 km"], ["semi", "Semi-marathon"], 
 const KM = { "5k": 5, "10k": 10, semi: 21.1, marathon: 42.195 };
 const METHODS = [["polarise", "Polarisé 80/20"], ["pyramidal", "Pyramidal"], ["seuil", "Seuil (dominante)"]];
 const DAYS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
-const PH_SHORT = { foncier: "Fonc.", developpement: "Dév.", specifique: "Spé.", affutage: "Aff.", course: "C.", recuperation: "Récup." };
+const PH_SHORT = { foncier: "Fonc.", developpement: "Dév.", specifique: "Spé.", affutage: "Aff.", course: "Course", recuperation: "Récup." };
+const PH_INITIAL = { foncier: "F", developpement: "D", specifique: "S", affutage: "A", course: "C", recuperation: "R" };
 const TYPE_ICON = { qualite: "bolt", sortie_longue: "map", endurance: "run", renfo: "dumbbell", course: "flag" };
 const TYPE_NAME = { qualite: "Qualité", sortie_longue: "Sortie longue", endurance: "Endurance", renfo: "Renfo", course: "Course" };
 const nearest = (km) => (km && km <= 60 ? Object.entries(KM).reduce((a, b) => (Math.abs(b[1] - km) < Math.abs(a[1] - km) ? b : a))[0] : null);
@@ -176,13 +177,53 @@ async function renderPlan(ctx, who) {
     put("objectif", [dist, p.date_course ? F.dateShort(p.date_course) : null, p.temps_cible || null, p.vma_kmh ? `VMA ${F.dec1(p.vma_kmh)}` : null].filter(Boolean).join(" · "));
     put("semaine", [`${pressed("seances") || p.seances || 4} séances`, days, `${method} ${fd.get("part_facile") || p.part_facile || cp.part_facile || ""} %`].filter(Boolean).join(" · "));
     const charge = pressed("semaines_charge") ?? String(p.semaines_charge ?? 3);
+    const bs = current?.resume?.blocs_semaines;
     put("volume", [`${fd.get("volume_depart_km") || cp.volume_depart_km || "?"} → ${fd.get("volume_pic_km") || cp.volume_pic_km || "?"} km`,
+      bs ? `blocs ${bs.foncier}·${bs.developpement}·${bs.specifique} sem.` : null,
       charge === "0" ? "sans décharge" : `${charge} + 1`, `affûtage ${pressed("affutage_semaines") || cp.affutage_semaines || "?"} sem.`,
       Object.keys(p.volumes || {}).length ? `${Object.keys(p.volumes).length} à la main` : null].filter(Boolean).join(" · "));
     const hill = { non: "sans côtes", foncier: "côtes au foncier", souvent: "côtes tout le plan" }[pressed("cotes") || hills(p.cotes)];
     put("seances", [hill, (pressed("lieu") || p.lieu) === "piste" ? "piste" : "route", (pressed("titres") || p.titres) === "technique" ? "titres techniques" : "titres explicites"].join(" · "));
     const rf = readOnly ? p.renfo || {} : { inclus: fd.get("renfo_inclus") === "on", seances: Number(pressed("renfo_seances") || 1), duree_min: Number(pressed("renfo_duree") || 20) };
     put("renfo", [rf.inclus ? `renfo ${rf.seances} × ${rf.duree_min} min` : "sans renfo", (readOnly ? p.recup_apres : fd.get("recup_apres") === "on") ? "récup après la course" : null].filter(Boolean).join(" · "));
+  }
+  // la durée des blocs : les nombres, le conseil, la barre du découpage et ce qui s'écarte d'un plan classique
+  function drawBlocks(r) {
+    const now = r.blocs_semaines, adv = r.blocs_conseil;
+    if (!now || !adv) return;
+    const total = now.foncier + now.developpement + now.specifique;
+    for (const k of ["foncier", "developpement", "specifique"]) {
+      const [lo, hi] = adv[k], n = now[k];
+      const row = form.querySelector(`[data-bstep-row="${k}"]`);
+      row.classList.toggle("pl-bout", n < lo || n > hi);
+      row.querySelector(`[data-bw="${k}"]`).textContent = `${n} sem.`;
+      row.querySelector(`[data-badv="${k}"]`).textContent = `conseillé : ${lo === hi ? lo : `${lo} à ${hi}`}`;
+      row.querySelector(`[data-bstep="${k}:-1"]`).disabled = n <= 0;
+      row.querySelector(`[data-bstep="${k}:1"]`).disabled = n >= total;
+    }
+    form.querySelector("[data-blocks-bar]").innerHTML = ["foncier", "developpement", "specifique"].filter((k) => now[k])
+      .map((k) => `<span class="pl-ph-${k}" style="flex:${now[k]}">${now[k]}</span>`).join("");
+    form.querySelector("[data-balerts]").innerHTML = (r.blocs_alertes || []).map((a) => `<p class="pl-week-warn">${icon("warning")}<span>${F.escape(a)}</span></p>`).join("");
+    form.querySelector("[data-blocks-reset]").hidden = form.elements.foncier_semaines.value === "" && form.elements.developpement_semaines.value === "";
+  }
+  // une semaine de plus ou de moins à un bloc : le spécifique compense le foncier et le développement, le
+  // développement compense le spécifique (puis le foncier s'il n'a plus rien)
+  function stepBlock(k, d) {
+    const now = { ...(current?.resume?.blocs_semaines || {}) };
+    if (!("foncier" in now)) return;
+    const total = now.foncier + now.developpement + now.specifique;
+    now[k] = Math.max(0, Math.min(total, now[k] + d));
+    if (k === "specifique") {
+      now.developpement = total - now.foncier - now.specifique;
+      if (now.developpement < 0) { now.foncier += now.developpement; now.developpement = 0; }
+    } else {
+      now.specifique = total - now.foncier - now.developpement;
+      if (now.specifique < 0) { const other = k === "foncier" ? "developpement" : "foncier"; now[other] += now.specifique; now.specifique = 0; }
+    }
+    form.elements.foncier_semaines.value = Math.max(0, now.foncier);
+    form.elements.developpement_semaines.value = Math.max(0, now.developpement);
+    touched.add("foncier_semaines"); touched.add("developpement_semaines");
+    compute().then(() => saved && save(null, { quiet: true }));
   }
   // les jours : pas plus de cases cochées que de séances ; au-delà, les autres se grisent. Moins de séances : les
   // dernières cases cochées se décochent. Le compte dit où on en est.
@@ -253,6 +294,16 @@ async function renderPlan(ctx, who) {
         <p class="hint pl-help">Retirer : la semaine perd un footing, puis une séance de qualité, comme un coach allège une semaine (elles reviennent quand le volume monte). Garder : toutes les séances, au plus court, et le volume réel dépasse le visé.</p>
         ${readOnly ? "" : `<p class="hint pl-help">${icon("chart")}Une semaine en particulier : tire le haut de sa colonne sur le graphique, ou clique dessus.</p>`}
       </fieldset>
+      <fieldset><legend>${icon("layers")}Les blocs</legend>
+        <div class="pl-bbar" data-blocks-bar aria-hidden="true"></div>
+        <div class="pl-bsteps">${[["foncier", "Foncier"], ["developpement", "Développement"], ["specifique", "Spécifique"]].map(([k, l]) => `<div class="pl-bstep pl-ph-${k}" data-bstep-row="${k}">
+          <span class="pl-bname"><i></i>${l}</span>
+          <span class="pl-bctl"><button type="button" data-bstep="${k}:-1" aria-label="${l} : une semaine de moins">−</button><b data-bw="${k}">–</b><button type="button" data-bstep="${k}:1" aria-label="${l} : une semaine de plus">+</button></span>
+          <small data-badv="${k}"></small></div>`).join("")}</div>
+        <div data-balerts></div>
+        <p class="hint pl-help">Le spécifique prend ce que laissent le foncier et le développement (et inversement) ; l'affûtage se règle plus bas. <button type="button" class="link-btn" data-blocks-reset hidden>Revenir aux durées conseillées</button></p>
+        <input type="hidden" name="foncier_semaines" value="${p.foncier_semaines ?? ""}"><input type="hidden" name="developpement_semaines" value="${p.developpement_semaines ?? ""}">
+      </fieldset>
       <fieldset><legend>${icon("sync")}Charge et décharge</legend>
         <label class="field"><span>Semaines de charge avant une semaine allégée</span><span class="segmented small" data-seg="semaines_charge">${[[2, "2 + 1"], [3, "3 + 1"], [4, "4 + 1"], [0, "Aucune"]].map(([n, l]) => `<button type="button" data-val="${n}" aria-pressed="${(p.semaines_charge ?? 3) === n}">${l}</button>`).join("")}</span></label>
         <label class="field"><span>Volume en moins la semaine de décharge</span>${range("decharge_reduction", p.decharge_reduction ?? 30, 10, 50, 5, "%")}</label>
@@ -310,7 +361,7 @@ async function renderPlan(ctx, who) {
     title = String(fd.get("titre") || "").trim();
     const p = { ...P };
     for (const k of ["distance", "date_course", "temps_cible", "debut", "methode"]) p[k] = fd.get(k) || undefined;
-    for (const k of ["vma_kmh", "volume_depart_km", "volume_pic_km", "jour_sortie_longue", "part_facile", "progression_max", "decharge_reduction", "affutage_reduction"]) {
+    for (const k of ["vma_kmh", "volume_depart_km", "volume_pic_km", "jour_sortie_longue", "part_facile", "progression_max", "decharge_reduction", "affutage_reduction", "foncier_semaines", "developpement_semaines"]) {
       const v = String(fd.get(k) ?? "").replace(",", ".");
       p[k] = v === "" ? undefined : Number(v);
     }
@@ -366,6 +417,7 @@ async function renderPlan(ctx, who) {
       ? `Ici : ${r.recup_repos_jours} jours sans courir après la course, puis ${r.recup_semaines} semaine${r.recup_semaines > 1 ? "s" : ""} de footings qui remontent peu à peu, sans fractions (des lignes droites à la fin, pour repartir).`
       : "Le « reverse taper » : quelques jours sans courir, puis des footings qui remontent (repère courant : un jour facile par mile couru, ≈ 3 semaines après un marathon).");
     put("affutage", `Ici : ${F.dec1(r.course_semaine_km)} km la semaine de course (hors course), contre ${F.dec1(r.pic_reel_km)} km au pic.`);
+    drawBlocks(r);
   }
 
   async function compute() {
@@ -402,13 +454,17 @@ async function renderPlan(ctx, who) {
     const phases = [];
     weeks.forEach((w, i) => { if (!phases.length || phases.at(-1).phase !== w.phase) phases.push({ phase: w.phase, nom: w.phase_nom, from: i, to: i }); else phases.at(-1).to = i; });
     // le nom de la phase selon la place : en entier avec ses semaines, en entier, en abrégé, ou rien (le survol le dit)
+    // le nom de la phase qui tient dans sa case : en entier avec ses semaines, en entier, abrégé, puis l'initiale,
+    // la police réduite au besoin (jusqu'à 7) : jamais de case vide (le survol donne le nom complet)
     const phLabel = (ph, width) => {
       const weeksTxt = ph.from === ph.to ? `S${ph.from + 1}` : `S${ph.from + 1}–${ph.to + 1}`;
-      if (width > ph.nom.length * 7.5 + 60) return `${ph.nom} · ${weeksTxt}`;
-      if (width > ph.nom.length * 7.5 + 8) return ph.nom;
-      const short = PH_SHORT[ph.phase] || "";
-      if (width > short.length * 7.5 + 8) return short;
-      return "";
+      const tries = [[`${ph.nom} · ${weeksTxt}`, 11.5], [ph.nom, 11.5], [PH_SHORT[ph.phase] || ph.nom.slice(0, 4), 11.5],
+        [PH_SHORT[ph.phase] || "", 7], [PH_INITIAL[ph.phase] || ph.nom[0], 7]];
+      for (const [txt, minSize] of tries) {
+        const size = Math.min(11.5, (width - 6) / (txt.length * 0.62));
+        if (txt && size >= minSize) return { txt, size };
+      }
+      return { txt: PH_INITIAL[ph.phase] || ph.nom[0], size: Math.max(5, Math.min(11.5, (width - 2) / 0.7)) };
     };
     const off = (w) => !["course", "recup"].includes(w.type) && w.volume_vise != null && Math.abs(w.volume_km - w.volume_vise) > Math.max(1, w.volume_vise * 0.1);
     const adjustable = (w) => editable && w.type !== "course" && !w.envoi;
@@ -425,7 +481,7 @@ async function renderPlan(ctx, who) {
     return `<svg class="pl-chart${editable ? " pl-editable" : ""}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Volume par semaine">
       ${ticks.map((t) => `<line x1="${left}" x2="${W - 4}" y1="${y(t)}" y2="${y(t)}" class="pl-grid-line"/><text x="${left - 6}" y="${y(t) + 4}" text-anchor="end" class="pl-axis">${t}</text>`).join("")}
       ${phases.map((ph, k) => `<g class="pl-phase pl-ph-${ph.phase}${k === pickedBlock ? " pl-ph-on" : ""}" data-block="${k}" data-from="${ph.from + 1}" data-to="${ph.to + 1}" role="button" tabindex="0" aria-label="Le bloc ${F.escape(ph.nom)}"><title>${F.escape(ph.nom)} · ${ph.from === ph.to ? `S${ph.from + 1}` : `S${ph.from + 1} à S${ph.to + 1}`} — clique pour voir le bloc</title><rect x="${left + ph.from * bw + 1}" y="4" width="${(ph.to - ph.from + 1) * bw - 2}" height="20" rx="5"/>
-        <text x="${left + (ph.from + ph.to + 1) * bw / 2}" y="18" text-anchor="middle">${F.escape(phLabel(ph, (ph.to - ph.from + 1) * bw - 2))}</text></g>`).join("")}
+        ${(() => { const l = phLabel(ph, (ph.to - ph.from + 1) * bw - 2); return `<text x="${left + (ph.from + ph.to + 1) * bw / 2}" y="${14 + l.size * 0.36}" text-anchor="middle" style="font-size:${l.size.toFixed(1)}px">${F.escape(l.txt)}</text>`; })()}</g>`).join("")}
       ${weeks.map((w, i) => {
         const x = left + i * bw + gap / 2, top_ = y(w.volume_km);
         return `<g class="pl-bar pl-t-${w.type}${pickedBlock != null && phases[pickedBlock] && (i < phases[pickedBlock].from || i > phases[pickedBlock].to) ? " pl-dim" : ""}${w.manuel ? " pl-manual" : ""}${i === sel ? " pl-picked" : ""}${adjustable(w) ? " pl-adjustable" : ""}" data-week="${w.num}" data-lundi="${w.lundi}"><title>S${w.num} · ${w.type_nom} · ${F.dec1(w.volume_km)} km${off(w) ? ` (visé ${F.dec1(w.volume_vise)} km)` : ""}${w.manuel ? ` · réglée à la main (calcul : ${F.dec1(w.volume_calcule)} km)` : ""}${w.part_facile != null ? ` · ${w.part_facile} % facile` : ""}${adjustable(w) ? " · tire le haut de la colonne, ou clique" : ""}${(w.alertes || []).map((a) => `\n⚠ ${a}`).join("")}</title>
@@ -682,6 +738,13 @@ async function renderPlan(ctx, who) {
     later();
   });
   form.addEventListener("click", (e) => {
+    const st = e.target.closest("[data-bstep]");
+    if (st) { const [k, d] = st.dataset.bstep.split(":"); stepBlock(k, Number(d)); return; }
+    if (e.target.closest("[data-blocks-reset]")) {
+      form.elements.foncier_semaines.value = ""; form.elements.developpement_semaines.value = "";
+      compute().then(() => saved && save(null, { quiet: true }));
+      return;
+    }
     const t = e.target.closest("[data-tab]");
     if (t) { showTab(tab === t.dataset.tab ? null : t.dataset.tab); return; }
     if (e.target.closest("[data-fold]")) { showTab(tab ? null : "objectif"); return; }
