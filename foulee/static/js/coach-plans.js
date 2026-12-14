@@ -194,6 +194,9 @@ async function renderPlan(ctx, who) {
         ${recentKm ? `<p class="hint">Ces 4 dernières semaines : ≈ ${recentKm} km de course à pied par semaine (séances partagées).</p>` : ""}
         <label class="field"><span>Progression maximale d'une semaine à l'autre</span>${range("progression_max", p.progression_max ?? 10, 3, 20, 1, "%")}</label>
         <p class="hint" data-eff="progression"></p>
+        <label class="field"><span>Quand le volume est trop petit pour toutes les séances</span>${segStr("priorite", [["volume", "Retirer des séances"], ["seances", "Garder toutes les séances"]], p.priorite || "volume")}</label>
+        <p class="hint">Retirer : la semaine perd un footing, puis une séance de qualité, comme un coach allège une semaine (elles reviennent quand le volume monte). Garder : toutes les séances, au plus court, et le volume réel dépasse le visé.</p>
+        <p class="hint">${icon("chart")}Une semaine en particulier : règle son volume à la main avec ▲ ▼ sous le graphique.</p>
       </fieldset>
       <fieldset><legend>${icon("sync")}Charge et décharge</legend>
         <label class="field"><span>Semaines de charge avant une semaine allégée</span><span class="segmented small" data-seg="semaines_charge">${[[2, "2 + 1"], [3, "3 + 1"], [4, "4 + 1"], [0, "Aucune"]].map(([n, l]) => `<button type="button" data-val="${n}" aria-pressed="${(p.semaines_charge ?? 3) === n}">${l}</button>`).join("")}</span></label>
@@ -305,26 +308,43 @@ async function renderPlan(ctx, who) {
   }
 
   function chart(weeks) {
-    const W = 760, H = 230, top = 34, bottom = 28, left = 34, gap = 4;
-    const max = Math.max(...weeks.map((w) => w.volume_km), 10) * 1.1;
+    // les flèches ▲ ▼ sous chaque colonne : le volume d'une semaine à la main (pas la semaine de course, ni une
+    // semaine déjà envoyée) ; le trait clair sur une barre : le volume visé, quand le réel s'en écarte
+    const editable = !readOnly;
+    const W = 760, H = editable ? 254 : 230, top = 34, bottom = editable ? 52 : 28, left = 34, gap = 4;
+    const max = Math.max(...weeks.map((w) => Math.max(w.volume_km, w.volume_vise || 0)), 10) * 1.1;
     const bw = (W - left - 8) / weeks.length;
     const y = (v) => top + (H - top - bottom) * (1 - v / max);
     const step = max > 120 ? 40 : max > 60 ? 20 : 10;
     const ticks = Array.from({ length: Math.floor(max / step) + 1 }, (_, k) => k * step);
     const phases = [];
     weeks.forEach((w, i) => { if (!phases.length || phases.at(-1).phase !== w.phase) phases.push({ phase: w.phase, nom: w.phase_nom, from: i, to: i }); else phases.at(-1).to = i; });
+    const off = (w) => w.type !== "course" && w.volume_vise != null && Math.abs(w.volume_km - w.volume_vise) > Math.max(1, w.volume_vise * 0.1);
+    const adjustable = (w) => editable && w.type !== "course" && !w.envoi;
+    const arrow = (w, i, up) => {
+      const cx = left + i * bw + bw / 2 + (up ? bw * 0.22 : -bw * 0.22), cy = H - 13;
+      const s2 = Math.min(6, bw * 0.16);
+      return `<g class="pl-adj" data-adj="${w.lundi}:${up ? 1 : -1}" role="button" aria-label="S${w.num} : ${up ? "plus" : "moins"} de volume"><title>S${w.num} : ${up ? "+" : "−"} ${stepOf(w)} km</title>
+        <rect x="${cx - bw * 0.2}" y="${cy - 9}" width="${bw * 0.4}" height="18" rx="4"/>
+        <path d="${up ? `M${cx - s2} ${cy + 3}L${cx} ${cy - 4}L${cx + s2} ${cy + 3}Z` : `M${cx - s2} ${cy - 3}L${cx} ${cy + 4}L${cx + s2} ${cy - 3}Z`}"/></g>`;
+    };
     return `<svg class="pl-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Volume par semaine">
       ${ticks.map((t) => `<line x1="${left}" x2="${W - 4}" y1="${y(t)}" y2="${y(t)}" class="pl-grid-line"/><text x="${left - 6}" y="${y(t) + 4}" text-anchor="end" class="pl-axis">${t}</text>`).join("")}
       ${phases.map((ph) => `<g class="pl-phase pl-ph-${ph.phase}"><rect x="${left + ph.from * bw + 1}" y="4" width="${(ph.to - ph.from + 1) * bw - 2}" height="18" rx="4"/>
         <text x="${left + (ph.from + ph.to + 1) * bw / 2}" y="17" text-anchor="middle">${(ph.to - ph.from + 1) * bw > 70 ? F.escape(ph.nom) : ""}</text></g>`).join("")}
-      ${weeks.map((w, i) => `<g class="pl-bar pl-t-${w.type}" data-week="${w.num}"><title>S${w.num} · ${w.type_nom} · ${F.dec1(w.volume_km)} km${w.part_facile != null ? ` · ${w.part_facile} % facile` : ""}</title>
+      ${weeks.map((w, i) => `<g class="pl-bar pl-t-${w.type}${w.manuel ? " pl-manual" : ""}" data-week="${w.num}"><title>S${w.num} · ${w.type_nom} · ${F.dec1(w.volume_km)} km${w.volume_vise != null && off(w) ? ` (visé ${F.dec1(w.volume_vise)} km)` : ""}${w.manuel ? ` · réglée à la main (calcul : ${F.dec1(w.volume_calcule)} km)` : ""}${w.part_facile != null ? ` · ${w.part_facile} % facile` : ""}${(w.alertes || []).map((a) => `\n⚠ ${a}`).join("")}</title>
         <rect x="${left + i * bw + gap / 2}" y="${y(w.volume_km)}" width="${bw - gap}" height="${Math.max(1, y(0) - y(w.volume_km))}" rx="3"/>
-        ${w.envoi ? `<circle cx="${left + i * bw + bw / 2}" cy="${y(w.volume_km) - 6}" r="3" class="pl-dot"/>` : ""}
-        <text x="${left + i * bw + bw / 2}" y="${H - 10}" text-anchor="middle" class="pl-axis">S${w.num}</text></g>`).join("")}
+        ${off(w) ? `<line class="pl-target" x1="${left + i * bw + gap / 2 - 1}" x2="${left + (i + 1) * bw - gap / 2 + 1}" y1="${y(w.volume_vise)}" y2="${y(w.volume_vise)}"/>` : ""}
+        ${w.alertes?.length ? `<text class="pl-alert" x="${left + i * bw + bw / 2}" y="${Math.min(y(w.volume_km), off(w) ? y(w.volume_vise) : 1e9) - 6}" text-anchor="middle">!</text>`
+          : w.envoi ? `<circle cx="${left + i * bw + bw / 2}" cy="${y(w.volume_km) - 6}" r="3" class="pl-dot"/>` : ""}
+        <text x="${left + i * bw + bw / 2}" y="${H - bottom + 17}" text-anchor="middle" class="pl-axis">S${w.num}</text></g>
+        ${adjustable(w) ? arrow(w, i, false) + arrow(w, i, true) : ""}`).join("")}
       <text x="4" y="${top - 4}" class="pl-axis">km</text>
     </svg>
-    <p class="pl-legend"><span class="pl-t-charge"><i></i>Charge</span><span class="pl-t-decharge"><i></i>Décharge</span><span class="pl-t-affutage"><i></i>Affûtage</span><span class="pl-t-course"><i></i>Course</span>${weeks.some((w) => w.type === "recup") ? `<span class="pl-t-recup"><i></i>Récupération</span>` : ""}<span><i class="pl-dot-l"></i>Envoyée</span></p>`;
+    <p class="pl-legend"><span class="pl-t-charge"><i></i>Charge</span><span class="pl-t-decharge"><i></i>Décharge</span><span class="pl-t-affutage"><i></i>Affûtage</span><span class="pl-t-course"><i></i>Course</span>${weeks.some((w) => w.type === "recup") ? `<span class="pl-t-recup"><i></i>Récupération</span>` : ""}<span><i class="pl-dot-l"></i>Envoyée</span>${weeks.some(off) ? `<span><i class="pl-target-l"></i>Volume visé</span>` : ""}${weeks.some((w) => w.manuel) ? `<span><i class="pl-manual-l"></i>Réglée à la main</span>${editable ? `<button type="button" class="link-btn" data-reset-volumes>Tout remettre au calcul</button>` : ""}` : ""}</p>`;
   }
+  // le pas des flèches : 1 km, 2 km au-delà de 40 km par semaine
+  const stepOf = (w) => ((w.volume_vise ?? w.volume_km) >= 40 ? 2 : 1);
 
   function drawOut() {
     const plan = current;
@@ -353,7 +373,10 @@ async function renderPlan(ctx, who) {
       <header><b>S${w.num}</b><span>${F.escape(F.dateShort(w.lundi))}</span><span class="pl-pill pl-ph-${w.phase}">${F.escape(w.phase_nom)}</span>
         ${w.type === "decharge" ? `<span class="pl-pill pl-light">Décharge</span>` : ""}
         <span class="pl-km">${F.dec1(w.volume_km)} km${w.part_facile != null ? ` · ${w.part_facile} % facile` : ""}</span>
+        ${w.manuel ? `<span class="pl-pill pl-hand" title="Le calcul donnait ${F.dec1(w.volume_calcule)} km">${icon("edit")}${F.dec1(w.volume_vise)} km à la main${!readOnly && !w.envoi ? `<button type="button" data-reset-week="${w.lundi}" aria-label="Revenir au calcul" title="Revenir au calcul (${F.dec1(w.volume_calcule)} km)">×</button>` : ""}</span>` : ""}
+        ${w.retirees ? `<span class="pl-pill pl-light" title="Pour rester au volume visé (${F.dec1(w.volume_vise)} km)">${w.retirees} séance${w.retirees > 1 ? "s" : ""} en moins</span>` : ""}
         ${sent}${canSend ? `<button type="button" class="btn btn-small" data-send-week="${w.num}">${icon("calendar")}Envoyer la semaine</button>` : ""}</header>
+      ${(w.alertes || []).map((a) => `<p class="pl-week-warn">${icon("warning")}${F.escape(a)}</p>`).join("")}
       <div class="pl-days-grid">${byDay.map((list, i) => `<div class="pl-day" data-day="${w.num}:${i}"><small>${DAYS[i]}</small>${list.map((s, k) => `<button type="button" class="pl-chip pl-c-${s.type}${movable(s) ? " pl-movable" : ""}" data-session="${w.num}:${w.seances.indexOf(s)}" ${movable(s) ? "data-drag" : ""} title="${F.escape(s.titre)}">
         ${icon(TYPE_ICON[s.type] || "run")}<span>${F.escape(s.titre)}</span>${s.km ? `<i>${F.dec1(s.km)} km</i>` : s.duree_min ? `<i>${s.duree_min} min</i>` : ""}</button>`).join("")}</div>`).join("")}</div>
     </article>`;
@@ -494,7 +517,27 @@ async function renderPlan(ctx, who) {
     later();
   });
   form.addEventListener("submit", (e) => e.preventDefault());
+  // le volume d'une semaine à la main : gardé dans les paramètres (par lundi), recalculé, enregistré si le plan l'est
+  async function setVolume(lundi, km) {
+    const w = current.semaines.find((x) => x.lundi === lundi);
+    const vols = { ...(P.volumes || {}) };
+    if (km == null || (w && Math.abs(km - w.volume_calcule) < 0.05)) delete vols[lundi];
+    else vols[lundi] = Math.max(3, Math.round(km * 10) / 10);
+    P.volumes = vols;
+    await compute();
+    if (saved) save(null, { quiet: true });
+  }
   out.addEventListener("click", (e) => {
+    const adj = e.target.closest("[data-adj]");
+    if (adj) {
+      const [lundi, dir] = adj.dataset.adj.split(":");
+      const w = current.semaines.find((x) => x.lundi === lundi);
+      if (w) setVolume(lundi, (w.volume_vise ?? w.volume_km) + Number(dir) * stepOf(w));
+      return;
+    }
+    const reset = e.target.closest("[data-reset-week]");
+    if (reset) { setVolume(reset.dataset.resetWeek, null); return; }
+    if (e.target.closest("[data-reset-volumes]")) { P.volumes = {}; compute().then(() => saved && save(null, { quiet: true })); return; }
     const chip = e.target.closest("[data-session]");
     if (chip && Date.now() - droppedAt < 400) return;
     if (chip) {

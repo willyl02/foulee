@@ -192,6 +192,11 @@ def clean(params: Any, today: date | None = None) -> dict:
         "gammes": params.get("gammes") is not False,
         "titres": "technique" if params.get("titres") == "technique" else "explicite",
         "recup_apres": bool(params.get("recup_apres")),
+        # quand le volume visé est trop petit pour toutes les séances : en retirer (le volume compte) ou les garder
+        "priorite": "seances" if params.get("priorite") == "seances" else "volume",
+        # les volumes réglés à la main, semaine par semaine (clé : le lundi de la semaine)
+        "volumes": {k: round(_num(v, 3, 300, 0), 1) for k, v in list((params.get("volumes") or {}).items())[:60]
+                    if isinstance(params.get("volumes"), dict) and _day(k) and _num(v, 3, 300, 0)},
         # les séances glissées à la main vers un autre jour de leur semaine (gardées quand on recalcule)
         "deplacements": [{"semaine": int(m["semaine"]), "de": int(m["de"]), "vers": int(m["vers"]),
                           "type": str(m.get("type") or "")[:20]}
@@ -338,7 +343,10 @@ def _quality(kind: str, p: dict, scale: float, small: bool = False) -> tuple[str
     vma, race = p["vma_kmh"], p["allure_pct"]
     d = p["distance"]
     track = p["lieu"] == "piste"
-    n = lambda lo, hi: max(lo, round(lo + (hi - lo) * scale))  # noqa: E731
+    # une petite semaine : une répétition de moins au plus court (2 au moins), pour que la séance tienne dans le volume
+    def n(lo: int, hi: int) -> int:
+        lo = max(2, lo - 1) if small and scale <= 0 else lo
+        return max(lo, round(lo + (hi - lo) * scale))
     warm_min, calm_min = (15, 5) if small else (20, 10)
     warm = [_block("Échauffement", "echauffement", minutes=warm_min, pct=WARM)]
     if p["gammes"]:  # l'échauffement du club : footing, gammes (éducatifs), quelques lignes droites
@@ -531,6 +539,107 @@ def _recovery(p: dict, k: int, monday: date, race: date, target: float) -> tuple
     return sessions, [], easy_days
 
 
+def _run_km(sessions: list[dict], vma: float, hard_at: float) -> float:
+    return sum(_minutes(s["blocs"], vma, hard_at)[2] for s in sessions
+               if s.get("sport", "course") == "course" and s["type"] != "course")
+
+
+def _long_title(p: dict, minutes: float, km: float) -> str:
+    """Le titre d'une sortie longue simple (en endurance du début à la fin)."""
+    if p["titres"] == "technique":
+        return f"SL {dur_text(round(minutes / 5) * 5)} EF"
+    return f"Sortie longue {km:.0f} km"
+
+
+def _fit_volume(sessions: list[dict], target: float, p: dict, hard_at: float, wtype: str = "charge") -> int:
+    """Ramène une semaine près de son volume visé : retire la seconde séance de qualité (pas l'allure de course),
+    puis des footings, et allonge la sortie longue s'il manque ensuite du volume. Renvoie le nombre de séances
+    retirées."""
+    vma, d = p["vma_kmh"], DISTANCES[p["distance"]]
+    removed = 0
+    while _run_km(sessions, vma, hard_at) > target * 1.12 + 0.5:
+        easy = [s for s in sessions if s["type"] == "endurance"]
+        quality = [s for s in sessions if s["type"] == "qualite"]
+        if len(quality) > 1:
+            # d'abord la seconde séance de qualité (une petite semaine ne porte pas deux séances dures) ; l'allure de
+            # course reste (titre explicite ou technique) : c'est la plus utile à l'objectif
+            victim = next((s for s in reversed(quality) if "allure" not in s["titre"].lower()), quality[-1])
+        elif easy:
+            victim = easy[-1]
+        else:
+            break
+        sessions.remove(victim)
+        removed += 1
+    long_run = next((s for s in sessions if s["type"] == "sortie_longue"), None)
+    # une semaine allégée (décharge, affûtage) va plus loin : une sortie longue raccourcie (4 km au moins), puis
+    # sans séance de qualité, toute en endurance. Une semaine de charge garde sa qualité et sa sortie longue.
+    if wtype in ("decharge", "affutage") and _run_km(sessions, vma, hard_at) > target * 1.12 + 0.5:
+        quality = [s for s in sessions if s["type"] == "qualite"]
+        if long_run and len(long_run["blocs"]) == 1:
+            others = _run_km([s for s in sessions if s is not long_run], vma, hard_at)
+            km = max(4.0, target - others)
+            if km < _minutes(long_run["blocs"], vma, hard_at)[2]:
+                long_run["blocs"][0]["duree_min"] = round(min_for(km, EASY, vma))
+                long_run["titre"] = _long_title(p, long_run["blocs"][0]["duree_min"], km)
+        if quality and _run_km(sessions, vma, hard_at) > target * 1.12 + 0.5:
+            sessions.remove(quality[0])
+            removed += 1
+            if long_run and len(long_run["blocs"]) == 1:
+                km = max(4.0, min(target, d["sl_max"]))
+                long_run["blocs"][0]["duree_min"] = round(min_for(km, EASY, vma))
+                long_run["titre"] = _long_title(p, long_run["blocs"][0]["duree_min"], km)
+    missing = target - _run_km(sessions, vma, hard_at)
+    if removed and long_run and missing > 0.8:
+        block = long_run["blocs"][0]  # la partie en endurance (la seule, ou celle d'avant les blocs à l'allure)
+        km_now = _minutes(long_run["blocs"], vma, hard_at)[2]
+        add = min(missing, max(0.0, d["sl_max"] - km_now))
+        block["duree_min"] = round(block["duree_min"] + min_for(add, EASY, vma))
+        if len(long_run["blocs"]) == 1:
+            long_run["titre"] = _long_title(p, block["duree_min"], km_now + add)
+    return removed
+
+
+def _ranges(nums: list[int]) -> str:
+    """[1, 2, 3, 5] → « S1 à S3, S5 »."""
+    out: list[str] = []
+    for n in nums:
+        if out and out[-1][1] == n - 1:
+            out[-1] = (out[-1][0], n)
+        else:
+            out.append((n, n))
+    return ", ".join(f"S{a}" if a == b else f"S{a} et S{b}" if b == a + 1 else f"S{a} à S{b}" for a, b in out)
+
+
+def _drift(weeks: list[dict], p: dict, warnings: list[str]) -> None:
+    """Les écarts à un plan classique, quand des semaines sont réglées à la main : une progression trop raide, une
+    décharge qui n'allège pas, un affûtage qui remonte, une semaine au-dessus du pic visé."""
+    limit = max(p["progression_max"], 10) + 5
+    last_charge = None
+    for i, w in enumerate(weeks):
+        prev = weeks[i - 1] if i else None
+        v = w["volume_vise"]
+        if w["type"] == "charge":
+            if last_charge and v > last_charge["volume_vise"] * (1 + limit / 100):
+                up = round((v / last_charge["volume_vise"] - 1) * 100)
+                w["alertes"].append(f"+{up} % sur la semaine de charge d'avant : au-delà de 10 à 15 %, le risque de "
+                                    "blessure grimpe.")
+            last_charge = w
+        elif w["type"] == "decharge" and prev and v >= prev["volume_vise"] * 0.95:
+            w["alertes"].append("La semaine de décharge n'est pas plus légère que celle d'avant : la récupération "
+                                "(et la surcompensation) n'a pas lieu.")
+        elif w["type"] in ("affutage", "course") and prev and prev["type"] in ("affutage", "charge", "decharge") \
+                and v > prev["volume_vise"] * 1.05 and w["type"] == "affutage":
+            w["alertes"].append("Le volume remonte pendant l'affûtage : il devrait baisser jusqu'à la course.")
+        if w["type"] in ("charge", "decharge", "affutage") and v > p["volume_pic_km"] * 1.1:
+            w["alertes"].append(f"Au-dessus du pic visé ({p['volume_pic_km']:g} km).")
+        if w["type"] == "recup" and v > p["volume_pic_km"] * 0.8:
+            w["alertes"].append("Beaucoup pour une semaine de récupération.")
+    flagged = [w for w in weeks if w["alertes"]]
+    if flagged:
+        warnings.append(f"Réglé à la main, loin d'un plan classique : {_ranges([w['num'] for w in flagged])} "
+                        "(le détail est sur chaque semaine).")
+
+
 def generate(params: Any, today: date | None = None) -> dict:
     """Le plan complet : les paramètres retenus, les semaines (phase, type, volume, séances), un résumé et les
     avertissements (pic trop haut pour le temps disponible, plan trop court…)."""
@@ -561,7 +670,9 @@ def generate(params: Any, today: date | None = None) -> dict:
     for i, w in enumerate(shape):
         monday = start + timedelta(weeks=i)
         wtype, phase = w["type"], w["phase"]
-        target = w["volume_km"]
+        computed = w["volume_km"]
+        manual = monday.isoformat() in p["volumes"] and wtype != "course"
+        target = p["volumes"][monday.isoformat()] if manual else computed
         days = list(p["jours"])
         if wtype == "course":
             days = [x for x in days if monday + timedelta(days=x) < race - timedelta(days=1)]
@@ -638,7 +749,7 @@ def generate(params: Any, today: date | None = None) -> dict:
                     tip = "Les blocs à l'allure visée, le reste tranquille."
                 else:
                     blocks = [_block("Sortie longue", "corps", minutes=round(long_min), pct=EASY)]
-                    title = f"SL {dur_text(round(long_min / 5) * 5)} EF" if techn else f"Sortie longue {long_km:.0f} km"
+                    title = _long_title(p, long_min, long_km)
                     tip = "En aisance respiratoire tout du long."
                 sessions.append({"jour": long_day, "type": "sortie_longue", "titre": title, "blocs": blocks, "consigne": tip})
             for day_i in easy_days:
@@ -655,6 +766,12 @@ def generate(params: Any, today: date | None = None) -> dict:
             if wtype == "course":
                 sessions.append({"jour": race.weekday(), "type": "course", "titre": f"Objectif : {d['nom']}",
                                  "blocs": [], "consigne": f"Le jour J. Allure visée : {pace_text(p['allure_pct'], vma)}."})
+        # le volume visé d'abord : une semaine trop chargée pour lui perd un footing, puis une séance de qualité
+        # (comme un coach allège une semaine : moins de séances, pas des séances de 10 min) ; la sortie longue
+        # reprend ensuite ce qui manque
+        removed = 0
+        if p["priorite"] == "volume" and wtype not in ("course", "recup"):
+            removed = _fit_volume(sessions, target, p, hard_at, wtype)
         # le renfo
         r = p["renfo"]
         if r["inclus"] and wtype != "course" and not (wtype == "recup" and w["k"] == 0):
@@ -713,19 +830,28 @@ def generate(params: Any, today: date | None = None) -> dict:
         weeks.append({"num": i + 1, "lundi": monday.isoformat(), "phase": phase, "phase_nom": PHASES[phase],
                       "type": wtype, "type_nom": WEEK_TYPES[wtype], "volume_km": round(km, 1),
                       "duree_min": round(total), "part_facile": round(easy_min / total * 100) if total else None,
-                      "seances": sessions})
+                      "volume_vise": round(target, 1), "volume_calcule": round(computed, 1), "manuel": manual,
+                      "retirees": removed, "alertes": [], "seances": sessions})
     if too_much:
         warnings.append(f"{p['volume_pic_km']:.0f} km par semaine en {p['seances']} séances : les footings seraient trop "
                         "longs. Ils sont plafonnés, et le volume réel est plus bas : ajoute une séance ou baisse le pic.")
-    # le plancher : les séances les plus courtes font plus que le volume visé (petit volume, beaucoup de séances)
+    fewer = [w for w in weeks if w["retirees"]]
+    if fewer:
+        lo_n, hi_n = (min(p["seances"] - w["retirees"] for w in fewer), max(p["seances"] - w["retirees"] for w in fewer))
+        warnings.append(f"{_ranges([w['num'] for w in fewer])} : {lo_n if lo_n == hi_n else f'{lo_n} à {hi_n}'} séances "
+                        f"au lieu de {p['seances']}, pour rester au volume visé. Elles reviennent quand le volume monte ; "
+                        "« Garder toutes les séances » (Le volume) les remet, et le volume monte.")
+    # le plancher : même avec moins de séances (ou en les gardant toutes), les plus courtes dépassent le volume visé
     over = [w for w, t in zip(weeks, targets) if w["type"] not in ("course", "recup") and w["volume_km"] > t * 1.2
             and w["volume_km"] - t > 3]
     if over:
-        floor = min(w["volume_km"] for w in weeks if w["type"] not in ("course", "recup"))
-        warnings.append(f"Avec {p['seances']} séances, une semaine ne descend pas sous ≈ {floor:.0f} km (les séances les plus "
-                        f"courtes) : {len(over)} semaine{'s' if len(over) > 1 else ''} sur {len(weeks)} restent au-dessus du "
-                        "volume visé, et la décharge comme l'affûtage y changent peu. "
-                        + ("Monte le volume." if p["seances"] <= 3 else "Monte le volume, ou enlève une séance."))
+        floor = min(w["volume_km"] for w in over)
+        warnings.append(f"{_ranges([w['num'] for w in over])} : la semaine ne descend pas sous ≈ {floor:.0f} km "
+                        + ("(une séance de qualité et la sortie longue, au plus court)." if p["priorite"] == "volume"
+                           else f"avec {p['seances']} séances (les plus courtes) : la décharge et l'affûtage y changent "
+                                "peu. Monte le volume, ou laisse Foulée retirer des séances."))
+    if any(w["manuel"] for w in weeks):
+        _drift(weeks, p, warnings)
     peak = max(w["volume_km"] for w in weeks)
     charge = [w["volume_km"] for w in weeks if w["type"] == "charge"]
     deload = next((w for w in weeks if w["type"] == "decharge"), None)

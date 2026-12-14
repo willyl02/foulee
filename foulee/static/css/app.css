@@ -3643,6 +3643,14 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .pl-chart .pl-t-affutage rect { fill: var(--pl-affutage); }
 .pl-chart .pl-t-course rect { fill: var(--pl-course); }
 .pl-chart .pl-t-recup rect { fill: var(--pl-recup); }
+.pl-chart .pl-manual rect { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.pl-chart .pl-target { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 2; opacity: .75; }
+.pl-chart .pl-alert { fill: var(--warn, #e8892f); font: 700 13px var(--font-figures); }
+.pl-chart .pl-adj { cursor: pointer; }
+.pl-chart .pl-adj rect { fill: var(--surface-2); stroke: var(--hair); }
+.pl-chart .pl-adj path { fill: var(--ink-2); }
+.pl-chart .pl-adj:hover rect { fill: var(--surface); stroke: var(--coach, var(--seq-3)); }
+.pl-chart .pl-adj:hover path { fill: var(--ink); }
 .pl-chart .pl-bar:hover rect { opacity: .8; }
 .pl-chart .pl-dot { fill: var(--good); }
 .pl-chart .pl-phase rect { fill: var(--surface-2); stroke: var(--hair); }
@@ -3654,6 +3662,15 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .pl-legend .pl-t-affutage i { background: var(--pl-affutage); }
 .pl-legend .pl-t-course i { background: var(--pl-course); }
 .pl-legend .pl-t-recup i { background: var(--pl-recup); }
+.pl-legend .pl-target-l { height: 0; border-top: 2px dashed var(--ink); background: none; border-radius: 0; opacity: .75; }
+.pl-legend .pl-manual-l { background: none; border: 1.5px dashed var(--ink); }
+.pl-legend .link-btn { border: 0; background: none; padding: 0; color: var(--coach, var(--seq-3)); cursor: pointer; font: inherit; text-decoration: underline; }
+.pl-hand { display: inline-flex; align-items: center; gap: 4px; }
+.pl-hand svg { width: 12px; height: 12px; }
+.pl-hand button { border: 0; background: none; padding: 0 0 0 2px; cursor: pointer; color: var(--muted); font-size: 15px; line-height: 1; }
+.pl-hand button:hover { color: var(--ink); }
+.pl-week-warn { display: flex; gap: 6px; align-items: flex-start; margin: 0 0 6px; font-size: 13px; color: var(--warn, #c46f12); }
+.pl-week-warn svg { flex: none; width: 15px; height: 15px; margin-top: 2px; }
 .pl-legend .pl-dot-l { border-radius: 50%; width: 8px; height: 8px; background: var(--good); }
 .pl-weeks { display: grid; gap: 8px; }
 .pl-week { border-radius: 12px; padding: 8px 10px 10px; background: var(--surface-2); border-left: 4px solid var(--pl-charge); }

@@ -140,9 +140,17 @@ def test_long_run_stays_the_longest_and_race_pace_is_not_easy():
 
 def test_small_volume_floor_is_explained_and_sliders_show_their_effect():
     base = {"distance": "semi", "date_course": "2027-04-03", "vma_kmh": 15.2, "seances": 3}
-    # 15 → 20 km en 3 séances : les séances les plus courtes font plus que le visé, et Foulée le dit
+    # 15 → 20 km en 3 séances : les séances les plus courtes font plus que le visé. Par défaut, Foulée retire des
+    # séances (et le dit) ; en gardant toutes les séances, il dit le plancher
     small = pc.generate({**base, "volume_depart_km": 15, "volume_pic_km": 20}, today=TODAY)
-    assert any("ne descend pas sous" in a for a in small["avertissements"])
+    assert any("séances au lieu de 3" in a for a in small["avertissements"])
+    keep = pc.generate({**base, "volume_depart_km": 15, "volume_pic_km": 20, "priorite": "seances"}, today=TODAY)
+    assert any("ne descend pas sous" in a for a in keep["avertissements"])
+    assert all(len([s for s in w["seances"] if s["sport"] == "course"]) == 3 for w in keep["semaines"] if w["type"] != "course")
+    # et à ce petit volume, la décharge se voit quand même
+    soft, hard = (pc.generate({**base, "volume_depart_km": 15, "volume_pic_km": 20, "decharge_reduction": x},
+                              today=TODAY)["resume"]["decharge_km"] for x in (15, 45))
+    assert hard < soft
     # à un volume où la semaine peut s'alléger, le curseur de décharge change bien la semaine allégée
     mid = {**base, "volume_depart_km": 25, "volume_pic_km": 35}
     light, deep = (pc.generate({**mid, "decharge_reduction": x}, today=TODAY)["resume"] for x in (20, 45))
@@ -207,3 +215,23 @@ def test_recovery_after_the_race():
     assert out["resume"]["course_semaine_km"] == without["resume"]["course_semaine_km"]
     marathon = pc.generate({**SEMI, "distance": "marathon", "date_course": "2027-04-25", "recup_apres": True}, today=TODAY)
     assert marathon["resume"]["recup_semaines"] == 3
+
+
+def test_weekly_volume_set_by_hand_with_drift_warnings():
+    out = pc.generate(SEMI, today=TODAY)
+    w6, w7, w8 = out["semaines"][5:8]  # S8 : une décharge
+    assert w8["type"] == "decharge" and not w6["manuel"]
+    hand = pc.generate({**SEMI, "volumes": {w7["lundi"]: 60, w8["lundi"]: 60}}, today=TODAY)
+    h7, h8 = hand["semaines"][6:8]
+    assert h7["manuel"] and h7["volume_vise"] == 60 and h7["volume_calcule"] == w7["volume_calcule"]
+    assert h7["volume_km"] > w7["volume_km"] + 10  # le plan suit la main
+    assert any("risque de blessure" in a for a in h7["alertes"])
+    assert any("pas plus légère" in a for a in h8["alertes"])
+    assert any("Réglé à la main" in a for a in hand["avertissements"])
+    # vers le bas : la semaine s'allège (moins de séances si besoin), sans alerte de progression
+    low = pc.generate({**SEMI, "volumes": {w7["lundi"]: 20}}, today=TODAY)["semaines"][6]
+    assert low["volume_km"] < w7["volume_km"] - 10 and low["retirees"] >= 1
+    # la semaine de course ne se règle pas à la main (la course y est)
+    race = out["semaines"][-1]
+    same = pc.generate({**SEMI, "volumes": {race["lundi"]: 80}}, today=TODAY)["semaines"][-1]
+    assert not same["manuel"] and same["volume_km"] == race["volume_km"]
