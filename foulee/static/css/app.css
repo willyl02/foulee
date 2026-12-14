@@ -3646,12 +3646,21 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .pl-chart .pl-manual rect { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .pl-chart .pl-target { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 2; opacity: .75; }
 .pl-chart .pl-alert { fill: var(--warn, #e8892f); font: 700 13px var(--font-figures); }
-.pl-chart .pl-adj { cursor: pointer; }
-.pl-chart .pl-adj rect { fill: var(--surface-2); stroke: var(--hair); }
-.pl-chart .pl-adj path { fill: var(--ink-2); }
-.pl-chart .pl-adj:hover rect { fill: var(--surface); stroke: var(--coach, var(--seq-3)); }
-.pl-chart .pl-adj:hover path { fill: var(--ink); }
-.pl-chart .pl-bar:hover rect { opacity: .8; }
+.pl-chart.pl-editable .pl-adjustable { cursor: pointer; }
+.pl-chart .pl-bar .pl-grip { fill: transparent; opacity: 1; cursor: ns-resize; touch-action: none; }
+.pl-chart .pl-grip-mark { stroke: #fff; stroke-width: 2.5; stroke-linecap: round; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.pl-chart .pl-adjustable:hover .pl-grip-mark, .pl-chart .pl-picked .pl-grip-mark, .pl-chart .pl-pulling .pl-grip-mark { opacity: .9; }
+.pl-chart .pl-picked .pl-col, .pl-chart .pl-pulling .pl-col { filter: brightness(1.15); stroke: var(--ink); stroke-width: 1.5; }
+.pl-chart .pl-pull-val { fill: var(--ink); font: 600 12px var(--font-figures); pointer-events: none; }
+.pl-chart .pl-pill-adj > rect { fill: var(--surface); stroke: var(--hair); filter: drop-shadow(0 2px 4px rgb(0 0 0 / .25)); }
+.pl-chart .pl-pa-btn { cursor: pointer; }
+.pl-chart .pl-pa-btn rect { fill: transparent; }
+.pl-chart .pl-pa-btn:hover rect { fill: var(--surface-2); }
+.pl-chart .pl-pa-btn text { fill: var(--coach, var(--seq-3)); font: 700 15px var(--font-figures); }
+.pl-chart .pl-pa-val { fill: var(--ink); font: 600 12.5px var(--font-figures); pointer-events: none; }
+.pl-chart-hint { margin: 4px 0 0; }
+.pl-chart-hint svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px; }
+.pl-chart .pl-bar:hover .pl-col { opacity: .85; }
 .pl-chart .pl-dot { fill: var(--good); }
 .pl-chart .pl-phase rect { fill: var(--surface-2); stroke: var(--hair); }
 .pl-chart .pl-phase text { fill: var(--ink-2); font-size: 11.5px; font-weight: 600; }

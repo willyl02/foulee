@@ -196,7 +196,7 @@ async function renderPlan(ctx, who) {
         <p class="hint" data-eff="progression"></p>
         <label class="field"><span>Quand le volume est trop petit pour toutes les séances</span>${segStr("priorite", [["volume", "Retirer des séances"], ["seances", "Garder toutes les séances"]], p.priorite || "volume")}</label>
         <p class="hint">Retirer : la semaine perd un footing, puis une séance de qualité, comme un coach allège une semaine (elles reviennent quand le volume monte). Garder : toutes les séances, au plus court, et le volume réel dépasse le visé.</p>
-        <p class="hint">${icon("chart")}Une semaine en particulier : règle son volume à la main avec ▲ ▼ sous le graphique.</p>
+        <p class="hint">${icon("chart")}Une semaine en particulier : tire le haut de sa colonne sur le graphique, ou clique dessus.</p>
       </fieldset>
       <fieldset><legend>${icon("sync")}Charge et décharge</legend>
         <label class="field"><span>Semaines de charge avant une semaine allégée</span><span class="segmented small" data-seg="semaines_charge">${[[2, "2 + 1"], [3, "3 + 1"], [4, "4 + 1"], [0, "Aucune"]].map(([n, l]) => `<button type="button" data-val="${n}" aria-pressed="${(p.semaines_charge ?? 3) === n}">${l}</button>`).join("")}</span></label>
@@ -307,43 +307,55 @@ async function renderPlan(ctx, who) {
     return fresh.map((w) => (sent.has(w.lundi) ? { ...sent.get(w.lundi), num: w.num } : w));
   }
 
+  // le volume d'une semaine à la main, directement sur sa colonne : on tire le haut de la barre (une poignée
+  // apparaît au survol), ou un clic ouvre une pastille « − 19,7 km + » au-dessus. Pas la semaine de course, ni
+  // une semaine déjà envoyée. Le trait pointillé : le volume visé, quand le réel s'en écarte.
+  let picked = null;  // le lundi de la colonne choisie (gardé d'un recalcul à l'autre)
+  let geo = null;     // l'échelle du graphique, pour convertir un glissé en km
   function chart(weeks) {
-    // les flèches ▲ ▼ sous chaque colonne : le volume d'une semaine à la main (pas la semaine de course, ni une
-    // semaine déjà envoyée) ; le trait clair sur une barre : le volume visé, quand le réel s'en écarte
     const editable = !readOnly;
-    const W = 760, H = editable ? 254 : 230, top = 34, bottom = editable ? 52 : 28, left = 34, gap = 4;
-    const max = Math.max(...weeks.map((w) => Math.max(w.volume_km, w.volume_vise || 0)), 10) * 1.1;
+    const W = 760, H = 236, top = 40, bottom = 28, left = 34, gap = 4;
+    const max = Math.max(...weeks.map((w) => Math.max(w.volume_km, w.volume_vise || 0)), 10) * 1.15;
     const bw = (W - left - 8) / weeks.length;
     const y = (v) => top + (H - top - bottom) * (1 - v / max);
+    geo = { W, H, top, bottom, max };
     const step = max > 120 ? 40 : max > 60 ? 20 : 10;
     const ticks = Array.from({ length: Math.floor(max / step) + 1 }, (_, k) => k * step);
     const phases = [];
     weeks.forEach((w, i) => { if (!phases.length || phases.at(-1).phase !== w.phase) phases.push({ phase: w.phase, nom: w.phase_nom, from: i, to: i }); else phases.at(-1).to = i; });
     const off = (w) => w.type !== "course" && w.volume_vise != null && Math.abs(w.volume_km - w.volume_vise) > Math.max(1, w.volume_vise * 0.1);
     const adjustable = (w) => editable && w.type !== "course" && !w.envoi;
-    const arrow = (w, i, up) => {
-      const cx = left + i * bw + bw / 2 + (up ? bw * 0.22 : -bw * 0.22), cy = H - 13;
-      const s2 = Math.min(6, bw * 0.16);
-      return `<g class="pl-adj" data-adj="${w.lundi}:${up ? 1 : -1}" role="button" aria-label="S${w.num} : ${up ? "plus" : "moins"} de volume"><title>S${w.num} : ${up ? "+" : "−"} ${stepOf(w)} km</title>
-        <rect x="${cx - bw * 0.2}" y="${cy - 9}" width="${bw * 0.4}" height="18" rx="4"/>
-        <path d="${up ? `M${cx - s2} ${cy + 3}L${cx} ${cy - 4}L${cx + s2} ${cy + 3}Z` : `M${cx - s2} ${cy - 3}L${cx} ${cy + 4}L${cx + s2} ${cy - 3}Z`}"/></g>`;
+    const sel = weeks.findIndex((w) => w.lundi === picked && adjustable(w));
+    const pill = (w, i) => {
+      const cx = Math.min(W - 50, Math.max(left + 48, left + i * bw + bw / 2));
+      const v = w.volume_vise ?? w.volume_km, py = Math.max(top - 2, Math.min(y(v), y(w.volume_km)) - 30);
+      return `<g class="pl-pill-adj" transform="translate(${cx} ${py})">
+        <rect x="-48" y="-11" width="96" height="22" rx="11"/>
+        <g class="pl-pa-btn" data-adj="${w.lundi}:-1" role="button" aria-label="Moins de volume"><rect x="-48" y="-11" width="24" height="22" rx="11"/><text x="-36" y="4.5" text-anchor="middle">−</text></g>
+        <text class="pl-pa-val" x="0" y="4" text-anchor="middle">${F.dec1(v)} km</text>
+        <g class="pl-pa-btn" data-adj="${w.lundi}:1" role="button" aria-label="Plus de volume"><rect x="24" y="-11" width="24" height="22" rx="11"/><text x="36" y="4.5" text-anchor="middle">+</text></g></g>`;
     };
-    return `<svg class="pl-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Volume par semaine">
+    return `<svg class="pl-chart${editable ? " pl-editable" : ""}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Volume par semaine">
       ${ticks.map((t) => `<line x1="${left}" x2="${W - 4}" y1="${y(t)}" y2="${y(t)}" class="pl-grid-line"/><text x="${left - 6}" y="${y(t) + 4}" text-anchor="end" class="pl-axis">${t}</text>`).join("")}
       ${phases.map((ph) => `<g class="pl-phase pl-ph-${ph.phase}"><rect x="${left + ph.from * bw + 1}" y="4" width="${(ph.to - ph.from + 1) * bw - 2}" height="18" rx="4"/>
         <text x="${left + (ph.from + ph.to + 1) * bw / 2}" y="17" text-anchor="middle">${(ph.to - ph.from + 1) * bw > 70 ? F.escape(ph.nom) : ""}</text></g>`).join("")}
-      ${weeks.map((w, i) => `<g class="pl-bar pl-t-${w.type}${w.manuel ? " pl-manual" : ""}" data-week="${w.num}"><title>S${w.num} · ${w.type_nom} · ${F.dec1(w.volume_km)} km${w.volume_vise != null && off(w) ? ` (visé ${F.dec1(w.volume_vise)} km)` : ""}${w.manuel ? ` · réglée à la main (calcul : ${F.dec1(w.volume_calcule)} km)` : ""}${w.part_facile != null ? ` · ${w.part_facile} % facile` : ""}${(w.alertes || []).map((a) => `\n⚠ ${a}`).join("")}</title>
-        <rect x="${left + i * bw + gap / 2}" y="${y(w.volume_km)}" width="${bw - gap}" height="${Math.max(1, y(0) - y(w.volume_km))}" rx="3"/>
-        ${off(w) ? `<line class="pl-target" x1="${left + i * bw + gap / 2 - 1}" x2="${left + (i + 1) * bw - gap / 2 + 1}" y1="${y(w.volume_vise)}" y2="${y(w.volume_vise)}"/>` : ""}
-        ${w.alertes?.length ? `<text class="pl-alert" x="${left + i * bw + bw / 2}" y="${Math.min(y(w.volume_km), off(w) ? y(w.volume_vise) : 1e9) - 6}" text-anchor="middle">!</text>`
-          : w.envoi ? `<circle cx="${left + i * bw + bw / 2}" cy="${y(w.volume_km) - 6}" r="3" class="pl-dot"/>` : ""}
-        <text x="${left + i * bw + bw / 2}" y="${H - bottom + 17}" text-anchor="middle" class="pl-axis">S${w.num}</text></g>
-        ${adjustable(w) ? arrow(w, i, false) + arrow(w, i, true) : ""}`).join("")}
+      ${weeks.map((w, i) => {
+        const x = left + i * bw + gap / 2, top_ = y(w.volume_km);
+        return `<g class="pl-bar pl-t-${w.type}${w.manuel ? " pl-manual" : ""}${i === sel ? " pl-picked" : ""}${adjustable(w) ? " pl-adjustable" : ""}" data-week="${w.num}" data-lundi="${w.lundi}"><title>S${w.num} · ${w.type_nom} · ${F.dec1(w.volume_km)} km${off(w) ? ` (visé ${F.dec1(w.volume_vise)} km)` : ""}${w.manuel ? ` · réglée à la main (calcul : ${F.dec1(w.volume_calcule)} km)` : ""}${w.part_facile != null ? ` · ${w.part_facile} % facile` : ""}${adjustable(w) ? " · tire le haut de la colonne, ou clique" : ""}${(w.alertes || []).map((a) => `\n⚠ ${a}`).join("")}</title>
+        <rect class="pl-col" x="${x}" y="${top_}" width="${bw - gap}" height="${Math.max(1, y(0) - top_)}" rx="3"/>
+        ${off(w) ? `<line class="pl-target" x1="${x - 1}" x2="${x + bw - gap + 1}" y1="${y(w.volume_vise)}" y2="${y(w.volume_vise)}"/>` : ""}
+        ${adjustable(w) ? `<rect class="pl-grip" data-grip="${w.lundi}" x="${x}" y="${top_ - 7}" width="${bw - gap}" height="14"/><line class="pl-grip-mark" x1="${x + (bw - gap) * 0.3}" x2="${x + (bw - gap) * 0.7}" y1="${top_ + 4}" y2="${top_ + 4}"/>` : ""}
+        ${w.alertes?.length ? `<text class="pl-alert" x="${left + i * bw + bw / 2}" y="${Math.min(top_, off(w) ? y(w.volume_vise) : 1e9) - 6}" text-anchor="middle">!</text>`
+          : w.envoi ? `<circle cx="${left + i * bw + bw / 2}" cy="${top_ - 6}" r="3" class="pl-dot"/>` : ""}
+        <text x="${left + i * bw + bw / 2}" y="${H - 10}" text-anchor="middle" class="pl-axis">S${w.num}</text></g>`;
+      }).join("")}
+      ${sel >= 0 ? pill(weeks[sel], sel) : ""}
       <text x="4" y="${top - 4}" class="pl-axis">km</text>
     </svg>
-    <p class="pl-legend"><span class="pl-t-charge"><i></i>Charge</span><span class="pl-t-decharge"><i></i>Décharge</span><span class="pl-t-affutage"><i></i>Affûtage</span><span class="pl-t-course"><i></i>Course</span>${weeks.some((w) => w.type === "recup") ? `<span class="pl-t-recup"><i></i>Récupération</span>` : ""}<span><i class="pl-dot-l"></i>Envoyée</span>${weeks.some(off) ? `<span><i class="pl-target-l"></i>Volume visé</span>` : ""}${weeks.some((w) => w.manuel) ? `<span><i class="pl-manual-l"></i>Réglée à la main</span>${editable ? `<button type="button" class="link-btn" data-reset-volumes>Tout remettre au calcul</button>` : ""}` : ""}</p>`;
+    <p class="pl-legend"><span class="pl-t-charge"><i></i>Charge</span><span class="pl-t-decharge"><i></i>Décharge</span><span class="pl-t-affutage"><i></i>Affûtage</span><span class="pl-t-course"><i></i>Course</span>${weeks.some((w) => w.type === "recup") ? `<span class="pl-t-recup"><i></i>Récupération</span>` : ""}<span><i class="pl-dot-l"></i>Envoyée</span>${weeks.some(off) ? `<span><i class="pl-target-l"></i>Volume visé</span>` : ""}${weeks.some((w) => w.manuel) ? `<span><i class="pl-manual-l"></i>Réglée à la main</span>${editable ? `<button type="button" class="link-btn" data-reset-volumes>Tout remettre au calcul</button>` : ""}` : ""}</p>
+    ${editable ? `<p class="hint pl-chart-hint">${icon("edit")}Le volume d'une semaine : tire le haut de sa colonne, ou clique dessus pour − / +.</p>` : ""}`;
   }
-  // le pas des flèches : 1 km, 2 km au-delà de 40 km par semaine
+  // le pas de − / + : 1 km, 2 km au-delà de 40 km par semaine
   const stepOf = (w) => ((w.volume_vise ?? w.volume_km) >= 40 ? 2 : 1);
 
   function drawOut() {
@@ -491,6 +503,43 @@ async function renderPlan(ctx, who) {
     if (saved) save(null, { quiet: true });
     toast(`${s.titre} : ${["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"][to]}${saved ? " (enregistré)" : ""}.`);
   };
+  // tirer le haut d'une colonne : la barre suit le doigt, le volume s'affiche, et il est retenu au lâcher
+  let pull = null;
+  out.addEventListener("pointerdown", (e) => {
+    const grip = e.target.closest("[data-grip]");
+    if (!grip || !geo) return;
+    e.preventDefault();
+    const svg = grip.ownerSVGElement, g = grip.closest(".pl-bar");
+    pull = { lundi: grip.dataset.grip, svg, col: g.querySelector(".pl-col"), mark: g.querySelector(".pl-grip-mark"), km: null };
+    svg.setPointerCapture?.(e.pointerId);
+    g.classList.add("pl-pulling");
+    picked = pull.lundi;
+  });
+  out.addEventListener("pointermove", (e) => {
+    if (!pull) return;
+    const pt = pull.svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const yy = pt.matrixTransform(pull.svg.getScreenCTM().inverse()).y;
+    const base = geo.H - geo.bottom, span = base - geo.top;
+    const km = Math.max(3, Math.round(Math.max(0, (base - yy) / span) * geo.max * 2) / 2);
+    const top = base - span * km / geo.max;
+    pull.km = km;
+    pull.col.setAttribute("y", top); pull.col.setAttribute("height", Math.max(1, base - top));
+    pull.mark?.setAttribute("y1", top + 4); pull.mark?.setAttribute("y2", top + 4);
+    let tip = pull.svg.querySelector(".pl-pull-val");
+    if (!tip) { tip = document.createElementNS("http://www.w3.org/2000/svg", "text"); tip.setAttribute("class", "pl-pull-val"); tip.setAttribute("text-anchor", "middle"); pull.svg.append(tip); }
+    tip.setAttribute("x", Number(pull.col.getAttribute("x")) + Number(pull.col.getAttribute("width")) / 2);
+    tip.setAttribute("y", top - 10);
+    tip.textContent = `${F.dec1(km)} km`;
+  });
+  const endPull = () => {
+    if (!pull) return;
+    const { lundi, km } = pull;
+    pull = null;
+    droppedAt = Date.now();  // le clic qui suit le lâcher ne referme pas la pastille
+    if (km != null) setVolume(lundi, km); else drawOut();
+  };
+  out.addEventListener("pointerup", endPull);
+  out.addEventListener("pointercancel", endPull);
   out.addEventListener("pointerup", endDrag);
   out.addEventListener("pointercancel", endDrag);
 
@@ -549,7 +598,13 @@ async function renderPlan(ctx, who) {
     const send = e.target.closest("[data-send-week]");
     if (send) sendWeek(send, Number(send.dataset.sendWeek));
     const bar = e.target.closest("[data-week]");
-    if (bar) out.querySelector(`[data-week-row="${bar.dataset.week}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (bar && Date.now() - droppedAt > 400) {
+      const w = current.semaines.find((x) => x.num === Number(bar.dataset.week));
+      if (!readOnly && w && w.type !== "course" && !w.envoi) {
+        picked = picked === w.lundi ? null : w.lundi;
+        drawOut();
+      } else out.querySelector(`[data-week-row="${bar.dataset.week}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    } else if (!e.target.closest(".pl-chart") && picked) { picked = null; drawOut(); }
   });
   page.addEventListener("click", async (e) => {
     if (e.target.closest("[data-save]")) save(e.target.closest("[data-save]"));
