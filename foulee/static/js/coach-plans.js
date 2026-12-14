@@ -14,6 +14,7 @@ const DISTANCES = [["5k", "5 km"], ["10k", "10 km"], ["semi", "Semi-marathon"], 
 const KM = { "5k": 5, "10k": 10, semi: 21.1, marathon: 42.195 };
 const METHODS = [["polarise", "Polarisé 80/20"], ["pyramidal", "Pyramidal"], ["seuil", "Seuil (dominante)"]];
 const DAYS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+const PH_SHORT = { foncier: "Fonc.", developpement: "Dév.", specifique: "Spé.", affutage: "Aff.", course: "C.", recuperation: "Récup." };
 const TYPE_ICON = { qualite: "bolt", sortie_longue: "map", endurance: "run", renfo: "dumbbell", course: "flag" };
 const TYPE_NAME = { qualite: "Qualité", sortie_longue: "Sortie longue", endurance: "Endurance", renfo: "Renfo", course: "Course" };
 const nearest = (km) => (km && km <= 60 ? Object.entries(KM).reduce((a, b) => (Math.abs(b[1] - km) < Math.abs(a[1] - km) ? b : a))[0] : null);
@@ -183,6 +184,24 @@ async function renderPlan(ctx, who) {
     const rf = readOnly ? p.renfo || {} : { inclus: fd.get("renfo_inclus") === "on", seances: Number(pressed("renfo_seances") || 1), duree_min: Number(pressed("renfo_duree") || 20) };
     put("renfo", [rf.inclus ? `renfo ${rf.seances} × ${rf.duree_min} min` : "sans renfo", (readOnly ? p.recup_apres : fd.get("recup_apres") === "on") ? "récup après la course" : null].filter(Boolean).join(" · "));
   }
+  // les jours : pas plus de cases cochées que de séances ; au-delà, les autres se grisent. Moins de séances : les
+  // dernières cases cochées se décochent. Le compte dit où on en est.
+  function limitDays() {
+    for (const [name, seg, need] of [["jours", "seances", true], ["renfo_jours", "renfo_seances", false]]) {
+      const box = form.querySelector(`[data-limit="${name}"]`);
+      if (!box) continue;
+      const max = Number(form.querySelector(`[data-seg="${seg}"] [aria-pressed="true"]`)?.dataset.val || (name === "jours" ? 4 : 1));
+      const all = [...box.querySelectorAll("input")];
+      let on = all.filter((c) => c.checked);
+      on.slice(max).forEach((c) => { c.checked = false; });
+      on = on.slice(0, max);
+      all.forEach((c) => { c.disabled = !c.checked && on.length >= max; });
+      const count = form.querySelector(`[data-days-count="${name}"]`);
+      if (count) count.textContent = need
+        ? (on.length === max ? `(${max} sur ${max})` : `(${on.length} sur ${max} : coche encore ${max - on.length} jour${max - on.length > 1 ? "s" : ""})`)
+        : `(${on.length} sur ${max} au plus)`;
+    }
+  }
   // les anciens plans gardent un booléen pour les côtes
   const hills = (v) => (v === false ? "non" : v === true || v == null ? "foncier" : v);
   // des choix en texte (data-str) : la valeur part telle quelle, pas en nombre
@@ -213,7 +232,7 @@ async function renderPlan(ctx, who) {
       <div class="pl-panel" data-panel="semaine" ${tab === "semaine" ? "" : "hidden"}>
       <fieldset><legend>${icon("run")}La semaine</legend>
         <label class="field"><span>Séances de course par semaine</span><span class="segmented small" data-seg="seances">${[3, 4, 5, 6, 7].map((n) => `<button type="button" data-val="${n}" aria-pressed="${p.seances === n}">${n}</button>`).join("")}</span></label>
-        <label class="field"><span>Les jours <small>(autant que de séances)</small></span><span class="pl-days">${DAYS.map((d, i) => `<label><input type="checkbox" name="jours" value="${i}" ${days.includes(i) ? "checked" : ""}><span>${d}</span></label>`).join("")}</span></label>
+        <label class="field"><span>Les jours <small data-days-count="jours"></small></span><span class="pl-days" data-limit="jours">${DAYS.map((d, i) => `<label><input type="checkbox" name="jours" value="${i}" ${days.includes(i) ? "checked" : ""}><span>${d}</span></label>`).join("")}</span></label>
         <label class="field"><span>Sortie longue le</span>${sel("jour_sortie_longue", DAYS.map((d, i) => [i, ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"][i]]), p.jour_sortie_longue ?? 6)}</label>
       </fieldset>
       <fieldset><legend>${icon("gauge")}Les intensités</legend>
@@ -265,6 +284,8 @@ async function renderPlan(ctx, who) {
         <label class="co-check"><input type="checkbox" name="renfo_inclus" ${r.inclus ? "checked" : ""}><span>Le plan inclut du renfo</span></label>
         <div data-renfo ${r.inclus ? "" : "hidden"}>
           <label class="field"><span>Séances de renfo par semaine</span><span class="segmented small" data-seg="renfo_seances">${[1, 2, 3].map((n) => `<button type="button" data-val="${n}" aria-pressed="${(r.seances || 1) === n}">${n}</button>`).join("")}</span></label>
+          <label class="field"><span>Les jours du renfo <small data-days-count="renfo_jours"></small></span><span class="pl-days" data-limit="renfo_jours">${DAYS.map((d, i) => `<label><input type="checkbox" name="renfo_jours" value="${i}" ${(r.jours || []).includes(i) ? "checked" : ""}><span>${d}</span></label>`).join("")}</span></label>
+          <p class="hint pl-help">Sans jour coché, Foulée choisit : un jour facile ou sans course, jamais la veille d'une séance de qualité.</p>
           <label class="field"><span>Temps disponible par séance</span><span class="segmented small" data-seg="renfo_duree">${[15, 20, 30, 45].map((n) => `<button type="button" data-val="${n}" aria-pressed="${(r.duree_min || 20) === n}">${n} min</button>`).join("")}</span></label>
           <label class="pl-radio"><input type="radio" name="renfo_mode" value="seances" ${r.mode !== "rappel" ? "checked" : ""}><span><b>Créer les séances avec le plan</b><small>Orientées course à pied (fessiers, ischios, mollets, gainage…), exercice par exercice, variées d'une semaine à l'autre.</small></span></label>
           <label class="pl-radio"><input type="radio" name="renfo_mode" value="rappel" ${r.mode === "rappel" ? "checked" : ""}><span><b>Un simple rappel dans le calendrier</b><small>L'élève compose son renfo lui-même, dans l'Atelier.</small></span></label>
@@ -279,6 +300,7 @@ async function renderPlan(ctx, who) {
       </div>
       </fieldset>`;
     summarize();
+    limitDays();
   }
 
   // le formulaire → les paramètres (les champs vides : la valeur conseillée du relais)
@@ -303,7 +325,7 @@ async function renderPlan(ctx, who) {
       else if (seg.dataset.seg === "renfo_duree") p.renfo = { ...p.renfo, duree_min: v };
       else p[seg.dataset.seg] = v;
     });
-    p.renfo = { ...p.renfo, inclus: fd.get("renfo_inclus") === "on", mode: fd.get("renfo_mode") || "seances",
+    p.renfo = { ...p.renfo, inclus: fd.get("renfo_inclus") === "on", mode: fd.get("renfo_mode") || "seances", jours: fd.getAll("renfo_jours").map(Number),
       materiel: fd.get("renfo_materiel") || "poids", niveau: fd.get("renfo_niveau") || "intermediaire" };
     // ce que l'entraîneur n'a pas touché suit les conseils du relais (ils changent avec la distance)
     for (const k of ["volume_pic_km", "affutage_semaines", "affutage_reduction", "part_facile", "debut", "jours"]) if (!touched.has(k)) delete p[k];
@@ -321,6 +343,7 @@ async function renderPlan(ctx, who) {
     form.querySelector("[data-method]").textContent = current.methode_texte;
     effects(current.resume);
     summarize();
+    limitDays();
   }
   // sous chaque curseur, ce qu'il change vraiment dans ce plan : la part facile et la progression sont des limites
   // (elles n'agissent que si le plan les touche), et un petit volume a un plancher (les séances les plus courtes)
@@ -378,7 +401,16 @@ async function renderPlan(ctx, who) {
     const ticks = Array.from({ length: Math.floor(max / step) + 1 }, (_, k) => k * step);
     const phases = [];
     weeks.forEach((w, i) => { if (!phases.length || phases.at(-1).phase !== w.phase) phases.push({ phase: w.phase, nom: w.phase_nom, from: i, to: i }); else phases.at(-1).to = i; });
-    const off = (w) => w.type !== "course" && w.volume_vise != null && Math.abs(w.volume_km - w.volume_vise) > Math.max(1, w.volume_vise * 0.1);
+    // le nom de la phase selon la place : en entier avec ses semaines, en entier, en abrégé, ou rien (le survol le dit)
+    const phLabel = (ph, width) => {
+      const weeksTxt = ph.from === ph.to ? `S${ph.from + 1}` : `S${ph.from + 1}–${ph.to + 1}`;
+      if (width > ph.nom.length * 7.5 + 60) return `${ph.nom} · ${weeksTxt}`;
+      if (width > ph.nom.length * 7.5 + 8) return ph.nom;
+      const short = PH_SHORT[ph.phase] || "";
+      if (width > short.length * 7.5 + 8) return short;
+      return "";
+    };
+    const off = (w) => !["course", "recup"].includes(w.type) && w.volume_vise != null && Math.abs(w.volume_km - w.volume_vise) > Math.max(1, w.volume_vise * 0.1);
     const adjustable = (w) => editable && w.type !== "course" && !w.envoi;
     const sel = weeks.findIndex((w) => w.lundi === picked && adjustable(w));
     const pill = (w, i) => {
@@ -392,11 +424,11 @@ async function renderPlan(ctx, who) {
     };
     return `<svg class="pl-chart${editable ? " pl-editable" : ""}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Volume par semaine">
       ${ticks.map((t) => `<line x1="${left}" x2="${W - 4}" y1="${y(t)}" y2="${y(t)}" class="pl-grid-line"/><text x="${left - 6}" y="${y(t) + 4}" text-anchor="end" class="pl-axis">${t}</text>`).join("")}
-      ${phases.map((ph) => `<g class="pl-phase pl-ph-${ph.phase}"><rect x="${left + ph.from * bw + 1}" y="4" width="${(ph.to - ph.from + 1) * bw - 2}" height="18" rx="4"/>
-        <text x="${left + (ph.from + ph.to + 1) * bw / 2}" y="17" text-anchor="middle">${(ph.to - ph.from + 1) * bw > 70 ? F.escape(ph.nom) : ""}</text></g>`).join("")}
+      ${phases.map((ph, k) => `<g class="pl-phase pl-ph-${ph.phase}${k === pickedBlock ? " pl-ph-on" : ""}" data-block="${k}" data-from="${ph.from + 1}" data-to="${ph.to + 1}" role="button" tabindex="0" aria-label="Le bloc ${F.escape(ph.nom)}"><title>${F.escape(ph.nom)} · ${ph.from === ph.to ? `S${ph.from + 1}` : `S${ph.from + 1} à S${ph.to + 1}`} — clique pour voir le bloc</title><rect x="${left + ph.from * bw + 1}" y="4" width="${(ph.to - ph.from + 1) * bw - 2}" height="20" rx="5"/>
+        <text x="${left + (ph.from + ph.to + 1) * bw / 2}" y="18" text-anchor="middle">${F.escape(phLabel(ph, (ph.to - ph.from + 1) * bw - 2))}</text></g>`).join("")}
       ${weeks.map((w, i) => {
         const x = left + i * bw + gap / 2, top_ = y(w.volume_km);
-        return `<g class="pl-bar pl-t-${w.type}${w.manuel ? " pl-manual" : ""}${i === sel ? " pl-picked" : ""}${adjustable(w) ? " pl-adjustable" : ""}" data-week="${w.num}" data-lundi="${w.lundi}"><title>S${w.num} · ${w.type_nom} · ${F.dec1(w.volume_km)} km${off(w) ? ` (visé ${F.dec1(w.volume_vise)} km)` : ""}${w.manuel ? ` · réglée à la main (calcul : ${F.dec1(w.volume_calcule)} km)` : ""}${w.part_facile != null ? ` · ${w.part_facile} % facile` : ""}${adjustable(w) ? " · tire le haut de la colonne, ou clique" : ""}${(w.alertes || []).map((a) => `\n⚠ ${a}`).join("")}</title>
+        return `<g class="pl-bar pl-t-${w.type}${pickedBlock != null && phases[pickedBlock] && (i < phases[pickedBlock].from || i > phases[pickedBlock].to) ? " pl-dim" : ""}${w.manuel ? " pl-manual" : ""}${i === sel ? " pl-picked" : ""}${adjustable(w) ? " pl-adjustable" : ""}" data-week="${w.num}" data-lundi="${w.lundi}"><title>S${w.num} · ${w.type_nom} · ${F.dec1(w.volume_km)} km${off(w) ? ` (visé ${F.dec1(w.volume_vise)} km)` : ""}${w.manuel ? ` · réglée à la main (calcul : ${F.dec1(w.volume_calcule)} km)` : ""}${w.part_facile != null ? ` · ${w.part_facile} % facile` : ""}${adjustable(w) ? " · tire le haut de la colonne, ou clique" : ""}${(w.alertes || []).map((a) => `\n⚠ ${a}`).join("")}</title>
         <rect class="pl-col" x="${x}" y="${top_}" width="${bw - gap}" height="${Math.max(1, y(0) - top_)}" rx="3"/>
         ${off(w) ? `<line class="pl-target" x1="${x - 1}" x2="${x + bw - gap + 1}" y1="${y(w.volume_vise)}" y2="${y(w.volume_vise)}"/>` : ""}
         ${adjustable(w) ? `<rect class="pl-grip" data-grip="${w.lundi}" x="${x}" y="${top_ - 7}" width="${bw - gap}" height="14"/><line class="pl-grip-mark" x1="${x + (bw - gap) * 0.3}" x2="${x + (bw - gap) * 0.7}" y1="${top_ + 4}" y2="${top_ + 4}"/>` : ""}
@@ -409,6 +441,35 @@ async function renderPlan(ctx, who) {
     </svg>
     <p class="pl-legend"><span class="pl-t-charge"><i></i>Charge</span><span class="pl-t-decharge"><i></i>Décharge</span><span class="pl-t-affutage"><i></i>Affûtage</span><span class="pl-t-course"><i></i>Course</span>${weeks.some((w) => w.type === "recup") ? `<span class="pl-t-recup"><i></i>Récupération</span>` : ""}<span><i class="pl-dot-l"></i>Envoyée</span>${weeks.some(off) ? `<span><i class="pl-target-l"></i>Volume visé</span>` : ""}${weeks.some((w) => w.manuel) ? `<span><i class="pl-manual-l"></i>Réglée à la main</span>${editable ? `<button type="button" class="link-btn" data-reset-volumes>Tout remettre au calcul</button>` : ""}` : ""}</p>
     ${editable ? `<p class="hint pl-chart-hint">${icon("edit")}Le volume d'une semaine : tire le haut de sa colonne, ou clique dessus pour − / +.</p>` : ""}`;
+  }
+  // le bloc choisi (un clic sur une phase du graphique) : ses semaines, son volume, ce qu'il vise, ses séances
+  let pickedBlock = null;
+  function blocksOf(plan) {
+    if (plan.blocs) return plan.blocs;
+    const out = [];  // un plan enregistré avant les blocs : on les retrouve à partir des semaines
+    for (const w of plan.semaines) {
+      if (!out.length || out.at(-1).phase !== w.phase) out.push({ phase: w.phase, nom: w.phase_nom, objectif: "", debut: w.num, fin: w.num, km_min: w.volume_km, km_max: w.volume_km, seances: [] });
+      const b = out.at(-1);
+      b.fin = w.num; b.km_min = Math.min(b.km_min, w.volume_km); b.km_max = Math.max(b.km_max, w.volume_km);
+    }
+    return out;
+  }
+  function blockCard(plan) {
+    const blocks = blocksOf(plan);
+    if (pickedBlock == null || !blocks[pickedBlock]) {
+      pickedBlock = null;
+      return `<p class="hint pl-help pl-block-hint">${icon("layers")}Clique une phase, au-dessus du graphique, pour voir son bloc et ses séances.</p>`;
+    }
+    const b = blocks[pickedBlock];
+    const weeks = b.debut === b.fin ? `S${b.debut}` : `S${b.debut} à S${b.fin}`;
+    const km = b.km_min === b.km_max ? `${F.dec1(b.km_min)} km` : `${F.dec1(b.km_min)} à ${F.dec1(b.km_max)} km par semaine`;
+    return `<div class="pl-block pl-ph-${b.phase}">
+      <header><b>${F.escape(b.nom)}</b><span>${weeks} · ${b.fin - b.debut + 1} semaine${b.fin > b.debut ? "s" : ""} · ${km}</span>
+        <button type="button" class="pl-block-x" data-block-close aria-label="Fermer">×</button></header>
+      ${b.objectif ? `<p>${F.escape(b.objectif)}</p>` : ""}
+      ${b.seances?.length ? `<div class="pl-block-s"><small>Les séances de qualité du bloc</small>${b.seances.map((x) => `<span>${F.escape(x.nom)}<i>× ${x.fois}</i></span>`).join("")}</div>` : `<div class="pl-block-s"><small>Pas de séance de qualité : de l'endurance</small></div>`}
+      <div class="pl-block-nav">${blocks.map((x, k) => `<button type="button" class="pl-ph-${x.phase}${k === pickedBlock ? " on" : ""}" data-block="${k}">${F.escape(x.nom)}</button>`).join("")}</div>
+    </div>`;
   }
   // le pas de − / + : 1 km, 2 km au-delà de 40 km par semaine
   const stepOf = (w) => ((w.volume_vise ?? w.volume_km) >= 40 ? 2 : 1);
@@ -423,7 +484,7 @@ async function renderPlan(ctx, who) {
         <span><b>${F.escape(r.allure)}</b> allure de course</span><span><b>${r.part_facile} %</b> facile (visé ${p.part_facile} %)</span><span><b>${F.escape(plan.methode_nom)}</b></span>
       </div>
       ${plan.avertissements.map((a) => `<p class="computed warn">${icon("warning")}<span>${F.escape(a)}</span></p>`).join("")}
-      ${chart(plan.semaines)}</section>
+      ${chart(plan.semaines)}${blockCard(plan)}</section>
       <section class="coach-card"><h2>${icon("calendar")}Semaine par semaine</h2>
       ${readOnly ? "" : saved ? `<p class="hint">${icon("grip")}Glisse une séance par sa petite main vers un autre jour de sa semaine ; « Envoyer la semaine » quand elle te va.</p>`
         : `<p class="hint">${icon("info")}Enregistre le plan pour envoyer ses semaines dans ${coachMode ? `le calendrier de ${F.escape(first)}` : "ton calendrier"}.</p>`}
@@ -558,6 +619,16 @@ async function renderPlan(ctx, who) {
     if (saved) save(null, { quiet: true });
     toast(`${s.titre} : ${["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"][to]}${saved ? " (enregistré)" : ""}.`);
   };
+  // le survol d'une phase : ses colonnes ressortent, les autres s'effacent
+  out.addEventListener("pointerover", (e) => {
+    const ph = e.target.closest?.(".pl-phase");
+    const svg = out.querySelector(".pl-chart");
+    if (!svg) return;
+    svg.querySelectorAll(".pl-bar").forEach((g) => {
+      const n = Number(g.dataset.week);
+      g.classList.toggle("pl-fade", Boolean(ph) && (n < Number(ph.dataset.from) || n > Number(ph.dataset.to)));
+    });
+  });
   // tirer le haut d'une colonne : la barre suit le doigt, le volume s'affiche, et il est retenu au lâcher
   let pull = null;
   out.addEventListener("pointerdown", (e) => {
@@ -607,6 +678,7 @@ async function renderPlan(ctx, who) {
     if (e.target.type === "range") e.target.nextElementSibling.textContent = `${e.target.value} ${e.target.nextElementSibling.textContent.split(" ").pop()}`;
     if (name === "renfo_inclus") form.querySelector("[data-renfo]").hidden = !e.target.checked;
     if (name === "jours") touched.add("jours");
+    if (name === "jours" || name === "renfo_jours") limitDays();
     later();
   });
   form.addEventListener("click", (e) => {
@@ -621,6 +693,7 @@ async function renderPlan(ctx, who) {
     if (seg.dataset.seg === "seances") {  // d'autres jours conseillés pour ce nombre de séances
       touched.delete("jours");
     }
+    limitDays();
     later();
   });
   form.addEventListener("submit", (e) => e.preventDefault());
@@ -642,6 +715,9 @@ async function renderPlan(ctx, who) {
       if (w) setVolume(lundi, (w.volume_vise ?? w.volume_km) + Number(dir) * stepOf(w));
       return;
     }
+    const blk = e.target.closest("[data-block]");
+    if (blk) { const k = Number(blk.dataset.block); pickedBlock = pickedBlock === k && blk.closest(".pl-chart") ? null : k; picked = null; drawOut(); return; }
+    if (e.target.closest("[data-block-close]")) { pickedBlock = null; drawOut(); return; }
     const reset = e.target.closest("[data-reset-week]");
     if (reset) { setVolume(reset.dataset.resetWeek, null); return; }
     if (e.target.closest("[data-reset-volumes]")) { P.volumes = {}; compute().then(() => saved && save(null, { quiet: true })); return; }

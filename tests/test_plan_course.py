@@ -235,3 +235,31 @@ def test_weekly_volume_set_by_hand_with_drift_warnings():
     race = out["semaines"][-1]
     same = pc.generate({**SEMI, "volumes": {race["lundi"]: 80}}, today=TODAY)["semaines"][-1]
     assert not same["manuel"] and same["volume_km"] == race["volume_km"]
+
+
+def test_blocks_have_their_own_quality_sessions():
+    for distance, race in (("10k", "2027-04-25"), ("semi", "2027-04-03"), ("marathon", "2027-04-25")):
+        for method in ("polarise", "pyramidal", "seuil"):
+            for hills in ("foncier", "non"):
+                out = pc.generate({**SEMI, "distance": distance, "date_course": race, "methode": method, "cotes": hills},
+                                  today=TODAY)
+                by = {b["phase"]: {x["nom"] for x in b["seances"]} for b in out["blocs"]}
+                # pas deux fois la même séance dans une semaine de charge
+                for w in out["semaines"]:
+                    kinds = [s["nature"] for s in w["seances"] if s["type"] == "qualite"]
+                    assert len(kinds) == len(set(kinds)), (distance, method, hills, w["num"], kinds)
+                # l'allure de course n'arrive qu'en spécifique ; chaque bloc diffère du précédent
+                assert "Allure de course" not in by["foncier"] | by["developpement"], (distance, method)
+                assert "Allure de course" in by["specifique"]
+                assert by["foncier"] != by["developpement"] != by["specifique"]
+    # dans un bloc, des variantes : la VMA courte alterne 30/30 et 45/45, la VMA longue s'allonge
+    out = pc.generate({**SEMI, "distance": "10k", "date_course": "2027-04-25"}, today=TODAY)
+    titles = {s["titre"].split(" × ")[1] for w in out["semaines"] for s in w["seances"] if s.get("nature") in ("vma_courte", "vma_longue")}
+    assert {"30/30", "45/45", "3 min", "4 min"} <= titles
+
+
+def test_renfo_on_the_chosen_days():
+    out = pc.generate({**SEMI, "renfo": {"inclus": True, "seances": 2, "jours": [0, 2, 5]}}, today=TODAY)
+    assert out["parametres"]["renfo"]["jours"] == [0, 2]  # autant que de séances, au plus
+    charge = [w for w in out["semaines"] if w["type"] == "charge"]
+    assert all(sorted(s["jour"] for s in w["seances"] if s["type"] == "renfo") == [0, 2] for w in charge)

@@ -56,6 +56,21 @@ DAY_NAMES = ("Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Diman
 PHASES = {"foncier": "Foncier", "developpement": "Développement", "specifique": "Spécifique", "affutage": "Affûtage",
           "recuperation": "Récupération",
           "course": "Semaine de course"}
+# ce que vise chaque bloc (affiché quand on clique une phase du graphique)
+PHASE_GOALS = {
+    "foncier": "Construire la base : de l'endurance, de la force (côtes ou fartlek) et de la vitesse courte, sans "
+               "chercher encore l'allure de course.",
+    "developpement": "Développer la puissance aérobie : la VMA longue (3 puis 4 min) et la vitesse ou le seuil ; le "
+                     "volume monte.",
+    "specifique": "Courir à l'allure de l'objectif : des fractions à l'allure de course qui s'allongent, et (semi, "
+                  "marathon) des blocs à l'allure dans la sortie longue.",
+    "affutage": "Arriver frais : le volume baisse, l'intensité reste (allure de course, VMA courte).",
+    "course": "La semaine de la course : un rappel d'allure, des footings courts, rien la veille.",
+    "recuperation": "Récupérer : quelques jours sans courir, puis des footings qui remontent, sans fractions.",
+}
+NATURES = {"cotes": "Côtes", "cotes_longues": "Côtes longues", "fartlek": "Fartlek", "vma_courte": "VMA courte",
+           "vma_longue": "VMA longue", "seuil": "Seuil", "tempo": "Tempo", "allure": "Allure de course",
+           "rappel": "Rappel d'allure"}
 WEEK_TYPES = {"charge": "Charge", "decharge": "Décharge", "affutage": "Affûtage", "course": "Course",
               "recup": "Récupération"}
 EASY = 68     # endurance fondamentale (% VMA)
@@ -204,6 +219,9 @@ def clean(params: Any, today: date | None = None) -> dict:
                          if isinstance(m, dict) and all(str(m.get(k, "")).isdigit() for k in ("semaine", "de", "vers"))
                          and 0 <= int(m["de"]) <= 6 and 0 <= int(m["vers"]) <= 6 and m["de"] != m["vers"]],
         "renfo": {"inclus": bool(renfo.get("inclus")), "seances": int(_num(renfo.get("seances"), 1, 3, 1)),
+                  # les jours choisis pour le renfo (autant que de séances au plus) ; sans jour, Foulée choisit
+                  "jours": sorted({int(x) for x in renfo.get("jours") or [] if str(x).isdigit() and 0 <= int(x) <= 6})
+                  [:int(_num(renfo.get("seances"), 1, 3, 1))],
                   "mode": renfo.get("mode") if renfo.get("mode") in ("seances", "rappel") else "seances",
                   "duree_min": min(RENFO_DURATIONS, key=lambda x: abs(x - _num(renfo.get("duree_min"), 10, 60, 20))),
                   "materiel": renfo.get("materiel") if renfo.get("materiel") in RENFO_GEAR else "poids",
@@ -336,9 +354,12 @@ def _minutes(blocks: list[dict], vma: float, hard_at: float = HARD) -> tuple[flo
     return easy, hard, km
 
 
-def _quality(kind: str, p: dict, scale: float, small: bool = False) -> tuple[str, list[dict], str, str]:
+def _quality(kind: str, p: dict, scale: float, small: bool = False, pos: int = 0,
+             length: int = 1) -> tuple[str, list[dict], str, str]:
     """Une séance de qualité : (titre explicite, blocs, consigne, titre technique). scale : la part du volume (0,5 en
-    décharge … 1 au pic) ; small : une petite semaine (échauffement de 15 min, retour au calme de 5). Sur piste, les
+    décharge … 1 au pic) ; small : une petite semaine (échauffement de 15 min, retour au calme de 5) ; pos, length :
+    la place de la semaine dans son bloc (la VMA courte alterne 30/30 et 45/45, la VMA longue passe de 3 à 4 min à
+    mi-bloc). Sur piste, les
     fractions se courent à la distance (le temps de chaque répétition en note) ; sur route, au temps."""
     vma, race = p["vma_kmh"], p["allure_pct"]
     d = p["distance"]
@@ -369,6 +390,16 @@ def _quality(kind: str, p: dict, scale: float, small: bool = False) -> tuple[str
         tech = f"{reps} × {dur_text(length)} en côte r descente"
         tip = ("La puissance aérobie en côte : montée longue et tonique, descente en récupération." if long_
                else "La force du coureur : montée tonique, descente en récupération.")
+    elif kind == "vma_courte" and pos % 2 == 1:  # une semaine sur deux : 45/45, un peu moins vite
+        reps = n(6, 12)
+        if track:
+            meters = _track(0.75, 100, vma, (200, 250, 300))
+            body = _block("Fractions", "corps", meters=meters, pct=100, reps=reps, rest=0.75, note=lap(meters, 100))
+            title, tech = f"VMA courte {reps} × {meters} m", f"{reps} × {meters} r45'' (100 %)"
+        else:
+            body = _block("45/45", "corps", minutes=0.75, pct=100, reps=reps, rest=0.75)
+            title, tech = f"VMA courte {reps} × 45/45", f"{reps} × 45/45 (100 %)"
+        tip = "45 s vite, 45 s trottiné : régulier, la foulée ample."
     elif kind == "vma_courte":
         reps = n(8, 16)
         if track:
@@ -379,6 +410,16 @@ def _quality(kind: str, p: dict, scale: float, small: bool = False) -> tuple[str
             body = _block("30/30", "corps", minutes=0.5, pct=105, reps=reps, rest=0.5)
             title, tech = f"VMA courte {reps} × 30/30", f"{reps} × 30/30 (105 %)"
         tip = "Vite, puis trottiné : relâché, régulier du premier au dernier."
+    elif kind == "vma_longue" and length > 2 and pos >= length / 2:  # la seconde moitié du bloc : plus long
+        reps = n(3, 6)
+        if track:
+            meters = _track(4, 93, vma, (1000, 1200, 1500))
+            body = _block("Fractions", "corps", meters=meters, pct=93, reps=reps, rest=2.5, note=lap(meters, 93))
+            title, tech = f"VMA longue {reps} × {dist_text(meters)}", f"{reps} × {meters} (93 %) r2'30"
+        else:
+            body = _block("4 min", "corps", minutes=4, pct=93, reps=reps, rest=2.5)
+            title, tech = f"VMA longue {reps} × 4 min", f"{reps} × 4' (93 %) r2'30"
+        tip = "Plus long qu'en début de bloc : une allure un peu moins vive, tenue jusqu'au bout."
     elif kind == "vma_longue":
         reps = n(4, 7)
         if track:
@@ -389,6 +430,16 @@ def _quality(kind: str, p: dict, scale: float, small: bool = False) -> tuple[str
             body = _block("3 min", "corps", minutes=3, pct=95, reps=reps, rest=2)
             title, tech = f"VMA longue {reps} × 3 min", f"{reps} × 3' (95 %) r2'"
         tip = "Allure tenue jusqu'au bout : le dernier comme le premier."
+    elif kind == "fartlek":  # le foncier sans côte : des changements de rythme, sans chrono serré
+        reps = n(8, 12)
+        if track:
+            meters = _track(1, 95, vma, (200, 300, 400))
+            body = _block("Fractions", "corps", meters=meters, pct=95, reps=reps, rest=1, note=lap(meters, 95))
+            title, tech = f"Fartlek {reps} × {meters} m", f"{reps} × {meters} r1' (95 %)"
+        else:
+            body = _block("Fartlek", "corps", minutes=1, pct=95, reps=reps, rest=1)
+            title, tech = f"Fartlek {reps} × 1 min", f"{reps} × 1'/1' fartlek (95 %)"
+        tip = "1 min vite, 1 min trottinée, au feeling : relancer sans s'épuiser."
     elif kind == "seuil":
         reps = n(2, 4)
         length = 8 if scale < 0.5 else 10
@@ -439,18 +490,22 @@ def _quality_kinds(p: dict, phase: str, wtype: str, count: int, week: int = 0) -
         return ["rappel"][:count]
     if wtype == "recup":
         return []
+    # chaque bloc a ses séances : le foncier la force et la vitesse courte, le développement la puissance aérobie,
+    # le spécifique l'allure de l'objectif, l'affûtage l'allure et la vivacité (l'intensité reste, le volume baisse)
     if phase == "foncier":
-        first = "cotes" if p["cotes"] != "non" else "vma_courte"
+        first = "cotes" if p["cotes"] != "non" else "fartlek"
         second = "seuil" if method == "seuil" else "tempo" if method == "pyramidal" else "vma_courte"
         kinds = [first, second]
     elif phase == "developpement":
         if method == "polarise":
-            kinds = ["vma_longue", "vma_courte" if short else "allure"]
+            kinds = ["vma_longue", "vma_courte"]
         elif method == "seuil":
             kinds = ["seuil", "vma_longue"]
         else:
             kinds = ["vma_longue", "seuil"]
-    else:  # spécifique, affûtage
+    elif phase == "affutage":
+        kinds = ["allure", "vma_courte"]
+    else:  # spécifique
         if method == "polarise":
             kinds = ["allure", "vma_longue" if short else "vma_courte"]
         else:
@@ -667,7 +722,10 @@ def generate(params: Any, today: date | None = None) -> dict:
     weeks = []
     targets: list[float] = []
     too_much = False
+    phase_of = [w["phase"] for w in shape]
     for i, w in enumerate(shape):
+        pos = phase_of[:i].count(w["phase"])  # la place de la semaine dans son bloc
+        block_len = phase_of.count(w["phase"])
         monday = start + timedelta(weeks=i)
         wtype, phase = w["type"], w["phase"]
         computed = w["volume_km"]
@@ -700,9 +758,9 @@ def generate(params: Any, today: date | None = None) -> dict:
             while True:
                 sessions = []
                 for day_i, kind in zip(q_days, kinds):
-                    title, blocks, tip, tech = _quality(kind, p, scale, small)
+                    title, blocks, tip, tech = _quality(kind, p, scale, small, pos, block_len)
                     sessions.append({"jour": day_i, "type": "qualite", "titre": tech if techn else title,
-                                     "blocs": blocks, "consigne": tip})
+                                     "nature": kind, "blocs": blocks, "consigne": tip})
                 per = [_minutes(s["blocs"], vma, hard_at) for s in sessions]
                 q_easy, q_hard, q_km = (sum(x[k] for x in per) for k in range(3))
                 q_max = max((x[2] for x in per), default=0.0)
@@ -781,6 +839,9 @@ def generate(params: Any, today: date | None = None) -> dict:
             free = [x for x in range(7) if x not in p["jours"]]
             spots = [x for x in easy_days if (x + 1) % 7 not in q_days] + [x for x in free if (x + 1) % 7 not in q_days] \
                 + easy_days + free + q_days
+            if r["jours"]:  # les jours choisis d'abord (le moins mauvais en premier quand il en faut moins), puis Foulée
+                mine = sorted(r["jours"], key=lambda x: ((x + 1) % 7 in q_days, x))
+                spots = mine + [x for x in spots if x not in mine]
             seen: list[int] = []
             for x in spots:
                 if x not in seen:
@@ -868,7 +929,21 @@ def generate(params: Any, today: date | None = None) -> dict:
         "recup_semaines": sum(1 for w in weeks if w["type"] == "recup"),
         "recup_repos_jours": RECOVERY[p["distance"]]["repos"],
     }
-    return {"parametres": p, "semaines": weeks, "distance_nom": d["nom"],
+    # les blocs : leurs semaines, leur volume, ce qu'ils visent et leurs séances de qualité
+    blocks: list[dict] = []
+    for w in weeks:
+        if not blocks or blocks[-1]["phase"] != w["phase"]:
+            blocks.append({"phase": w["phase"], "nom": PHASES[w["phase"]], "objectif": PHASE_GOALS[w["phase"]],
+                           "debut": w["num"], "fin": w["num"], "km_min": w["volume_km"], "km_max": w["volume_km"],
+                           "seances": {}})
+        b = blocks[-1]
+        b["fin"], b["km_min"], b["km_max"] = w["num"], min(b["km_min"], w["volume_km"]), max(b["km_max"], w["volume_km"])
+        for x in w["seances"]:
+            if x.get("nature"):
+                b["seances"][NATURES[x["nature"]]] = b["seances"].get(NATURES[x["nature"]], 0) + 1
+    for b in blocks:
+        b["seances"] = [{"nom": k, "fois": v} for k, v in b["seances"].items()]
+    return {"parametres": p, "semaines": weeks, "blocs": blocks, "distance_nom": d["nom"],
             "methode_nom": METHODS[p["methode"]][0], "methode_texte": METHODS[p["methode"]][2],
             "resume": {"semaines": len(weeks), "pic_km": peak, "total_km": round(sum(w["volume_km"] for w in weeks)),
                        "allure": pace_text(p["allure_pct"], vma), "allure_pct": p["allure_pct"],
