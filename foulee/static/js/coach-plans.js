@@ -203,7 +203,8 @@ async function renderPlan(ctx) {
     const max = Math.max(...weeks.map((w) => w.volume_km), 10) * 1.1;
     const bw = (W - left - 8) / weeks.length;
     const y = (v) => top + (H - top - bottom) * (1 - v / max);
-    const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f / 10) * 10).filter((v, i, a) => a.indexOf(v) === i && v <= max);
+    const step = max > 120 ? 40 : max > 60 ? 20 : 10;
+    const ticks = Array.from({ length: Math.floor(max / step) + 1 }, (_, k) => k * step);
     const phases = [];
     weeks.forEach((w, i) => { if (!phases.length || phases.at(-1).phase !== w.phase) phases.push({ phase: w.phase, nom: w.phase_nom, from: i, to: i }); else phases.at(-1).to = i; });
     return `<svg class="pl-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Volume par semaine">
