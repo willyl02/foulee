@@ -173,6 +173,7 @@ async function renderPlan(ctx, who) {
         <label class="field"><span>Répartition des intensités</span>${sel("methode", METHODS, p.methode || "polarise")}</label>
         <p class="hint" data-method></p>
         <label class="field"><span>Part du temps en endurance facile</span>${range("part_facile", p.part_facile ?? 80, 60, 95, 1, "%")}</label>
+        <p class="hint" data-eff="facile"></p>
         <label class="co-check"><input type="checkbox" name="cotes" ${p.cotes !== false ? "checked" : ""}><span>Des côtes pendant le foncier</span></label>
       </fieldset>
       <fieldset><legend>${icon("chart")}Le volume</legend>
@@ -180,15 +181,18 @@ async function renderPlan(ctx, who) {
           <label class="field"><span>Pic visé</span>${num("volume_pic_km", p.volume_pic_km, 5, 300, 1, "km / sem.")}</label></div>
         ${recentKm ? `<p class="hint">Ces 4 dernières semaines : ≈ ${recentKm} km de course à pied par semaine (séances partagées).</p>` : ""}
         <label class="field"><span>Progression maximale d'une semaine à l'autre</span>${range("progression_max", p.progression_max ?? 10, 3, 20, 1, "%")}</label>
+        <p class="hint" data-eff="progression"></p>
       </fieldset>
       <fieldset><legend>${icon("sync")}Charge et décharge</legend>
         <label class="field"><span>Semaines de charge avant une semaine allégée</span><span class="segmented small" data-seg="semaines_charge">${[[2, "2 + 1"], [3, "3 + 1"], [4, "4 + 1"], [0, "Aucune"]].map(([n, l]) => `<button type="button" data-val="${n}" aria-pressed="${(p.semaines_charge ?? 3) === n}">${l}</button>`).join("")}</span></label>
         <label class="field"><span>Volume en moins la semaine de décharge</span>${range("decharge_reduction", p.decharge_reduction ?? 30, 10, 50, 5, "%")}</label>
+        <p class="hint" data-eff="decharge"></p>
         <p class="hint">La surcompensation : le corps progresse pendant la récupération qui suit la charge.</p>
       </fieldset>
       <fieldset><legend>${icon("trend")}L'affûtage</legend>
         <label class="field"><span>Il commence <small>(semaines avant la course, celle-ci comprise)</small></span><span class="segmented small" data-seg="affutage_semaines">${[1, 2, 3, 4].map((n) => `<button type="button" data-val="${n}" aria-pressed="${p.affutage_semaines === n}">${n}</button>`).join("")}</span></label>
         <label class="field"><span>Volume en moins la semaine de course</span>${range("affutage_reduction", p.affutage_reduction ?? 40, 10, 70, 5, "%")}</label>
+        <p class="hint" data-eff="affutage"></p>
         <p class="hint">Le volume baisse peu à peu ; l'intensité reste (des rappels courts à l'allure de course).</p>
       </fieldset>
       <fieldset><legend>${icon("dumbbell")}Le renfo</legend>
@@ -241,6 +245,22 @@ async function renderPlan(ctx, who) {
     form.querySelector("[data-weeks]").textContent = p.semaines;
     form.querySelector("[data-pace]").textContent = `Allure de course : ${current.resume.allure} (${F.dec1(p.allure_pct)} % de VMA)${p.temps_cible ? `, pour ${p.temps_cible}` : ", la valeur repère de la distance"}.`;
     form.querySelector("[data-method]").textContent = current.methode_texte;
+    effects(current.resume);
+  }
+  // sous chaque curseur, ce qu'il change vraiment dans ce plan : la part facile et la progression sont des limites
+  // (elles n'agissent que si le plan les touche), et un petit volume a un plancher (les séances les plus courtes)
+  function effects(r) {
+    const put = (k, text) => { const el = form.querySelector(`[data-eff="${k}"]`); if (el) el.textContent = text; };
+    const aim = Number(form.elements.part_facile?.value);
+    put("facile", r.part_facile < aim - 1
+      ? `Ce plan : ${r.part_facile} % du temps en facile, sous les ${aim} % visés : les fractions sont déjà au plus court (l'allure de course compte comme « dur »).`
+      : `Ce plan : ${r.part_facile} % du temps en facile. C'est un minimum : les fractions ne raccourcissent que si une semaine passe dessous.`);
+    put("progression", !r.progression_pct ? "Ici : le volume reste à celui du départ (le pic n'est pas plus haut)."
+      : r.progression_plafonnee ? `Ici : +${F.dec1(r.progression_pct)} % par semaine de charge, le plafond : le pic n'est peut-être pas atteint.`
+        : `Ici : +${F.dec1(r.progression_pct)} % par semaine de charge ; le pic est atteint sans aller jusqu'au plafond.`);
+    put("decharge", r.decharge_km == null ? "Pas de semaine allégée dans ce plan."
+      : `Ici : ${F.dec1(r.decharge_km)} km la semaine allégée, contre ${F.dec1(r.avant_decharge_km)} km la semaine d'avant.`);
+    put("affutage", `Ici : ${F.dec1(r.course_semaine_km)} km la semaine de course (hors course), contre ${F.dec1(r.pic_reel_km)} km au pic.`);
   }
 
   async function compute() {

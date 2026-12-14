@@ -134,3 +134,17 @@ def test_long_run_stays_the_longest_and_race_pace_is_not_easy():
     spec = [b for w in out["semaines"] for s in w["seances"] if s["type"] == "sortie_longue"
             for b in s["blocs"] if b["nom"].startswith("Allure")]
     assert spec and all(b["duree_min"] >= 10 for b in spec)
+
+
+def test_small_volume_floor_is_explained_and_sliders_show_their_effect():
+    base = {"distance": "semi", "date_course": "2027-04-03", "vma_kmh": 15.2, "seances": 3}
+    # 15 → 20 km en 3 séances : les séances les plus courtes font plus que le visé, et Foulée le dit
+    small = pc.generate({**base, "volume_depart_km": 15, "volume_pic_km": 20}, today=TODAY)
+    assert any("ne descend pas sous" in a for a in small["avertissements"])
+    # à un volume où la semaine peut s'alléger, le curseur de décharge change bien la semaine allégée
+    mid = {**base, "volume_depart_km": 25, "volume_pic_km": 35}
+    light, deep = (pc.generate({**mid, "decharge_reduction": x}, today=TODAY)["resume"] for x in (20, 45))
+    assert deep["decharge_km"] < light["decharge_km"] < light["avant_decharge_km"]
+    assert not any("ne descend pas sous" in a for a in pc.generate(mid, today=TODAY)["avertissements"])
+    # la progression appliquée, sous le plafond quand le pic est proche
+    assert 0 < light["progression_pct"] < 10 and not light["progression_plafonnee"]

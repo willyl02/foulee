@@ -57,6 +57,7 @@ WARM = 65     # échauffement
 CALM = 60     # retour au calme, récupérations trottées
 HARD = 75     # au-delà : une allure qui compte comme « dur » dans la répartition (allure marathon, seuil compris)
 RENFO_DURATIONS = (15, 20, 30, 45)
+SMALL_WEEK = 25  # km : en dessous, des échauffements plus courts (une semaine de 15 km ne loge pas 30 min d'échauffement)
 EASY_MAX = {"5k": 60, "10k": 70, "semi": 80, "marathon": 90}  # un footing en endurance : pas plus long (minutes)
 RENFO_GEAR = {"poids": [], "elastique": ["elastique", "mini_bande"], "maison": ["elastique", "mini_bande", "halteres",
                                                                                  "kettlebell", "box"]}
@@ -205,8 +206,9 @@ def pace_text(pct: float, vma: float) -> str:
 
 
 # ------------------------------------------------------------------ les semaines
-def _shape(p: dict) -> list[dict]:
-    """Le squelette : pour chaque semaine, la phase, le type (charge, décharge, affûtage, course) et le volume."""
+def _shape(p: dict) -> tuple[list[dict], float]:
+    """Le squelette : pour chaque semaine, la phase, le type (charge, décharge, affûtage, course) et le volume ; et la
+    progression appliquée d'une semaine de charge à l'autre (sous le plafond si le pic est proche)."""
     n, taper = p["semaines"], p["affutage_semaines"]
     build = n - max(taper, 1)  # la semaine de course est toujours à part
     taper_weeks = max(taper, 1)
@@ -242,7 +244,7 @@ def _shape(p: dict) -> list[dict]:
         cut = p["affutage_reduction"] / 100 * (k / taper_weeks if taper else 1)
         out.append({"phase": "course" if last else "affutage", "type": "course" if last else "affutage",
                     "volume_km": top * (1 - cut)})
-    return out
+    return out, rate
 
 
 def _block(nom: str, genre: str, *, minutes: float | None = None, meters: float | None = None, pct: float,
@@ -278,13 +280,14 @@ def _minutes(blocks: list[dict], vma: float, hard_at: float = HARD) -> tuple[flo
     return easy, hard, km
 
 
-def _quality(kind: str, p: dict, scale: float) -> tuple[str, list[dict], str]:
-    """Une séance de qualité : (titre, blocs, consigne). scale : la part du volume (0,5 en décharge … 1 au pic)."""
+def _quality(kind: str, p: dict, scale: float, small: bool = False) -> tuple[str, list[dict], str]:
+    """Une séance de qualité : (titre, blocs, consigne). scale : la part du volume (0,5 en décharge … 1 au pic) ;
+    small : une petite semaine (échauffement de 15 min, retour au calme de 5)."""
     vma, race = p["vma_kmh"], p["allure_pct"]
     d = p["distance"]
     n = lambda lo, hi: max(lo, round(lo + (hi - lo) * scale))  # noqa: E731
-    warm = _block("Échauffement", "echauffement", minutes=20, pct=WARM)
-    calm = _block("Retour au calme", "calme", minutes=10, pct=CALM)
+    warm = _block("Échauffement", "echauffement", minutes=15 if small else 20, pct=WARM)
+    calm = _block("Retour au calme", "calme", minutes=5 if small else 10, pct=CALM)
     if kind == "cotes":
         reps = n(6, 12)
         return (f"Côtes {reps} × 45 s", [warm, _block("Côtes", "corps", minutes=0.75, pct=100, reps=reps, rest=1.5,
@@ -395,11 +398,12 @@ def generate(params: Any, today: date | None = None) -> dict:
     if p["volume_pic_km"] > p["volume_depart_km"] * 2.2:
         warnings.append("Le pic visé dépasse deux fois le volume de départ : progression prudente, il ne sera "
                         "peut-être pas atteint.")
-    shape = _shape(p)
+    shape, rate = _shape(p)
     # l'allure de course compte comme « pas facile » même sous 75 % de VMA (allure marathon d'un coureur à l'aise) :
     # dans le modèle à 3 zones, elle est au-dessus du premier seuil
     hard_at = min(HARD, math.floor(p["allure_pct"]))  # les blocs gardent un % arrondi
     weeks = []
+    targets: list[float] = []
     too_much = False
     for i, w in enumerate(shape):
         monday = start + timedelta(weeks=i)
@@ -428,7 +432,7 @@ def generate(params: Any, today: date | None = None) -> dict:
         while True:
             sessions = []
             for day_i, kind in zip(q_days, kinds):
-                title, blocks, tip = _quality(kind, p, scale)
+                title, blocks, tip = _quality(kind, p, scale, target < SMALL_WEEK)
                 sessions.append({"jour": day_i, "type": "qualite", "titre": title, "blocs": blocks, "consigne": tip})
             per = [_minutes(s["blocs"], vma, hard_at) for s in sessions]
             q_easy, q_hard, q_km = (sum(x[k] for x in per) for k in range(3))
@@ -540,6 +544,7 @@ def generate(params: Any, today: date | None = None) -> dict:
                     b["allure"] = pace_text(b["pct_vma"], vma)
         sessions.sort(key=lambda s: (s["jour"], 0 if s["sport"] == "course" else 1))
         total = easy_min + hard_min
+        targets.append(target)
         weeks.append({"num": i + 1, "lundi": monday.isoformat(), "phase": phase, "phase_nom": PHASES[phase],
                       "type": wtype, "type_nom": WEEK_TYPES[wtype], "volume_km": round(km, 1),
                       "duree_min": round(total), "part_facile": round(easy_min / total * 100) if total else None,
@@ -547,11 +552,32 @@ def generate(params: Any, today: date | None = None) -> dict:
     if too_much:
         warnings.append(f"{p['volume_pic_km']:.0f} km par semaine en {p['seances']} séances : les footings seraient trop "
                         "longs. Ils sont plafonnés, et le volume réel est plus bas : ajoute une séance ou baisse le pic.")
+    # le plancher : les séances les plus courtes font plus que le volume visé (petit volume, beaucoup de séances)
+    over = [w for w, t in zip(weeks, targets) if w["type"] != "course" and w["volume_km"] > t * 1.2 and w["volume_km"] - t > 3]
+    if over:
+        floor = min(w["volume_km"] for w in weeks if w["type"] != "course")
+        warnings.append(f"Avec {p['seances']} séances, une semaine ne descend pas sous ≈ {floor:.0f} km (les séances les plus "
+                        f"courtes) : {len(over)} semaine{'s' if len(over) > 1 else ''} sur {len(weeks)} restent au-dessus du "
+                        "volume visé, et la décharge comme l'affûtage y changent peu. "
+                        + ("Monte le volume." if p["seances"] <= 3 else "Monte le volume, ou enlève une séance."))
     peak = max(w["volume_km"] for w in weeks)
+    charge = [w["volume_km"] for w in weeks if w["type"] == "charge"]
+    deload = next((w for w in weeks if w["type"] == "decharge"), None)
+    before = next((w for w in reversed(weeks[:deload["num"] - 1]) if w["type"] == "charge"), None) if deload else None
+    race_week = weeks[-1]
+    effects = {
+        # ce que chaque curseur change vraiment dans ce plan (affiché sous le curseur)
+        "progression_pct": round(rate * 100, 1),
+        "progression_plafonnee": rate >= p["progression_max"] / 100 - 1e-9 and rate > 0,
+        "decharge_km": deload["volume_km"] if deload else None,
+        "avant_decharge_km": before["volume_km"] if before else None,
+        "course_semaine_km": round(race_week["volume_km"] - (d["km"] if race_week["type"] == "course" else 0), 1),
+        "pic_reel_km": round(max(charge, default=peak), 1),
+    }
     return {"parametres": p, "semaines": weeks, "distance_nom": d["nom"],
             "methode_nom": METHODS[p["methode"]][0], "methode_texte": METHODS[p["methode"]][2],
             "resume": {"semaines": len(weeks), "pic_km": peak, "total_km": round(sum(w["volume_km"] for w in weeks)),
                        "allure": pace_text(p["allure_pct"], vma), "allure_pct": p["allure_pct"],
                        "part_facile": round(sum((w["part_facile"] or 0) * w["duree_min"] for w in weeks)
-                                            / max(1, sum(w["duree_min"] for w in weeks)))},
+                                            / max(1, sum(w["duree_min"] for w in weeks))), **effects},
             "avertissements": warnings}

@@ -931,7 +931,7 @@ développement, spécifique, affûtage, course), volume plafonné par la progres
 gardée), séances de qualité selon la phase et la répartition (polarisée 80/20, pyramidale, seuil ; la part facile est
 calculée sur le temps, l'allure de course comptée comme « pas facile » même sous 75 % de VMA ; les fractions réduites
 si elle passe sous la cible ou si elles ne laissent pas la place à la sortie longue et aux footings), sortie longue
-toujours la plus longue de la semaine, avec blocs à l'allure de course en spécifique (semi, marathon), footings plafonnés, renfo (`renfo_catalogue.suggest`, ou un rappel). Le relais
+toujours la plus longue de la semaine, avec blocs à l'allure de course en spécifique (semi, marathon), footings plafonnés, échauffements raccourcis sous 25 km par semaine et un avertissement quand les séances les plus courtes dépassent le volume visé (plancher) ; sous chaque curseur, son effet réel dans le plan (`resume` : `progression_pct`, `decharge_km`, `course_semaine_km`…), renfo (`renfo_catalogue.suggest`, ou un rappel). Le relais
 garde les plans (`plans`, `relais/plans.py`, routes `/api/v1/plans…`) et envoie une semaine en séances proposées ;
 recalculer garde les semaines envoyées. Une séance se glisse vers un autre jour de sa semaine (`deplacements` dans les
 paramètres, gardés quand on recalcule). Le coureur (élève ou compte sans coach) a aussi ses plans : « Plans » dans la
