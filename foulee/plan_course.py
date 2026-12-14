@@ -13,7 +13,11 @@ Les repères suivis :
 - l'affûtage (Bosquet et al., 2007, méta-analyse) : 2 semaines en moyenne, volume réduit de 40 à 60 %,
   progressivement, en gardant l'intensité et la fréquence ;
 - la répartition des intensités : polarisée (80 % facile, 20 % dur, peu de seuil) ou pyramidale (plus de seuil) ;
-  la part facile de chaque semaine est calculée sur le temps, et les fractions réduites si elle passe sous la cible.
+  la part facile de chaque semaine est calculée sur le temps, et les fractions réduites si elle passe sous la cible ;
+- au choix : des côtes (au foncier, ou tout le plan), les fractions sur piste (à la distance, avec le temps de chaque
+  répétition) ou sur route (au temps), des titres explicites ou techniques (« 20' + gammes + 3 LD / 5 × 1000 r2' / 10' ») ;
+- la récupération après la course (« reverse taper ») : quelques jours sans courir, puis des footings qui remontent
+  peu à peu, sans qualité (repère courant : un jour facile par mile couru, soit 3 semaines après un marathon).
 """
 
 from __future__ import annotations
@@ -50,15 +54,22 @@ METHODS = {
 DEFAULT_DAYS = {3: [1, 3, 6], 4: [1, 3, 4, 6], 5: [1, 2, 3, 5, 6], 6: [0, 1, 2, 3, 5, 6], 7: [0, 1, 2, 3, 4, 5, 6]}
 DAY_NAMES = ("Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche")
 PHASES = {"foncier": "Foncier", "developpement": "Développement", "specifique": "Spécifique", "affutage": "Affûtage",
+          "recuperation": "Récupération",
           "course": "Semaine de course"}
-WEEK_TYPES = {"charge": "Charge", "decharge": "Décharge", "affutage": "Affûtage", "course": "Course"}
+WEEK_TYPES = {"charge": "Charge", "decharge": "Décharge", "affutage": "Affûtage", "course": "Course",
+              "recup": "Récupération"}
 EASY = 68     # endurance fondamentale (% VMA)
 WARM = 65     # échauffement
 CALM = 60     # retour au calme, récupérations trottées
 HARD = 75     # au-delà : une allure qui compte comme « dur » dans la répartition (allure marathon, seuil compris)
 RENFO_DURATIONS = (15, 20, 30, 45)
 SMALL_WEEK = 25  # km : en dessous, des échauffements plus courts (une semaine de 15 km ne loge pas 30 min d'échauffement)
-EASY_MAX = {"5k": 60, "10k": 70, "semi": 80, "marathon": 90}  # un footing en endurance : pas plus long (minutes)
+EASY_MAX = {"5k": 60, "10k": 70, "semi": 80, "marathon": 90}
+SHORT_NAME = {"5k": "5 km", "10k": "10 km", "semi": "semi", "marathon": "marathon"}
+HILLS = ("non", "foncier", "souvent")  # pas de côte · des côtes au foncier · aussi en développement et spécifique
+# la récupération après la course : jours sans courir, puis le volume de chaque semaine (part du pic de charge)
+RECOVERY = {"5k": {"repos": 2, "volumes": (0.6,)}, "10k": {"repos": 3, "volumes": (0.55,)},
+            "semi": {"repos": 4, "volumes": (0.4, 0.65)}, "marathon": {"repos": 6, "volumes": (0.25, 0.45, 0.65)}}  # un footing en endurance : pas plus long (minutes)
 RENFO_GEAR = {"poids": [], "elastique": ["elastique", "mini_bande"], "maison": ["elastique", "mini_bande", "halteres",
                                                                                  "kettlebell", "box"]}
 RENFO_FOCUS = ("coureur", "arriere", "pieds", "gainage", "bas")
@@ -174,7 +185,13 @@ def clean(params: Any, today: date | None = None) -> dict:
         "decharge_reduction": int(_num(params.get("decharge_reduction"), 10, 50, 30)),
         "affutage_semaines": min(taper_weeks, weeks - 1),
         "affutage_reduction": int(_num(params.get("affutage_reduction"), 10, 70, d["affutage"][1])),
-        "cotes": bool(params.get("cotes", True)),
+        # les anciens plans gardent un booléen : vrai = des côtes au foncier
+        "cotes": (params.get("cotes") if params.get("cotes") in HILLS
+                  else "non" if params.get("cotes") is False else "foncier"),
+        "lieu": "piste" if params.get("lieu") == "piste" else "route",
+        "gammes": params.get("gammes") is not False,
+        "titres": "technique" if params.get("titres") == "technique" else "explicite",
+        "recup_apres": bool(params.get("recup_apres")),
         # les séances glissées à la main vers un autre jour de leur semaine (gardées quand on recalcule)
         "deplacements": [{"semaine": int(m["semaine"]), "de": int(m["de"]), "vers": int(m["vers"]),
                           "type": str(m.get("type") or "")[:20]}
@@ -206,6 +223,36 @@ def pace_text(pct: float, vma: float) -> str:
 
 
 # ------------------------------------------------------------------ les semaines
+def dur_text(minutes: float) -> str:
+    """Une durée à la façon des coachs : 45'' · 1'30 · 25' · 1h05."""
+    sec = int(round(minutes * 60))
+    if sec < 60:
+        return f"{sec}''"
+    m, sec = divmod(sec, 60)
+    if m >= 60:
+        return f"{m // 60}h{m % 60:02d}"
+    return f"{m}'{sec:02d}" if sec else f"{m}'"
+
+
+def dist_text(meters: int) -> str:
+    """800 m · 2 km · 2,5 km."""
+    if meters < 1000:
+        return f"{meters} m"
+    km = meters / 1000
+    return f"{km:g} km".replace(".", ",")
+
+
+def rep_time(meters: float, pct: float, vma: float) -> float:
+    """Le temps d'une répétition (secondes)."""
+    return meters / 1000 / (vma * pct / 100) * 3600
+
+
+def _track(minutes: float, pct: float, vma: float, choices: tuple[int, ...]) -> int:
+    """Sur piste : la distance usuelle la plus proche de ce que l'on courrait en `minutes` à `pct` % de VMA."""
+    meters = minutes / 60 * vma * pct / 100 * 1000
+    return min(choices, key=lambda c: abs(c - meters))
+
+
 def _shape(p: dict) -> tuple[list[dict], float]:
     """Le squelette : pour chaque semaine, la phase, le type (charge, décharge, affûtage, course) et le volume ; et la
     progression appliquée d'une semaine de charge à l'autre (sous le plafond si le pic est proche)."""
@@ -249,9 +296,12 @@ def _shape(p: dict) -> tuple[list[dict], float]:
 
 def _block(nom: str, genre: str, *, minutes: float | None = None, meters: float | None = None, pct: float,
            reps: int = 1, rest: float | None = None, rest_text: str | None = None, note: str | None = None) -> dict:
-    b: dict[str, Any] = {"nom": nom, "genre": genre, "repetitions": reps, "pct_vma": round(pct)}
+    b: dict[str, Any] = {"nom": nom, "genre": genre, "repetitions": reps}
+    if pct:
+        b["pct_vma"] = round(pct)
     if minutes is not None:
-        b["duree_min"] = round(minutes, 2) if minutes < 1 else round(minutes)
+        # 1 min 30 reste 1,5 (une côte longue), une durée entière reste entière
+        b["duree_min"] = round(minutes, 2) if minutes != int(minutes) else int(minutes)
     if meters is not None:
         b["distance_m"] = int(meters)
     if rest:
@@ -276,68 +326,113 @@ def _minutes(blocks: list[dict], vma: float, hard_at: float = HARD) -> tuple[flo
         else:
             easy += effort
         easy += rest
-        km += km_at(effort, pct, vma) + km_at(rest, CALM, vma)
+        # un bloc sans allure (les gammes) : du temps facile, peu de distance (des éducatifs sur place ou presque)
+        km += km_at(effort, pct if b.get("pct_vma") else 25, vma) + km_at(rest, CALM, vma)
     return easy, hard, km
 
 
-def _quality(kind: str, p: dict, scale: float, small: bool = False) -> tuple[str, list[dict], str]:
-    """Une séance de qualité : (titre, blocs, consigne). scale : la part du volume (0,5 en décharge … 1 au pic) ;
-    small : une petite semaine (échauffement de 15 min, retour au calme de 5)."""
+def _quality(kind: str, p: dict, scale: float, small: bool = False) -> tuple[str, list[dict], str, str]:
+    """Une séance de qualité : (titre explicite, blocs, consigne, titre technique). scale : la part du volume (0,5 en
+    décharge … 1 au pic) ; small : une petite semaine (échauffement de 15 min, retour au calme de 5). Sur piste, les
+    fractions se courent à la distance (le temps de chaque répétition en note) ; sur route, au temps."""
     vma, race = p["vma_kmh"], p["allure_pct"]
     d = p["distance"]
+    track = p["lieu"] == "piste"
     n = lambda lo, hi: max(lo, round(lo + (hi - lo) * scale))  # noqa: E731
-    warm = _block("Échauffement", "echauffement", minutes=15 if small else 20, pct=WARM)
-    calm = _block("Retour au calme", "calme", minutes=5 if small else 10, pct=CALM)
-    if kind == "cotes":
-        reps = n(6, 12)
-        return (f"Côtes {reps} × 45 s", [warm, _block("Côtes", "corps", minutes=0.75, pct=100, reps=reps, rest=1.5,
-                                                         rest_text="retour en trottinant", note="En côte, foulée "
-                                                         "dynamique, buste droit"), calm],
-                "La force du coureur : montée tonique, descente en récupération.")
-    if kind == "vma_courte":
+    warm_min, calm_min = (15, 5) if small else (20, 10)
+    warm = [_block("Échauffement", "echauffement", minutes=warm_min, pct=WARM)]
+    if p["gammes"]:  # l'échauffement du club : footing, gammes (éducatifs), quelques lignes droites
+        warm += [_block("Gammes", "echauffement", minutes=5, pct=0,  # des éducatifs : pas d'allure
+                        note="Montées de genoux, talons-fesses, pas chassés, foulées bondissantes"),
+                 _block("Lignes droites", "echauffement", minutes=0.33, pct=90, reps=3, rest=1,
+                        rest_text="retour en marchant", note="Accélérations progressives sur 80 m")]
+    calm = _block("Retour au calme", "calme", minutes=calm_min, pct=CALM)
+
+    def lap(meters: int, pct: float) -> str:  # la note d'une répétition sur piste : son temps (et au tour si long)
+        t = rep_time(meters, pct, vma)
+        return f"En {dur_text(t / 60)}" + (f" ({dur_text(t / 60 * 400 / meters)} au tour)" if meters > 400 else "")
+
+    if kind in ("cotes", "cotes_longues"):
+        long_ = kind == "cotes_longues"
+        reps, length, rest = (n(5, 8), 1.5, 2.5) if long_ else (n(6, 12), 0.75, 1.5)
+        body = _block("Côtes", "corps", minutes=length, pct=95 if long_ else 100, reps=reps, rest=rest,
+                      rest_text="retour en trottinant", note="En côte, foulée dynamique, buste droit")
+        title = f"Côtes {'longues ' if long_ else ''}{reps} × {dur_text(length).replace(chr(39) * 2, ' s')}"
+        tech = f"{reps} × {dur_text(length)} en côte r descente"
+        tip = ("La puissance aérobie en côte : montée longue et tonique, descente en récupération." if long_
+               else "La force du coureur : montée tonique, descente en récupération.")
+    elif kind == "vma_courte":
         reps = n(8, 16)
-        return (f"VMA courte {reps} × 30/30", [warm, _block("30/30", "corps", minutes=0.5, pct=105, reps=reps,
-                                                               rest=0.5), calm],
-                "30 s vite, 30 s trottiné : relâché, régulier du premier au dernier.")
-    if kind == "vma_longue":
+        if track:
+            meters = _track(0.5, 105, vma, (100, 150, 200))
+            body = _block("Fractions", "corps", meters=meters, pct=105, reps=reps, rest=0.5, note=lap(meters, 105))
+            title, tech = f"VMA courte {reps} × {meters} m", f"{reps} × {meters} r30'' (105 %)"
+        else:
+            body = _block("30/30", "corps", minutes=0.5, pct=105, reps=reps, rest=0.5)
+            title, tech = f"VMA courte {reps} × 30/30", f"{reps} × 30/30 (105 %)"
+        tip = "Vite, puis trottiné : relâché, régulier du premier au dernier."
+    elif kind == "vma_longue":
         reps = n(4, 7)
-        return (f"VMA longue {reps} × 3 min", [warm, _block("3 min", "corps", minutes=3, pct=95, reps=reps, rest=2),
-                                                  calm], "Allure tenue jusqu'au bout : le dernier comme le premier.")
-    if kind == "seuil":
+        if track:
+            meters = _track(3, 95, vma, (600, 800, 1000, 1200))
+            body = _block("Fractions", "corps", meters=meters, pct=95, reps=reps, rest=2, note=lap(meters, 95))
+            title, tech = f"VMA longue {reps} × {dist_text(meters)}", f"{reps} × {meters} (95 %) r2'"
+        else:
+            body = _block("3 min", "corps", minutes=3, pct=95, reps=reps, rest=2)
+            title, tech = f"VMA longue {reps} × 3 min", f"{reps} × 3' (95 %) r2'"
+        tip = "Allure tenue jusqu'au bout : le dernier comme le premier."
+    elif kind == "seuil":
         reps = n(2, 4)
         length = 8 if scale < 0.5 else 10
-        return (f"Seuil {reps} × {length} min", [warm, _block("Seuil", "corps", minutes=length, pct=87, reps=reps,
-                                                                 rest=2), calm],
-                "Au seuil : soutenu mais contrôlé, on pourrait dire quelques mots.")
-    if kind == "tempo":
+        if track:
+            meters = max(1500, round(length / 60 * vma * 0.87 * 1000 / 500) * 500)
+            body = _block("Seuil", "corps", meters=meters, pct=87, reps=reps, rest=2, note=lap(meters, 87))
+            title, tech = f"Seuil {reps} × {dist_text(meters)}", f"{reps} × {meters} seuil r2'"
+        else:
+            body = _block("Seuil", "corps", minutes=length, pct=87, reps=reps, rest=2)
+            title, tech = f"Seuil {reps} × {length} min", f"{reps} × {length}' seuil r2'"
+        tip = "Au seuil : soutenu mais contrôlé, on pourrait dire quelques mots."
+    elif kind == "tempo":
         mins = n(15, 30)
-        return (f"Tempo {mins} min", [warm, _block("Tempo", "corps", minutes=mins, pct=82), calm],
-                "Une allure soutenue et régulière, sans s'asphyxier.")
-    # allure de course
-    if d == "5k":
-        reps, meters, rest = n(4, 6), 1000, 2
-    elif d == "10k":
-        reps, meters, rest = n(3, 5), 2000, 2
-    elif d == "semi":
-        reps, meters, rest = n(2, 4), 3000, 2
-    else:
-        reps, meters, rest = n(2, 3), 5000, 3
-    if kind == "rappel":
-        reps = max(2, reps - 2)
-        meters = min(meters, 1000 if d in ("5k", "10k") else 2000)
-    title = f"{'Rappel ' if kind == 'rappel' else ''}Allure {DISTANCES[d]['nom']} {reps} × {meters // 1000 if meters >= 1000 else meters} {'km' if meters >= 1000 else 'm'}"
-    return (title, [warm, _block(f"Allure {DISTANCES[d]['nom']}", "corps", meters=meters, pct=race, reps=reps, rest=rest),
-                    calm], f"À l'allure visée ({pace_text(race, vma)}) : ni plus vite, ni moins vite.")
+        if track:
+            meters = max(3000, round(mins / 60 * vma * 0.82) * 1000)
+            body = _block("Tempo", "corps", meters=meters, pct=82, note=lap(meters, 82))
+            title, tech = f"Tempo {dist_text(meters)}", f"{meters // 1000} km tempo"
+        else:
+            body = _block("Tempo", "corps", minutes=mins, pct=82)
+            title, tech = f"Tempo {mins} min", f"{mins}' tempo"
+        tip = "Une allure soutenue et régulière, sans s'asphyxier."
+    else:  # allure de course (et son rappel, la semaine de course)
+        if d == "5k":
+            reps, meters, rest = n(4, 6), 1000, 2
+        elif d == "10k":
+            reps, meters, rest = n(3, 5), 2000, 2
+        elif d == "semi":
+            reps, meters, rest = n(2, 4), 3000, 2
+        else:
+            reps, meters, rest = n(2, 3), 5000, 3
+        if kind == "rappel":
+            reps = max(2, reps - 2)
+            meters = min(meters, 1000 if d in ("5k", "10k") else 2000)
+        body = _block(f"Allure {DISTANCES[d]['nom']}", "corps", meters=meters, pct=race, reps=reps, rest=rest,
+                      note=lap(meters, race) if track else None)
+        title = f"{'Rappel ' if kind == 'rappel' else ''}Allure {DISTANCES[d]['nom']} {reps} × {dist_text(meters)}"
+        tech = f"{reps} × {meters} allure {SHORT_NAME[d]} r{rest}'"
+        tip = f"À l'allure visée ({pace_text(race, vma)}) : ni plus vite, ni moins vite."
+    head = f"{warm_min}'" + (" + gammes + 3 LD" if p["gammes"] else "")
+    return title, [*warm, body, calm], tip, f"{head} / {tech} / {calm_min}'"
 
 
-def _quality_kinds(p: dict, phase: str, wtype: str, count: int) -> list[str]:
+def _quality_kinds(p: dict, phase: str, wtype: str, count: int, week: int = 0) -> list[str]:
     """Les séances de qualité de la semaine, selon la phase et la répartition des intensités."""
     method, d = p["methode"], p["distance"]
     short = d in ("5k", "10k")
     if wtype == "course":
         return ["rappel"][:count]
+    if wtype == "recup":
+        return []
     if phase == "foncier":
-        first = "cotes" if p["cotes"] else "vma_courte"
+        first = "cotes" if p["cotes"] != "non" else "vma_courte"
         second = "seuil" if method == "seuil" else "tempo" if method == "pyramidal" else "vma_courte"
         kinds = [first, second]
     elif phase == "developpement":
@@ -354,6 +449,12 @@ def _quality_kinds(p: dict, phase: str, wtype: str, count: int) -> list[str]:
             kinds = ["allure", "seuil" if not short else "vma_longue"]
     if wtype == "decharge":
         return kinds[:1][:count]
+    # une côte près de chez soi, toute la préparation : des côtes longues une semaine de charge sur trois (à la
+    # place de la séance de VMA ou de seuil ; l'allure de course reste)
+    if p["cotes"] == "souvent" and phase in ("developpement", "specifique") and week % 3 == 0:
+        k = next((j for j in range(min(count, len(kinds)) - 1, -1, -1) if kinds[j] != "allure"), None)
+        if k is not None:
+            kinds = [*kinds[:k], "cotes_longues", *kinds[k + 1:]]
     return kinds[:count]
 
 
@@ -383,6 +484,53 @@ def _renfo_session(p: dict, week: int, minutes: int) -> tuple[dict, str]:
             "consigne": got["consigne"]}, got["titre"]
 
 
+def _recovery(p: dict, k: int, monday: date, race: date, target: float) -> tuple[list[dict], list[int], list[int]]:
+    """Une semaine de récupération après la course (k : 0 la première) : (séances, jours de qualité, jours faciles).
+    Rien les premiers jours, puis des footings courts qui remontent ; une sortie tranquille et des lignes droites la
+    dernière semaine, pour repartir. Pas de fractions."""
+    vma, rec = p["vma_kmh"], RECOVERY[p["distance"]]
+    last = k == len(rec["volumes"]) - 1
+    techn = p["titres"] == "technique"
+    open_days = [x for x in p["jours"] if monday + timedelta(days=x) > race + timedelta(days=rec["repos"])]
+    want = max(1, len(p["jours"]) - (2 if k == 0 else 1))
+    if len(open_days) > want:  # des jours espacés plutôt que collés
+        open_days = [open_days[round(j * (len(open_days) - 1) / (want - 1))] for j in range(want)] if want > 1 \
+            else [open_days[-1]]
+    sessions: list[dict] = []
+    long_day = (p["jour_sortie_longue"] if last and p["distance"] in ("semi", "marathon")
+                and p["jour_sortie_longue"] in open_days and len(open_days) > 1 else None)
+    rest_km = target
+    if long_day is not None:
+        long_km = min(DISTANCES[p["distance"]]["sl_max"] * 0.5, target * 0.35)
+        rest_km -= long_km
+        mins = round(min_for(long_km, EASY, vma))
+        sessions.append({"jour": long_day, "type": "sortie_longue",
+                         "titre": f"SL {dur_text(mins)} EF tranquille" if techn else f"Sortie tranquille {long_km:.0f} km",
+                         "blocs": [_block("Endurance", "corps", minutes=mins, pct=EASY)],
+                         "consigne": "La première sortie un peu longue depuis la course : tranquille, sans montre si tu veux."})
+    easy_days = [x for x in open_days if x != long_day]
+    # des footings courts qui s'allongent : 30 min la première semaine, 45 la deuxième, 60 la troisième (40 quand la
+    # récupération tient en une semaine) ; le volume visé n'est qu'un plafond
+    cap = min(EASY_MAX[p["distance"]] * 0.75, 40 if len(rec["volumes"]) == 1 else 30 + 15 * k)
+    for j, day_i in enumerate(easy_days):
+        mins = round(min(cap, max(20, min_for(rest_km / max(1, len(easy_days)), EASY, vma))) / 5) * 5
+        first = k == 0 and j == 0
+        # quelques lignes droites au dernier footing, pour retrouver de la vivacité avant de reprendre la qualité
+        strides = last and j == len(easy_days) - 1 and (k > 0 or len(easy_days) > 1)
+        blocks = [_block("Endurance fondamentale", "corps", minutes=mins, pct=EASY)]
+        if strides:
+            blocks.append(_block("Lignes droites", "corps", minutes=0.33, pct=100, reps=5, rest=1, rest_text="marche"))
+        if techn:
+            title = f"{dur_text(mins)} EF{' récup' if k == 0 else ''}" + (" + 5 LD" if strides else "")
+        else:
+            title = ("Footing de reprise" if first else "Footing récup") + f" {mins} min" + (" + lignes droites" if strides else "")
+        sessions.append({"jour": day_i, "type": "endurance", "titre": title, "blocs": blocks,
+                         "consigne": ("Très lent, sur du plat. Si les jambes tirent encore, remplace-le par du vélo, "
+                                      "de la natation ou de la marche." if first else
+                                      "En endurance fondamentale, sans forcer : la forme revient avant les jambes.")})
+    return sessions, [], easy_days
+
+
 def generate(params: Any, today: date | None = None) -> dict:
     """Le plan complet : les paramètres retenus, les semaines (phase, type, volume, séances), un résumé et les
     avertissements (pic trop haut pour le temps disponible, plan trop court…)."""
@@ -399,6 +547,11 @@ def generate(params: Any, today: date | None = None) -> dict:
         warnings.append("Le pic visé dépasse deux fois le volume de départ : progression prudente, il ne sera "
                         "peut-être pas atteint.")
     shape, rate = _shape(p)
+    if p["recup_apres"]:  # après la course : des semaines de récupération, à une part du pic de charge
+        top = max((w["volume_km"] for w in shape if w["type"] == "charge"), default=p["volume_pic_km"])
+        shape += [{"phase": "recuperation", "type": "recup", "volume_km": top * frac, "k": k}
+                  for k, frac in enumerate(RECOVERY[p["distance"]]["volumes"])]
+    techn = p["titres"] == "technique"
     # l'allure de course compte comme « pas facile » même sous 75 % de VMA (allure marathon d'un coureur à l'aise) :
     # dans le modèle à 3 zones, elle est au-dessus du premier seuil
     hard_at = min(HARD, math.floor(p["allure_pct"]))  # les blocs gardent un % arrondi
@@ -413,87 +566,99 @@ def generate(params: Any, today: date | None = None) -> dict:
         if wtype == "course":
             days = [x for x in days if monday + timedelta(days=x) < race - timedelta(days=1)]
         quality_n = 1 if p["seances"] <= 3 else 2
-        kinds = _quality_kinds(p, phase, wtype, quality_n)
-        long_day = p["jour_sortie_longue"] if wtype != "course" and p["jour_sortie_longue"] in days else None
-        q_days, easy_days = _place(days, long_day if long_day is not None else -9, len(kinds))
-        q_days = q_days[:len(kinds)]
-        scale = min(1.0, max(0.3, target / max(p["volume_pic_km"], 1)))
-        if wtype == "decharge":
-            scale *= 0.7
-        load = scale  # la charge de la semaine, avant que les fractions ne s'adaptent
-        # la sortie longue garde sa part (et reste la plus longue de la semaine), chaque footing ses 25 à 30 min :
-        # les séances de qualité s'adaptent
-        long_share = min(d["sl_max"], target * d["sl_part"]) if long_day is not None else 0.0
-        # la sortie longue spécifique (semi, marathon) : une part à l'allure visée, qui grandit avec la charge
-        spec = (long_day is not None and phase == "specifique" and p["distance"] in ("semi", "marathon")
-                and wtype == "charge")
-        # la répartition visée : on retire des fractions tant que la part facile est sous la cible, ou tant que
-        # la qualité ne laisse pas la place à la sortie longue et aux footings
-        while True:
-            sessions = []
-            for day_i, kind in zip(q_days, kinds):
-                title, blocks, tip = _quality(kind, p, scale, target < SMALL_WEEK)
-                sessions.append({"jour": day_i, "type": "qualite", "titre": title, "blocs": blocks, "consigne": tip})
-            per = [_minutes(s["blocs"], vma, hard_at) for s in sessions]
-            q_easy, q_hard, q_km = (sum(x[k] for x in per) for k in range(3))
-            q_max = max((x[2] for x in per), default=0.0)
-            rest_km = max(0.0, target - q_km - (d["km"] if wtype == "course" else 0))
-            total = q_easy + q_hard + min_for(rest_km, EASY, vma)
-            spec_hard = min_for(long_share, EASY, vma) * min(0.25, 0.1 + 0.15 * load) if spec else 0.0
-            share_ok = scale <= 0 or q_hard + spec_hard <= total * (1 - p["part_facile"] / 100)
-            need = (max(long_share, q_max + 0.5) if long_day is not None else 0.0) + 4.5 * len(easy_days)
-            room_ok = scale <= 0 or wtype == "course" or rest_km >= need
-            if share_ok and room_ok:
-                break
-            # par paliers, puis les séances les plus courtes de leur type (le nombre de répétitions minimum)
-            scale = 0.0 if scale <= 0.31 else max(0.3, scale * 0.8)
-        long_km = 0.0
-        if long_day is not None:
-            # la plus longue de la semaine (au moins la séance de qualité la plus longue), une part du volume
-            # (plafonnée), jamais plus courte qu'un footing
-            long_km = min(d["sl_max"], max(6.0, long_share, q_max + 0.5, rest_km / (len(easy_days) + 1) * 1.3))
-            if wtype in ("decharge", "affutage"):
-                long_km = min(long_km, d["sl_max"] * 0.75)
-            long_km = min(long_km, max(6.0, rest_km - 4 * len(easy_days)))
-        easy_each = (rest_km - long_km) / len(easy_days) if easy_days else 0.0
-        easy_each = max(easy_each, 4.0) if easy_days else 0.0  # 25 à 30 min au moins : sinon, autant se reposer
-        cap = km_at(EASY_MAX[p["distance"]], EASY, vma)  # un footing reste un footing
-        if easy_each > cap or (not easy_days and rest_km - long_km > 1):
-            easy_each = min(easy_each, cap)
-            too_much = True
-        if wtype == "course":
-            easy_each = min(easy_each, 8.0)  # la semaine de course : des footings courts, frais pour le jour J
-        if long_day is not None:
-            long_min = min_for(long_km, EASY, vma)
-            if spec:
-                part = min(0.25, 0.1 + 0.15 * load)  # une part de la sortie à l'allure visée, qui grandit
-                spec_min = round(long_min * part / 2 / 5) * 5 or 10
-                blocks = [_block("Endurance", "echauffement", minutes=round((long_min - 2 * spec_min) * 0.6), pct=EASY),
-                          _block(f"Allure {d['nom']}", "corps", minutes=spec_min, pct=p["allure_pct"], reps=2, rest=3,
-                                 rest_text="endurance"),
-                          _block("Endurance", "calme", minutes=round((long_min - 2 * spec_min) * 0.4), pct=EASY)]
-                title, tip = f"Sortie longue {long_km:.0f} km avec allure {d['nom']}", "Les blocs à l'allure visée, le reste tranquille."
-            else:
-                blocks = [_block("Sortie longue", "corps", minutes=round(long_min), pct=EASY)]
-                title, tip = f"Sortie longue {long_km:.0f} km", "En aisance respiratoire tout du long."
-            sessions.append({"jour": long_day, "type": "sortie_longue", "titre": title, "blocs": blocks, "consigne": tip})
-        for day_i in easy_days:
-            mins = round(min_for(easy_each, EASY, vma))
-            strides = phase != "foncier" and wtype == "charge" and day_i == (easy_days[-1] if easy_days else -1)
-            blocks = [_block("Endurance fondamentale", "corps", minutes=mins, pct=EASY)]
-            if strides:
-                blocks.append(_block("Lignes droites", "corps", minutes=0.33, pct=100, reps=5, rest=1,
-                                     rest_text="marche"))
-            sessions.append({"jour": day_i, "type": "endurance", "titre": f"Footing {mins} min" +
-                             (" + lignes droites" if strides else ""), "blocs": blocks,
-                             "consigne": "En endurance fondamentale : on peut parler en courant."})
-        if wtype == "course":
-            sessions.append({"jour": race.weekday(), "type": "course", "titre": f"Objectif : {d['nom']}",
-                             "blocs": [], "consigne": f"Le jour J. Allure visée : {pace_text(p['allure_pct'], vma)}."})
+        kinds = _quality_kinds(p, phase, wtype, quality_n, i)
+        if wtype == "recup":
+            sessions, q_days, easy_days = _recovery(p, w["k"], monday, race, target)
+        else:
+            long_day = p["jour_sortie_longue"] if wtype != "course" and p["jour_sortie_longue"] in days else None
+            q_days, easy_days = _place(days, long_day if long_day is not None else -9, len(kinds))
+            q_days = q_days[:len(kinds)]
+            scale = min(1.0, max(0.3, target / max(p["volume_pic_km"], 1)))
+            if wtype == "decharge":
+                scale *= 0.7
+            load = scale  # la charge de la semaine, avant que les fractions ne s'adaptent
+            # la sortie longue garde sa part (et reste la plus longue de la semaine), chaque footing ses 25 à 30 min :
+            # les séances de qualité s'adaptent
+            long_share = min(d["sl_max"], target * d["sl_part"]) if long_day is not None else 0.0
+            # la sortie longue spécifique (semi, marathon) : une part à l'allure visée, qui grandit avec la charge
+            spec = (long_day is not None and phase == "specifique" and p["distance"] in ("semi", "marathon")
+                    and wtype == "charge")
+            # la répartition visée : on retire des fractions tant que la part facile est sous la cible, ou tant que
+            # la qualité ne laisse pas la place à la sortie longue et aux footings
+            small = target < SMALL_WEEK
+            while True:
+                sessions = []
+                for day_i, kind in zip(q_days, kinds):
+                    title, blocks, tip, tech = _quality(kind, p, scale, small)
+                    sessions.append({"jour": day_i, "type": "qualite", "titre": tech if techn else title,
+                                     "blocs": blocks, "consigne": tip})
+                per = [_minutes(s["blocs"], vma, hard_at) for s in sessions]
+                q_easy, q_hard, q_km = (sum(x[k] for x in per) for k in range(3))
+                q_max = max((x[2] for x in per), default=0.0)
+                rest_km = max(0.0, target - q_km - (d["km"] if wtype == "course" else 0))
+                total = q_easy + q_hard + min_for(rest_km, EASY, vma)
+                spec_hard = min_for(long_share, EASY, vma) * min(0.25, 0.1 + 0.15 * load) if spec else 0.0
+                share_ok = scale <= 0 or q_hard + spec_hard <= total * (1 - p["part_facile"] / 100)
+                need = (max(long_share, q_max + 0.5) if long_day is not None else 0.0) + 4.5 * len(easy_days)
+                room_ok = wtype == "course" or rest_km >= need
+                if scale <= 0 and not room_ok and not small:
+                    small = True  # dernier recours : l'échauffement de 15 min et le retour au calme de 5
+                    continue
+                if share_ok and (room_ok or scale <= 0):
+                    break
+                # par paliers, puis les séances les plus courtes de leur type (le nombre de répétitions minimum)
+                scale = 0.0 if scale <= 0.31 else max(0.3, scale * 0.8)
+            long_km = 0.0
+            if long_day is not None:
+                # la plus longue de la semaine (au moins la séance de qualité la plus longue), une part du volume
+                # (plafonnée), jamais plus courte qu'un footing
+                long_km = min(d["sl_max"], max(6.0, long_share, q_max + 0.5, rest_km / (len(easy_days) + 1) * 1.3))
+                if wtype in ("decharge", "affutage"):
+                    long_km = min(long_km, d["sl_max"] * 0.75)
+                long_km = min(long_km, max(6.0, rest_km - 4 * len(easy_days)))
+            easy_each = (rest_km - long_km) / len(easy_days) if easy_days else 0.0
+            easy_each = max(easy_each, 4.0) if easy_days else 0.0  # 25 à 30 min au moins : sinon, autant se reposer
+            cap = km_at(EASY_MAX[p["distance"]], EASY, vma)  # un footing reste un footing
+            if easy_each > cap or (not easy_days and rest_km - long_km > 1):
+                easy_each = min(easy_each, cap)
+                too_much = True
+            if wtype == "course":
+                easy_each = min(easy_each, 8.0)  # la semaine de course : des footings courts, frais pour le jour J
+            if long_day is not None:
+                long_min = min_for(long_km, EASY, vma)
+                if spec:
+                    part = min(0.25, 0.1 + 0.15 * load)  # une part de la sortie à l'allure visée, qui grandit
+                    spec_min = round(long_min * part / 2 / 5) * 5 or 10
+                    blocks = [_block("Endurance", "echauffement", minutes=round((long_min - 2 * spec_min) * 0.6), pct=EASY),
+                              _block(f"Allure {d['nom']}", "corps", minutes=spec_min, pct=p["allure_pct"], reps=2, rest=3,
+                                     rest_text="endurance"),
+                              _block("Endurance", "calme", minutes=round((long_min - 2 * spec_min) * 0.4), pct=EASY)]
+                    title = (f"SL {dur_text(round(long_min / 5) * 5)} dont 2 × {spec_min}' allure {SHORT_NAME[p['distance']]} r3'"
+                             if techn else f"Sortie longue {long_km:.0f} km avec allure {d['nom']}")
+                    tip = "Les blocs à l'allure visée, le reste tranquille."
+                else:
+                    blocks = [_block("Sortie longue", "corps", minutes=round(long_min), pct=EASY)]
+                    title = f"SL {dur_text(round(long_min / 5) * 5)} EF" if techn else f"Sortie longue {long_km:.0f} km"
+                    tip = "En aisance respiratoire tout du long."
+                sessions.append({"jour": long_day, "type": "sortie_longue", "titre": title, "blocs": blocks, "consigne": tip})
+            for day_i in easy_days:
+                mins = round(min_for(easy_each, EASY, vma))
+                strides = phase != "foncier" and wtype == "charge" and day_i == (easy_days[-1] if easy_days else -1)
+                blocks = [_block("Endurance fondamentale", "corps", minutes=mins, pct=EASY)]
+                if strides:
+                    blocks.append(_block("Lignes droites", "corps", minutes=0.33, pct=100, reps=5, rest=1,
+                                         rest_text="marche"))
+                sessions.append({"jour": day_i, "type": "endurance",
+                                 "titre": (f"{dur_text(mins)} EF" + (" + 5 LD" if strides else "")) if techn
+                                 else f"Footing {mins} min" + (" + lignes droites" if strides else ""), "blocs": blocks,
+                                 "consigne": "En endurance fondamentale : on peut parler en courant."})
+            if wtype == "course":
+                sessions.append({"jour": race.weekday(), "type": "course", "titre": f"Objectif : {d['nom']}",
+                                 "blocs": [], "consigne": f"Le jour J. Allure visée : {pace_text(p['allure_pct'], vma)}."})
         # le renfo
         r = p["renfo"]
-        if r["inclus"] and wtype != "course":
-            count = 1 if wtype in ("decharge", "affutage") else r["seances"]
+        if r["inclus"] and wtype != "course" and not (wtype == "recup" and w["k"] == 0):
+            count = 1 if wtype in ("decharge", "affutage", "recup") else r["seances"]
             minutes = r["duree_min"] if wtype == "charge" else min(r["duree_min"], 20)
             # sur un jour facile de préférence (ou sans course) ; jamais la veille d'une qualité si on peut
             free = [x for x in range(7) if x not in p["jours"]]
@@ -553,9 +718,10 @@ def generate(params: Any, today: date | None = None) -> dict:
         warnings.append(f"{p['volume_pic_km']:.0f} km par semaine en {p['seances']} séances : les footings seraient trop "
                         "longs. Ils sont plafonnés, et le volume réel est plus bas : ajoute une séance ou baisse le pic.")
     # le plancher : les séances les plus courtes font plus que le volume visé (petit volume, beaucoup de séances)
-    over = [w for w, t in zip(weeks, targets) if w["type"] != "course" and w["volume_km"] > t * 1.2 and w["volume_km"] - t > 3]
+    over = [w for w, t in zip(weeks, targets) if w["type"] not in ("course", "recup") and w["volume_km"] > t * 1.2
+            and w["volume_km"] - t > 3]
     if over:
-        floor = min(w["volume_km"] for w in weeks if w["type"] != "course")
+        floor = min(w["volume_km"] for w in weeks if w["type"] not in ("course", "recup"))
         warnings.append(f"Avec {p['seances']} séances, une semaine ne descend pas sous ≈ {floor:.0f} km (les séances les plus "
                         f"courtes) : {len(over)} semaine{'s' if len(over) > 1 else ''} sur {len(weeks)} restent au-dessus du "
                         "volume visé, et la décharge comme l'affûtage y changent peu. "
@@ -564,7 +730,7 @@ def generate(params: Any, today: date | None = None) -> dict:
     charge = [w["volume_km"] for w in weeks if w["type"] == "charge"]
     deload = next((w for w in weeks if w["type"] == "decharge"), None)
     before = next((w for w in reversed(weeks[:deload["num"] - 1]) if w["type"] == "charge"), None) if deload else None
-    race_week = weeks[-1]
+    race_week = next(w for w in weeks if w["type"] == "course")
     effects = {
         # ce que chaque curseur change vraiment dans ce plan (affiché sous le curseur)
         "progression_pct": round(rate * 100, 1),
@@ -573,6 +739,8 @@ def generate(params: Any, today: date | None = None) -> dict:
         "avant_decharge_km": before["volume_km"] if before else None,
         "course_semaine_km": round(race_week["volume_km"] - (d["km"] if race_week["type"] == "course" else 0), 1),
         "pic_reel_km": round(max(charge, default=peak), 1),
+        "recup_semaines": sum(1 for w in weeks if w["type"] == "recup"),
+        "recup_repos_jours": RECOVERY[p["distance"]]["repos"],
     }
     return {"parametres": p, "semaines": weeks, "distance_nom": d["nom"],
             "methode_nom": METHODS[p["methode"]][0], "methode_texte": METHODS[p["methode"]][2],

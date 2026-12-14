@@ -148,6 +148,10 @@ async function renderPlan(ctx, who) {
 
   const sel = (name, options, value) => `<select name="${name}">${options.map(([k, l]) => `<option value="${k}" ${String(value) === String(k) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
   const num = (name, value, min, max, step = 1, unit = "") => `<span class="pl-num"><input type="number" name="${name}" value="${value ?? ""}" min="${min}" max="${max}" step="${step}" inputmode="decimal">${unit ? `<i>${unit}</i>` : ""}</span>`;
+  // les anciens plans gardent un booléen pour les côtes
+  const hills = (v) => (v === false ? "non" : v === true || v == null ? "foncier" : v);
+  // des choix en texte (data-str) : la valeur part telle quelle, pas en nombre
+  const segStr = (name, options, value) => `<span class="segmented small" data-seg="${name}" data-str>${options.map(([k, l]) => `<button type="button" data-val="${k}" aria-pressed="${value === k}">${l}</button>`).join("")}</span>`;
   const range = (name, value, min, max, step, unit) => `<span class="pl-range"><input type="range" name="${name}" value="${value}" min="${min}" max="${max}" step="${step}"><output>${value} ${unit}</output></span>`;
   function drawForm(p) {
     const r = p.renfo || {};
@@ -174,7 +178,15 @@ async function renderPlan(ctx, who) {
         <p class="hint" data-method></p>
         <label class="field"><span>Part du temps en endurance facile</span>${range("part_facile", p.part_facile ?? 80, 60, 95, 1, "%")}</label>
         <p class="hint" data-eff="facile"></p>
-        <label class="co-check"><input type="checkbox" name="cotes" ${p.cotes !== false ? "checked" : ""}><span>Des côtes pendant le foncier</span></label>
+      </fieldset>
+      <fieldset><legend>${icon("map")}Le terrain et les séances</legend>
+        <label class="field"><span>Une côte près de chez ${coachMode ? "l'élève" : "toi"} ?</span>${segStr("cotes", [["non", "Non"], ["foncier", "Oui, au foncier"], ["souvent", "Oui, tout le plan"]], hills(p.cotes))}</label>
+        <p class="hint">Au foncier : des côtes courtes (45 s) pour la force. Tout le plan : en plus, des côtes longues (1 min 30) une semaine de charge sur trois. Sans côte : de la VMA courte à la place.</p>
+        <label class="field"><span>Les fractions</span>${segStr("lieu", [["route", "Sur route, au temps"], ["piste", "Sur piste, à la distance"]], p.lieu || "route")}</label>
+        <p class="hint">Sur piste : 150 m, 800 m, 2 500 m… avec le temps de chaque répétition et le temps au tour. Sur route : 30/30, 3 min, 10 min.</p>
+        <label class="co-check"><input type="checkbox" name="gammes" ${p.gammes !== false ? "checked" : ""}><span>Gammes et lignes droites à l'échauffement</span></label>
+        <label class="field"><span>Les titres des séances</span>${segStr("titres", [["explicite", "Explicites"], ["technique", "Techniques"]], p.titres || "explicite")}</label>
+        <p class="hint" data-title-example></p>
       </fieldset>
       <fieldset><legend>${icon("chart")}Le volume</legend>
         <div class="pl-row"><label class="field"><span>Au départ</span>${num("volume_depart_km", p.volume_depart_km, 5, 250, 1, "km / sem.")}</label>
@@ -194,6 +206,10 @@ async function renderPlan(ctx, who) {
         <label class="field"><span>Volume en moins la semaine de course</span>${range("affutage_reduction", p.affutage_reduction ?? 40, 10, 70, 5, "%")}</label>
         <p class="hint" data-eff="affutage"></p>
         <p class="hint">Le volume baisse peu à peu ; l'intensité reste (des rappels courts à l'allure de course).</p>
+      </fieldset>
+      <fieldset><legend>${icon("heart")}Après la course</legend>
+        <label class="co-check"><input type="checkbox" name="recup_apres" ${p.recup_apres ? "checked" : ""}><span>Ajouter la récupération après la course</span></label>
+        <p class="hint" data-eff="recup"></p>
       </fieldset>
       <fieldset><legend>${icon("dumbbell")}Le renfo</legend>
         <label class="co-check"><input type="checkbox" name="renfo_inclus" ${r.inclus ? "checked" : ""}><span>Le plan inclut du renfo</span></label>
@@ -220,11 +236,12 @@ async function renderPlan(ctx, who) {
       p[k] = v === "" ? undefined : Number(v);
     }
     p.jours = fd.getAll("jours").map(Number);
-    p.cotes = fd.get("cotes") === "on";
+    p.gammes = fd.get("gammes") === "on";
+    p.recup_apres = fd.get("recup_apres") === "on";
     form.querySelectorAll("[data-seg]").forEach((seg) => {
       const on = seg.querySelector('[aria-pressed="true"]');
       if (!on) return;
-      const v = Number(on.dataset.val);
+      const v = seg.dataset.str !== undefined ? on.dataset.val : Number(on.dataset.val);
       if (seg.dataset.seg === "renfo_seances") p.renfo = { ...p.renfo, seances: v };
       else if (seg.dataset.seg === "renfo_duree") p.renfo = { ...p.renfo, duree_min: v };
       else p[seg.dataset.seg] = v;
@@ -260,6 +277,13 @@ async function renderPlan(ctx, who) {
         : `Ici : +${F.dec1(r.progression_pct)} % par semaine de charge ; le pic est atteint sans aller jusqu'au plafond.`);
     put("decharge", r.decharge_km == null ? "Pas de semaine allégée dans ce plan."
       : `Ici : ${F.dec1(r.decharge_km)} km la semaine allégée, contre ${F.dec1(r.avant_decharge_km)} km la semaine d'avant.`);
+    const ex = form.querySelector("[data-title-example]");
+    if (ex) ex.textContent = form.querySelector('[data-seg="titres"] [aria-pressed="true"]')?.dataset.val === "technique"
+      ? "Comme au club : « 20' + gammes + 3 LD / 5 × 1000 (95 %) r2' / 10' » (minutes ', secondes '', r : la récup, LD : lignes droites, EF : endurance fondamentale)."
+      : "En clair : « VMA longue 5 × 1 km », « Footing 40 min + lignes droites ». Le détail (échauffement, allures) est dans la séance.";
+    put("recup", form.elements.recup_apres?.checked
+      ? `Ici : ${r.recup_repos_jours} jours sans courir après la course, puis ${r.recup_semaines} semaine${r.recup_semaines > 1 ? "s" : ""} de footings qui remontent peu à peu, sans fractions (des lignes droites à la fin, pour repartir).`
+      : "Le « reverse taper » : quelques jours sans courir, puis des footings qui remontent (repère courant : un jour facile par mile couru, ≈ 3 semaines après un marathon).");
     put("affutage", `Ici : ${F.dec1(r.course_semaine_km)} km la semaine de course (hors course), contre ${F.dec1(r.pic_reel_km)} km au pic.`);
   }
 
@@ -299,7 +323,7 @@ async function renderPlan(ctx, who) {
         <text x="${left + i * bw + bw / 2}" y="${H - 10}" text-anchor="middle" class="pl-axis">S${w.num}</text></g>`).join("")}
       <text x="4" y="${top - 4}" class="pl-axis">km</text>
     </svg>
-    <p class="pl-legend"><span class="pl-t-charge"><i></i>Charge</span><span class="pl-t-decharge"><i></i>Décharge</span><span class="pl-t-affutage"><i></i>Affûtage</span><span class="pl-t-course"><i></i>Course</span><span><i class="pl-dot-l"></i>Envoyée</span></p>`;
+    <p class="pl-legend"><span class="pl-t-charge"><i></i>Charge</span><span class="pl-t-decharge"><i></i>Décharge</span><span class="pl-t-affutage"><i></i>Affûtage</span><span class="pl-t-course"><i></i>Course</span>${weeks.some((w) => w.type === "recup") ? `<span class="pl-t-recup"><i></i>Récupération</span>` : ""}<span><i class="pl-dot-l"></i>Envoyée</span></p>`;
   }
 
   function drawOut() {

@@ -1,6 +1,6 @@
 """Le générateur de plan d'entraînement (5 km, 10 km, semi, marathon)."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -46,7 +46,9 @@ def test_sessions_follow_days_and_spacing():
     longest = max(runs, key=lambda s: s["km"])
     assert longest["type"] == "sortie_longue"
     for s in runs:  # des blocs comme les séances proposées, avec l'allure de chaque bloc
-        assert s["blocs"] and all("pct_vma" in b and b["allure"].endswith("/km") for b in s["blocs"])
+        # les gammes (des éducatifs) n'ont pas d'allure ; tous les autres blocs en ont une
+        assert s["blocs"] and all(b["allure"].endswith("/km") for b in s["blocs"] if b["nom"] != "Gammes")
+        assert all("pct_vma" in b for b in s["blocs"] if b["nom"] != "Gammes")
 
 
 def test_polarized_share_and_methods():
@@ -148,3 +150,60 @@ def test_small_volume_floor_is_explained_and_sliders_show_their_effect():
     assert not any("ne descend pas sous" in a for a in pc.generate(mid, today=TODAY)["avertissements"])
     # la progression appliquée, sous le plafond quand le pic est proche
     assert 0 < light["progression_pct"] < 10 and not light["progression_plafonnee"]
+
+
+SEMI = {"distance": "semi", "date_course": "2027-04-03", "vma_kmh": 16.4, "volume_depart_km": 35, "volume_pic_km": 48,
+        "seances": 4}
+
+
+def _quality_sessions(out):
+    return [s for w in out["semaines"] for s in w["seances"] if s["type"] == "qualite"]
+
+
+def test_track_intervals_are_run_by_distance_with_rep_times():
+    out = pc.generate({**SEMI, "lieu": "piste"}, today=TODAY)
+    fractions = [b for s in _quality_sessions(out) for b in s["blocs"] if b["genre"] == "corps" and b["nom"] != "Côtes"]
+    assert fractions and all(b.get("distance_m") and "duree_min" not in b for b in fractions)
+    assert all(b["note"].startswith("En ") for b in fractions)  # le temps de chaque répétition
+    long_reps = [b for b in fractions if b["nom"] == "Fractions" and b["pct_vma"] == 95]
+    assert long_reps and {b["distance_m"] for b in long_reps} <= {600, 800, 1000, 1200}
+    # sur route : les mêmes séances au temps
+    road = pc.generate(SEMI, today=TODAY)
+    assert any(b.get("duree_min") == 3 for s in _quality_sessions(road) for b in s["blocs"] if b["genre"] == "corps")
+
+
+def test_technical_titles_read_like_a_club_coach():
+    out = pc.generate({**SEMI, "titres": "technique"}, today=TODAY)
+    q = _quality_sessions(out)[0]
+    assert q["titre"].startswith("20' + gammes + 3 LD / ") and q["titre"].endswith(" / 10'")
+    footings = [s["titre"] for w in out["semaines"] for s in w["seances"] if s["type"] == "endurance"]
+    assert footings and all(" EF" in t for t in footings)
+    plain = pc.generate({**SEMI, "gammes": False}, today=TODAY)
+    assert not any(b["nom"] == "Gammes" for s in _quality_sessions(plain) for b in s["blocs"])
+
+
+def test_hills_question():
+    kinds = lambda o: [s["titre"] for s in _quality_sessions(o)]  # noqa: E731
+    assert not any(t.startswith("Côtes") for t in kinds(pc.generate({**SEMI, "cotes": "non"}, today=TODAY)))
+    assert not any(t.startswith("Côtes") for t in kinds(pc.generate({**SEMI, "cotes": False}, today=TODAY)))
+    base = kinds(pc.generate({**SEMI, "cotes": "foncier"}, today=TODAY))
+    assert any(t.startswith("Côtes 1") or t.startswith("Côtes ") for t in base) and not any("longues" in t for t in base)
+    often = kinds(pc.generate({**SEMI, "cotes": "souvent"}, today=TODAY))
+    assert any(t.startswith("Côtes longues") for t in often)
+
+
+def test_recovery_after_the_race():
+    without = pc.generate(SEMI, today=TODAY)
+    out = pc.generate({**SEMI, "recup_apres": True}, today=TODAY)
+    rec = [w for w in out["semaines"] if w["type"] == "recup"]
+    assert len(rec) == 2 == out["resume"]["recup_semaines"] and len(out["semaines"]) == len(without["semaines"]) + 2
+    race = date.fromisoformat(out["parametres"]["date_course"])
+    runs = [s for w in rec for s in w["seances"] if s["sport"] == "course"]
+    assert runs and all(s["type"] != "qualite" for s in runs)
+    assert min(date.fromisoformat(s["date"]) for s in runs) > race + timedelta(days=4)
+    first = rec[0]["seances"]
+    assert all(s["duree_min"] <= 30 for s in first if s["sport"] == "course")  # des footings courts pour repartir
+    assert rec[-1]["volume_km"] > rec[0]["volume_km"]
+    assert out["resume"]["course_semaine_km"] == without["resume"]["course_semaine_km"]
+    marathon = pc.generate({**SEMI, "distance": "marathon", "date_course": "2027-04-25", "recup_apres": True}, today=TODAY)
+    assert marathon["resume"]["recup_semaines"] == 3

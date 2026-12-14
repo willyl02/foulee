@@ -3593,7 +3593,7 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
    Les réglages à gauche, le plan à droite (graphique du volume, puis les semaines, jour par jour). Couleurs des
    semaines : charge (bleu), décharge (bleu clair), affûtage (orange), course (rouge) ; des séances : qualité
    (orange), sortie longue (bleu), endurance (vert), renfo (violet), course (rouge). */
-:root { --pl-charge: #2a78d6; --pl-decharge: #9cc3f0; --pl-affutage: #eb8a34; --pl-course: #d3263a;
+:root { --pl-charge: #2a78d6; --pl-decharge: #9cc3f0; --pl-affutage: #eb8a34; --pl-course: #d3263a; --pl-recup: #3aa57a;
   --pl-q: #eb8a34; --pl-sl: #2a78d6; --pl-ef: #13a06e; --pl-renfo: #8b5cd6; }
 .pl-home .pl-list, .pl-kids { display: grid; gap: 6px; }
 .pl-item, .pl-kid { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px;
@@ -3642,6 +3642,7 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .pl-chart .pl-t-decharge rect { fill: var(--pl-decharge); }
 .pl-chart .pl-t-affutage rect { fill: var(--pl-affutage); }
 .pl-chart .pl-t-course rect { fill: var(--pl-course); }
+.pl-chart .pl-t-recup rect { fill: var(--pl-recup); }
 .pl-chart .pl-bar:hover rect { opacity: .8; }
 .pl-chart .pl-dot { fill: var(--good); }
 .pl-chart .pl-phase rect { fill: var(--surface-2); stroke: var(--hair); }
@@ -3652,12 +3653,14 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .pl-legend .pl-t-decharge i { background: var(--pl-decharge); }
 .pl-legend .pl-t-affutage i { background: var(--pl-affutage); }
 .pl-legend .pl-t-course i { background: var(--pl-course); }
+.pl-legend .pl-t-recup i { background: var(--pl-recup); }
 .pl-legend .pl-dot-l { border-radius: 50%; width: 8px; height: 8px; background: var(--good); }
 .pl-weeks { display: grid; gap: 8px; }
 .pl-week { border-radius: 12px; padding: 8px 10px 10px; background: var(--surface-2); border-left: 4px solid var(--pl-charge); }
 .pl-week.pl-t-decharge { border-left-color: var(--pl-decharge); }
 .pl-week.pl-t-affutage { border-left-color: var(--pl-affutage); }
 .pl-week.pl-t-course { border-left-color: var(--pl-course); }
+.pl-week.pl-t-recup { border-left-color: var(--pl-recup); }
 .pl-week header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13.5px; color: var(--ink-2); margin-bottom: 6px; }
 .pl-week header b { font: 600 16px var(--font-figures); color: var(--ink); }
 .pl-week header .btn { margin-left: auto; }
