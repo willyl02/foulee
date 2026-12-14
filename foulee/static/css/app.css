@@ -2186,7 +2186,23 @@ a.nav-item { text-decoration: none; }
 .co-flags { display: flex; flex-wrap: wrap; gap: 6px; }
 .co-last { display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: center; }
 .co-last b { display: block; color: var(--ink); font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.co-last span { display: block; color: var(--muted); font-size: 13px; }
+.co-last div span { display: block; color: var(--muted); font-size: 13px; }
+/* le plan de l'élève : un lien sur sa carte et sur sa fiche */
+.co-plan-link { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px; border-radius: 99px;
+  font-size: 12.5px; font-weight: 600; text-decoration: none; color: var(--coach, var(--seq-3));
+  background: color-mix(in srgb, var(--coach, var(--seq-3)) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--coach, var(--seq-3)) 35%, transparent); }
+.co-plan-link svg { width: 14px; height: 14px; }
+.co-plan-link span { font: 600 11.5px var(--font-figures); color: var(--ink-2); }
+.co-plan-link:hover { background: color-mix(in srgb, var(--coach, var(--seq-3)) 22%, transparent); }
+.co-plan-link.ghost { background: none; color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); font-weight: 500; }
+.co-plan-link.ghost:hover { color: var(--ink); }
+.co-plan-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 9px 12px; border-radius: 10px; text-decoration: none;
+  color: var(--ink); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair); }
+.co-plan-row:hover { box-shadow: inset 0 0 0 1px var(--coach, var(--seq-3)); }
+.co-plan-row > svg:first-child { width: 18px; height: 18px; color: var(--coach, var(--seq-3)); flex: none; }
+.co-plan-row > svg:last-child { width: 16px; height: 16px; margin-left: auto; color: var(--muted); flex: none; }
+.co-plan-row span b { display: block; font-size: 14px; }
+.co-plan-row span small { display: block; font-size: 12.5px; color: var(--muted); }
 .co-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .co-sq { height: 24px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 600; color: var(--muted); background: var(--surface-2); }
 .co-sq.is-fait { background: color-mix(in srgb, var(--good) 75%, var(--surface)); color: #fff; }
