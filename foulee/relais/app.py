@@ -16,7 +16,7 @@ from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import __version__
-from . import API_VERSION, club, garmin, garmin_recus, notifs, service, store
+from . import API_VERSION, club, garmin, garmin_recus, notifs, plans, service, store
 
 log = logging.getLogger("foulee.relais")
 
@@ -382,6 +382,35 @@ def create_relay_app() -> FastAPI:
     @app.delete("/api/v1/propositions/{proposal_id}")
     def drop_proposal(proposal_id: int, request: Request) -> dict:
         return run(request, lambda conn, me: {"ok": club.delete_proposal(conn, me["id"], proposal_id)}, role="coach")
+
+    # -------------------------------------------------- plans d'entraînement (coach)
+    @app.get("/api/v1/plans")
+    def list_plans(request: Request) -> dict:
+        return run(request, lambda conn, me: {"plans": plans.plans_of(conn, me["id"])}, role="coach")
+
+    @app.post("/api/v1/plans/apercu")
+    def preview_plan(request: Request, payload: dict = Body(...)) -> dict:
+        return run(request, lambda conn, me: plans.preview(payload.get("parametres")), role="coach")
+
+    @app.post("/api/v1/plans")
+    def new_plan(request: Request, payload: dict = Body(...)) -> dict:
+        return run(request, lambda conn, me: {"plan": plans.save(conn, me["id"], payload)}, role="coach")
+
+    @app.get("/api/v1/plans/{plan_id}")
+    def get_plan(plan_id: int, request: Request) -> dict:
+        return run(request, lambda conn, me: {"plan": plans.get(conn, me["id"], plan_id)}, role="coach")
+
+    @app.put("/api/v1/plans/{plan_id}")
+    def edit_plan(plan_id: int, request: Request, payload: dict = Body(...)) -> dict:
+        return run(request, lambda conn, me: {"plan": plans.update(conn, me["id"], plan_id, payload)}, role="coach")
+
+    @app.delete("/api/v1/plans/{plan_id}")
+    def drop_plan(plan_id: int, request: Request) -> dict:
+        return run(request, lambda conn, me: {"ok": plans.delete(conn, me["id"], plan_id)}, role="coach")
+
+    @app.post("/api/v1/plans/{plan_id}/semaines/{num}/envoi")
+    def send_plan_week(plan_id: int, num: int, request: Request) -> dict:
+        return run(request, lambda conn, me: plans.send_week(conn, me["id"], plan_id, num), role="coach")
 
     @app.get("/api/v1/modeles")
     def list_templates(request: Request) -> dict:

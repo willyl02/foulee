@@ -1,0 +1,103 @@
+"""Le générateur de plan d'entraînement (5 km, 10 km, semi, marathon)."""
+
+from datetime import date
+
+import pytest
+
+from foulee import plan_course as pc
+
+TODAY = date(2026, 12, 14)
+
+
+def plan(**kw):
+    params = {"distance": "10k", "date_course": "2027-03-14", "vma_kmh": 14, "volume_depart_km": 25, "seances": 4,
+              **kw}
+    return pc.generate(params, today=TODAY)
+
+
+def test_phases_cycles_and_taper():
+    out = plan()
+    weeks = out["semaines"]
+    assert len(weeks) == 12 and weeks[0]["lundi"] == "2026-12-21" and weeks[-1]["lundi"] == "2027-03-08"
+    assert [w["type"] for w in weeks][:4] == ["charge", "charge", "charge", "decharge"]  # 3 + 1
+    assert weeks[-1]["type"] == "course" and weeks[-2]["type"] == "affutage"
+    assert [w["phase"] for w in weeks][0] == "foncier" and weeks[-3]["phase"] == "specifique"
+    build = [w["volume_km"] for w in weeks if w["type"] == "charge"]
+    # la progression : jamais plus de 10 % (et une marge d'arrondi) d'une semaine de charge à la suivante
+    assert all(b <= a * 1.12 for a, b in zip(build, build[1:]))
+    deload = weeks[3]["volume_km"]
+    assert deload < weeks[2]["volume_km"] * 0.85
+    peak = max(build)
+    assert weeks[-2]["volume_km"] < peak and weeks[-1]["seances"][-1]["type"] == "course"
+    race_day = weeks[-1]["seances"][-1]
+    assert race_day["date"] == "2027-03-14" and race_day["titre"] == "Objectif : 10 km"
+    # pas de séance la veille de la course
+    assert not any(s["date"] == "2027-03-13" for s in weeks[-1]["seances"])
+
+
+def test_sessions_follow_days_and_spacing():
+    out = plan(seances=4, jours=[1, 3, 4, 6], jour_sortie_longue=6)
+    week = out["semaines"][5]
+    runs = [s for s in week["seances"] if s["sport"] == "course"]
+    assert sorted(s["jour"] for s in runs) == [1, 3, 4, 6]
+    assert [s["type"] for s in runs if s["jour"] == 6] == ["sortie_longue"]
+    quality = [s["jour"] for s in runs if s["type"] == "qualite"]
+    assert len(quality) == 2 and 6 not in quality
+    longest = max(runs, key=lambda s: s["km"])
+    assert longest["type"] == "sortie_longue"
+    for s in runs:  # des blocs comme les séances proposées, avec l'allure de chaque bloc
+        assert s["blocs"] and all("pct_vma" in b and b["allure"].endswith("/km") for b in s["blocs"])
+
+
+def test_polarized_share_and_methods():
+    polar = plan(methode="polarise")
+    assert polar["resume"]["part_facile"] >= 78
+    assert not any("Seuil" in s["titre"] for w in polar["semaines"] for s in w["seances"])
+    pyramid = plan(methode="pyramidal", distance="semi", date_course="2027-04-04", volume_depart_km=30)
+    assert any(s["titre"].startswith("Seuil") or s["titre"].startswith("Tempo")
+               for w in pyramid["semaines"] for s in w["seances"])
+
+
+def test_goal_time_sets_race_pace():
+    out = plan(temps_cible="45:00")
+    # 10 km en 45 min = 13,33 km/h, soit 95 % d'une VMA de 14
+    assert out["parametres"]["allure_pct"] == pytest.approx(95.2, abs=0.1)
+    assert out["resume"]["allure"] == "4:30 /km"
+    assert pc.parse_time("3h30") == 12600 and pc.parse_time("1:45:00") == 6300 and pc.parse_time("ça") is None
+    with pytest.raises(pc.PlanError, match="VMA"):
+        plan(temps_cible="30:00")  # 20 km/h pour une VMA de 14
+
+
+def test_renfo_sessions_or_reminders():
+    out = plan(renfo={"inclus": True, "seances": 2, "mode": "seances", "duree_min": 30, "materiel": "poids"})
+    charge = out["semaines"][1]
+    renfo = [s for s in charge["seances"] if s["sport"] == "renfo"]
+    assert len(renfo) == 2 and all(r["renfo"]["exercices"] for r in renfo)
+    assert not any(s["sport"] == "renfo" for s in out["semaines"][-1]["seances"])  # semaine de course : rien
+    assert len([s for s in out["semaines"][3]["seances"] if s["sport"] == "renfo"]) == 1  # décharge : une seule
+    reminder = plan(renfo={"inclus": True, "mode": "rappel", "duree_min": 20})
+    r = next(s for s in reminder["semaines"][1]["seances"] if s["sport"] == "renfo")
+    assert "à composer" in r["titre"] and r["blocs"][0]["duree_min"] == 20
+
+
+def test_marathon_long_runs_and_checks():
+    out = pc.generate({"distance": "marathon", "date_course": "2027-04-11", "vma_kmh": 15, "volume_depart_km": 40,
+                       "seances": 5}, today=TODAY)
+    longs = [s["km"] for w in out["semaines"] for s in w["seances"] if s["type"] == "sortie_longue"]
+    assert max(longs) <= 32.5 and max(longs) >= 24
+    assert any("avec allure Marathon" in s["titre"] for w in out["semaines"] for s in w["seances"])
+    assert len([w for w in out["semaines"] if w["type"] == "affutage"]) == 2  # 3 semaines d'affûtage, course comprise
+    with pytest.raises(pc.PlanError, match="3 semaines"):
+        pc.generate({"distance": "5k", "date_course": "2026-12-27", "vma_kmh": 14}, today=TODAY)
+    with pytest.raises(pc.PlanError, match="distance"):
+        pc.generate({"date_course": "2027-03-14", "vma_kmh": 14}, today=TODAY)
+    short = pc.generate({"distance": "marathon", "date_course": "2027-02-14", "vma_kmh": 15}, today=TODAY)
+    assert short["avertissements"] and "court" in short["avertissements"][0]
+    assert pc.distance_key(15) == "10k" and pc.distance_key(30) == "semi" and pc.distance_key(42.2) == "marathon"
+
+
+def test_too_much_volume_for_the_sessions_is_capped_and_said():
+    out = plan(volume_depart_km=75, volume_pic_km=90, seances=4)
+    easy = [s["duree_min"] for w in out["semaines"] for s in w["seances"] if s["type"] == "endurance"]
+    assert max(easy) <= 80  # 70 min de footing, lignes droites comprises
+    assert any("footings seraient trop" in a for a in out["avertissements"])

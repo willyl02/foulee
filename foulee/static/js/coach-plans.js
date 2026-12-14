@@ -1,0 +1,351 @@
+// « Plans » (coach) : un plan d'entraînement complet vers l'objectif d'un élève (5 km, 10 km, semi, marathon).
+//   #/coach/plans            mes plans, et « Nouveau plan » (un élève)
+//   #/coach/plans?eleve=<id> un nouveau plan pour cet élève (son objectif, sa VMA, son volume des 4 semaines)
+//   #/coach/plans?id=<id>    un plan enregistré
+// Les réglages à gauche (calendrier, volume, séances, intensités, cycles, affûtage, renfo), le plan à droite,
+// recalculé à chaque réglage par le relais (plan_course) : le graphique du volume semaine par semaine (charge,
+// décharge, affûtage, course) et le calendrier du plan. On l'envoie semaine par semaine dans le calendrier de l'élève.
+import * as api from "./api.js";
+import * as F from "./format.js";
+import { icon } from "./icons.js";
+import { avatar, blocksHtml, fail, loading, renfoHtml, rdel, rget, rpost, rput, watchSummary } from "./coach-ui.js";
+
+const DISTANCES = [["5k", "5 km"], ["10k", "10 km"], ["semi", "Semi-marathon"], ["marathon", "Marathon"]];
+const KM = { "5k": 5, "10k": 10, semi: 21.1, marathon: 42.195 };
+const METHODS = [["polarise", "Polarisé 80/20"], ["pyramidal", "Pyramidal"], ["seuil", "Seuil (dominante)"]];
+const DAYS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+const TYPE_ICON = { qualite: "bolt", sortie_longue: "map", endurance: "run", renfo: "dumbbell", course: "flag" };
+const TYPE_NAME = { qualite: "Qualité", sortie_longue: "Sortie longue", endurance: "Endurance", renfo: "Renfo", course: "Course" };
+const nearest = (km) => (km && km <= 60 ? Object.entries(KM).reduce((a, b) => (Math.abs(b[1] - km) < Math.abs(a[1] - km) ? b : a))[0] : null);
+
+export async function renderPlans(ctx) {
+  const { params } = ctx;
+  if (params.get("id") || params.get("eleve")) return renderPlan(ctx);
+  const { page } = ctx;
+  page.innerHTML = `${ctx.head("<h1>Plans d'entraînement</h1>", "<span>Un plan complet vers l'objectif d'un élève, semaine par semaine.</span>")}${ctx.tabs("plans")}${loading()}`;
+  const [{ plans }, group] = await Promise.all([rget("plans"), rget("groupe")]);
+  const students = [...group.eleves].sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  page.innerHTML = `${ctx.head("<h1>Plans d'entraînement</h1>", "<span>Un plan complet vers l'objectif d'un élève, semaine par semaine.</span>")}${ctx.tabs("plans")}
+    <div class="co-grid2 pl-home">
+      <section class="coach-card"><h2>${icon("flag")}Mes plans</h2>
+        ${plans.length ? `<div class="pl-list">${plans.map((p) => `<a class="pl-item" href="#/coach/plans?id=${p.id}">
+          ${avatar(p.eleve_nom || "?", { size: "sm" })}<span><b>${F.escape(p.titre)}</b>
+          <small>${F.escape(p.eleve_nom || "Élève parti")} · course le ${F.escape(F.dateLong(p.date_course, { year: true }))} · ${p.total} semaines · pic ${F.dec1(p.resume.pic_km)} km</small></span>
+          <span class="pl-sent" title="Semaines envoyées dans son calendrier">${p.envoyees}/${p.total}</span></a>`).join("")}</div>`
+          : `<p class="co-empty">Pas encore de plan. Choisis un élève qui a un objectif (une course notée dans Foulée) : le plan part de là.</p>`}
+      </section>
+      <section class="coach-card"><h2>${icon("plus")}Nouveau plan</h2>
+        ${students.length ? `<div class="pl-kids">${students.map((s) => `<a class="pl-kid" href="#/coach/plans?eleve=${s.id}">${avatar(s.nom, { size: "sm" })}<span><b>${F.escape(s.nom)}</b><small>${s.objectif ? F.escape(s.objectif.nom) : "pas d'objectif partagé"}</small></span></a>`).join("")}</div>`
+          : `<p class="co-empty">Ton groupe est vide : <a href="#/coach">invite un élève</a> d'abord.</p>`}
+        <p class="hint">Le plan suit l'objectif de l'élève (sa course : distance, date, temps visé). Sans objectif, on reste sur des séances proposées une par une.</p>
+      </section>
+    </div>`;
+}
+
+async function renderPlan(ctx) {
+  const { page, params, toast } = ctx;
+  const head = (title, sub, actions = "") => `${ctx.head(`<h1>${title}</h1>`, `<span>${sub}</span>`, actions)}${ctx.tabs("plans")}`;
+  page.innerHTML = `${head("Plan d'entraînement", "Chargement…")}${loading()}`;
+  let saved = params.get("id") ? (await rget(`plans/${Number(params.get("id"))}`)).plan : null;
+  const studentId = saved ? saved.eleve_id : Number(params.get("eleve"));
+  const [fiche, group] = await Promise.all([rget(`eleves/${studentId}/fiche`), rget("groupe")]);
+  const student = group.eleves.find((s) => s.id === studentId);
+  const goal = fiche.objectif || fiche.objectifs?.[0] || null;
+  if (!saved && !goal) {
+    page.innerHTML = `${head("Nouveau plan", F.escape(fiche.eleve.nom))}
+      <section class="coach-card"><h2>${icon("flag")}Pas d'objectif</h2>
+      <p>${F.escape(fiche.eleve.nom)} n'a pas d'objectif ${fiche.accord?.objectif === false ? "partagé avec toi" : "noté dans Foulée"} : le plan part d'une course (distance, date, temps visé).
+      En attendant, propose-lui ses séances une par une.</p>
+      <div class="inline-actions"><a class="btn" href="#/coach/proposer?eleves=${studentId}">${icon("plus")}Proposer une séance</a>
+      <a class="btn btn-ghost" href="#/coach/messages?fil=eleve-${studentId}">${icon("chat")}Lui écrire</a></div></section>`;
+    return;
+  }
+  const vma = fiche.suivi?.vma_kmh || fiche.profil?.vma_kmh || null;
+  // la course à pied seulement (le vélo ou la marche ne comptent pas dans le volume du plan)
+  const runKm = (fiche.seances || []).filter((x) => ["course", "trail", "tapis"].includes(x.sport)).reduce((t, x) => t + (x.distance_m || 0), 0) / 1000;
+  const recentKm = runKm ? Math.round(runKm / 4) : null;
+  // les réglages : ceux du plan enregistré, sinon l'objectif de l'élève ; le relais complète le reste
+  const P = saved ? { ...saved.parametres } : {
+    distance: nearest(goal.distance_km) || "10k", date_course: goal.date, temps_cible: goal.temps_cible || "",
+    vma_kmh: vma, volume_depart_km: recentKm || undefined, seances: 4,
+    renfo: { inclus: false, seances: 1, mode: "seances", duree_min: 20, materiel: "poids", niveau: "intermediaire" },
+  };
+  let title = saved?.titre || (goal ? `${goal.nom}` : "");
+  let current = saved;  // le dernier plan calculé
+  let timer = 0;
+  const wrongDistance = goal && goal.distance_km && !nearest(goal.distance_km);
+
+  page.innerHTML = `${head(saved ? "Plan d'entraînement" : "Nouveau plan", `${F.escape(fiche.eleve.nom)}${goal ? ` · objectif : ${F.escape(goal.nom)}${goal.date ? `, le ${F.escape(F.dateLong(goal.date, { year: true }))}` : ""}` : ""}`,
+    `${saved ? `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>` : ""}<button class="btn btn-primary" type="button" data-save>${icon("check")}${saved ? "Enregistrer" : "Enregistrer le plan"}</button>`)}
+    <div class="pl-grid">
+      <form class="coach-card pl-form" data-form autocomplete="off"></form>
+      <div class="pl-out"><div data-out>${loading("Calcul du plan…")}</div></div>
+    </div>`;
+  const form = page.querySelector("[data-form]");
+  const out = page.querySelector("[data-out]");
+
+  const sel = (name, options, value) => `<select name="${name}">${options.map(([k, l]) => `<option value="${k}" ${String(value) === String(k) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  const num = (name, value, min, max, step = 1, unit = "") => `<span class="pl-num"><input type="number" name="${name}" value="${value ?? ""}" min="${min}" max="${max}" step="${step}" inputmode="decimal">${unit ? `<i>${unit}</i>` : ""}</span>`;
+  const range = (name, value, min, max, step, unit) => `<span class="pl-range"><input type="range" name="${name}" value="${value}" min="${min}" max="${max}" step="${step}"><output>${value} ${unit}</output></span>`;
+  function drawForm(p) {
+    const r = p.renfo || {};
+    const days = p.jours || [];
+    form.innerHTML = `
+      <fieldset><legend>${icon("flag")}L'objectif</legend>
+        <label class="field"><span>Nom du plan</span><input type="text" name="titre" maxlength="80" value="${F.escape(title)}" placeholder="10 km de printemps"></label>
+        <div class="pl-row"><label class="field"><span>Distance</span>${sel("distance", DISTANCES, p.distance)}</label>
+          <label class="field"><span>Date de la course</span><input type="date" name="date_course" value="${p.date_course || ""}"></label></div>
+        ${wrongDistance ? `<p class="hint">${icon("warning")}L'objectif fait ${F.dec1(goal.distance_km)} km : le plan est fait pour une course sur route de 5 km à 42 km.</p>` : ""}
+        <div class="pl-row"><label class="field"><span>Temps visé <small>(facultatif)</small></span><input type="text" name="temps_cible" value="${F.escape(p.temps_cible || "")}" placeholder="45:00, 1:45:00, 3h30"></label>
+          <label class="field"><span>VMA</span>${num("vma_kmh", p.vma_kmh, 8, 25, 0.1, "km/h")}</label></div>
+        <p class="hint" data-pace></p>
+      </fieldset>
+      <fieldset><legend>${icon("calendar")}Le calendrier</legend>
+        <div class="pl-row"><label class="field"><span>Début du plan <small>(un lundi)</small></span><input type="date" name="debut" value="${p.debut || ""}"></label>
+          <label class="field"><span>Semaines</span><output class="pl-big" data-weeks>${p.semaines || "–"}</output></label></div>
+      </fieldset>
+      <fieldset><legend>${icon("run")}Les séances</legend>
+        <label class="field"><span>Séances de course par semaine</span><span class="segmented small" data-seg="seances">${[3, 4, 5, 6, 7].map((n) => `<button type="button" data-val="${n}" aria-pressed="${p.seances === n}">${n}</button>`).join("")}</span></label>
+        <label class="field"><span>Les jours <small>(autant que de séances)</small></span><span class="pl-days">${DAYS.map((d, i) => `<label><input type="checkbox" name="jours" value="${i}" ${days.includes(i) ? "checked" : ""}><span>${d}</span></label>`).join("")}</span></label>
+        <label class="field"><span>Sortie longue le</span>${sel("jour_sortie_longue", DAYS.map((d, i) => [i, ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"][i]]), p.jour_sortie_longue ?? 6)}</label>
+        <label class="field"><span>Répartition des intensités</span>${sel("methode", METHODS, p.methode || "polarise")}</label>
+        <p class="hint" data-method></p>
+        <label class="field"><span>Part du temps en endurance facile</span>${range("part_facile", p.part_facile ?? 80, 60, 95, 1, "%")}</label>
+        <label class="co-check"><input type="checkbox" name="cotes" ${p.cotes !== false ? "checked" : ""}><span>Des côtes pendant le foncier</span></label>
+      </fieldset>
+      <fieldset><legend>${icon("chart")}Le volume</legend>
+        <div class="pl-row"><label class="field"><span>Au départ</span>${num("volume_depart_km", p.volume_depart_km, 5, 250, 1, "km / sem.")}</label>
+          <label class="field"><span>Pic visé</span>${num("volume_pic_km", p.volume_pic_km, 5, 300, 1, "km / sem.")}</label></div>
+        ${recentKm ? `<p class="hint">Ces 4 dernières semaines : ≈ ${recentKm} km de course à pied par semaine (séances partagées).</p>` : ""}
+        <label class="field"><span>Progression maximale d'une semaine à l'autre</span>${range("progression_max", p.progression_max ?? 10, 3, 20, 1, "%")}</label>
+      </fieldset>
+      <fieldset><legend>${icon("sync")}Charge et décharge</legend>
+        <label class="field"><span>Semaines de charge avant une semaine allégée</span><span class="segmented small" data-seg="semaines_charge">${[[2, "2 + 1"], [3, "3 + 1"], [4, "4 + 1"], [0, "Aucune"]].map(([n, l]) => `<button type="button" data-val="${n}" aria-pressed="${(p.semaines_charge ?? 3) === n}">${l}</button>`).join("")}</span></label>
+        <label class="field"><span>Volume en moins la semaine de décharge</span>${range("decharge_reduction", p.decharge_reduction ?? 30, 10, 50, 5, "%")}</label>
+        <p class="hint">La surcompensation : le corps progresse pendant la récupération qui suit la charge.</p>
+      </fieldset>
+      <fieldset><legend>${icon("trend")}L'affûtage</legend>
+        <label class="field"><span>Il commence <small>(semaines avant la course, celle-ci comprise)</small></span><span class="segmented small" data-seg="affutage_semaines">${[1, 2, 3, 4].map((n) => `<button type="button" data-val="${n}" aria-pressed="${p.affutage_semaines === n}">${n}</button>`).join("")}</span></label>
+        <label class="field"><span>Volume en moins la semaine de course</span>${range("affutage_reduction", p.affutage_reduction ?? 40, 10, 70, 5, "%")}</label>
+        <p class="hint">Le volume baisse peu à peu ; l'intensité reste (des rappels courts à l'allure de course).</p>
+      </fieldset>
+      <fieldset><legend>${icon("dumbbell")}Le renfo</legend>
+        <label class="co-check"><input type="checkbox" name="renfo_inclus" ${r.inclus ? "checked" : ""}><span>Le plan inclut du renfo</span></label>
+        <div data-renfo ${r.inclus ? "" : "hidden"}>
+          <label class="field"><span>Séances de renfo par semaine</span><span class="segmented small" data-seg="renfo_seances">${[1, 2, 3].map((n) => `<button type="button" data-val="${n}" aria-pressed="${(r.seances || 1) === n}">${n}</button>`).join("")}</span></label>
+          <label class="field"><span>Temps disponible par séance</span><span class="segmented small" data-seg="renfo_duree">${[15, 20, 30, 45].map((n) => `<button type="button" data-val="${n}" aria-pressed="${(r.duree_min || 20) === n}">${n} min</button>`).join("")}</span></label>
+          <label class="pl-radio"><input type="radio" name="renfo_mode" value="seances" ${r.mode !== "rappel" ? "checked" : ""}><span><b>Créer les séances avec le plan</b><small>Orientées course à pied (fessiers, ischios, mollets, gainage…), exercice par exercice, variées d'une semaine à l'autre.</small></span></label>
+          <label class="pl-radio"><input type="radio" name="renfo_mode" value="rappel" ${r.mode === "rappel" ? "checked" : ""}><span><b>Un simple rappel dans le calendrier</b><small>L'élève compose son renfo lui-même, dans l'Atelier.</small></span></label>
+          <div class="pl-row"><label class="field"><span>Matériel</span>${sel("renfo_materiel", [["poids", "Poids du corps"], ["elastique", "Élastiques"], ["maison", "À la maison (élastiques, haltères, kettlebell, box)"]], r.materiel || "poids")}</label>
+            <label class="field"><span>Niveau</span>${sel("renfo_niveau", [["debutant", "Débutant"], ["intermediaire", "Intermédiaire"], ["confirme", "Confirmé"]], r.niveau || "intermediaire")}</label></div>
+        </div>
+      </fieldset>`;
+  }
+
+  // le formulaire → les paramètres (les champs vides : la valeur conseillée du relais)
+  const touched = new Set(saved ? Object.keys(saved.parametres) : Object.keys(P).filter((k) => P[k] != null && P[k] !== ""));
+  function read() {
+    const fd = new FormData(form);
+    title = String(fd.get("titre") || "").trim();
+    const p = { ...P };
+    for (const k of ["distance", "date_course", "temps_cible", "debut", "methode"]) p[k] = fd.get(k) || undefined;
+    for (const k of ["vma_kmh", "volume_depart_km", "volume_pic_km", "jour_sortie_longue", "part_facile", "progression_max", "decharge_reduction", "affutage_reduction"]) {
+      const v = String(fd.get(k) ?? "").replace(",", ".");
+      p[k] = v === "" ? undefined : Number(v);
+    }
+    p.jours = fd.getAll("jours").map(Number);
+    p.cotes = fd.get("cotes") === "on";
+    form.querySelectorAll("[data-seg]").forEach((seg) => {
+      const on = seg.querySelector('[aria-pressed="true"]');
+      if (!on) return;
+      const v = Number(on.dataset.val);
+      if (seg.dataset.seg === "renfo_seances") p.renfo = { ...p.renfo, seances: v };
+      else if (seg.dataset.seg === "renfo_duree") p.renfo = { ...p.renfo, duree_min: v };
+      else p[seg.dataset.seg] = v;
+    });
+    p.renfo = { ...p.renfo, inclus: fd.get("renfo_inclus") === "on", mode: fd.get("renfo_mode") || "seances",
+      materiel: fd.get("renfo_materiel") || "poids", niveau: fd.get("renfo_niveau") || "intermediaire" };
+    // ce que l'entraîneur n'a pas touché suit les conseils du relais (ils changent avec la distance)
+    for (const k of ["volume_pic_km", "affutage_semaines", "affutage_reduction", "part_facile", "debut", "jours"]) if (!touched.has(k)) delete p[k];
+    return p;
+  }
+  // les valeurs calculées par le relais, dans les champs que l'entraîneur n'a pas touchés
+  function fill(p) {
+    const set = (name, v) => { const el = form.elements[name]; if (el && !touched.has(name) && v != null) { el.value = v; el.closest(".pl-range")?.querySelector("output")?.replaceChildren(`${v} ${el.closest(".pl-range").querySelector("output").textContent.split(" ").pop()}`); } };
+    set("volume_pic_km", p.volume_pic_km); set("affutage_reduction", p.affutage_reduction); set("part_facile", p.part_facile); set("debut", p.debut);
+    if (!touched.has("volume_depart_km")) set("volume_depart_km", p.volume_depart_km);
+    if (!touched.has("affutage_semaines")) form.querySelectorAll('[data-seg="affutage_semaines"] button').forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.val) === p.affutage_semaines)));
+    if (!touched.has("jours")) form.querySelectorAll('input[name="jours"]').forEach((c) => { c.checked = p.jours.includes(Number(c.value)); });
+    form.querySelector("[data-weeks]").textContent = p.semaines;
+    form.querySelector("[data-pace]").textContent = `Allure de course : ${current.resume.allure} (${F.dec1(p.allure_pct)} % de VMA)${p.temps_cible ? `, pour ${p.temps_cible}` : ", la valeur repère de la distance"}.`;
+    form.querySelector("[data-method]").textContent = current.methode_texte;
+  }
+
+  async function compute() {
+    const p = read();
+    try {
+      current = await rpost("plans/apercu", { parametres: p });
+      if (saved) current = { ...current, semaines: mergeSent(current.semaines, saved.semaines) };
+      fill(current.parametres);
+      drawOut();
+    } catch (err) {
+      out.innerHTML = fail(err.message);
+    }
+  }
+  // les semaines déjà envoyées restent celles que l'élève a reçues (le relais fait de même à l'enregistrement)
+  function mergeSent(fresh, old) {
+    const sent = new Map(old.filter((w) => w.envoi).map((w) => [w.lundi, w]));
+    return fresh.map((w) => (sent.has(w.lundi) ? { ...sent.get(w.lundi), num: w.num } : w));
+  }
+
+  function chart(weeks) {
+    const W = 760, H = 230, top = 34, bottom = 28, left = 34, gap = 4;
+    const max = Math.max(...weeks.map((w) => w.volume_km), 10) * 1.1;
+    const bw = (W - left - 8) / weeks.length;
+    const y = (v) => top + (H - top - bottom) * (1 - v / max);
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f / 10) * 10).filter((v, i, a) => a.indexOf(v) === i && v <= max);
+    const phases = [];
+    weeks.forEach((w, i) => { if (!phases.length || phases.at(-1).phase !== w.phase) phases.push({ phase: w.phase, nom: w.phase_nom, from: i, to: i }); else phases.at(-1).to = i; });
+    return `<svg class="pl-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Volume par semaine">
+      ${ticks.map((t) => `<line x1="${left}" x2="${W - 4}" y1="${y(t)}" y2="${y(t)}" class="pl-grid-line"/><text x="${left - 6}" y="${y(t) + 4}" text-anchor="end" class="pl-axis">${t}</text>`).join("")}
+      ${phases.map((ph) => `<g class="pl-phase pl-ph-${ph.phase}"><rect x="${left + ph.from * bw + 1}" y="4" width="${(ph.to - ph.from + 1) * bw - 2}" height="18" rx="4"/>
+        <text x="${left + (ph.from + ph.to + 1) * bw / 2}" y="17" text-anchor="middle">${(ph.to - ph.from + 1) * bw > 70 ? F.escape(ph.nom) : ""}</text></g>`).join("")}
+      ${weeks.map((w, i) => `<g class="pl-bar pl-t-${w.type}" data-week="${w.num}"><title>S${w.num} · ${w.type_nom} · ${F.dec1(w.volume_km)} km${w.part_facile != null ? ` · ${w.part_facile} % facile` : ""}</title>
+        <rect x="${left + i * bw + gap / 2}" y="${y(w.volume_km)}" width="${bw - gap}" height="${Math.max(1, y(0) - y(w.volume_km))}" rx="3"/>
+        ${w.envoi ? `<circle cx="${left + i * bw + bw / 2}" cy="${y(w.volume_km) - 6}" r="3" class="pl-dot"/>` : ""}
+        <text x="${left + i * bw + bw / 2}" y="${H - 10}" text-anchor="middle" class="pl-axis">S${w.num}</text></g>`).join("")}
+      <text x="4" y="${top - 4}" class="pl-axis">km</text>
+    </svg>
+    <p class="pl-legend"><span class="pl-t-charge"><i></i>Charge</span><span class="pl-t-decharge"><i></i>Décharge</span><span class="pl-t-affutage"><i></i>Affûtage</span><span class="pl-t-course"><i></i>Course</span><span><i class="pl-dot-l"></i>Envoyée</span></p>`;
+  }
+
+  function drawOut() {
+    const plan = current;
+    const r = plan.resume;
+    const p = plan.parametres;
+    out.innerHTML = `<section class="coach-card"><h2>${icon("chart")}Le plan · ${F.escape(plan.distance_nom)}</h2>
+      <div class="pl-sum">
+        <span><b>${r.semaines}</b> semaines</span><span><b>${F.dec1(r.pic_km)}</b> km au pic</span><span><b>${r.total_km}</b> km en tout</span>
+        <span><b>${F.escape(r.allure)}</b> allure de course</span><span><b>${r.part_facile} %</b> facile (visé ${p.part_facile} %)</span><span><b>${F.escape(plan.methode_nom)}</b></span>
+      </div>
+      ${plan.avertissements.map((a) => `<p class="computed warn">${icon("warning")}<span>${F.escape(a)}</span></p>`).join("")}
+      ${chart(plan.semaines)}</section>
+      <section class="coach-card"><h2>${icon("calendar")}Semaine par semaine</h2>
+      ${saved ? "" : `<p class="hint">${icon("info")}Enregistre le plan pour envoyer ses semaines dans le calendrier de ${F.escape(fiche.eleve.nom.split(" ")[0])}.</p>`}
+      <div class="pl-weeks">${plan.semaines.map(weekRow).join("")}</div></section>`;
+  }
+
+  function weekRow(w) {
+    const byDay = DAYS.map((_, i) => w.seances.filter((s) => s.jour === i));
+    const sent = w.envoi ? `<span class="pl-sent-ok">${icon("check")}Envoyée le ${F.escape(F.dateShort(w.envoi.le.slice(0, 10)))}</span>` : "";
+    const canSend = saved && !w.envoi && w.seances.some((s) => s.type !== "course");
+    return `<article class="pl-week pl-t-${w.type}" data-week-row="${w.num}">
+      <header><b>S${w.num}</b><span>${F.escape(F.dateShort(w.lundi))}</span><span class="pl-pill pl-ph-${w.phase}">${F.escape(w.phase_nom)}</span>
+        ${w.type === "decharge" ? `<span class="pl-pill pl-light">Décharge</span>` : ""}
+        <span class="pl-km">${F.dec1(w.volume_km)} km${w.part_facile != null ? ` · ${w.part_facile} % facile` : ""}</span>
+        ${sent}${canSend ? `<button type="button" class="btn btn-small" data-send-week="${w.num}">${icon("calendar")}Envoyer la semaine</button>` : ""}</header>
+      <div class="pl-days-grid">${byDay.map((list, i) => `<div class="pl-day"><small>${DAYS[i]}</small>${list.map((s, k) => `<button type="button" class="pl-chip pl-c-${s.type}" data-session="${w.num}:${w.seances.indexOf(s)}" title="${F.escape(s.titre)}">
+        ${icon(TYPE_ICON[s.type] || "run")}<span>${F.escape(s.titre)}</span>${s.km ? `<i>${F.dec1(s.km)} km</i>` : s.duree_min ? `<i>${s.duree_min} min</i>` : ""}</button>`).join("")}</div>`).join("")}</div>
+    </article>`;
+  }
+
+  function showSession(w, s) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "dlg pl-dlg";
+    dialog.innerHTML = `<div class="dlg-head"><h2>${icon(TYPE_ICON[s.type] || "run")}${F.escape(s.titre)}</h2></div>
+      <div class="dlg-body"><p class="hint">${F.escape(F.dateLong(s.date))} · S${w.num} (${F.escape(w.phase_nom)}) · ${TYPE_NAME[s.type] || ""}${s.km ? ` · ${F.dec1(s.km)} km` : ""}${s.duree_min ? ` · ≈ ${s.duree_min} min` : ""}</p>
+        ${s.renfo ? renfoHtml(s.renfo) : s.blocs?.length ? blocksHtml(s.blocs, current.parametres.vma_kmh) : ""}
+        ${s.consigne ? `<p class="co-consigne">« ${F.escape(s.consigne)} »</p>` : ""}
+        <p class="hint">Une fois la semaine envoyée, la séance se modifie comme les autres, depuis la fiche de l'élève.</p></div>
+      <div class="dlg-foot"><button type="button" class="btn" data-close>Fermer</button></div>`;
+    document.body.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove());
+    dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
+    dialog.showModal();
+  }
+
+  async function sendWeek(button, num) {
+    button.disabled = true;
+    try {
+      const res = await rpost(`plans/${saved.id}/semaines/${num}/envoi`, {});
+      saved = res.plan;
+      current = { ...current, semaines: mergeSent(current.semaines, saved.semaines) };
+      let watched = "";
+      if (student?.montre?.relie && student.montre.coach_peut_envoyer && res.propositions.length) {
+        try { watched = ` ${watchSummary(await api.post("/api/coach/montres", { propositions: res.propositions }))}`; }
+        catch (err) { watched = ` Montre : ${err.message}`; }
+      }
+      toast(`Semaine ${num} envoyée : ${res.propositions.length} séance${res.propositions.length > 1 ? "s" : ""} dans le calendrier de ${fiche.eleve.nom.split(" ")[0]}.${watched}`);
+      drawOut();
+    } catch (err) {
+      toast(err.message, { error: true });
+      button.disabled = false;
+    }
+  }
+
+  async function save(button) {
+    const p = read();
+    button.disabled = true;
+    try {
+      const body = { titre: title, parametres: p, eleve: studentId };
+      saved = saved ? (await rput(`plans/${saved.id}`, body)).plan : (await rpost("plans", body)).plan;
+      current = saved;
+      history.replaceState(null, "", `#/coach/plans?id=${saved.id}`);
+      toast("Plan enregistré : envoie-le semaine par semaine, quand tu es d'accord avec chacune.");
+      button.innerHTML = `${icon("check")}Enregistrer`;
+      if (!page.querySelector("[data-drop]")) button.insertAdjacentHTML("beforebegin", `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>`);
+      drawOut();
+    } catch (err) {
+      toast(err.message, { error: true });
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  drawForm({ ...P, ...(saved?.parametres || {}) });
+  const later = () => { clearTimeout(timer); timer = setTimeout(compute, 350); };
+  form.addEventListener("input", (e) => {
+    const name = e.target.name;
+    if (name) touched.add(name === "renfo_inclus" ? "renfo" : name);
+    if (name === "distance") ["volume_pic_km", "affutage_semaines", "affutage_reduction"].forEach((k) => touched.delete(k));
+    if (e.target.type === "range") e.target.nextElementSibling.textContent = `${e.target.value} ${e.target.nextElementSibling.textContent.split(" ").pop()}`;
+    if (name === "renfo_inclus") form.querySelector("[data-renfo]").hidden = !e.target.checked;
+    if (name === "jours") touched.add("jours");
+    later();
+  });
+  form.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-seg] button");
+    if (!b) return;
+    const seg = b.closest("[data-seg]");
+    seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    touched.add(seg.dataset.seg);
+    if (seg.dataset.seg === "seances") {  // d'autres jours conseillés pour ce nombre de séances
+      touched.delete("jours");
+    }
+    later();
+  });
+  form.addEventListener("submit", (e) => e.preventDefault());
+  out.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-session]");
+    if (chip) {
+      const [n, k] = chip.dataset.session.split(":").map(Number);
+      const w = current.semaines.find((x) => x.num === n);
+      showSession(w, w.seances[k]);
+      return;
+    }
+    const send = e.target.closest("[data-send-week]");
+    if (send) sendWeek(send, Number(send.dataset.sendWeek));
+    const bar = e.target.closest("[data-week]");
+    if (bar) out.querySelector(`[data-week-row="${bar.dataset.week}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  page.addEventListener("click", async (e) => {
+    if (e.target.closest("[data-save]")) save(e.target.closest("[data-save]"));
+    else if (e.target.closest("[data-drop]") && saved && confirm(`Supprimer le plan « ${saved.titre} » ? Les séances déjà envoyées restent dans son calendrier.`)) {
+      await rdel(`plans/${saved.id}`);
+      toast("Plan supprimé.");
+      location.hash = "#/coach/plans";
+    }
+  });
+  if (saved) { drawOut(); fill(saved.parametres); }
+  compute();
+}

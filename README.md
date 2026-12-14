@@ -924,6 +924,16 @@ quand il est large, deux à côté de la vignette sinon, trois sur un téléphon
 séance de la colonne de gauche sa frise (`thumbHTML(…, { still: true })` : une image, sans mouvement ni bulle). Les
 séances reprises « D'après une séance faite » prennent le nom du catalogue de chaque exercice reconnu.
 
+**Plans d'entraînement (coach)** : onglet « Plans » (`#/coach/plans`, `coach-plans.js`). `foulee/plan_course.py`
+calcule un plan vers un objectif de 5 km, 10 km, semi ou marathon, sans base ni réseau : phases (foncier,
+développement, spécifique, affûtage, course), volume plafonné par la progression maximale, cycles charge / décharge
+(surcompensation), affûtage progressif (Bosquet 2007 : environ 2 semaines, 40 à 60 % de volume en moins, intensité
+gardée), séances de qualité selon la phase et la répartition (polarisée 80/20, pyramidale, seuil ; la part facile est
+calculée sur le temps, les fractions réduites si elle passe sous la cible), sortie longue avec blocs à l'allure de
+course en spécifique (semi, marathon), footings plafonnés, renfo (`renfo_catalogue.suggest`, ou un rappel). Le relais
+garde les plans (`plans`, `relais/plans.py`, routes `/api/v1/plans…`) et envoie une semaine en séances proposées ;
+recalculer garde les semaines envoyées.
+
 **Proposer du renfo (coach)** : `#/coach/proposer?type=renfo` (sous les onglets du coach, « Course et endurance » |
 « Renfo ») ouvre l'Atelier en mode élèves (`renderAtelier(…, { pour })`) : « Pour qui » et la date en tête, la même
 bibliothèque que l'Atelier du coach (ses séances, les toutes faites), « Ce que l'élève verra » (`renfoHtml` de

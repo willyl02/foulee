@@ -77,7 +77,8 @@ export function watchLine(montre, name) {
 
 /** Le résultat d'un envoi sur les montres, en une phrase. */
 export function watchSummary(res) {
-  const list = (names) => names.length > 2 ? `${names.length} élèves` : names.map((n) => n.split(" ")[0]).join(" et ");
+  // un même élève pour plusieurs séances (une semaine de plan) : nommé une fois
+  const list = (all) => { const names = [...new Set(all)]; return names.length > 2 ? `${names.length} élèves` : names.map((n) => n.split(" ")[0]).join(" et "); };
   const parts = [];
   if (res.envoyees?.length) parts.push(`Sur la montre de ${list(res.envoyees)}.`);
   if (res.non_reliees?.length) parts.push(`${list(res.non_reliees)} : montre non reliée.`);
@@ -197,7 +198,8 @@ export function traceSvg(points, { width = 520, height = 300 } = {}) {
 export function tabs(role, active, { unread = 0 } = {}) {
   const items = role === "coach"
     ? [["eleves", "#/coach", "club", "Mes élèves"], ["messages", "#/coach/messages", "chat", "Messages"], ["proposer", "#/coach/proposer", "plus", "Proposer une séance"],
-      ["reglages", "#/coach/reglages", "settings", "Groupes et séances types"], ["organigramme", "#/coach/organigramme", "orgchart", "Organigramme"]]
+      ["reglages", "#/coach/reglages", "settings", "Groupes et séances types"], ["organigramme", "#/coach/organigramme", "orgchart", "Organigramme"],
+      ["plans", "#/coach/plans", "flag", "Plans"]]
     : [["coach", "#/coach", "user", "Mon coach"], ["messages", "#/coach/messages", "chat", "Messages"], ["partage", "#/coach/partage", "lock", "Mon partage"],
       ["zones", "#/coach/zones", "heart", "Mes zones FC"]];
   return `<nav class="co-tabs" aria-label="Coach et élèves">${items.map(([id, href, ic, label]) => `<a href="${href}" class="co-tab" ${id === active ? 'aria-current="page"' : ""}>

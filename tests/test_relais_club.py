@@ -264,3 +264,39 @@ def test_renfo_proposal_keeps_the_atelier_session(relay):
     empty = relay.post("/api/v1/propositions", headers=sophie, json={
         "eleves": [lucas_id], "date": day, "titre": "Vide", "renfo": {"exercices": []}})
     assert empty.status_code == 400 and "exercice" in empty.json()["detail"]
+
+
+def test_training_plan_saved_and_sent_week_by_week(relay):
+    """Le plan d'entraînement : calculé, enregistré pour un élève, envoyé semaine par semaine (des séances proposées) ;
+    recalculé, il garde les semaines déjà envoyées."""
+    sophie = token(relay, "sophie")
+    lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
+    race = (club._today() + timedelta(weeks=12)).isoformat()
+    params = {"distance": "10k", "date_course": race, "vma_kmh": 14, "volume_depart_km": 25, "seances": 4,
+              "renfo": {"inclus": True, "mode": "seances", "duree_min": 20}}
+    preview = relay.post("/api/v1/plans/apercu", headers=sophie, json={"parametres": params})
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["semaines"][-1]["type"] == "course"
+    bad = relay.post("/api/v1/plans/apercu", headers=sophie, json={"parametres": {**params, "vma_kmh": None}})
+    assert bad.status_code == 400 and "VMA" in bad.json()["detail"]
+    saved = relay.post("/api/v1/plans", headers=sophie, json={"eleve": lucas_id, "parametres": params}).json()["plan"]
+    assert saved["eleve_nom"] == "Lucas B." and saved["titre"].startswith("10 km")
+    week1 = saved["semaines"][0]
+    res = relay.post(f"/api/v1/plans/{saved['id']}/semaines/1/envoi", headers=sophie)
+    assert res.status_code == 200, res.text
+    ids = res.json()["propositions"]
+    assert len(ids) == len(week1["seances"])
+    mine = relay.get("/api/v1/moi/coach", headers=lucas).json()["propositions"]
+    assert {p["titre"] for p in mine} >= {s["titre"] for s in week1["seances"]}
+    assert any(p.get("renfo") for p in mine)  # le renfo du plan, exercice par exercice
+    again = relay.post(f"/api/v1/plans/{saved['id']}/semaines/1/envoi", headers=sophie)
+    assert again.status_code == 400 and "déjà" in again.json()["detail"]
+    # recalculé avec 5 séances : la semaine 1 reste celle envoyée, les autres changent
+    edited = relay.put(f"/api/v1/plans/{saved['id']}", headers=sophie,
+                       json={"parametres": {**params, "seances": 5}}).json()["plan"]
+    assert edited["semaines"][0]["seances"] == week1["seances"] and edited["semaines"][0]["envoi"]
+    assert len([s for s in edited["semaines"][1]["seances"] if s["sport"] == "course"]) == 5
+    listed = relay.get("/api/v1/plans", headers=sophie).json()["plans"]
+    assert listed[0]["envoyees"] == 1 and listed[0]["total"] == len(saved["semaines"])
+    assert relay.delete(f"/api/v1/plans/{saved['id']}", headers=sophie).json()["ok"]
+    assert relay.get("/api/v1/plans", headers=sophie).json()["plans"] == []

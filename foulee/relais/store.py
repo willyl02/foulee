@@ -100,6 +100,19 @@ CREATE TABLE IF NOT EXISTS propositions (
     modifie_le  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS propositions_eleve ON propositions(eleve_id, date);
+-- Plans d'entraînement vers un objectif (coach → élève) : les paramètres, les semaines calculées, celles envoyées
+CREATE TABLE IF NOT EXISTS plans (
+    id          INTEGER PRIMARY KEY,
+    coach_id    INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    eleve_id    INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    titre       TEXT NOT NULL,
+    parametres  TEXT NOT NULL,
+    plan        TEXT NOT NULL,
+    envois      TEXT NOT NULL DEFAULT '{}',
+    cree_le     TEXT NOT NULL,
+    modifie_le  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS plans_coach ON plans(coach_id, eleve_id);
 CREATE TABLE IF NOT EXISTS modeles (
     id        INTEGER PRIMARY KEY,
     coach_id  INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
