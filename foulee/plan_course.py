@@ -416,6 +416,7 @@ def generate(params: Any, today: date | None = None) -> dict:
         scale = min(1.0, max(0.3, target / max(p["volume_pic_km"], 1)))
         if wtype == "decharge":
             scale *= 0.7
+        load = scale  # la charge de la semaine, avant que les fractions ne s'adaptent
         # la sortie longue garde sa part (et reste la plus longue de la semaine), chaque footing ses 25 à 30 min :
         # les séances de qualité s'adaptent
         long_share = min(d["sl_max"], target * d["sl_part"]) if long_day is not None else 0.0
@@ -434,7 +435,7 @@ def generate(params: Any, today: date | None = None) -> dict:
             q_max = max((x[2] for x in per), default=0.0)
             rest_km = max(0.0, target - q_km - (d["km"] if wtype == "course" else 0))
             total = q_easy + q_hard + min_for(rest_km, EASY, vma)
-            spec_hard = min_for(long_share, EASY, vma) * min(0.25, 0.1 + 0.15 * scale) if spec else 0.0
+            spec_hard = min_for(long_share, EASY, vma) * min(0.25, 0.1 + 0.15 * load) if spec else 0.0
             share_ok = scale <= 0 or q_hard + spec_hard <= total * (1 - p["part_facile"] / 100)
             need = (max(long_share, q_max + 0.5) if long_day is not None else 0.0) + 4.5 * len(easy_days)
             room_ok = scale <= 0 or wtype == "course" or rest_km >= need
@@ -461,7 +462,7 @@ def generate(params: Any, today: date | None = None) -> dict:
         if long_day is not None:
             long_min = min_for(long_km, EASY, vma)
             if spec:
-                part = min(0.25, 0.1 + 0.15 * scale)  # une part de la sortie à l'allure visée, qui grandit
+                part = min(0.25, 0.1 + 0.15 * load)  # une part de la sortie à l'allure visée, qui grandit
                 spec_min = round(long_min * part / 2 / 5) * 5 or 10
                 blocks = [_block("Endurance", "echauffement", minutes=round((long_min - 2 * spec_min) * 0.6), pct=EASY),
                           _block(f"Allure {d['nom']}", "corps", minutes=spec_min, pct=p["allure_pct"], reps=2, rest=3,

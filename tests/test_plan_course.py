@@ -130,3 +130,7 @@ def test_long_run_stays_the_longest_and_race_pace_is_not_easy():
     for w in out["semaines"]:
         if any(s["titre"].startswith("Allure") for s in w["seances"]):
             assert w["part_facile"] < 100, w["num"]
+    # la sortie longue spécifique garde de vrais blocs à l'allure visée, même quand les fractions sont réduites
+    spec = [b for w in out["semaines"] for s in w["seances"] if s["type"] == "sortie_longue"
+            for b in s["blocs"] if b["nom"].startswith("Allure")]
+    assert spec and all(b["duree_min"] >= 10 for b in spec)
