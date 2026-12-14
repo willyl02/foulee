@@ -114,3 +114,19 @@ def test_sessions_moved_by_hand_stay_in_their_week():
     race_week = moved["semaines"][-1]["seances"]
     assert max(s["jour"] for s in race_week if s["type"] != "course") < 6
     assert moved["parametres"]["deplacements"][0] == {"semaine": 5, "de": quality["jour"], "vers": 0, "type": "qualite"}
+
+
+def test_long_run_stays_the_longest_and_race_pace_is_not_easy():
+    # un semi à 4 séances et à volume modeste : les séances de qualité ne mangent pas la sortie longue
+    out = pc.generate({"distance": "semi", "date_course": "2027-04-03", "vma_kmh": 16.5, "temps_cible": "1:45:00",
+                       "volume_depart_km": 35, "volume_pic_km": 48, "seances": 4}, today=TODAY)
+    for w in out["semaines"]:
+        if w["type"] != "charge":
+            continue
+        long_run = next(s for s in w["seances"] if s["type"] == "sortie_longue")
+        others = [s["km"] for s in w["seances"] if s["sport"] == "course" and s is not long_run]
+        assert long_run["km"] >= max(others), (w["num"], long_run["km"], others)
+    # l'allure semi (73 % de VMA ici) compte comme « pas facile » : une semaine qui en a n'est pas à 100 % facile
+    for w in out["semaines"]:
+        if any(s["titre"].startswith("Allure") for s in w["seances"]):
+            assert w["part_facile"] < 100, w["num"]

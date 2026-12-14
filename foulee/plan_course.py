@@ -260,8 +260,8 @@ def _block(nom: str, genre: str, *, minutes: float | None = None, meters: float 
     return b
 
 
-def _minutes(blocks: list[dict], vma: float) -> tuple[float, float, float]:
-    """(minutes faciles, minutes dures, km) d'une séance."""
+def _minutes(blocks: list[dict], vma: float, hard_at: float = HARD) -> tuple[float, float, float]:
+    """(minutes faciles, minutes dures, km) d'une séance. hard_at : le % de VMA d'où l'on compte « dur »."""
     easy = hard = km = 0.0
     for b in blocks:
         reps = b.get("repetitions", 1)
@@ -269,7 +269,7 @@ def _minutes(blocks: list[dict], vma: float) -> tuple[float, float, float]:
         mins = b.get("duree_min") or (min_for(b["distance_m"] / 1000, pct, vma) if b.get("distance_m") else 0)
         effort = mins * reps
         rest = (b.get("recup_min") or 0) * max(reps - 1, 0)
-        if pct >= HARD:
+        if pct >= hard_at:
             hard += effort
         else:
             easy += effort
@@ -396,6 +396,9 @@ def generate(params: Any, today: date | None = None) -> dict:
         warnings.append("Le pic visé dépasse deux fois le volume de départ : progression prudente, il ne sera "
                         "peut-être pas atteint.")
     shape = _shape(p)
+    # l'allure de course compte comme « pas facile » même sous 75 % de VMA (allure marathon d'un coureur à l'aise) :
+    # dans le modèle à 3 zones, elle est au-dessus du premier seuil
+    hard_at = min(HARD, math.floor(p["allure_pct"]))  # les blocs gardent un % arrondi
     weeks = []
     too_much = False
     for i, w in enumerate(shape):
@@ -413,22 +416,37 @@ def generate(params: Any, today: date | None = None) -> dict:
         scale = min(1.0, max(0.3, target / max(p["volume_pic_km"], 1)))
         if wtype == "decharge":
             scale *= 0.7
-        # la répartition visée : on retire des fractions tant que la part facile est sous la cible
+        # la sortie longue garde sa part (et reste la plus longue de la semaine), chaque footing ses 25 à 30 min :
+        # les séances de qualité s'adaptent
+        long_share = min(d["sl_max"], target * d["sl_part"]) if long_day is not None else 0.0
+        # la sortie longue spécifique (semi, marathon) : une part à l'allure visée, qui grandit avec la charge
+        spec = (long_day is not None and phase == "specifique" and p["distance"] in ("semi", "marathon")
+                and wtype == "charge")
+        # la répartition visée : on retire des fractions tant que la part facile est sous la cible, ou tant que
+        # la qualité ne laisse pas la place à la sortie longue et aux footings
         while True:
             sessions = []
             for day_i, kind in zip(q_days, kinds):
                 title, blocks, tip = _quality(kind, p, scale)
                 sessions.append({"jour": day_i, "type": "qualite", "titre": title, "blocs": blocks, "consigne": tip})
-            q_easy, q_hard, q_km = (sum(_minutes(s["blocs"], vma)[k] for s in sessions) for k in range(3))
+            per = [_minutes(s["blocs"], vma, hard_at) for s in sessions]
+            q_easy, q_hard, q_km = (sum(x[k] for x in per) for k in range(3))
+            q_max = max((x[2] for x in per), default=0.0)
             rest_km = max(0.0, target - q_km - (d["km"] if wtype == "course" else 0))
             total = q_easy + q_hard + min_for(rest_km, EASY, vma)
-            if scale <= 0.31 or q_hard <= total * (1 - p["part_facile"] / 100):
+            spec_hard = min_for(long_share, EASY, vma) * min(0.25, 0.1 + 0.15 * scale) if spec else 0.0
+            share_ok = scale <= 0 or q_hard + spec_hard <= total * (1 - p["part_facile"] / 100)
+            need = (max(long_share, q_max + 0.5) if long_day is not None else 0.0) + 4.5 * len(easy_days)
+            room_ok = scale <= 0 or wtype == "course" or rest_km >= need
+            if share_ok and room_ok:
                 break
-            scale = max(0.3, scale * 0.8)
+            # par paliers, puis les séances les plus courtes de leur type (le nombre de répétitions minimum)
+            scale = 0.0 if scale <= 0.31 else max(0.3, scale * 0.8)
         long_km = 0.0
         if long_day is not None:
-            # la plus longue de la semaine, une part du volume (plafonnée), jamais plus courte qu'un footing
-            long_km = min(d["sl_max"], max(6.0, target * d["sl_part"], rest_km / (len(easy_days) + 1) * 1.3))
+            # la plus longue de la semaine (au moins la séance de qualité la plus longue), une part du volume
+            # (plafonnée), jamais plus courte qu'un footing
+            long_km = min(d["sl_max"], max(6.0, long_share, q_max + 0.5, rest_km / (len(easy_days) + 1) * 1.3))
             if wtype in ("decharge", "affutage"):
                 long_km = min(long_km, d["sl_max"] * 0.75)
             long_km = min(long_km, max(6.0, rest_km - 4 * len(easy_days)))
@@ -441,7 +459,6 @@ def generate(params: Any, today: date | None = None) -> dict:
         if wtype == "course":
             easy_each = min(easy_each, 8.0)  # la semaine de course : des footings courts, frais pour le jour J
         if long_day is not None:
-            spec = phase == "specifique" and p["distance"] in ("semi", "marathon") and wtype == "charge"
             long_min = min_for(long_km, EASY, vma)
             if spec:
                 part = min(0.25, 0.1 + 0.15 * scale)  # une part de la sortie à l'allure visée, qui grandit
@@ -509,7 +526,7 @@ def generate(params: Any, today: date | None = None) -> dict:
             s["jour_nom"] = DAY_NAMES[s["jour"]]
             s.setdefault("sport", "course")
             if s["sport"] == "course" and s["type"] != "course":
-                e, h, k_ = _minutes(s["blocs"], vma)
+                e, h, k_ = _minutes(s["blocs"], vma, hard_at)
                 s["km"], s["duree_min"] = round(k_, 1), round(e + h)
                 easy_min, hard_min, km = easy_min + e, hard_min + h, km + k_
             elif s["type"] == "course":
