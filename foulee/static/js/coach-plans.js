@@ -139,8 +139,8 @@ async function renderPlan(ctx, who) {
   page.innerHTML = `${head(saved ? "Plan d'entraînement" : "Nouveau plan", subtitle,
     readOnly ? `<a class="btn btn-ghost" href="${home}">${icon("left")}Mes plans</a>` : `${saved ? `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>` : ""}<button class="btn btn-primary" type="button" data-save>${icon("check")}${saved ? "Enregistrer" : "Enregistrer le plan"}</button>`)}
     ${readOnly ? `<p class="computed">${icon("info")}<span>Ton coach a fait ce plan : il le règle et t'envoie ses semaines. Pour un changement, écris-lui.</span></p>` : ""}
-    <div class="pl-grid">
-      <form class="coach-card pl-form" data-form autocomplete="off" ${readOnly ? "inert" : ""}></form>
+    <div class="pl-stack">
+      <form class="coach-card pl-form" data-form autocomplete="off"></form>
       <div class="pl-out"><div data-out>${loading("Calcul du plan…")}</div></div>
     </div>`;
   const form = page.querySelector("[data-form]");
@@ -148,6 +148,41 @@ async function renderPlan(ctx, who) {
 
   const sel = (name, options, value) => `<select name="${name}">${options.map(([k, l]) => `<option value="${k}" ${String(value) === String(k) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
   const num = (name, value, min, max, step = 1, unit = "") => `<span class="pl-num"><input type="number" name="${name}" value="${value ?? ""}" min="${min}" max="${max}" step="${step}" inputmode="decimal">${unit ? `<i>${unit}</i>` : ""}</span>`;
+  // les réglages en cinq onglets, sur un seul niveau ; chacun résume ses réglages sous son nom, pour voir le plan
+  // d'un coup d'œil sans rien ouvrir. Un plan enregistré s'ouvre replié (le graphique d'abord), un nouveau sur
+  // l'objectif ; un clic sur l'onglet ouvert le replie.
+  const TABS = [["objectif", "flag", "Objectif"], ["semaine", "calendar", "Semaine type"], ["volume", "chart", "Volume et cycles"],
+    ["seances", "run", "Séances"], ["renfo", "dumbbell", "Renfo et récup"]];
+  let tab = saved ? null : "objectif";
+  function showTab(id) {
+    tab = id;
+    form.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === id)));
+    form.querySelectorAll("[data-panel]").forEach((pn) => { pn.hidden = pn.dataset.panel !== id; });
+    form.querySelector(".pl-panels").hidden = !id;
+    const fold = form.querySelector("[data-fold]");
+    fold.classList.toggle("pl-open", Boolean(id));
+    fold.title = id ? "Replier les réglages" : "Déplier les réglages";
+  }
+  function summarize() {
+    const p = readOnly ? P : read();
+    const fd = new FormData(form);
+    const pressed = (seg) => form.querySelector(`[data-seg="${seg}"] [aria-pressed="true"]`)?.dataset.val;
+    const dist = (DISTANCES.find(([k]) => k === p.distance) || [, "—"])[1];
+    const days = (p.jours?.length ? p.jours : current?.parametres?.jours || []).map((d) => DAYS[d].toLowerCase()).join(" ");
+    const method = (METHODS.find(([k]) => k === (p.methode || "polarise")) || [, ""])[1].replace(/ 80\/20/, "");
+    const cp = current?.parametres || {};
+    const put = (id, text) => { const el = form.querySelector(`[data-sum="${id}"]`); if (el) el.textContent = text; };
+    put("objectif", [dist, p.date_course ? F.dateShort(p.date_course) : null, p.temps_cible || null, p.vma_kmh ? `VMA ${F.dec1(p.vma_kmh)}` : null].filter(Boolean).join(" · "));
+    put("semaine", [`${pressed("seances") || p.seances || 4} séances`, days, `${method} ${fd.get("part_facile") || p.part_facile || cp.part_facile || ""} %`].filter(Boolean).join(" · "));
+    const charge = pressed("semaines_charge") ?? String(p.semaines_charge ?? 3);
+    put("volume", [`${fd.get("volume_depart_km") || cp.volume_depart_km || "?"} → ${fd.get("volume_pic_km") || cp.volume_pic_km || "?"} km`,
+      charge === "0" ? "sans décharge" : `${charge} + 1`, `affûtage ${pressed("affutage_semaines") || cp.affutage_semaines || "?"} sem.`,
+      Object.keys(p.volumes || {}).length ? `${Object.keys(p.volumes).length} à la main` : null].filter(Boolean).join(" · "));
+    const hill = { non: "sans côtes", foncier: "côtes au foncier", souvent: "côtes tout le plan" }[pressed("cotes") || hills(p.cotes)];
+    put("seances", [hill, (pressed("lieu") || p.lieu) === "piste" ? "piste" : "route", (pressed("titres") || p.titres) === "technique" ? "titres techniques" : "titres explicites"].join(" · "));
+    const rf = readOnly ? p.renfo || {} : { inclus: fd.get("renfo_inclus") === "on", seances: Number(pressed("renfo_seances") || 1), duree_min: Number(pressed("renfo_duree") || 20) };
+    put("renfo", [rf.inclus ? `renfo ${rf.seances} × ${rf.duree_min} min` : "sans renfo", (readOnly ? p.recup_apres : fd.get("recup_apres") === "on") ? "récup après la course" : null].filter(Boolean).join(" · "));
+  }
   // les anciens plans gardent un booléen pour les côtes
   const hills = (v) => (v === false ? "non" : v === true || v == null ? "foncier" : v);
   // des choix en texte (data-str) : la valeur part telle quelle, pas en nombre
@@ -157,6 +192,10 @@ async function renderPlan(ctx, who) {
     const r = p.renfo || {};
     const days = p.jours || [];
     form.innerHTML = `
+      <div class="pl-tabs" role="tablist" aria-label="Les réglages du plan">${TABS.map(([id, ic, label]) => `<button type="button" role="tab" class="pl-tab" data-tab="${id}" aria-selected="${id === tab}"><span>${icon(ic)}${label}</span><small data-sum="${id}"></small></button>`).join("")}
+        <button type="button" class="pl-tabs-fold${tab ? " pl-open" : ""}" data-fold title="${tab ? "Replier les réglages" : "Déplier les réglages"}" aria-label="Replier ou déplier les réglages">${icon("chevron")}</button></div>
+      <fieldset class="pl-panels" ${readOnly ? "disabled" : ""} ${tab ? "" : "hidden"}>
+      <div class="pl-panel" data-panel="objectif" ${tab === "objectif" ? "" : "hidden"}>
       <fieldset><legend>${icon("flag")}L'objectif</legend>
         <label class="field"><span>Nom du plan</span><input type="text" name="titre" maxlength="80" value="${F.escape(title)}" placeholder="10 km de printemps"></label>
         <div class="pl-row"><label class="field"><span>Distance</span>${sel("distance", DISTANCES, p.distance)}</label>
@@ -170,50 +209,58 @@ async function renderPlan(ctx, who) {
         <div class="pl-row"><label class="field"><span>Début du plan <small>(un lundi)</small></span><input type="date" name="debut" value="${p.debut || ""}"></label>
           <label class="field"><span>Semaines</span><output class="pl-big" data-weeks>${p.semaines || "–"}</output></label></div>
       </fieldset>
-      <fieldset><legend>${icon("run")}Les séances</legend>
+      </div>
+      <div class="pl-panel" data-panel="semaine" ${tab === "semaine" ? "" : "hidden"}>
+      <fieldset><legend>${icon("run")}La semaine</legend>
         <label class="field"><span>Séances de course par semaine</span><span class="segmented small" data-seg="seances">${[3, 4, 5, 6, 7].map((n) => `<button type="button" data-val="${n}" aria-pressed="${p.seances === n}">${n}</button>`).join("")}</span></label>
         <label class="field"><span>Les jours <small>(autant que de séances)</small></span><span class="pl-days">${DAYS.map((d, i) => `<label><input type="checkbox" name="jours" value="${i}" ${days.includes(i) ? "checked" : ""}><span>${d}</span></label>`).join("")}</span></label>
         <label class="field"><span>Sortie longue le</span>${sel("jour_sortie_longue", DAYS.map((d, i) => [i, ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"][i]]), p.jour_sortie_longue ?? 6)}</label>
+      </fieldset>
+      <fieldset><legend>${icon("gauge")}Les intensités</legend>
         <label class="field"><span>Répartition des intensités</span>${sel("methode", METHODS, p.methode || "polarise")}</label>
         <p class="hint" data-method></p>
         <label class="field"><span>Part du temps en endurance facile</span>${range("part_facile", p.part_facile ?? 80, 60, 95, 1, "%")}</label>
         <p class="hint" data-eff="facile"></p>
       </fieldset>
-      <fieldset><legend>${icon("map")}Le terrain et les séances</legend>
-        <label class="field"><span>Une côte près de chez ${coachMode ? "l'élève" : "toi"} ?</span>${segStr("cotes", [["non", "Non"], ["foncier", "Oui, au foncier"], ["souvent", "Oui, tout le plan"]], hills(p.cotes))}</label>
-        <p class="hint">Au foncier : des côtes courtes (45 s) pour la force. Tout le plan : en plus, des côtes longues (1 min 30) une semaine de charge sur trois. Sans côte : de la VMA courte à la place.</p>
-        <label class="field"><span>Les fractions</span>${segStr("lieu", [["route", "Sur route, au temps"], ["piste", "Sur piste, à la distance"]], p.lieu || "route")}</label>
-        <p class="hint">Sur piste : 150 m, 800 m, 2 500 m… avec le temps de chaque répétition et le temps au tour. Sur route : 30/30, 3 min, 10 min.</p>
-        <label class="co-check"><input type="checkbox" name="gammes" ${p.gammes !== false ? "checked" : ""}><span>Gammes et lignes droites à l'échauffement</span></label>
-        <label class="field"><span>Les titres des séances</span>${segStr("titres", [["explicite", "Explicites"], ["technique", "Techniques"]], p.titres || "explicite")}</label>
-        <p class="hint" data-title-example></p>
-      </fieldset>
+      </div>
+      <div class="pl-panel" data-panel="volume" ${tab === "volume" ? "" : "hidden"}>
       <fieldset><legend>${icon("chart")}Le volume</legend>
         <div class="pl-row"><label class="field"><span>Au départ</span>${num("volume_depart_km", p.volume_depart_km, 5, 250, 1, "km / sem.")}</label>
           <label class="field"><span>Pic visé</span>${num("volume_pic_km", p.volume_pic_km, 5, 300, 1, "km / sem.")}</label></div>
-        ${recentKm ? `<p class="hint">Ces 4 dernières semaines : ≈ ${recentKm} km de course à pied par semaine (séances partagées).</p>` : ""}
+        ${recentKm ? `<p class="hint pl-help">Ces 4 dernières semaines : ≈ ${recentKm} km de course à pied par semaine (séances partagées).</p>` : ""}
         <label class="field"><span>Progression maximale d'une semaine à l'autre</span>${range("progression_max", p.progression_max ?? 10, 3, 20, 1, "%")}</label>
         <p class="hint" data-eff="progression"></p>
         <label class="field"><span>Quand le volume est trop petit pour toutes les séances</span>${segStr("priorite", [["volume", "Retirer des séances"], ["seances", "Garder toutes les séances"]], p.priorite || "volume")}</label>
-        <p class="hint">Retirer : la semaine perd un footing, puis une séance de qualité, comme un coach allège une semaine (elles reviennent quand le volume monte). Garder : toutes les séances, au plus court, et le volume réel dépasse le visé.</p>
-        <p class="hint">${icon("chart")}Une semaine en particulier : tire le haut de sa colonne sur le graphique, ou clique dessus.</p>
+        <p class="hint pl-help">Retirer : la semaine perd un footing, puis une séance de qualité, comme un coach allège une semaine (elles reviennent quand le volume monte). Garder : toutes les séances, au plus court, et le volume réel dépasse le visé.</p>
+        ${readOnly ? "" : `<p class="hint pl-help">${icon("chart")}Une semaine en particulier : tire le haut de sa colonne sur le graphique, ou clique dessus.</p>`}
       </fieldset>
       <fieldset><legend>${icon("sync")}Charge et décharge</legend>
         <label class="field"><span>Semaines de charge avant une semaine allégée</span><span class="segmented small" data-seg="semaines_charge">${[[2, "2 + 1"], [3, "3 + 1"], [4, "4 + 1"], [0, "Aucune"]].map(([n, l]) => `<button type="button" data-val="${n}" aria-pressed="${(p.semaines_charge ?? 3) === n}">${l}</button>`).join("")}</span></label>
         <label class="field"><span>Volume en moins la semaine de décharge</span>${range("decharge_reduction", p.decharge_reduction ?? 30, 10, 50, 5, "%")}</label>
         <p class="hint" data-eff="decharge"></p>
-        <p class="hint">La surcompensation : le corps progresse pendant la récupération qui suit la charge.</p>
+        <p class="hint pl-help">La surcompensation : le corps progresse pendant la récupération qui suit la charge.</p>
       </fieldset>
       <fieldset><legend>${icon("trend")}L'affûtage</legend>
         <label class="field"><span>Il commence <small>(semaines avant la course, celle-ci comprise)</small></span><span class="segmented small" data-seg="affutage_semaines">${[1, 2, 3, 4].map((n) => `<button type="button" data-val="${n}" aria-pressed="${p.affutage_semaines === n}">${n}</button>`).join("")}</span></label>
         <label class="field"><span>Volume en moins la semaine de course</span>${range("affutage_reduction", p.affutage_reduction ?? 40, 10, 70, 5, "%")}</label>
         <p class="hint" data-eff="affutage"></p>
-        <p class="hint">Le volume baisse peu à peu ; l'intensité reste (des rappels courts à l'allure de course).</p>
+        <p class="hint pl-help">Le volume baisse peu à peu ; l'intensité reste (des rappels courts à l'allure de course).</p>
       </fieldset>
-      <fieldset><legend>${icon("heart")}Après la course</legend>
-        <label class="co-check"><input type="checkbox" name="recup_apres" ${p.recup_apres ? "checked" : ""}><span>Ajouter la récupération après la course</span></label>
-        <p class="hint" data-eff="recup"></p>
+      </div>
+      <div class="pl-panel" data-panel="seances" ${tab === "seances" ? "" : "hidden"}>
+      <fieldset><legend>${icon("map")}Le terrain</legend>
+        <label class="field"><span>Une côte près de chez ${coachMode ? "l'élève" : "toi"} ?</span>${segStr("cotes", [["non", "Non"], ["foncier", "Oui, au foncier"], ["souvent", "Oui, tout le plan"]], hills(p.cotes))}</label>
+        <p class="hint pl-help">Au foncier : des côtes courtes (45 s) pour la force. Tout le plan : en plus, des côtes longues (1 min 30) une semaine de charge sur trois. Sans côte : de la VMA courte à la place.</p>
+        <label class="field"><span>Les fractions</span>${segStr("lieu", [["route", "Sur route, au temps"], ["piste", "Sur piste, à la distance"]], p.lieu || "route")}</label>
+        <p class="hint pl-help">Sur piste : 150 m, 800 m, 2 500 m… avec le temps de chaque répétition et le temps au tour. Sur route : 30/30, 3 min, 10 min.</p>
       </fieldset>
+      <fieldset><legend>${icon("note")}L'écriture des séances</legend>
+        <label class="co-check"><input type="checkbox" name="gammes" ${p.gammes !== false ? "checked" : ""}><span>Gammes et lignes droites à l'échauffement</span></label>
+        <label class="field"><span>Les titres des séances</span>${segStr("titres", [["explicite", "Explicites"], ["technique", "Techniques"]], p.titres || "explicite")}</label>
+        <p class="hint" data-title-example></p>
+      </fieldset>
+      </div>
+      <div class="pl-panel" data-panel="renfo" ${tab === "renfo" ? "" : "hidden"}>
       <fieldset><legend>${icon("dumbbell")}Le renfo</legend>
         <label class="co-check"><input type="checkbox" name="renfo_inclus" ${r.inclus ? "checked" : ""}><span>Le plan inclut du renfo</span></label>
         <div data-renfo ${r.inclus ? "" : "hidden"}>
@@ -224,7 +271,14 @@ async function renderPlan(ctx, who) {
           <div class="pl-row"><label class="field"><span>Matériel</span>${sel("renfo_materiel", [["poids", "Poids du corps"], ["elastique", "Élastiques"], ["maison", "À la maison (élastiques, haltères, kettlebell, box)"]], r.materiel || "poids")}</label>
             <label class="field"><span>Niveau</span>${sel("renfo_niveau", [["debutant", "Débutant"], ["intermediaire", "Intermédiaire"], ["confirme", "Confirmé"]], r.niveau || "intermediaire")}</label></div>
         </div>
+      </fieldset>
+      <fieldset><legend>${icon("heart")}Après la course</legend>
+        <label class="co-check"><input type="checkbox" name="recup_apres" ${p.recup_apres ? "checked" : ""}><span>Ajouter la récupération après la course</span></label>
+        <p class="hint" data-eff="recup"></p>
+      </fieldset>
+      </div>
       </fieldset>`;
+    summarize();
   }
 
   // le formulaire → les paramètres (les champs vides : la valeur conseillée du relais)
@@ -266,6 +320,7 @@ async function renderPlan(ctx, who) {
     form.querySelector("[data-pace]").textContent = `Allure de course : ${current.resume.allure} (${F.dec1(p.allure_pct)} % de VMA)${p.temps_cible ? `, pour ${p.temps_cible}` : ", la valeur repère de la distance"}.`;
     form.querySelector("[data-method]").textContent = current.methode_texte;
     effects(current.resume);
+    summarize();
   }
   // sous chaque curseur, ce qu'il change vraiment dans ce plan : la part facile et la progression sont des limites
   // (elles n'agissent que si le plan les touche), et un petit volume a un plancher (les séances les plus courtes)
@@ -555,6 +610,9 @@ async function renderPlan(ctx, who) {
     later();
   });
   form.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-tab]");
+    if (t) { showTab(tab === t.dataset.tab ? null : t.dataset.tab); return; }
+    if (e.target.closest("[data-fold]")) { showTab(tab ? null : "objectif"); return; }
     const b = e.target.closest("[data-seg] button");
     if (!b) return;
     const seg = b.closest("[data-seg]");

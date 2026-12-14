@@ -924,7 +924,7 @@ quand il est large, deux à côté de la vignette sinon, trois sur un téléphon
 séance de la colonne de gauche sa frise (`thumbHTML(…, { still: true })` : une image, sans mouvement ni bulle). Les
 séances reprises « D'après une séance faite » prennent le nom du catalogue de chaque exercice reconnu.
 
-**Plans d'entraînement (coach)** : onglet « Plans » (`#/coach/plans`, `coach-plans.js`). `foulee/plan_course.py`
+**Plans d'entraînement (coach)** : onglet « Plans » (`#/coach/plans`, `coach-plans.js`). Les réglages sont en cinq onglets au-dessus du graphique et du calendrier (Objectif, Semaine type, Volume et cycles, Séances, Renfo et récup), chacun résumé sous son nom ; un plan enregistré s'ouvre replié. `foulee/plan_course.py`
 calcule un plan vers un objectif de 5 km, 10 km, semi ou marathon, sans base ni réseau : phases (foncier,
 développement, spécifique, affûtage, course), volume plafonné par la progression maximale, cycles charge / décharge
 (surcompensation), affûtage progressif (Bosquet 2007 : environ 2 semaines, 40 à 60 % de volume en moins, intensité
