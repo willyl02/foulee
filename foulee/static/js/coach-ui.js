@@ -4,6 +4,7 @@ import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { SPORT_ICON } from "./tiles-agenda.js";
+import { thumbHTML } from "./renfo-anim.js";
 
 const R = "/api/coach/r/";
 export const rget = (path, params) => api.get(R + path, params, { fresh: true });
@@ -130,6 +131,25 @@ export function blocksHtml(blocs, vma) {
       <div><b>${F.escape(b.nom || genre.label)}</b><span>${F.escape([blockSize(b), sub].filter(Boolean).join(" · "))}</span></div>
       <span class="co-val">${F.escape(pace || blockIntensity(b) || "")}</span></div>`;
   }).join("")}</div>`;
+}
+
+/**
+ * Une séance de renfo proposée par le coach, comme l'élève la voit : chaque exercice avec son dessin, son dosage
+ * (séries × répétitions, charge, récup) ; l'échauffement, le circuit et les étirements. anim(e) : le dessin d'un
+ * exercice (le relais le donne ; l'Atelier du coach le prend dans son catalogue).
+ */
+export function renfoHtml(r, { anim = (e) => e.anim, muscles = (e) => e.muscles } = {}) {
+  if (!r) return "";
+  const kg = (v) => String(v).replace(".", ",");
+  const rounds = r.circuit?.tours;
+  const line = (cls, label, sub) => `<div class="co-blk ${cls}"><i></i><div><b>${F.escape(label)}</b><span>${F.escape(sub)}</span></div></div>`;
+  return `<div class="co-blocks co-renfo">
+    ${r.echauffement !== false ? line("co-rf-warm", "Échauffement", "5 min : mobilité des hanches, montées de genoux, gainage léger") : ""}
+    ${rounds ? `<p class="co-rf-circuit">${icon("sync")}En circuit : ${rounds} tours, une série de chaque exercice par tour${r.circuit.repos_s ? `, ${r.circuit.repos_s} s de repos entre les tours` : ""}</p>` : ""}
+    ${(r.exercices || []).map((e) => `<div class="co-rf-ex">${thumbHTML(anim(e) ? { anim: anim(e), nom: e.nom, muscles: muscles(e) || {} } : null, { still: true, nom: e.nom })}
+      <div><b>${F.escape(e.nom)}</b><span>${F.escape([rounds ? e.reps || "" : `${e.series} × ${e.reps || "—"}`, e.charge_kg ? `${kg(e.charge_kg)} kg` : "", e.recup_s ? `${rounds ? "transition" : "récup"} ${e.recup_s} s` : ""].filter(Boolean).join(" · "))}</span></div></div>`).join("")}
+    ${r.etirements !== false ? line("co-rf-calm", "Étirements", "5 min, doux, sans forcer") : ""}
+  </div>`;
 }
 
 /** Durée totale estimée d'une séance (minutes) ; les blocs à la distance comptent avec l'allure si elle est connue. */

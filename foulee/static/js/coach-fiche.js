@@ -6,7 +6,7 @@ import { calendarCard, wireCalendar } from "./coach-cal.js";
 import { levelChip } from "./coach-reglages.js";
 import { icon } from "./icons.js";
 import {
-  avatar, blocksHtml, dayLabel, dur, km, loading, mountThread, rdel, rget, sessionFigures, sportIcon, statusChip, traceSvg,
+  avatar, blocksHtml, renfoHtml, dayLabel, dur, km, loading, mountThread, rdel, rget, sessionFigures, sportIcon, statusChip, traceSvg,
   watchLine, watchSummary, zoneProfilesHTML,
 } from "./coach-ui.js";
 import { beam, headline, pairs } from "./tiles-renfo.js";
@@ -175,7 +175,7 @@ export async function renderStudent(ctx, sid) {
             <button type="button" class="co-mini" data-drop="${p.id}" title="Supprimer">${icon("trash")}</button></span></div>`).join("")
             : `<p class="co-empty">Aucune séance proposée.</p>`}</div>
           ${watchLine(data.montre, e.nom)}
-          <div class="inline-actions" style="margin:10px 0 0"><a class="btn btn-small" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a></div></section>
+          <div class="inline-actions" style="margin:10px 0 0"><a class="btn btn-small" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a><a class="btn btn-small" href="#/coach/proposer?type=renfo&eleves=${sid}">${icon("dumbbell")}Proposer du renfo</a></div></section>
         ${health.length ? `<section class="coach-card"><h2>${icon("heart")}Forme</h2><div class="co-health">${health.map(([key, label, fmt, color]) => `<div>
             <small>${label}</small><b>${fmt(lastOf(key))}</b>${spark(metric(key), { color })}</div>`).join("")}</div>
           <p class="hint" style="margin:8px 0 0">Les 4 dernières semaines, telles qu'il les partage.</p></section>` : ""}
@@ -243,7 +243,7 @@ export async function renderSession(ctx, sid, key) {
       <div class="co-page">
         <section class="coach-card"><div class="co-stats">${stats.map(([k, v]) => `<div><small>${k}</small><b>${F.escape(v)}</b></div>`).join("")}</div>
           ${s.description ? `<blockquote class="co-quote">${F.escape(s.description)}</blockquote>` : ""}</section>
-        ${prop ? `<section class="coach-card"><h2>${icon("layers")}Ce qui était proposé : ${F.escape(prop.titre)}</h2>${blocksHtml(prop.blocs, data.vma_kmh)}
+        ${prop ? `<section class="coach-card"><h2>${icon("layers")}Ce qui était proposé : ${F.escape(prop.titre)}</h2>${prop.renfo ? renfoHtml(prop.renfo) : blocksHtml(prop.blocs, data.vma_kmh)}
           ${prop.consigne ? `<p class="co-consigne">« ${F.escape(prop.consigne)} »</p>` : ""}</section>` : ""}
         ${s.tours?.length ? `<section class="coach-card"><h2>${icon("list")}Tours <span class="co-count">${s.tours.length}</span></h2>${lapsTable(s.tours, running)}</section>` : ""}
         ${s.renfo?.length ? `<section class="coach-card"><h2>${icon("dumbbell")}Renforcement</h2><div class="co-table-wrap"><table class="co-tbl"><thead><tr><th>Exercice</th><th>Séries</th><th>Répétitions</th><th>Charge</th><th>Chaîne</th></tr></thead><tbody>

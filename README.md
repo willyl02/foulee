@@ -924,6 +924,14 @@ quand il est large, deux à côté de la vignette sinon, trois sur un téléphon
 séance de la colonne de gauche sa frise (`thumbHTML(…, { still: true })` : une image, sans mouvement ni bulle). Les
 séances reprises « D'après une séance faite » prennent le nom du catalogue de chaque exercice reconnu.
 
+**Proposer du renfo (coach)** : `#/coach/proposer?type=renfo` (sous les onglets du coach, « Course et endurance » |
+« Renfo ») ouvre l'Atelier en mode élèves (`renderAtelier(…, { pour })`) : « Pour qui » et la date en tête, la même
+bibliothèque que l'Atelier du coach (ses séances, les toutes faites), « Ce que l'élève verra » (`renfoHtml` de
+`coach-ui.js`), et « Envoyer à … ». La proposition garde la séance telle quelle (`renfo` : exercices, échauffement,
+étirements, circuit) et en tire les blocs de la montre (`renfo_seances.to_item`, circuit compris) ; l'élève et la
+fiche du coach la voient exercice par exercice, avec les vignettes (le relais ajoute `anim` et `muscles`). Les
+vignettes-images sont des `<an-vignette>` qui se dessinent seules quand elles arrivent à l'écran.
+
 **Fiche à imprimer** (Atelier renfo, `printSheet` dans `atelier.js`) : une page A4 en clair quel que soit le thème
 (dessin, dosage, consigne, une case par série, carte des muscles), seule à l'impression (`body.printing`) ;
 « Enregistrer au format PDF » du navigateur en fait un fichier.

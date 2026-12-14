@@ -440,7 +440,8 @@ def _day_label(day: str) -> str:
 def _item(row: sqlite3.Row) -> dict:
     content = json.loads(row["contenu"])
     return {"id": row["id"], "date": row["date"], "titre": row["titre"], "sport": row["sport"],
-            "blocs": content.get("blocs", []), "consigne": content.get("consigne")}
+            "blocs": content.get("blocs", []), "consigne": content.get("consigne"),
+            **({"circuit": content["circuit"]} if content.get("circuit") else {})}  # renfo en circuit
 
 
 def _shared_vma(conn: sqlite3.Connection, student_id: int) -> float | None:

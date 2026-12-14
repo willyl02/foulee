@@ -19,7 +19,7 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
-from .. import metrics, renfo, renfo_catalogue
+from .. import metrics, renfo, renfo_catalogue, renfo_seances
 from .. import appariement
 from . import garmin, notifs
 from .store import RelayError, local_now, now
@@ -405,6 +405,21 @@ def clean_blocks(raw: Any) -> list[dict]:
     return blocks
 
 
+def _renfo_content(raw: Any, title: str) -> dict:
+    """Une séance de renfo composée comme dans l'Atelier (exercices, séries, charge, circuit) : gardée telle quelle,
+    pour la reprendre, et que l'élève la voie exercice par exercice ; ses blocs (ceux de la montre) en sont tirés."""
+    try:
+        session = renfo_seances.clean({**raw, "titre": title})
+        item = renfo_seances.to_item(session)
+    except renfo_seances.SessionError as exc:
+        raise RelayError(str(exc)) from None
+    content = {"blocs": clean_blocks(item["blocs"]), "consigne": _txt(session["consigne"], 1500),
+               "renfo": {k: session[k] for k in ("exercices", "echauffement", "etirements", "circuit")}}
+    if item.get("circuit"):
+        content["circuit"] = item["circuit"]  # sur la montre : le tour se répète
+    return content
+
+
 def _clean_proposal(payload: dict) -> tuple[str, str, str, dict]:
     day = _day(payload.get("date"))
     if not day:
@@ -412,16 +427,31 @@ def _clean_proposal(payload: dict) -> tuple[str, str, str, dict]:
     title = _txt(payload.get("titre"), 80)
     if not title:
         raise RelayError("Donne un titre à la séance (par exemple « Seuil 3 × 10 min »).")
+    if isinstance(payload.get("renfo"), dict):
+        return day, title, "renfo", _renfo_content(payload["renfo"], title)
     sport = payload.get("sport") if payload.get("sport") in metrics.SPORTS else "course"
     content = {"blocs": clean_blocks(payload.get("blocs")), "consigne": _txt(payload.get("consigne"), 1500)}
     return day, title, sport, content
+
+
+def _with_anim(renfo_session: dict | None) -> dict | None:
+    """Le dessin de chaque exercice (vignette, animation), pour l'élève qui n'a pas le catalogue sous la main."""
+    if not renfo_session:
+        return None
+    out = []
+    for e in renfo_session.get("exercices") or []:
+        entry = renfo_catalogue.by_key(e.get("garmin")) or renfo_catalogue.by_name(e.get("nom")) or {}
+        out.append({**e, "anim": renfo_catalogue.anim_of(e.get("garmin"), e.get("nom")),
+                    "muscles": entry.get("muscles") or {}})  # les muscles en couleur sur la vignette
+    return {**renfo_session, "exercices": out}
 
 
 def _proposal_dict(row: sqlite3.Row) -> dict:
     content = json.loads(row["contenu"])
     return {"id": row["id"], "eleve_id": row["eleve_id"], "coach_id": row["coach_id"], "date": row["date"], "titre": row["titre"],
             "sport": row["sport"], "sport_label": metrics.SPORTS.get(row["sport"]), "blocs": content.get("blocs", []),
-            "consigne": content.get("consigne"), "cree_le": row["cree_le"], "modifie_le": row["modifie_le"]}
+            "consigne": content.get("consigne"), "cree_le": row["cree_le"], "modifie_le": row["modifie_le"],
+            **({"renfo": _with_anim(content["renfo"])} if content.get("renfo") else {})}
 
 
 def _with_status(items: list[dict], sessions: list[dict], plan: list[dict], vma: float | None,

@@ -1822,7 +1822,7 @@ export function thumbHTML(entry, { still = false, nom = "" } = {}) {
   const ok = Boolean(entry?.anim && build(entry.anim));
   if (still) {
     const title = escape(entry?.nom || nom);
-    return ok ? `<span class="an-thumb an-still" data-still="${escape(entry.anim)}" data-anim-muscles="${musclesAttr(entry)}" title="${title}"></span>`
+    return ok ? `<an-vignette class="an-thumb an-still" data-still="${escape(entry.anim)}" data-anim-muscles="${musclesAttr(entry)}" title="${title}"></an-vignette>`
       : `<span class="an-thumb an-still an-thumb-vide" title="${title}">${icon("dumbbell")}</span>`;
   }
   return ok ? `<span class="an-thumb" ${animAttrs(entry)} aria-hidden="true"></span>`
@@ -1847,13 +1847,23 @@ let watcher = null;
  */
 export function drawThumbs(root, { lazy = false } = {}) {
   const thumbs = root.querySelectorAll(".an-thumb[data-anim], .an-thumb[data-still]");
-  if (!lazy || typeof IntersectionObserver !== "function") { thumbs.forEach(freeze); return; }
+  thumbs.forEach(lazy ? lazyFreeze : freeze);
+}
+function lazyFreeze(el) {
+  if (typeof IntersectionObserver !== "function") { freeze(el); return; }
   watcher ??= new IntersectionObserver((seen) => seen.forEach((x) => {
     if (!x.isIntersecting) return;
     watcher.unobserve(x.target);
     freeze(x.target);
   }), { rootMargin: "120px" });
-  thumbs.forEach((t) => watcher.observe(t));
+  watcher.observe(el);
+}
+// La vignette-image se dessine toute seule quand elle arrive à l'écran : là où une page affiche une séance de renfo
+// (la frise, le calendrier de l'élève, sa fiche chez le coach), pas besoin d'appeler drawThumbs.
+if (typeof customElements !== "undefined" && !customElements.get("an-vignette")) {
+  customElements.define("an-vignette", class extends HTMLElement {
+    connectedCallback() { if (!this.firstChild) lazyFreeze(this); }
+  });
 }
 const live = { el: null, stop: () => {} };
 function playThumb(el) {

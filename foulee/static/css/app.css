@@ -3562,3 +3562,29 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
   break-inside: avoid; font-size: 9pt; color: var(--ink-2); }
 .ps-map { flex: none; width: 52mm; }
 .ps-foot p { margin: 0; }
+
+/* ---------------------------------------------------------------- coach : proposer du renfo
+   Sous les onglets, la sorte de séance (course en blocs, renfo exercice par exercice) ; la page du renfo est celle
+   de l'Atelier, avec « Pour qui » en tête. */
+.co-kinds { margin: 0 0 14px; }
+.co-kinds a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 13px; border-radius: 7px; color: var(--ink-2);
+  font-size: 14px; text-decoration: none; }
+.co-kinds a svg { width: 16px; height: 16px; }
+.co-kinds a[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--hair); }
+.at.at-pour { padding: 0; max-width: none; }
+.at-who { margin: 0 0 16px; }
+.at-who-foot { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-top: 12px; }
+.at-who-foot .field { margin: 0; }
+.at-who-foot .co-check { flex-basis: 100%; margin: 2px 0 0; }
+/* une séance de renfo proposée, comme l'élève la voit : chaque exercice avec son dessin */
+.co-renfo .co-rf-warm i { background: #6fa8dc; }
+.co-renfo .co-rf-calm i { background: #93c47d; }
+.co-rf-ex { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; align-items: center; padding: 5px 10px 5px 5px;
+  border-radius: 10px; background: var(--surface-2); }
+.co-rf-ex .an-thumb { width: 52px; background: var(--surface); border-radius: 7px; cursor: default; }
+.co-rf-ex .an-thumb:hover { box-shadow: none; }
+.co-rf-ex .an-thumb-vide svg { width: 18px; height: 18px; }
+.co-rf-ex b { color: var(--ink); font-size: 14.5px; }
+.co-rf-ex span { display: block; color: var(--muted); font-size: 13px; }
+.co-rf-circuit { display: flex; align-items: center; gap: 6px; margin: 2px 0; font-size: 13px; color: var(--ink-2); }
+.co-rf-circuit svg { width: 15px; height: 15px; }

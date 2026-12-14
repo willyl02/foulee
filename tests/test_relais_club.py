@@ -222,3 +222,45 @@ def test_relay_clock_follows_the_club(monkeypatch):
         pytest.skip("base des fuseaux horaires absente")
     utc = datetime.now(timezone.utc).replace(tzinfo=None)
     assert abs((store.local_now() - utc).total_seconds()) < 5
+
+
+def test_renfo_proposal_keeps_the_atelier_session(relay):
+    """Le coach propose une séance de renfo composée comme dans l'Atelier : l'élève la reçoit exercice par exercice
+    (avec le dessin de chacun), la montre ses blocs (exercices de Garmin, circuit compris), et le coach la reprend."""
+    sophie = token(relay, "sophie")
+    lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
+    marie, marie_id = join(relay, sophie, "marie", "Marie D.")
+    day = (club._today() + timedelta(days=1)).isoformat()
+    renfo_session = {"consigne": "Gainé du début à la fin", "echauffement": True, "etirements": False,
+                     "circuit": {"tours": 3, "repos_s": 60},
+                     "exercices": [{"nom": "Squat goblet", "garmin": "squat/goblet_squat", "series": 3, "reps": "12",
+                                    "recup_s": 15, "charge_kg": 12},
+                                   {"nom": "Planche", "garmin": "plank/plank", "series": 3, "reps": "30 s", "recup_s": 15}]}
+    res = relay.post("/api/v1/propositions", headers=sophie, json={
+        "eleves": [lucas_id, marie_id], "date": day, "titre": "Renfo circuit", "sport": "course", "renfo": renfo_session})
+    assert res.status_code == 200, res.text
+    items = res.json()["propositions"]
+    assert len(items) == 2 and {p["sport"] for p in items} == {"renfo"}
+    p = items[0]
+    assert [e["nom"] for e in p["renfo"]["exercices"]] == ["Squat goblet", "Planche"]
+    assert p["renfo"]["exercices"][0]["anim"] and p["renfo"]["circuit"] == {"tours": 3, "repos_s": 60}
+    assert p["consigne"] == "Gainé du début à la fin"
+    blocks = p["blocs"]
+    assert blocks[0]["genre"] == "echauffement" and blocks[1]["garmin"] == "squat/goblet_squat"
+    assert blocks[1]["charge_kg"] == 12 and blocks[2]["duree_min"] == 0.5 and len(blocks) == 3
+    # sur la montre : le circuit suit
+    with store.session() as conn:
+        row = conn.execute("SELECT * FROM propositions WHERE id = ?", (p["id"],)).fetchone()
+        from foulee.relais import garmin
+        assert garmin._item(row)["circuit"] == {"tours": 3, "repos_min": 1.0}
+    # l'élève la voit exercice par exercice
+    mine = relay.get("/api/v1/moi/coach", headers=lucas).json()
+    assert mine["propositions"][0]["renfo"]["exercices"][1]["nom"] == "Planche"
+    # le coach la modifie (un exercice de moins)
+    edited = relay.put(f"/api/v1/propositions/{p['id']}", headers=sophie, json={
+        "date": day, "titre": "Renfo court", "renfo": {**renfo_session, "exercices": renfo_session["exercices"][:1]}})
+    assert edited.status_code == 200, edited.text
+    assert len(edited.json()["proposition"]["renfo"]["exercices"]) == 1
+    empty = relay.post("/api/v1/propositions", headers=sophie, json={
+        "eleves": [lucas_id], "date": day, "titre": "Vide", "renfo": {"exercices": []}})
+    assert empty.status_code == 400 and "exercice" in empty.json()["detail"]
