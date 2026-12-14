@@ -2,6 +2,7 @@
 import "./installer.js";  // écoute dès le chargement l'offre d'installation de Chrome et Edge
 import * as api from "./api.js";
 import { renderAtelier } from "./atelier.js";
+import { renderMyPlans } from "./coach-plans.js";
 import { opensInTab, renderPartnerPage, siteIcon } from "./appli-externe.js";
 import * as C from "./charts.js";
 import { applyAppearance } from "./apparence.js";
@@ -384,6 +385,8 @@ function renderNav() {
       : `<a class="nav-item nav-site" href="#/site/${encodeURIComponent(x.id)}" ${location.hash === `#/site/${x.id}` ? 'aria-current="page"' : ""}>${siteIcon(x)}<span>${F.escape(x.nom)}</span></a>`).join("")
     // L'Atelier (composer ses séances) et le coach : ce qu'on prépare, ensemble
     + `<div class="nav-sep" role="separator"></div><a class="nav-item nav-atelier" href="#/atelier" ${location.hash.startsWith("#/atelier") ? 'aria-current="page"' : ""}>${icon("atelier")}<span>Atelier</span></a>`
+    // mes plans d'entraînement (élève ou compte sans coach ; le coach a les siens dans « Mes élèves »)
+    + (coach && coach.role !== "coach" ? `<a class="nav-item nav-plans" href="#/plans" ${location.hash.startsWith("#/plans") ? 'aria-current="page"' : ""}>${icon("flag")}<span>Plans</span></a>` : "")
     + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin">${icon("settings")}<span>Administration</span></a>` : "")
     + (coach ? `<a class="nav-item nav-coach" href="#/coach" ${location.hash.startsWith("#/coach") ? 'aria-current="page"' : ""}>${icon(coach.role === "coach" ? "club" : "user")}<span>${coachPageLabel(coach)}</span><span class="co-badge nav-badge" data-coach-unread ${coachUnread() ? "" : "hidden"}>${coachUnread()}</span></a>` : "");
   nav.querySelectorAll("[data-id]").forEach((b) => {
@@ -449,7 +452,7 @@ function wireNavDrag(item) {
 
 function isSettings() { return location.hash.startsWith("#/reglages"); }
 /** Une page qui n'est pas une vue : réglages, bienvenue, aide, retours. */
-function isOtherPage() { return /^#\/(reglages|bienvenue|mise-en-route|aide|retours|coach|atelier|partenaire|site\/)/.test(location.hash); }
+function isOtherPage() { return /^#\/(reglages|bienvenue|mise-en-route|aide|retours|coach|atelier|plans|partenaire|site\/)/.test(location.hash); }
 
 function markRailLinks(path) {
   [["#help-link", "/aide"], ["#feedback-link", "/retours"]].forEach(([selector, page]) => {
@@ -474,6 +477,7 @@ function route() {
   if (path === "/coach" || path.startsWith("/coach/")) { showCoach(path, params); return; }
   if (path === "/partenaire") { showPartner(); return; }
   if (path === "/atelier") { showAtelier(params); return; }
+  if (path === "/plans") { showPlans(params); return; }
   const siteMatch = path.match(/^\/site\/([^/]+)/);
   if (siteMatch) { showPartner(decodeURIComponent(siteMatch[1])); return; }
   const match = path.match(/^\/vue\/([^/]+)/);
@@ -490,7 +494,7 @@ function currentView() { return state.views.find((v) => v.id === state.viewId); 
 
 function rerender() {
   // Formulaires en cours (bienvenue, retours) ou texte sans graphique (aide) : on ne redessine pas
-  if (/^#\/(bienvenue|mise-en-route|aide|retours|coach|atelier|partenaire|site\/)/.test(location.hash)) return;
+  if (/^#\/(bienvenue|mise-en-route|aide|retours|coach|atelier|plans|partenaire|site\/)/.test(location.hash)) return;
   if (isSettings()) showSettings(); else renderView();
 }
 
@@ -954,6 +958,15 @@ function showAtelier(params) {
   renderNav();
   window.scrollTo(0, 0);
   renderAtelier($("#page"), state.boot, { toast, params });
+}
+
+function showPlans(params) {
+  disposePass();
+  state.editing = false;
+  closeMenu();
+  renderNav();
+  window.scrollTo(0, 0);
+  renderMyPlans($("#page"), state.boot, { toast, params });
 }
 
 function showFeedback(params) {

@@ -101,3 +101,16 @@ def test_too_much_volume_for_the_sessions_is_capped_and_said():
     easy = [s["duree_min"] for w in out["semaines"] for s in w["seances"] if s["type"] == "endurance"]
     assert max(easy) <= 80  # 70 min de footing, lignes droites comprises
     assert any("footings seraient trop" in a for a in out["avertissements"])
+
+
+def test_sessions_moved_by_hand_stay_in_their_week():
+    base = plan()
+    week = base["semaines"][4]
+    quality = next(s for s in week["seances"] if s["type"] == "qualite")
+    moved = plan(deplacements=[{"semaine": 5, "de": quality["jour"], "vers": 0, "type": "qualite"},
+                               {"semaine": 12, "de": 1, "vers": 6, "type": "qualite"}])  # après la course : refusé
+    again = next(s for s in moved["semaines"][4]["seances"] if s["titre"] == quality["titre"])
+    assert again["jour"] == 0 and again["date"] == moved["semaines"][4]["lundi"]
+    race_week = moved["semaines"][-1]["seances"]
+    assert max(s["jour"] for s in race_week if s["type"] != "course") < 6
+    assert moved["parametres"]["deplacements"][0] == {"semaine": 5, "de": quality["jour"], "vers": 0, "type": "qualite"}

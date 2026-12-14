@@ -1,7 +1,15 @@
-"""Les plans d'entraînement du coach : un plan par élève et par objectif, calculé par plan_course, gardé avec ses
-paramètres, et envoyé semaine par semaine dans le calendrier de l'élève (des séances proposées comme les autres).
+"""Les plans d'entraînement : un plan par coureur et par objectif, calculé par plan_course, gardé avec ses
+paramètres, et envoyé semaine par semaine.
 
-Recalculer un plan (paramètres changés) garde telles quelles les semaines déjà envoyées : l'élève les a reçues."""
+Qui fait quoi :
+- le coach fait le plan d'un de ses élèves ; « Envoyer la semaine » en fait des séances proposées (calendrier de
+  l'élève, et sa montre) ;
+- le coureur (élève ou compte sans coach) fait son propre plan ; « Envoyer la semaine » marque la semaine, et Foulée
+  la met dans son calendrier (et sur sa montre) de son côté ;
+- le coach voit aussi les plans que ses élèves se font, comme les siens (« fait par l'élève »), et peut les ajuster ;
+  l'élève voit ceux de son coach, sans les modifier.
+
+Recalculer un plan (paramètres changés) garde telles quelles les semaines déjà envoyées."""
 
 from __future__ import annotations
 
@@ -14,14 +22,20 @@ from . import club
 from .store import RelayError, now
 
 
-def _row_dict(row: sqlite3.Row, students: dict | None = None) -> dict:
+def _author(row: sqlite3.Row) -> int:
+    return row["auteur_id"] or row["coach_id"]
+
+
+def _row_dict(conn: sqlite3.Connection, row: sqlite3.Row, me: sqlite3.Row) -> dict:
     plan = json.loads(row["plan"])
     sent = json.loads(row["envois"] or "{}")
     for week in plan["semaines"]:
         week["envoi"] = sent.get(str(week["num"]))
-    student = (students or {}).get(row["eleve_id"])
+    student = conn.execute("SELECT nom FROM comptes WHERE id = ?", (row["eleve_id"],)).fetchone()
+    by_runner = _author(row) == row["eleve_id"]
     return {"id": row["id"], "eleve_id": row["eleve_id"], "eleve_nom": student["nom"] if student else None,
             "titre": row["titre"], "parametres": json.loads(row["parametres"]), **plan,
+            "par_eleve": by_runner, "modifiable": me["role"] == "coach" or by_runner,
             "envoyees": len(sent), "cree_le": row["cree_le"], "modifie_le": row["modifie_le"]}
 
 
@@ -37,26 +51,37 @@ def preview(params: Any) -> dict:
     return _generate(params)
 
 
-def _get(conn: sqlite3.Connection, coach_id: int, plan_id: int) -> sqlite3.Row:
-    row = conn.execute("SELECT * FROM plans WHERE id = ? AND coach_id = ?", (plan_id, coach_id)).fetchone()
-    if row is None:
+def _mine(conn: sqlite3.Connection, me: sqlite3.Row) -> set[int]:
+    """Les coureurs dont je vois les plans : mes élèves (coach), moi (coureur)."""
+    return set(club.students_of(conn, me["id"])) if me["role"] == "coach" else {me["id"]}
+
+
+def _get(conn: sqlite3.Connection, me: sqlite3.Row, plan_id: int, *, edit: bool = False) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM plans WHERE id = ?", (plan_id,)).fetchone()
+    if row is None or row["eleve_id"] not in _mine(conn, me):
         raise RelayError("Plan introuvable.")
+    if edit and me["role"] != "coach" and _author(row) != me["id"]:
+        raise RelayError("Ce plan, c'est ton coach qui l'a fait : demande-lui de l'ajuster.")
     return row
 
 
-def plans_of(conn: sqlite3.Connection, coach_id: int) -> list[dict]:
-    students = club.students_of(conn, coach_id)
+def plans_of(conn: sqlite3.Connection, me: sqlite3.Row) -> list[dict]:
+    runners = _mine(conn, me)
+    if not runners:
+        return []
+    rows = conn.execute(f"SELECT * FROM plans WHERE eleve_id IN ({','.join('?' * len(runners))}) "
+                        "ORDER BY modifie_le DESC", sorted(runners))
     out = []
-    for row in conn.execute("SELECT * FROM plans WHERE coach_id = ? ORDER BY modifie_le DESC", (coach_id,)):
-        item = _row_dict(row, students)
+    for row in rows:
+        item = _row_dict(conn, row, me)
         out.append({k: item[k] for k in ("id", "eleve_id", "eleve_nom", "titre", "envoyees", "modifie_le",
-                                         "distance_nom", "resume")}
+                                         "distance_nom", "resume", "par_eleve", "modifiable")}
                    | {"date_course": item["parametres"]["date_course"], "total": len(item["semaines"])})
     return out
 
 
-def get(conn: sqlite3.Connection, coach_id: int, plan_id: int) -> dict:
-    return _row_dict(_get(conn, coach_id, plan_id), club.students_of(conn, coach_id))
+def get(conn: sqlite3.Connection, me: sqlite3.Row, plan_id: int) -> dict:
+    return _row_dict(conn, _get(conn, me, plan_id), me)
 
 
 def _title(payload: dict, plan: dict) -> str:
@@ -64,25 +89,27 @@ def _title(payload: dict, plan: dict) -> str:
     return title or f"{plan['distance_nom']} du {plan['parametres']['date_course']}"
 
 
-def save(conn: sqlite3.Connection, coach_id: int, payload: dict) -> dict:
-    students = club.students_of(conn, coach_id)
-    student = int(payload.get("eleve") or 0)
-    if student not in students:
-        raise RelayError("Choisis un élève de ton groupe.")
+def save(conn: sqlite3.Connection, me: sqlite3.Row, payload: dict) -> dict:
+    if me["role"] == "coach":
+        student = int(payload.get("eleve") or 0)
+        if student not in club.students_of(conn, me["id"]):
+            raise RelayError("Choisis un élève de ton groupe.")
+    else:
+        student = me["id"]  # un coureur fait son propre plan
     plan = _generate(payload.get("parametres"))
     stamp = now()
-    cur = conn.execute("INSERT INTO plans(coach_id, eleve_id, titre, parametres, plan, envois, cree_le, modifie_le) "
-                       "VALUES (?,?,?,?,?,'{}',?,?)",
-                       (coach_id, student, _title(payload, plan), json.dumps(plan["parametres"], ensure_ascii=False),
-                        json.dumps(plan, ensure_ascii=False), stamp, stamp))
-    return get(conn, coach_id, cur.lastrowid)
+    cur = conn.execute("INSERT INTO plans(coach_id, eleve_id, titre, parametres, plan, envois, cree_le, modifie_le, "
+                       "auteur_id) VALUES (?,?,?,?,?,'{}',?,?,?)",
+                       (me["id"], student, _title(payload, plan), json.dumps(plan["parametres"], ensure_ascii=False),
+                        json.dumps(plan, ensure_ascii=False), stamp, stamp, me["id"]))
+    return get(conn, me, cur.lastrowid)
 
 
-def update(conn: sqlite3.Connection, coach_id: int, plan_id: int, payload: dict) -> dict:
-    row = _get(conn, coach_id, plan_id)
+def update(conn: sqlite3.Connection, me: sqlite3.Row, plan_id: int, payload: dict) -> dict:
+    row = _get(conn, me, plan_id, edit=True)
     plan = _generate(payload.get("parametres"))
     sent = json.loads(row["envois"] or "{}")
-    if sent:  # les semaines déjà envoyées restent comme l'élève les a reçues
+    if sent:  # les semaines déjà envoyées restent comme le coureur les a reçues
         old = {w["lundi"]: w for w in json.loads(row["plan"])["semaines"]}
         kept = {old[w["lundi"]]["num"]: w for w in plan["semaines"] if w["lundi"] in old}
         for i, week in enumerate(plan["semaines"]):
@@ -93,19 +120,20 @@ def update(conn: sqlite3.Connection, coach_id: int, plan_id: int, payload: dict)
     conn.execute("UPDATE plans SET titre = ?, parametres = ?, plan = ?, envois = ?, modifie_le = ? WHERE id = ?",
                  (_title(payload, plan), json.dumps(plan["parametres"], ensure_ascii=False),
                   json.dumps(plan, ensure_ascii=False), json.dumps(sent), now(), plan_id))
-    return get(conn, coach_id, plan_id)
+    return get(conn, me, plan_id)
 
 
-def delete(conn: sqlite3.Connection, coach_id: int, plan_id: int) -> bool:
-    """Le plan disparaît ; les séances déjà envoyées restent dans le calendrier de l'élève."""
-    _get(conn, coach_id, plan_id)
+def delete(conn: sqlite3.Connection, me: sqlite3.Row, plan_id: int) -> bool:
+    """Le plan disparaît ; les séances déjà envoyées restent dans le calendrier."""
+    _get(conn, me, plan_id, edit=True)
     conn.execute("DELETE FROM plans WHERE id = ?", (plan_id,))
     return True
 
 
-def send_week(conn: sqlite3.Connection, coach_id: int, plan_id: int, num: int) -> dict:
-    """Les séances d'une semaine du plan, proposées à l'élève (sauf la course elle-même, déjà son objectif)."""
-    row = _get(conn, coach_id, plan_id)
+def send_week(conn: sqlite3.Connection, me: sqlite3.Row, plan_id: int, num: int) -> dict:
+    """Une semaine du plan : le coach en fait des séances proposées à l'élève (sauf la course, déjà son objectif) ;
+    le coureur la marque envoyée et reçoit ses séances, que Foulée met dans son calendrier."""
+    row = _get(conn, me, plan_id, edit=True)
     plan = json.loads(row["plan"])
     sent = json.loads(row["envois"] or "{}")
     week = next((w for w in plan["semaines"] if w["num"] == num), None)
@@ -114,16 +142,17 @@ def send_week(conn: sqlite3.Connection, coach_id: int, plan_id: int, num: int) -
     if str(num) in sent:
         raise RelayError(f"La semaine {num} est déjà envoyée.")
     ids = []
-    for s in week["seances"]:
-        if s["type"] == "course":
-            continue
-        body: dict[str, Any] = {"eleves": [row["eleve_id"]], "date": s["date"], "titre": s["titre"],
-                                "sport": s.get("sport") or "course", "consigne": s.get("consigne") or ""}
-        if s.get("renfo"):
-            body["renfo"] = {**s["renfo"], "consigne": s.get("consigne") or ""}
-        else:
-            body["blocs"] = s["blocs"]
-        ids += [p["id"] for p in club.create_proposals(conn, coach_id, body)]
-    sent[str(num)] = {"le": now(), "propositions": ids}
+    if me["role"] == "coach":
+        for s in week["seances"]:
+            if s["type"] == "course":
+                continue
+            body: dict[str, Any] = {"eleves": [row["eleve_id"]], "date": s["date"], "titre": s["titre"],
+                                    "sport": s.get("sport") or "course", "consigne": s.get("consigne") or ""}
+            if s.get("renfo"):
+                body["renfo"] = {**s["renfo"], "consigne": s.get("consigne") or ""}
+            else:
+                body["blocs"] = s["blocs"]
+            ids += [p["id"] for p in club.create_proposals(conn, me["id"], body)]
+    sent[str(num)] = {"le": now(), "propositions": ids, "par": "coach" if me["role"] == "coach" else "eleve"}
     conn.execute("UPDATE plans SET envois = ?, modifie_le = ? WHERE id = ?", (json.dumps(sent), now(), plan_id))
-    return {"plan": get(conn, coach_id, plan_id), "propositions": ids}
+    return {"plan": get(conn, me, plan_id), "propositions": ids, "semaine": week}

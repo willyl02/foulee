@@ -174,6 +174,12 @@ def clean(params: Any, today: date | None = None) -> dict:
         "affutage_semaines": min(taper_weeks, weeks - 1),
         "affutage_reduction": int(_num(params.get("affutage_reduction"), 10, 70, d["affutage"][1])),
         "cotes": bool(params.get("cotes", True)),
+        # les séances glissées à la main vers un autre jour de leur semaine (gardées quand on recalcule)
+        "deplacements": [{"semaine": int(m["semaine"]), "de": int(m["de"]), "vers": int(m["vers"]),
+                          "type": str(m.get("type") or "")[:20]}
+                         for m in (params.get("deplacements") or [])[:300]
+                         if isinstance(m, dict) and all(str(m.get(k, "")).isdigit() for k in ("semaine", "de", "vers"))
+                         and 0 <= int(m["de"]) <= 6 and 0 <= int(m["vers"]) <= 6 and m["de"] != m["vers"]],
         "renfo": {"inclus": bool(renfo.get("inclus")), "seances": int(_num(renfo.get("seances"), 1, 3, 1)),
                   "mode": renfo.get("mode") if renfo.get("mode") in ("seances", "rappel") else "seances",
                   "duree_min": min(RENFO_DURATIONS, key=lambda x: abs(x - _num(renfo.get("duree_min"), 10, 60, 20))),
@@ -366,6 +372,10 @@ def _renfo_session(p: dict, week: int, minutes: int) -> tuple[dict, str]:
     settings = {"renfo": {"materiel": RENFO_GEAR[r["materiel"]], "niveau": r["niveau"]}}
     focus = RENFO_FOCUS[week % len(RENFO_FOCUS)]
     got = renfo_catalogue.suggest(focus, minutes, settings, seed=week * 7 + minutes)
+    for e in got["exercices"]:  # le dessin de chaque exercice (vignette, animation) et ses muscles en couleur
+        entry = renfo_catalogue.by_key(e.get("garmin")) or renfo_catalogue.by_name(e["nom"]) or {}
+        e["anim"] = renfo_catalogue.anim_of(e.get("garmin"), e["nom"])
+        e["muscles"] = entry.get("muscles") or {}
     return {"exercices": got["exercices"], "echauffement": True, "etirements": True, "circuit": None,
             "consigne": got["consigne"]}, got["titre"]
 
@@ -482,6 +492,16 @@ def generate(params: Any, today: date | None = None) -> dict:
                                          _block("Renfo", "corps", minutes=minutes, pct=40,
                                                 note="Compose ta séance dans l'Atelier → Renfo")],
                                      "consigne": "À composer toi-même dans l'Atelier (Renfo du coureur, gainage…)."})
+        # les déplacements faits à la main (jamais la course, jamais après elle)
+        for m in p["deplacements"]:
+            if m["semaine"] != i + 1:
+                continue
+            if wtype == "course" and m["vers"] >= race.weekday():
+                continue
+            moved = next((s for s in sessions if s["jour"] == m["de"] and s["type"] != "course"
+                          and (not m["type"] or s["type"] == m["type"])), None)
+            if moved:
+                moved["jour"] = m["vers"]
         # les chiffres de la semaine
         easy_min = hard_min = km = 0.0
         for s in sessions:

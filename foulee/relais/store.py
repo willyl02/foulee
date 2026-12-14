@@ -100,7 +100,8 @@ CREATE TABLE IF NOT EXISTS propositions (
     modifie_le  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS propositions_eleve ON propositions(eleve_id, date);
--- Plans d'entraînement vers un objectif (coach → élève) : les paramètres, les semaines calculées, celles envoyées
+-- Plans d'entraînement vers un objectif : faits par le coach pour un élève, ou par le coureur pour lui-même
+-- (coach_id : qui l'a fait, comme auteur_id) ; les paramètres, les semaines calculées, celles envoyées
 CREATE TABLE IF NOT EXISTS plans (
     id          INTEGER PRIMARY KEY,
     coach_id    INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
@@ -269,6 +270,7 @@ COLUMNS = [
     ("comptes", "coach_demande", "INTEGER"),                       # le coach qu'il demande à rejoindre (mise en route)
     ("comptes", "coach_demande_le", "TEXT"),
     ("comptes", "testeur", "INTEGER NOT NULL DEFAULT 0"),          # voit les nouveautés en test (service.py)
+    ("plans", "auteur_id", "INTEGER"),                              # qui l'a fait : le coach, ou l'élève lui-même
 ]
 
 SCHEMA_VERSION = 1

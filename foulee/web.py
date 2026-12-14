@@ -1863,6 +1863,15 @@ def create_app(online=None) -> FastAPI:
                                                      password=str(payload.get("mot_de_passe") or "")),
                                         "local": True})
 
+    # Mon plan d'entraînement (élève ou compte sans coach) : les plans vivent au relais, avec le coach s'il y en a un
+    @app.get("/api/plans/moi")
+    def my_plan_data() -> dict:
+        return coach_call(coach.my_plan_data)
+
+    @app.post("/api/plans/{plan_id}/semaines/{num}/envoi")
+    def my_plan_week(plan_id: int, num: int, payload: dict = Body(default={})) -> dict:
+        return coach_call(lambda conn: coach.send_my_plan_week(conn, plan_id, num, bool(payload.get("montre"))))
+
     @app.post("/api/coach/solo")
     def coach_solo(request: Request, payload: dict = Body(...)) -> dict:
         """Un compte sans coach sur le relais, pour envoyer les séances de l'Atelier sur sa montre."""

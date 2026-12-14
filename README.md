@@ -932,7 +932,11 @@ gardée), séances de qualité selon la phase et la répartition (polarisée 80/
 calculée sur le temps, les fractions réduites si elle passe sous la cible), sortie longue avec blocs à l'allure de
 course en spécifique (semi, marathon), footings plafonnés, renfo (`renfo_catalogue.suggest`, ou un rappel). Le relais
 garde les plans (`plans`, `relais/plans.py`, routes `/api/v1/plans…`) et envoie une semaine en séances proposées ;
-recalculer garde les semaines envoyées.
+recalculer garde les semaines envoyées. Une séance se glisse vers un autre jour de sa semaine (`deplacements` dans les
+paramètres, gardés quand on recalcule). Le coureur (élève ou compte sans coach) a aussi ses plans : « Plans » dans la
+colonne de gauche (`#/plans`, `renderMyPlans`), à partir de son objectif ; sa semaine envoyée va dans son calendrier
+(`uid` « plan:… », `coach.send_my_plan_week`) et sur sa montre s'il le coche. Le coach voit les plans de ses élèves
+(« fait par l'élève ») et peut les ajuster ; l'élève lit ceux de son coach.
 
 **Proposer du renfo (coach)** : `#/coach/proposer?type=renfo` (sous les onglets du coach, « Course et endurance » |
 « Renfo ») ouvre l'Atelier en mode élèves (`renderAtelier(…, { pour })`) : « Pour qui » et la date en tête, la même

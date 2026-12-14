@@ -20,51 +20,110 @@ const nearest = (km) => (km && km <= 60 ? Object.entries(KM).reduce((a, b) => (M
 
 export async function renderPlans(ctx) {
   const { params } = ctx;
-  if (params.get("id") || params.get("eleve")) return renderPlan(ctx);
+  if (params.get("id") || params.get("eleve")) return renderCoachPlan(ctx);
   const { page } = ctx;
   page.innerHTML = `${ctx.head("<h1>Plans d'entraînement</h1>", "<span>Un plan complet vers l'objectif d'un élève, semaine par semaine.</span>")}${ctx.tabs("plans")}${loading()}`;
   const [{ plans }, group] = await Promise.all([rget("plans"), rget("groupe")]);
   const students = [...group.eleves].sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
   page.innerHTML = `${ctx.head("<h1>Plans d'entraînement</h1>", "<span>Un plan complet vers l'objectif d'un élève, semaine par semaine.</span>")}${ctx.tabs("plans")}
     <div class="co-grid2 pl-home">
-      <section class="coach-card"><h2>${icon("flag")}Mes plans</h2>
-        ${plans.length ? `<div class="pl-list">${plans.map((p) => `<a class="pl-item" href="#/coach/plans?id=${p.id}">
-          ${avatar(p.eleve_nom || "?", { size: "sm" })}<span><b>${F.escape(p.titre)}</b>
-          <small>${F.escape(p.eleve_nom || "Élève parti")} · course le ${F.escape(F.dateLong(p.date_course, { year: true }))} · ${p.total} semaines · pic ${F.dec1(p.resume.pic_km)} km</small></span>
-          <span class="pl-sent" title="Semaines envoyées dans son calendrier">${p.envoyees}/${p.total}</span></a>`).join("")}</div>`
-          : `<p class="co-empty">Pas encore de plan. Choisis un élève qui a un objectif (une course notée dans Foulée) : le plan part de là.</p>`}
+      <section class="coach-card"><h2>${icon("flag")}Les plans de mes élèves</h2>
+        ${plans.length ? planList(plans, "#/coach/plans", true) : `<p class="co-empty">Pas encore de plan. Choisis un élève qui a un objectif (une course notée dans Foulée) : le plan part de là.</p>`}
       </section>
       <section class="coach-card"><h2>${icon("plus")}Nouveau plan</h2>
         ${students.length ? `<div class="pl-kids">${students.map((s) => `<a class="pl-kid" href="#/coach/plans?eleve=${s.id}">${avatar(s.nom, { size: "sm" })}<span><b>${F.escape(s.nom)}</b><small>${s.objectif ? F.escape(s.objectif.nom) : "pas d'objectif partagé"}</small></span></a>`).join("")}</div>`
           : `<p class="co-empty">Ton groupe est vide : <a href="#/coach">invite un élève</a> d'abord.</p>`}
-        <p class="hint">Le plan suit l'objectif de l'élève (sa course : distance, date, temps visé). Sans objectif, on reste sur des séances proposées une par une.</p>
+        <p class="hint">Le plan suit l'objectif de l'élève (sa course : distance, date, temps visé). Sans objectif, on reste sur des séances proposées une par une. Les plans que tes élèves se font eux-mêmes sont là aussi (« fait par l'élève ») : tu peux les ajuster.</p>
       </section>
     </div>`;
 }
 
-async function renderPlan(ctx) {
+function planList(plans, base, coachView) {
+  return `<div class="pl-list">${plans.map((p) => `<a class="pl-item" href="${base}?id=${p.id}">
+    ${avatar(p.eleve_nom || "?", { size: "sm" })}<span><b>${F.escape(p.titre)}</b>${p.par_eleve && coachView ? `<em class="pl-by">fait par l'élève</em>` : !p.par_eleve && !coachView ? `<em class="pl-by">fait par ton coach</em>` : ""}
+    <small>${coachView ? `${F.escape(p.eleve_nom || "Élève parti")} · ` : ""}course le ${F.escape(F.dateLong(p.date_course, { year: true }))} · ${p.total} semaines · pic ${F.dec1(p.resume.pic_km)} km</small></span>
+    <span class="pl-sent" title="Semaines envoyées dans le calendrier">${p.envoyees}/${p.total}</span></a>`).join("")}</div>`;
+}
+
+// Le coureur (élève ou compte sans coach) : #/plans, menu de gauche. Ses plans à lui, et ceux de son coach (à lire).
+//   #/plans            mes plans, « Nouveau plan » (vers mon objectif)
+//   #/plans?nouveau=1  un nouveau plan ; #/plans?id=<id> un plan enregistré
+export async function renderMyPlans(page, boot, { toast, params = new URLSearchParams() }) {
+  // la même tête que les pages coach (coach.js)
+  const head = (title, sub = "", actions = "") => `<header class="head co-head"><div><h1>${title}</h1>${sub ? `<div class="head-sub">${sub}</div>` : ""}</div>${actions ? `<div class="head-tools">${actions}</div>` : ""}</header>`;
+  const ctx = { page, params, toast, head: (t, s, a) => head(t.replace(/<\/?h1>/g, ""), s, a), tabs: () => "" };
+  page.innerHTML = `${head("Mes plans", "Chargement…")}${loading()}`;
+  let me;
+  try {
+    me = await api.get("/api/plans/moi", null, { fresh: true });
+  } catch (err) {
+    page.innerHTML = `${head("Mes plans")}${fail(err.message)}`;
+    return;
+  }
+  if (!me.relie) {
+    page.innerHTML = `${head("Mes plans", "Un plan d'entraînement vers ta course, semaine par semaine.")}
+      <section class="coach-card"><p>Les plans passent par le relais du club : relie ce profil (Réglages → Coach et élèves), avec ou sans coach.</p></section>`;
+    return;
+  }
+  if (params.get("id") || params.get("nouveau")) return renderPlan(ctx, { mode: "moi", me });
+  const { plans } = await rget("plans");
+  const goal = me.objectif || me.objectifs?.[0] || null;
+  page.innerHTML = `${head("Mes plans", "Un plan d'entraînement complet vers ta course, semaine par semaine.")}
+    <div class="co-grid2 pl-home">
+      <section class="coach-card"><h2>${icon("flag")}Mes plans</h2>
+        ${plans.length ? planList(plans, "#/plans", false) : `<p class="co-empty">Pas encore de plan.</p>`}</section>
+      <section class="coach-card"><h2>${icon("plus")}Nouveau plan</h2>
+        ${goal ? `<p>Vers ton objectif : <b>${F.escape(goal.nom)}</b>${goal.date ? `, le ${F.escape(F.dateLong(goal.date, { year: true }))}` : ""}.</p>
+          <a class="btn btn-primary" href="#/plans?nouveau=1">${icon("plus")}Faire mon plan</a>`
+          : `<p>Le plan part de ton objectif : une course (distance, date, temps visé). Note-la d'abord dans <a href="#/objectifs">Objectifs</a>.</p>`}
+        ${me.role === "eleve" ? `<p class="hint">Ton coach voit tes plans et peut les ajuster ; ceux qu'il te fait arrivent ici aussi.</p>` : ""}
+      </section>
+    </div>`;
+}
+
+async function renderCoachPlan(ctx) {
+  return renderPlan(ctx, { mode: "coach" });
+}
+
+async function renderPlan(ctx, who) {
   const { page, params, toast } = ctx;
+  const coachMode = who.mode === "coach";
+  const home = coachMode ? "#/coach/plans" : "#/plans";
   const head = (title, sub, actions = "") => `${ctx.head(`<h1>${title}</h1>`, `<span>${sub}</span>`, actions)}${ctx.tabs("plans")}`;
   page.innerHTML = `${head("Plan d'entraînement", "Chargement…")}${loading()}`;
   let saved = params.get("id") ? (await rget(`plans/${Number(params.get("id"))}`)).plan : null;
-  const studentId = saved ? saved.eleve_id : Number(params.get("eleve"));
-  const [fiche, group] = await Promise.all([rget(`eleves/${studentId}/fiche`), rget("groupe")]);
-  const student = group.eleves.find((s) => s.id === studentId);
-  const goal = fiche.objectif || fiche.objectifs?.[0] || null;
-  if (!saved && !goal) {
-    page.innerHTML = `${head("Nouveau plan", F.escape(fiche.eleve.nom))}
-      <section class="coach-card"><h2>${icon("flag")}Pas d'objectif</h2>
-      <p>${F.escape(fiche.eleve.nom)} n'a pas d'objectif ${fiche.accord?.objectif === false ? "partagé avec toi" : "noté dans Foulée"} : le plan part d'une course (distance, date, temps visé).
+  // d'où part le plan : la fiche de l'élève (coach), ou mes propres données (coureur)
+  let runner, goal, vma, recentKm, student = null, noGoalText;
+  if (coachMode) {
+    const studentId = saved ? saved.eleve_id : Number(params.get("eleve"));
+    const [fiche, group] = await Promise.all([rget(`eleves/${studentId}/fiche`), rget("groupe")]);
+    student = group.eleves.find((s) => s.id === studentId);
+    runner = { id: studentId, nom: fiche.eleve.nom };
+    goal = fiche.objectif || fiche.objectifs?.[0] || null;
+    vma = fiche.suivi?.vma_kmh || fiche.profil?.vma_kmh || null;
+    // la course à pied seulement (le vélo ou la marche ne comptent pas dans le volume du plan)
+    const runKm = (fiche.seances || []).filter((x) => ["course", "trail", "tapis"].includes(x.sport)).reduce((t, x) => t + (x.distance_m || 0), 0) / 1000;
+    recentKm = runKm ? Math.round(runKm / 4) : null;
+    noGoalText = `<p>${F.escape(runner.nom)} n'a pas d'objectif ${fiche.accord?.objectif === false ? "partagé avec toi" : "noté dans Foulée"} : le plan part d'une course (distance, date, temps visé).
       En attendant, propose-lui ses séances une par une.</p>
       <div class="inline-actions"><a class="btn" href="#/coach/proposer?eleves=${studentId}">${icon("plus")}Proposer une séance</a>
-      <a class="btn btn-ghost" href="#/coach/messages?fil=eleve-${studentId}">${icon("chat")}Lui écrire</a></div></section>`;
+      <a class="btn btn-ghost" href="#/coach/messages?fil=eleve-${studentId}">${icon("chat")}Lui écrire</a></div>`;
+  } else {
+    runner = { id: null, nom: "toi" };
+    goal = who.me.objectif || who.me.objectifs?.[0] || null;
+    vma = who.me.vma_kmh;
+    recentKm = who.me.km_4s;
+    noGoalText = `<p>Le plan part de ton objectif : une course (distance, date, temps visé). Note-la d'abord dans <a href="#/objectifs">Objectifs</a>.</p>`;
+  }
+  if (!saved && !goal) {
+    page.innerHTML = `${head("Nouveau plan", coachMode ? F.escape(runner.nom) : "")}
+      <section class="coach-card"><h2>${icon("flag")}Pas d'objectif</h2>${noGoalText}</section>`;
     return;
   }
-  const vma = fiche.suivi?.vma_kmh || fiche.profil?.vma_kmh || null;
-  // la course à pied seulement (le vélo ou la marche ne comptent pas dans le volume du plan)
-  const runKm = (fiche.seances || []).filter((x) => ["course", "trail", "tapis"].includes(x.sport)).reduce((t, x) => t + (x.distance_m || 0), 0) / 1000;
-  const recentKm = runKm ? Math.round(runKm / 4) : null;
-  // les réglages : ceux du plan enregistré, sinon l'objectif de l'élève ; le relais complète le reste
+  // un plan que je ne peux que lire : celui de mon coach (côté coureur)
+  const readOnly = saved ? !saved.modifiable : false;
+  const by = saved ? (coachMode && saved.par_eleve ? `<em class="pl-by">fait par l'élève</em>` : !coachMode && !saved.par_eleve ? `<em class="pl-by">fait par ton coach</em>` : "") : "";
+  // les réglages : ceux du plan enregistré, sinon l'objectif ; le relais complète le reste
   const P = saved ? { ...saved.parametres } : {
     distance: nearest(goal.distance_km) || "10k", date_course: goal.date, temps_cible: goal.temps_cible || "",
     vma_kmh: vma, volume_depart_km: recentKm || undefined, seances: 4,
@@ -74,11 +133,14 @@ async function renderPlan(ctx) {
   let current = saved;  // le dernier plan calculé
   let timer = 0;
   const wrongDistance = goal && goal.distance_km && !nearest(goal.distance_km);
+  const first = coachMode ? runner.nom.split(" ")[0] : "";
+  const subtitle = `${coachMode ? F.escape(runner.nom) : "Mon plan"}${by}${goal ? ` · objectif : ${F.escape(goal.nom)}${goal.date ? `, le ${F.escape(F.dateLong(goal.date, { year: true }))}` : ""}` : ""}`;
 
-  page.innerHTML = `${head(saved ? "Plan d'entraînement" : "Nouveau plan", `${F.escape(fiche.eleve.nom)}${goal ? ` · objectif : ${F.escape(goal.nom)}${goal.date ? `, le ${F.escape(F.dateLong(goal.date, { year: true }))}` : ""}` : ""}`,
-    `${saved ? `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>` : ""}<button class="btn btn-primary" type="button" data-save>${icon("check")}${saved ? "Enregistrer" : "Enregistrer le plan"}</button>`)}
+  page.innerHTML = `${head(saved ? "Plan d'entraînement" : "Nouveau plan", subtitle,
+    readOnly ? `<a class="btn btn-ghost" href="${home}">${icon("left")}Mes plans</a>` : `${saved ? `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>` : ""}<button class="btn btn-primary" type="button" data-save>${icon("check")}${saved ? "Enregistrer" : "Enregistrer le plan"}</button>`)}
+    ${readOnly ? `<p class="computed">${icon("info")}<span>Ton coach a fait ce plan : il le règle et t'envoie ses semaines. Pour un changement, écris-lui.</span></p>` : ""}
     <div class="pl-grid">
-      <form class="coach-card pl-form" data-form autocomplete="off"></form>
+      <form class="coach-card pl-form" data-form autocomplete="off" ${readOnly ? "inert" : ""}></form>
       <div class="pl-out"><div data-out>${loading("Calcul du plan…")}</div></div>
     </div>`;
   const form = page.querySelector("[data-form]");
@@ -232,20 +294,23 @@ async function renderPlan(ctx) {
       ${plan.avertissements.map((a) => `<p class="computed warn">${icon("warning")}<span>${F.escape(a)}</span></p>`).join("")}
       ${chart(plan.semaines)}</section>
       <section class="coach-card"><h2>${icon("calendar")}Semaine par semaine</h2>
-      ${saved ? "" : `<p class="hint">${icon("info")}Enregistre le plan pour envoyer ses semaines dans le calendrier de ${F.escape(fiche.eleve.nom.split(" ")[0])}.</p>`}
+      ${readOnly ? "" : saved ? `<p class="hint">${icon("grip")}Glisse une séance par sa petite main vers un autre jour de sa semaine ; « Envoyer la semaine » quand elle te va.</p>`
+        : `<p class="hint">${icon("info")}Enregistre le plan pour envoyer ses semaines dans ${coachMode ? `le calendrier de ${F.escape(first)}` : "ton calendrier"}.</p>`}
+      ${!coachMode && !readOnly && saved && ["eleve", "solo"].includes(who.me.role) ? `<label class="co-check pl-watch"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi les séances sur ma montre (calendrier Garmin Connect)</span></label>` : ""}
       <div class="pl-weeks">${plan.semaines.map(weekRow).join("")}</div></section>`;
   }
 
   function weekRow(w) {
     const byDay = DAYS.map((_, i) => w.seances.filter((s) => s.jour === i));
     const sent = w.envoi ? `<span class="pl-sent-ok">${icon("check")}Envoyée le ${F.escape(F.dateShort(w.envoi.le.slice(0, 10)))}</span>` : "";
-    const canSend = saved && !w.envoi && w.seances.some((s) => s.type !== "course");
+    const canSend = saved && !readOnly && !w.envoi && w.seances.some((s) => s.type !== "course");
+    const movable = (s) => !readOnly && !w.envoi && s.type !== "course";
     return `<article class="pl-week pl-t-${w.type}" data-week-row="${w.num}">
       <header><b>S${w.num}</b><span>${F.escape(F.dateShort(w.lundi))}</span><span class="pl-pill pl-ph-${w.phase}">${F.escape(w.phase_nom)}</span>
         ${w.type === "decharge" ? `<span class="pl-pill pl-light">Décharge</span>` : ""}
         <span class="pl-km">${F.dec1(w.volume_km)} km${w.part_facile != null ? ` · ${w.part_facile} % facile` : ""}</span>
         ${sent}${canSend ? `<button type="button" class="btn btn-small" data-send-week="${w.num}">${icon("calendar")}Envoyer la semaine</button>` : ""}</header>
-      <div class="pl-days-grid">${byDay.map((list, i) => `<div class="pl-day"><small>${DAYS[i]}</small>${list.map((s, k) => `<button type="button" class="pl-chip pl-c-${s.type}" data-session="${w.num}:${w.seances.indexOf(s)}" title="${F.escape(s.titre)}">
+      <div class="pl-days-grid">${byDay.map((list, i) => `<div class="pl-day" data-day="${w.num}:${i}"><small>${DAYS[i]}</small>${list.map((s, k) => `<button type="button" class="pl-chip pl-c-${s.type}${movable(s) ? " pl-movable" : ""}" data-session="${w.num}:${w.seances.indexOf(s)}" ${movable(s) ? "data-drag" : ""} title="${F.escape(s.titre)}">
         ${icon(TYPE_ICON[s.type] || "run")}<span>${F.escape(s.titre)}</span>${s.km ? `<i>${F.dec1(s.km)} km</i>` : s.duree_min ? `<i>${s.duree_min} min</i>` : ""}</button>`).join("")}</div>`).join("")}</div>
     </article>`;
   }
@@ -257,7 +322,7 @@ async function renderPlan(ctx) {
       <div class="dlg-body"><p class="hint">${F.escape(F.dateLong(s.date))} · S${w.num} (${F.escape(w.phase_nom)}) · ${TYPE_NAME[s.type] || ""}${s.km ? ` · ${F.dec1(s.km)} km` : ""}${s.duree_min ? ` · ≈ ${s.duree_min} min` : ""}</p>
         ${s.renfo ? renfoHtml(s.renfo) : s.blocs?.length ? blocksHtml(s.blocs, current.parametres.vma_kmh) : ""}
         ${s.consigne ? `<p class="co-consigne">« ${F.escape(s.consigne)} »</p>` : ""}
-        <p class="hint">Une fois la semaine envoyée, la séance se modifie comme les autres, depuis la fiche de l'élève.</p></div>
+        <p class="hint">${coachMode ? "Une fois la semaine envoyée, la séance se modifie comme les autres, depuis la fiche de l'élève." : "Une fois la semaine envoyée, la séance est dans ton calendrier (et sur ta montre si tu l'as demandé)."}</p></div>
       <div class="dlg-foot"><button type="button" class="btn" data-close>Fermer</button></div>`;
     document.body.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
@@ -268,6 +333,14 @@ async function renderPlan(ctx) {
   async function sendWeek(button, num) {
     button.disabled = true;
     try {
+      if (!coachMode) {  // mon plan : dans mon calendrier, et sur ma montre si je le veux
+        const res = await api.post(`/api/plans/${saved.id}/semaines/${num}/envoi`, { montre: Boolean(out.querySelector("[data-to-watch]")?.checked) });
+        saved = res.plan;
+        current = { ...current, semaines: mergeSent(current.semaines, saved.semaines) };
+        toast(`Semaine ${num} : ${res.seances} séance${res.seances > 1 ? "s" : ""} dans ton calendrier${res.montre ? `, ${res.montre} sur ta montre` : ""}.${res.erreurs?.length ? ` ${res.erreurs.join(" · ")}` : ""}`);
+        drawOut();
+        return;
+      }
       const res = await rpost(`plans/${saved.id}/semaines/${num}/envoi`, {});
       saved = res.plan;
       current = { ...current, semaines: mergeSent(current.semaines, saved.semaines) };
@@ -276,7 +349,7 @@ async function renderPlan(ctx) {
         try { watched = ` ${watchSummary(await api.post("/api/coach/montres", { propositions: res.propositions }))}`; }
         catch (err) { watched = ` Montre : ${err.message}`; }
       }
-      toast(`Semaine ${num} envoyée : ${res.propositions.length} séance${res.propositions.length > 1 ? "s" : ""} dans le calendrier de ${fiche.eleve.nom.split(" ")[0]}.${watched}`);
+      toast(`Semaine ${num} envoyée : ${res.propositions.length} séance${res.propositions.length > 1 ? "s" : ""} dans le calendrier de ${first}.${watched}`);
       drawOut();
     } catch (err) {
       toast(err.message, { error: true });
@@ -284,24 +357,75 @@ async function renderPlan(ctx) {
     }
   }
 
-  async function save(button) {
+  async function save(button, { quiet = false } = {}) {
     const p = read();
-    button.disabled = true;
+    if (button) button.disabled = true;
     try {
-      const body = { titre: title, parametres: p, eleve: studentId };
+      const body = { titre: title, parametres: p, ...(coachMode ? { eleve: runner.id } : {}) };
+      const wasNew = !saved;
       saved = saved ? (await rput(`plans/${saved.id}`, body)).plan : (await rpost("plans", body)).plan;
       current = saved;
-      history.replaceState(null, "", `#/coach/plans?id=${saved.id}`);
-      toast("Plan enregistré : envoie-le semaine par semaine, quand tu es d'accord avec chacune.");
-      button.innerHTML = `${icon("check")}Enregistrer`;
-      if (!page.querySelector("[data-drop]")) button.insertAdjacentHTML("beforebegin", `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>`);
+      history.replaceState(null, "", `${home}?id=${saved.id}`);
+      if (!quiet) toast("Plan enregistré : envoie-le semaine par semaine, quand tu es d'accord avec chacune.");
+      if (wasNew && button) {
+        button.innerHTML = `${icon("check")}Enregistrer`;
+        button.insertAdjacentHTML("beforebegin", `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>`);
+      }
       drawOut();
     } catch (err) {
       toast(err.message, { error: true });
     } finally {
-      button.disabled = false;
+      if (button) button.disabled = false;
     }
   }
+
+  // Glisser une séance vers un autre jour de SA semaine (la petite main) : le déplacement est gardé dans les
+  // réglages du plan (il tient quand on recalcule), et un plan enregistré l'est aussitôt.
+  let drag = null;
+  let droppedAt = 0;
+  out.addEventListener("pointerdown", (e) => {
+    const chip = e.target.closest("[data-drag]");
+    if (!chip || e.button > 0) return;
+    const [n, k] = chip.dataset.session.split(":").map(Number);
+    drag = { chip, n, k, x: e.clientX, y: e.clientY, moving: false, target: null };
+    chip.setPointerCapture(e.pointerId);
+  });
+  out.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+    drag.moving = true;
+    drag.chip.classList.add("pl-dragging");
+    drag.chip.style.transform = `translate(${e.clientX - drag.x}px, ${e.clientY - drag.y}px)`;
+    const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.matches?.("[data-day]"));
+    const ok = under && Number(under.dataset.day.split(":")[0]) === drag.n ? under : null;  // bornée à sa semaine
+    if (drag.target !== ok) {
+      drag.target?.classList.remove("pl-drop");
+      ok?.classList.add("pl-drop");
+      drag.target = ok;
+    }
+  });
+  const endDrag = async () => {
+    if (!drag) return;
+    const { chip, n, k, moving, target } = drag;
+    drag = null;
+    chip.classList.remove("pl-dragging");
+    chip.style.transform = "";
+    target?.classList.remove("pl-drop");
+    if (!moving) return;
+    droppedAt = Date.now();  // le clic qui suit le lâcher n'ouvre pas la fiche de la séance
+    const w = current.semaines.find((x) => x.num === n);
+    const s = w.seances[k];
+    const to = target ? Number(target.dataset.day.split(":")[1]) : s.jour;
+    if (to === s.jour) return;
+    P.deplacements = [...(P.deplacements || []).filter((m) => !(m.semaine === n && m.vers === s.jour && m.type === s.type)),
+      { semaine: n, de: (P.deplacements || []).find((m) => m.semaine === n && m.vers === s.jour && m.type === s.type)?.de ?? s.jour, vers: to, type: s.type }]
+      .filter((m) => m.de !== m.vers);
+    await compute();
+    if (saved) save(null, { quiet: true });
+    toast(`${s.titre} : ${["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"][to]}${saved ? " (enregistré)" : ""}.`);
+  };
+  out.addEventListener("pointerup", endDrag);
+  out.addEventListener("pointercancel", endDrag);
 
   drawForm({ ...P, ...(saved?.parametres || {}) });
   const later = () => { clearTimeout(timer); timer = setTimeout(compute, 350); };
@@ -328,6 +452,7 @@ async function renderPlan(ctx) {
   form.addEventListener("submit", (e) => e.preventDefault());
   out.addEventListener("click", (e) => {
     const chip = e.target.closest("[data-session]");
+    if (chip && Date.now() - droppedAt < 400) return;
     if (chip) {
       const [n, k] = chip.dataset.session.split(":").map(Number);
       const w = current.semaines.find((x) => x.num === n);
@@ -344,9 +469,9 @@ async function renderPlan(ctx) {
     else if (e.target.closest("[data-drop]") && saved && confirm(`Supprimer le plan « ${saved.titre} » ? Les séances déjà envoyées restent dans son calendrier.`)) {
       await rdel(`plans/${saved.id}`);
       toast("Plan supprimé.");
-      location.hash = "#/coach/plans";
+      location.hash = home;
     }
   });
   if (saved) { drawOut(); fill(saved.parametres); }
-  compute();
+  if (!readOnly) compute();  // le plan de mon coach : tel qu'il l'a enregistré
 }

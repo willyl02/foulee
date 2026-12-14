@@ -563,7 +563,9 @@ def _end(event: dict) -> str | None:
     return _iso(end)
 
 
-NOT_COACH = "COALESCE(uid, '') NOT LIKE 'coach:%'"
+# les séances venues du coach (coach:ID) et celles de mon plan d'entraînement (plan:…) : pas celles du calendrier
+# relié, qu'une relecture remplace
+NOT_COACH = "COALESCE(uid, '') NOT LIKE 'coach:%' AND COALESCE(uid, '') NOT LIKE 'plan:%'"
 INSERT = ("INSERT INTO calendar_events(date, start_local, end_local, all_day, title, description, location, kind, "
           "sport, uid, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 

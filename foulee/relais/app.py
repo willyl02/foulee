@@ -305,10 +305,10 @@ def create_relay_app() -> FastAPI:
             return {"invitations": store.invitations(conn, account["id"])}
 
     # ------------------------------------------------- partage, messages, séances
-    def run(request: Request, action, *, role: str | None = None):
+    def run(request: Request, action, *, role: str | None = None, solo: bool = False):
         """Ouvre la base, vérifie la session (et le rôle), traduit les refus en réponses claires."""
         with store.session() as conn:
-            account, _ = current(request, conn, role=role)
+            account, _ = current(request, conn, role=role, solo=solo)
             try:
                 return action(conn, account)
             except store.RelayError as exc:
@@ -383,34 +383,34 @@ def create_relay_app() -> FastAPI:
     def drop_proposal(proposal_id: int, request: Request) -> dict:
         return run(request, lambda conn, me: {"ok": club.delete_proposal(conn, me["id"], proposal_id)}, role="coach")
 
-    # -------------------------------------------------- plans d'entraînement (coach)
+    # -------------------------------------------------- plans d'entraînement (coach, élève, compte sans coach)
     @app.get("/api/v1/plans")
     def list_plans(request: Request) -> dict:
-        return run(request, lambda conn, me: {"plans": plans.plans_of(conn, me["id"])}, role="coach")
+        return run(request, lambda conn, me: {"plans": plans.plans_of(conn, me)}, solo=True)
 
     @app.post("/api/v1/plans/apercu")
     def preview_plan(request: Request, payload: dict = Body(...)) -> dict:
-        return run(request, lambda conn, me: plans.preview(payload.get("parametres")), role="coach")
+        return run(request, lambda conn, me: plans.preview(payload.get("parametres")), solo=True)
 
     @app.post("/api/v1/plans")
     def new_plan(request: Request, payload: dict = Body(...)) -> dict:
-        return run(request, lambda conn, me: {"plan": plans.save(conn, me["id"], payload)}, role="coach")
+        return run(request, lambda conn, me: {"plan": plans.save(conn, me, payload)}, solo=True)
 
     @app.get("/api/v1/plans/{plan_id}")
     def get_plan(plan_id: int, request: Request) -> dict:
-        return run(request, lambda conn, me: {"plan": plans.get(conn, me["id"], plan_id)}, role="coach")
+        return run(request, lambda conn, me: {"plan": plans.get(conn, me, plan_id)}, solo=True)
 
     @app.put("/api/v1/plans/{plan_id}")
     def edit_plan(plan_id: int, request: Request, payload: dict = Body(...)) -> dict:
-        return run(request, lambda conn, me: {"plan": plans.update(conn, me["id"], plan_id, payload)}, role="coach")
+        return run(request, lambda conn, me: {"plan": plans.update(conn, me, plan_id, payload)}, solo=True)
 
     @app.delete("/api/v1/plans/{plan_id}")
     def drop_plan(plan_id: int, request: Request) -> dict:
-        return run(request, lambda conn, me: {"ok": plans.delete(conn, me["id"], plan_id)}, role="coach")
+        return run(request, lambda conn, me: {"ok": plans.delete(conn, me, plan_id)}, solo=True)
 
     @app.post("/api/v1/plans/{plan_id}/semaines/{num}/envoi")
     def send_plan_week(plan_id: int, num: int, request: Request) -> dict:
-        return run(request, lambda conn, me: plans.send_week(conn, me["id"], plan_id, num), role="coach")
+        return run(request, lambda conn, me: plans.send_week(conn, me, plan_id, num), solo=True)
 
     @app.get("/api/v1/modeles")
     def list_templates(request: Request) -> dict:

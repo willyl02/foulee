@@ -525,6 +525,62 @@ def store_proposals(conn: sqlite3.Connection, items: list[dict]) -> None:
                                          f"coach:{item['id']}", stamp))
 
 
+# ------------------------------------------------- mon plan d'entraînement
+def my_plan_data(conn: sqlite3.Connection) -> dict:
+    """Ce dont mon plan part : mon objectif (et les suivants), ma VMA, ma course à pied des 4 dernières semaines."""
+    from . import objectifs
+
+    settings = db.get_settings(conn)
+    goal = settings.get("objectif") if isinstance(settings.get("objectif"), dict) else None
+    since = (date.today() - timedelta(days=28)).isoformat()
+    row = conn.execute("SELECT SUM(distance_m) AS m FROM activities WHERE date >= ? AND sport IN ('course', 'trail')",
+                       (since,)).fetchone()
+    info = status(conn)
+    return {"relie": bool(info.get("relie")), "role": (info.get("compte") or {}).get("role"),
+            "objectif": {k: goal.get(k) for k in ("nom", "date", "distance_km", "temps_cible")}
+            if goal and goal.get("nom") else None,
+            "objectifs": objectifs.shared(settings), "vma_kmh": settings.get("vma_kmh"),
+            "km_4s": round((row["m"] or 0) / 1000 / 4) if row and row["m"] else None}
+
+
+def send_my_plan_week(conn: sqlite3.Connection, plan_id: int, num: int, watch: bool = False) -> dict:
+    """Une semaine de mon plan : marquée envoyée au relais, ses séances dans mon calendrier (uid « plan:… »), et sur
+    ma montre si je le demande (par le relais du club, comme les séances de l'Atelier)."""
+    from . import calendrier, metrics, renfo_seances
+
+    res = _authed(conn, "POST", f"/api/v1/plans/{int(plan_id)}/semaines/{int(num)}/envoi", {})
+    week = res.get("semaine") or {}
+    vma = (res.get("plan") or {}).get("parametres", {}).get("vma_kmh") or db.get_settings(conn).get("vma_kmh")
+    stamp = db.now_iso()
+    sessions = [x for x in week.get("seances") or [] if x.get("type") != "course"]
+    if calendrier.ready(conn):
+        for k, item in enumerate(sessions):
+            lines = [block_text(b, vma) for b in item.get("blocs") or []]
+            for e in (item.get("renfo") or {}).get("exercices") or []:
+                lines.append(f"{e['nom']} : {e.get('series')} × {e.get('reps') or '—'}")
+            if item.get("consigne"):
+                lines.append(f"« {item['consigne']} »")
+            conn.execute(calendrier.INSERT, (item["date"], None, None, 1, f"{item['titre']} (plan)"[:200],
+                                             "\n".join(lines)[:2000] or None, None, "seance",
+                                             item.get("sport") if item.get("sport") in metrics.SPORTS else None,
+                                             f"plan:{int(plan_id)}:{int(num)}:{k}", stamp))
+    sent_watch, errors = 0, []
+    if watch:
+        for item in sessions:
+            try:
+                if item.get("renfo"):
+                    one = renfo_seances.to_item({**item["renfo"], "titre": item["titre"]}, item["date"])
+                else:
+                    one = {"date": item["date"], "titre": item["titre"], "sport": item.get("sport") or "course",
+                           "blocs": item["blocs"], "consigne": item.get("consigne"), "vma_kmh": vma}
+                garmin_personal(conn, one)
+                sent_watch += 1
+            except (CoachError, renfo_seances.SessionError) as exc:
+                errors.append(f"{item['titre']} : {exc}")
+    conn.commit()
+    return {"plan": res.get("plan"), "seances": len(sessions), "montre": sent_watch, "erreurs": errors[:3]}
+
+
 def workout_file(conn: sqlite3.Connection, proposal_id: int, student_id: int | None = None) -> tuple[str, bytes]:
     """Le fichier FIT d'une séance proposée : pour l'élève, avec sa VMA ; pour le coach, avec celle de l'élève."""
     from . import workout_fit

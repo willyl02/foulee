@@ -300,3 +300,37 @@ def test_training_plan_saved_and_sent_week_by_week(relay):
     assert listed[0]["envoyees"] == 1 and listed[0]["total"] == len(saved["semaines"])
     assert relay.delete(f"/api/v1/plans/{saved['id']}", headers=sophie).json()["ok"]
     assert relay.get("/api/v1/plans", headers=sophie).json()["plans"] == []
+
+
+def test_runner_makes_own_plan_and_coach_sees_it(relay):
+    """L'élève fait son propre plan : le coach le voit (« fait par l'élève ») et peut l'ajuster ; l'élève voit celui
+    de son coach sans le modifier ; envoyer une semaine de son plan ne crée pas de séance proposée."""
+    sophie = token(relay, "sophie")
+    lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
+    race = (club._today() + timedelta(weeks=10)).isoformat()
+    params = {"distance": "10k", "date_course": race, "vma_kmh": 14, "volume_depart_km": 25, "seances": 3}
+    own = relay.post("/api/v1/plans", headers=lucas, json={"parametres": params, "eleve": 999})
+    assert own.status_code == 200, own.text
+    own = own.json()["plan"]
+    assert own["eleve_id"] == lucas_id and own["par_eleve"] and own["modifiable"]
+    seen = relay.get("/api/v1/plans", headers=sophie).json()["plans"]
+    assert seen[0]["id"] == own["id"] and seen[0]["par_eleve"]
+    tuned = relay.put(f"/api/v1/plans/{own['id']}", headers=sophie, json={"parametres": {**params, "seances": 4}})
+    assert tuned.status_code == 200 and tuned.json()["plan"]["par_eleve"]  # toujours le plan de l'élève
+    sent = relay.post(f"/api/v1/plans/{own['id']}/semaines/1/envoi", headers=lucas).json()
+    assert sent["propositions"] == [] and sent["semaine"]["num"] == 1 and sent["plan"]["semaines"][0]["envoi"]["par"] == "eleve"
+    coach_plan = relay.post("/api/v1/plans", headers=sophie, json={"eleve": lucas_id, "parametres": params}).json()["plan"]
+    mine = relay.get(f"/api/v1/plans/{coach_plan['id']}", headers=lucas).json()["plan"]
+    assert not mine["par_eleve"] and not mine["modifiable"]
+    refused = relay.put(f"/api/v1/plans/{coach_plan['id']}", headers=lucas, json={"parametres": params})
+    assert refused.status_code == 400 and "coach" in refused.json()["detail"]
+    with store.session() as conn:  # un autre coach ne voit rien ; un compte sans coach fait son plan
+        store.create_account(conn, ident="marc", name="Marc T.", password=PASSWORD, role="coach")
+        store.create_account(conn, ident="zoe", name="Zoé S.", password=PASSWORD, role="solo")
+    zoe = token(relay, "zoe")
+    solo = relay.post("/api/v1/plans", headers=zoe, json={"parametres": params})
+    assert solo.status_code == 200 and solo.json()["plan"]["par_eleve"]
+    assert [p["id"] for p in relay.get("/api/v1/plans", headers=zoe).json()["plans"]] == [solo.json()["plan"]["id"]]
+    other = token(relay, "marc")
+    assert relay.get("/api/v1/plans", headers=other).json()["plans"] == []
+    assert relay.get(f"/api/v1/plans/{own['id']}", headers=other).status_code == 400
