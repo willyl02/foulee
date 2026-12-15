@@ -366,7 +366,8 @@ def cmd_web(args: argparse.Namespace) -> int:
     if not args.sans_navigateur:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     # proxy_headers=False : derrière Tailscale, l'adresse vue reste celle de la machine (127.0.0.1)
-    uvicorn.run(create_app(), host=host, port=args.port, log_level="warning", proxy_headers=False)
+    uvicorn.run(create_app(), host=host, port=args.port, log_level="warning", proxy_headers=False,
+                timeout_graceful_shutdown=5)  # un arrêt borné (voir le relais)
     return 0
 
 
@@ -894,7 +895,10 @@ def cmd_relais(args: argparse.Namespace) -> int:
         # relais.<domaine> : le relais ; app.<domaine> : Foulée en ligne ; <domaine> : le site public (hotes.py)
         dispatch = Dispatch(create_relay_app(), create_online_app, create_site_app)
         start_server(dispatch.app_for("app"), args.hote, args.port)  # synchro automatique, appels au relais en local
-        uvicorn.run(dispatch, host=args.hote, port=args.port, log_level="warning", proxy_headers=False)
+        # à l'arrêt (mise à jour), 5 s pour finir les requêtes en cours, pas plus : sans cette borne, uvicorn attend
+        # chaque connexion encore ouverte, et le redémarrage traîne jusqu'à ce que systemd tue le processus
+        uvicorn.run(dispatch, host=args.hote, port=args.port, log_level="warning", proxy_headers=False,
+                    timeout_graceful_shutdown=5)
         return 0
     if action == "garmin":
         return _relay_garmin(args)

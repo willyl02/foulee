@@ -67,6 +67,8 @@ Environment=HOME=$DATA
 ExecStart=$ROOT/.venv/bin/foulee relais serveur --hote 127.0.0.1 --port $PORT
 Restart=always
 RestartSec=5
+# un arrêt borné : 5 s de grâce dans l'appli, puis 15 s au plus avant que systemd ne tranche
+TimeoutStopSec=15
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
