@@ -83,8 +83,10 @@ def test_my_session_goes_to_my_watch_through_the_relay(relay, fake):
     assert loop["steps"][1]["intensity"] == "RECOVERY" and loop["steps"][1]["durationValue"] == 45
     (schedule,) = fake.schedules.values()
     assert schedule["date"] == day
-    # le relais garde seulement l'envoi chez Garmin, pas la séance ; un coach ne s'en sert pas
-    assert relay.post("/api/v1/garmin/perso", headers=sophie, json=item).status_code == 403
+    # le relais garde seulement l'envoi chez Garmin, pas la séance ; un coach s'en sert pour lui-même : sa montre
+    # à lui d'abord (relier), jamais celle d'un élève
+    mine = relay.post("/api/v1/garmin/perso", headers=sophie, json=item)
+    assert mine.status_code == 200 and mine.json()["a_relier"] is True
 
 
 def test_circuit_and_exercises_refused_by_garmin(relay, fake):

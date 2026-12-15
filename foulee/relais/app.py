@@ -386,7 +386,8 @@ def create_relay_app() -> FastAPI:
     # -------------------------------------------------- plans d'entraînement (coach, élève, compte sans coach)
     @app.get("/api/v1/plans")
     def list_plans(request: Request) -> dict:
-        return run(request, lambda conn, me: {"plans": plans.plans_of(conn, me)}, solo=True)
+        own = request.query_params.get("moi") == "1"  # mes propres plans (un coach court aussi)
+        return run(request, lambda conn, me: {"plans": plans.plans_of(conn, me, own)}, solo=True)
 
     @app.post("/api/v1/plans/apercu")
     def preview_plan(request: Request, payload: dict = Body(...)) -> dict:
@@ -511,8 +512,8 @@ def create_relay_app() -> FastAPI:
 
     @app.post("/api/v1/garmin/relier")
     def garmin_link(request: Request) -> dict:
-        return garmin_run(request, lambda conn, me: {"adresse": garmin.authorize_url(conn, me["id"])}, role="eleve",
-                          solo=True)
+        # élève, compte sans coach, ou coach pour sa propre montre (un coach court aussi)
+        return garmin_run(request, lambda conn, me: {"adresse": garmin.authorize_url(conn, me["id"])}, solo=True)
 
     @app.post("/api/v1/garmin/envoyer")
     def garmin_send(request: Request, payload: dict = Body(...)) -> dict:
@@ -524,8 +525,9 @@ def create_relay_app() -> FastAPI:
 
     @app.post("/api/v1/garmin/perso")
     def garmin_personal(request: Request, payload: dict = Body(...)) -> dict:
-        """Une séance que l'élève s'est composée (son renfo…), sur sa montre."""
-        return garmin_run(request, lambda conn, me: garmin.personal_send(conn, me, payload), role="eleve", solo=True)
+        """Une séance que je me suis composée (renfo, semaine de mon plan…), sur ma montre : élève, compte sans coach
+        ou coach pour lui-même."""
+        return garmin_run(request, lambda conn, me: garmin.personal_send(conn, me, payload), solo=True)
 
     @app.put("/api/v1/garmin")
     def garmin_settings(request: Request, payload: dict = Body(...)) -> dict:
@@ -539,7 +541,7 @@ def create_relay_app() -> FastAPI:
         def action(conn, me):
             garmin.unlink(conn, me["id"])
             return garmin.status(conn, me)
-        return garmin_run(request, action, role="eleve", solo=True)
+        return garmin_run(request, action, solo=True)
 
     @app.post("/api/v1/garmin/coach")
     def garmin_coach_send(request: Request, payload: dict = Body(...)) -> dict:

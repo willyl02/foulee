@@ -626,7 +626,7 @@ def garmin_send(conn: sqlite3.Connection, proposal_id: int) -> dict:
 
 def garmin_personal(conn: sqlite3.Connection, item: dict) -> dict:
     """Une séance que je me suis composée (renfo…), dans mon calendrier Garmin par le relais du club."""
-    if (status(conn).get("compte") or {}).get("role") not in ("eleve", "solo"):
+    if (status(conn).get("compte") or {}).get("role") not in ("eleve", "solo", "coach"):
         raise CoachError("L'envoi sur la montre passe par le relais : relie ce profil (Réglages → Coach et élèves, avec "
                          "ou sans coach), ou télécharge plutôt le fichier .fit.", 409)
     return _garmin(conn, "POST", "/perso", item)
@@ -753,7 +753,7 @@ def proxy(conn: sqlite3.Connection, method: str, path: str, payload: dict | None
         raise CoachError("Demande inconnue.", 404)
     suffix = ""
     if query:
-        allowed = {k: str(v) for k, v in query.items() if k in ("semaine", "apres", "debut", "fin") and re.fullmatch(r"[0-9-]{1,12}",
+        allowed = {k: str(v) for k, v in query.items() if k in ("semaine", "apres", "debut", "fin", "moi") and re.fullmatch(r"[0-9-]{1,12}",
                                                                                                    str(v))}
         if allowed:
             suffix = "?" + "&".join(f"{k}={v}" for k, v in allowed.items())

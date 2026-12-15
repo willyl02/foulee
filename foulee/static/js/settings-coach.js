@@ -28,6 +28,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
     if (a.role === "solo") return soloLinked(a);
     const role = a.role === "coach" ? `coach${a.admin ? " et administrateur du relais" : ""}` : `élève de <b>${F.escape(a.coach?.nom || "?")}</b>`;
     return `<p class="computed ok">${icon("check")}<span>Relié au relais <b>${F.escape(info.adresse.replace(/^https?:\/\//, ""))}</b> en tant que ${role} : <b>${F.escape(a.nom)}</b> (identifiant <code>${F.escape(a.identifiant)}</code>).</span></p>
+      ${a.role === "coach" && !info.en_ligne ? `<div class="co-solo-watch" data-watch-state><p class="hint">Lecture du lien avec Garmin…</p></div>` : ""}
       <div class="inline-actions">
         <a class="btn" href="#/coach">${icon(a.role === "coach" ? "club" : "user")}${coachPageLabel(a)}</a>
         ${a.role === "eleve" ? `<a class="btn btn-ghost" href="#/coach/partage">${icon("edit")}Ce que je partage</a><button class="btn btn-ghost" type="button" data-push>${icon("sync")}Envoyer maintenant</button>` : ""}
@@ -185,7 +186,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         } catch (err) { status.textContent = err.message; }
       });
     });
-    // Compte sans coach : le lien avec Garmin Connect, et « J'ai maintenant un coach »
+    // Compte sans coach, ou coach pour ses propres séances : le lien avec Garmin Connect ; et « J'ai maintenant un coach »
     const watch = box.querySelector("[data-watch-state]");
     const paintWatch = async () => {
       if (!watch) return;

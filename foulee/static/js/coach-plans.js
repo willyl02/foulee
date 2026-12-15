@@ -68,7 +68,7 @@ export async function renderMyPlans(page, boot, { toast, params = new URLSearchP
     return;
   }
   if (params.get("id") || params.get("nouveau")) return renderPlan(ctx, { mode: "moi", me });
-  const { plans } = await rget("plans");
+  const { plans } = await rget("plans", { moi: 1 });  // les miens seulement (un coach a aussi ceux de ses élèves)
   const goal = me.objectif || me.objectifs?.[0] || null;
   page.innerHTML = `${head("Mes plans", "Un plan d'entraînement complet vers ta course, semaine par semaine.")}
     <div class="co-grid2 pl-home">
@@ -78,7 +78,8 @@ export async function renderMyPlans(page, boot, { toast, params = new URLSearchP
         ${goal ? `<p>Vers ton objectif : <b>${F.escape(goal.nom)}</b>${goal.date ? `, le ${F.escape(F.dateLong(goal.date, { year: true }))}` : ""}.</p>
           <a class="btn btn-primary" href="#/plans?nouveau=1">${icon("plus")}Faire mon plan</a>`
           : `<p>Le plan part de ton objectif : une course (distance, date, temps visé). Note-la d'abord dans <a href="#/objectifs">Objectifs</a>.</p>`}
-        ${me.role === "eleve" ? `<p class="hint">Ton coach voit tes plans et peut les ajuster ; ceux qu'il te fait arrivent ici aussi.</p>` : ""}
+        ${me.role === "eleve" ? `<p class="hint">Ton coach voit tes plans et peut les ajuster ; ceux qu'il te fait arrivent ici aussi.</p>`
+          : me.role === "coach" ? `<p class="hint">Tes plans à toi, pour ta propre course : tes élèves ne les voient pas. Les plans de tes élèves sont dans <a href="#/coach/plans">Mes élèves → Plans</a>.</p>` : ""}
       </section>
     </div>`;
 }

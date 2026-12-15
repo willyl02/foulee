@@ -334,3 +334,25 @@ def test_runner_makes_own_plan_and_coach_sees_it(relay):
     other = token(relay, "marc")
     assert relay.get("/api/v1/plans", headers=other).json()["plans"] == []
     assert relay.get(f"/api/v1/plans/{own['id']}", headers=other).status_code == 400
+
+
+def test_coach_makes_his_own_plan(relay):
+    """Un coach court aussi : son plan à lui, sur son propre compte, à part de ceux de ses élèves (« moi=1 ») ;
+    envoyer une de ses semaines ne propose rien à personne."""
+    sophie = token(relay, "sophie")
+    lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
+    race = (club._today() + timedelta(weeks=10)).isoformat()
+    params = {"distance": "10k", "date_course": race, "vma_kmh": 16, "volume_depart_km": 40, "seances": 4}
+    mine = relay.post("/api/v1/plans", headers=sophie, json={"parametres": params}).json()["plan"]
+    sophie_id = relay.get("/api/v1/moi", headers=sophie).json()["compte"]["id"]
+    assert mine["eleve_id"] == sophie_id and mine["par_eleve"] and mine["modifiable"]
+    theirs = relay.post("/api/v1/plans", headers=sophie, json={"eleve": lucas_id, "parametres": params}).json()["plan"]
+    assert [p["id"] for p in relay.get("/api/v1/plans", headers=sophie).json()["plans"]] == [theirs["id"]]
+    assert [p["id"] for p in relay.get("/api/v1/plans?moi=1", headers=sophie).json()["plans"]] == [mine["id"]]
+    assert relay.get("/api/v1/plans", headers=lucas).json()["plans"][0]["id"] == theirs["id"]  # pas celui du coach
+    assert relay.get(f"/api/v1/plans/{mine['id']}", headers=lucas).status_code == 400
+    sent = relay.post(f"/api/v1/plans/{mine['id']}/semaines/1/envoi", headers=sophie).json()
+    assert sent["propositions"] == [] and sent["plan"]["semaines"][0]["envoi"]["par"] == "eleve"
+    assert relay.get("/api/v1/moi/coach", headers=lucas).json()["propositions"] == []
+    tuned = relay.put(f"/api/v1/plans/{mine['id']}", headers=sophie, json={"parametres": {**params, "seances": 5}})
+    assert tuned.status_code == 200 and tuned.json()["plan"]["eleve_id"] == sophie_id

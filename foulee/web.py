@@ -1950,7 +1950,7 @@ def create_app(online=None) -> FastAPI:
             link = coach.status(conn)
             role = (link.get("compte") or {}).get("role") if link.get("relie") else None
             return {"seances": renfo_seances.saved(conn), "bibliotheque": renfo_seances.library(),
-                    "montre": role in ("eleve", "solo")}
+                    "montre": role in ("eleve", "solo", "coach")}
 
     @app.put("/api/renfo/seances")
     def renfo_sessions_save(payload: dict = Body(...)) -> dict:
@@ -1990,7 +1990,7 @@ def create_app(online=None) -> FastAPI:
                     "modeles_renfo": renfo_seances.templates(settings), "faites": renfo_seances.done_sessions(conn),
                     "bibliotheque": [{**f, "exercices": [{**e, "materiel_ok": renfo.has_gear(e["nom"], conf["materiel"])}
                                                          for e in f["exercices"]]} for f in renfo_seances.library()],
-                    "montre": role in ("eleve", "solo"), "relie": bool(link.get("relie")), "role": role,
+                    "montre": role in ("eleve", "solo", "coach"), "relie": bool(link.get("relie")), "role": role,
                     "vma": settings.get("vma_kmh"), "renfo_reglages": conf,
                     "date_renfo": atelier.next_day(conf["jours"]), "niveaux": renfo.options()["niveaux"]}
 

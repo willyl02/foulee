@@ -937,7 +937,11 @@ recalculer garde les semaines envoyées. Une séance se glisse vers un autre jou
 paramètres, gardés quand on recalcule). Le coureur (élève ou compte sans coach) a aussi ses plans : « Plans » dans la
 colonne de gauche (`#/plans`, `renderMyPlans`), à partir de son objectif ; sa semaine envoyée va dans son calendrier
 (`uid` « plan:… », `coach.send_my_plan_week`) et sur sa montre s'il le coche. Le coach voit les plans de ses élèves
-(« fait par l'élève ») et peut les ajuster ; l'élève lit ceux de son coach.
+(« fait par l'élève ») et peut les ajuster ; l'élève lit ceux de son coach. Un coach court aussi : « Mes plans » dans
+sa colonne de gauche, ses plans à lui (`eleve_id` = son compte, liste `GET /api/v1/plans?moi=1`), absents de la liste
+de ses élèves et invisibles pour eux ; envoyer une de ses semaines ne propose rien à personne. Il relie sa propre montre
+Garmin (Réglages → Coach et élèves ; en ligne, Mon compte en ligne) : `/api/v1/garmin/relier`, `/perso` et la
+déliaison acceptent les comptes coach ; `/envoyer` reste aux élèves. Un seul compte suffit pour les deux rôles.
 
 **Proposer du renfo (coach)** : `#/coach/proposer?type=renfo` (sous les onglets du coach, « Course et endurance » |
 « Renfo ») ouvre l'Atelier en mode élèves (`renderAtelier(…, { pour })`) : « Pour qui » et la date en tête, la même
