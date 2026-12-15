@@ -95,13 +95,14 @@ async function renderPlan(ctx, who) {
   page.innerHTML = `${head("Plan d'entraînement", "Chargement…")}${loading()}`;
   let saved = params.get("id") ? (await rget(`plans/${Number(params.get("id"))}`)).plan : null;
   // d'où part le plan : la fiche de l'élève (coach), ou mes propres données (coureur)
-  let runner, goal, vma, recentKm, student = null, noGoalText;
+  let runner, goal, vma, recentKm, student = null, noGoalText, goals = [];
   if (coachMode) {
     const studentId = saved ? saved.eleve_id : Number(params.get("eleve"));
     const [fiche, group] = await Promise.all([rget(`eleves/${studentId}/fiche`), rget("groupe")]);
     student = group.eleves.find((s) => s.id === studentId);
     runner = { id: studentId, nom: fiche.eleve.nom };
     goal = fiche.objectif || fiche.objectifs?.[0] || null;
+    goals = [fiche.objectif, ...(fiche.objectifs || [])].filter(Boolean);
     vma = fiche.suivi?.vma_kmh || fiche.profil?.vma_kmh || null;
     // la course à pied seulement (le vélo ou la marche ne comptent pas dans le volume du plan)
     const runKm = (fiche.seances || []).filter((x) => ["course", "trail", "tapis"].includes(x.sport)).reduce((t, x) => t + (x.distance_m || 0), 0) / 1000;
@@ -113,6 +114,7 @@ async function renderPlan(ctx, who) {
   } else {
     runner = { id: null, nom: "toi" };
     goal = who.me.objectif || who.me.objectifs?.[0] || null;
+    goals = [who.me.objectif, ...(who.me.objectifs || [])].filter(Boolean);
     vma = who.me.vma_kmh;
     recentKm = who.me.km_4s;
     noGoalText = `<p>Le plan part de ton objectif : une course (distance, date, temps visé). Note-la d'abord dans <a href="#/objectifs">Objectifs</a>.</p>`;
@@ -153,7 +155,7 @@ async function renderPlan(ctx, who) {
   // les réglages en cinq onglets, sur un seul niveau ; chacun résume ses réglages sous son nom, pour voir le plan
   // d'un coup d'œil sans rien ouvrir. Un plan enregistré s'ouvre replié (le graphique d'abord), un nouveau sur
   // l'objectif ; un clic sur l'onglet ouvert le replie.
-  const TABS = [["objectif", "flag", "Objectif"], ["semaine", "calendar", "Semaine type"], ["volume", "chart", "Volume et cycles"],
+  const TABS = [["objectif", "flag", "Objectif"], ["courses", "trophy", "Courses"], ["semaine", "calendar", "Semaine type"], ["volume", "chart", "Volume et cycles"],
     ["seances", "run", "Séances"], ["renfo", "dumbbell", "Renfo et récup"]];
   let tab = saved ? null : "objectif";
   function showTab(id) {
@@ -182,10 +184,76 @@ async function renderPlan(ctx, who) {
       bs ? `blocs ${bs.foncier}·${bs.developpement}·${bs.specifique} sem.` : null,
       charge === "0" ? "sans décharge" : `${charge} + 1`, `affûtage ${pressed("affutage_semaines") || cp.affutage_semaines || "?"} sem.`,
       Object.keys(p.volumes || {}).length ? `${Object.keys(p.volumes).length} à la main` : null].filter(Boolean).join(" · "));
+    const nRaces = (p.courses || []).length, nCand = raceCandidates().length;
+    put("courses", nRaces ? `${nRaces} course${nRaces > 1 ? "s" : ""} intégrée${nRaces > 1 ? "s" : ""} sur ${nCand}` : nCand ? `${nCand} course${nCand > 1 ? "s" : ""} avant le jour J, aucune intégrée` : "aucune course avant le jour J");
     const hill = { non: "sans côtes", foncier: "côtes au foncier", souvent: "côtes tout le plan" }[pressed("cotes") || hills(p.cotes)];
     put("seances", [hill, (pressed("lieu") || p.lieu) === "piste" ? "piste" : "route", (pressed("titres") || p.titres) === "technique" ? "titres techniques" : "titres explicites"].join(" · "));
     const rf = readOnly ? p.renfo || {} : { inclus: fd.get("renfo_inclus") === "on", seances: Number(pressed("renfo_seances") || 1), duree_min: Number(pressed("renfo_duree") || 20) };
     put("renfo", [rf.inclus ? `renfo ${rf.seances} × ${rf.duree_min} min` : "sans renfo", (readOnly ? p.recup_apres : fd.get("recup_apres") === "on") ? "récup après la course" : null].filter(Boolean).join(" · "));
+  }
+  // les courses secondaires : les objectifs entre aujourd'hui et le jour J (et celles déjà dans le plan, même si
+  // l'objectif a disparu depuis) ; pour chacune, comment la courir, l'allègement avant, la récupération après
+  const RMODES = [["fond", "À fond", "Une course B : un vrai résultat, un test"], ["seance", "Comme une séance", "En contrôle, à l'allure de l'objectif (ou en tempo)"], ["tranquille", "Tranquille", "En endurance, à la place de la sortie longue"]];
+  const RBEFORE = [["rien", "Rien de spécial"], ["jours", "3 jours légers"], ["semaine", "Semaine allégée"]];
+  const raceKey = (c) => `${c.date}|${c.nom}`;
+  function raceCandidates() {
+    const today = F.isoDate(new Date());
+    const main = form.elements.date_course?.value || P.date_course;
+    const pool = new Map();
+    for (const g of goals) {
+      if (!g?.date || !g.distance_km || g.date <= today || !main || g.date >= main) continue;
+      pool.set(raceKey(g), { nom: g.nom, date: g.date, distance_km: g.distance_km, d_plus_m: g.d_plus_m || null });
+    }
+    for (const c of P.courses || []) if (!pool.has(raceKey(c))) pool.set(raceKey(c), { ...c, orphan: true });
+    return [...pool.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
+  function suggestMode(c) {  // un premier choix : plus longue que l'objectif → tranquille ; trop près → comme une séance
+    const mainKm = { "5k": 5, "10k": 10, semi: 21.1, marathon: 42.2 }[form.elements.distance?.value || P.distance] || 10;
+    const gap = (F.parseDate(form.elements.date_course?.value || P.date_course) - F.parseDate(c.date)) / 864e5;
+    if (c.distance_km > mainKm * 1.1) return "tranquille";
+    if (gap < 21 || c.distance_km >= 15) return "seance";
+    return "fond";
+  }
+  function drawRaces() {
+    const box = form.querySelector("[data-races]");
+    if (!box) return;
+    const list = raceCandidates();
+    const cleaned = new Map((current?.parametres?.courses || []).map((c) => [raceKey(c), c]));
+    const weekOf = (d) => current?.semaines?.find((w) => w.lundi <= d && d <= F.isoDate(F.addDays(F.parseDate(w.lundi), 6)));
+    if (!list.length) {
+      box.innerHTML = `<p class="co-empty">Aucun objectif entre aujourd'hui et le jour J. ${coachMode ? "Quand l'élève en note un dans Foulée (et le partage), il apparaît ici." : `Note tes autres courses dans <a href="#/objectifs">Objectifs</a> : elles apparaissent ici.`}</p>`;
+      return;
+    }
+    box.innerHTML = list.map((c) => {
+      const on = (P.courses || []).some((x) => raceKey(x) === raceKey(c));
+      const v = cleaned.get(raceKey(c)) || {};
+      const w = weekOf(c.date);
+      const facts = [F.dateLong(c.date, { weekday: true }), `${F.dec1(c.distance_km)} km`, c.d_plus_m ? `${F.int(c.d_plus_m)} m D+` : null, w ? `S${w.num} · ${w.phase_nom.toLowerCase()}` : null].filter(Boolean).join(" · ");
+      const seg = (field, opts, val) => `<span class="segmented small" role="group">${opts.map(([k, l, t]) => `<button type="button" data-rset="${field}:${k}" aria-pressed="${val === k}"${t ? ` title="${F.escape(t)}"` : ""}>${l}</button>`).join("")}</span>`;
+      const what = { fond: `Elle remplace la séance de son jour (et une séance de qualité si la semaine en a deux) ; ${{ rien: "la veille, un footing court", jours: "les 3 jours d'avant, des footings courts", semaine: "la semaine allégée (−20 %), des footings courts" }[v.avant] || ""}, puis ${v.recup_jours} jour${v.recup_jours > 1 ? "s" : ""} faciles, sans fractions ni sortie longue.`,
+        seance: `Une séance dure de la semaine : en contrôle, pas à fond. Ensuite ${v.recup_jours} jour${v.recup_jours > 1 ? "s" : ""} facile${v.recup_jours > 1 ? "s" : ""}.`,
+        tranquille: "Elle tient lieu de sortie longue : à l'aise, sans se laisser emporter." }[v.mode] || "";
+      const [, recAdv] = adviceFor(c.distance_km, v.mode);
+      return `<div class="pl-race${on ? " on" : ""}" data-race="${F.escape(raceKey(c))}">
+        <label class="pl-race-head"><input type="checkbox" data-race-toggle ${on ? "checked" : ""}><span><b>${F.escape(c.nom)}</b><small>${F.escape(facts)}${c.orphan ? " · plus dans les objectifs" : ""}</small></span></label>
+        ${on && v.mode ? `<div class="pl-race-body">
+          <div class="pl-race-row"><span>Comment la courir</span>${seg("mode", RMODES, v.mode)}</div>
+          <div class="pl-race-row"><span>Avant</span>${seg("avant", RBEFORE, v.avant)}</div>
+          <div class="pl-race-row"><span>Récupération après</span><span class="pl-bctl"><button type="button" data-rset="recup:-1" ${v.recup_jours <= 0 ? "disabled" : ""} aria-label="Un jour de moins">−</button><b>${v.recup_jours} j</b><button type="button" data-rset="recup:1" ${v.recup_jours >= 21 ? "disabled" : ""} aria-label="Un jour de plus">+</button></span><small>conseillé : ${recAdv} j</small></div>
+          <p class="hint">${F.escape(what)}</p></div>` : ""}
+      </div>`;
+    }).join("");
+  }
+  // les conseils du relais (race_defaults), repris ici pour l'affichage
+  const adviceFor = (km, mode) => (mode === "fond" ? [km >= 15 ? "semaine" : "jours", Math.max(2, Math.min(21, Math.round(km / 1.6)))] : ["rien", mode === "seance" ? 2 : 1]);
+  function setRace(key, patch) {
+    const list = [...(P.courses || [])];
+    const i = list.findIndex((x) => raceKey(x) === key);
+    if (patch === null) { if (i >= 0) list.splice(i, 1); }
+    else if (i < 0) list.push(patch);
+    else list[i] = { ...list[i], ...patch };
+    P.courses = list;
+    compute().then(() => saved && save(null, { quiet: true }));
   }
   // la durée des blocs : les nombres, le conseil, la barre du découpage et ce qui s'écarte d'un plan classique
   function drawBlocks(r) {
@@ -268,6 +336,12 @@ async function renderPlan(ctx, who) {
       <fieldset><legend>${icon("calendar")}Le calendrier</legend>
         <div class="pl-row"><label class="field"><span>Début du plan <small>(un lundi)</small></span><input type="date" name="debut" value="${p.debut || ""}"></label>
           <label class="field"><span>Semaines</span><output class="pl-big" data-weeks>${p.semaines || "–"}</output></label></div>
+      </fieldset>
+      </div>
+      <div class="pl-panel pl-panel-wide" data-panel="courses" ${tab === "courses" ? "" : "hidden"}>
+      <fieldset><legend>${icon("trophy")}Les courses avant le jour J</legend>
+        <p class="hint pl-help">Les objectifs ${coachMode ? "de l'élève" : "que tu as notés"} entre aujourd'hui et la course du plan. Coche ceux à intégrer : la course prend la place d'une séance, et la semaine s'organise autour (allègement avant, récupération après).</p>
+        <div class="pl-races" data-races></div>
       </fieldset>
       </div>
       <div class="pl-panel" data-panel="semaine" ${tab === "semaine" ? "" : "hidden"}>
@@ -418,6 +492,7 @@ async function renderPlan(ctx, who) {
       : "Le « reverse taper » : quelques jours sans courir, puis des footings qui remontent (repère courant : un jour facile par mile couru, ≈ 3 semaines après un marathon).");
     put("affutage", `Ici : ${F.dec1(r.course_semaine_km)} km la semaine de course (hors course), contre ${F.dec1(r.pic_reel_km)} km au pic.`);
     drawBlocks(r);
+    drawRaces();
   }
 
   async function compute() {
@@ -735,9 +810,25 @@ async function renderPlan(ctx, who) {
     if (name === "renfo_inclus") form.querySelector("[data-renfo]").hidden = !e.target.checked;
     if (name === "jours") touched.add("jours");
     if (name === "jours" || name === "renfo_jours") limitDays();
+    if (e.target.matches?.("[data-race-toggle]")) {
+      const key = e.target.closest("[data-race]").dataset.race;
+      const c = raceCandidates().find((x) => raceKey(x) === key);
+      if (c) setRace(key, e.target.checked ? { nom: c.nom, date: c.date, distance_km: c.distance_km, d_plus_m: c.d_plus_m, mode: suggestMode(c) } : null);
+      return;
+    }
     later();
   });
   form.addEventListener("click", (e) => {
+    const rs = e.target.closest("[data-rset]");
+    if (rs) {
+      const key = rs.closest("[data-race]").dataset.race;
+      const [field, val] = rs.dataset.rset.split(":");
+      const cur = (current?.parametres?.courses || []).find((x) => raceKey(x) === key) || {};
+      if (field === "mode") setRace(key, { mode: val, avant: undefined, recup_jours: undefined });  // les conseils du nouveau choix
+      else if (field === "avant") setRace(key, { avant: val });
+      else setRace(key, { recup_jours: Math.max(0, Math.min(21, (cur.recup_jours ?? 0) + Number(val))) });
+      return;
+    }
     const st = e.target.closest("[data-bstep]");
     if (st) { const [k, d] = st.dataset.bstep.split(":"); stepBlock(k, Number(d)); return; }
     if (e.target.closest("[data-blocks-reset]")) {

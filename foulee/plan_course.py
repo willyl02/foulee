@@ -83,6 +83,9 @@ EASY_MAX = {"5k": 60, "10k": 70, "semi": 80, "marathon": 90}
 # la durée conseillée du bloc spécifique (semaines), par distance : assez pour s'installer à l'allure de course, pas
 # au point d'émousser la fraîcheur
 SPEC_WEEKS = {"5k": (3, 5), "10k": (3, 5), "semi": (4, 6), "marathon": (5, 8)}
+# les courses secondaires (avant le jour J) : comment on les court
+RACE_MODES = {"fond": "à fond", "seance": "comme une séance", "tranquille": "tranquille"}
+RACE_BEFORE = ("rien", "jours", "semaine")
 SHORT_NAME = {"5k": "5 km", "10k": "10 km", "semi": "semi", "marathon": "marathon"}
 HILLS = ("non", "foncier", "souvent")  # pas de côte · des côtes au foncier · aussi en développement et spécifique
 # la récupération après la course : jours sans courir, puis le volume de chaque semaine (part du pic de charge)
@@ -210,6 +213,8 @@ def clean(params: Any, today: date | None = None) -> dict:
         "gammes": params.get("gammes") is not False,
         "titres": "technique" if params.get("titres") == "technique" else "explicite",
         "recup_apres": bool(params.get("recup_apres")),
+        # les courses secondaires intégrées au plan (avant le jour J)
+        "courses": [c for c in _clean_races(params.get("courses"), race) if c["date"] >= start.isoformat()],
         # la durée des blocs choisie à la main (semaines) ; le spécifique prend le reste
         "foncier_semaines": int(params["foncier_semaines"]) if str(params.get("foncier_semaines", "")).isdigit() else None,
         "developpement_semaines": (int(params["developpement_semaines"])
@@ -281,6 +286,146 @@ def _track(minutes: float, pct: float, vma: float, choices: tuple[int, ...]) -> 
     """Sur piste : la distance usuelle la plus proche de ce que l'on courrait en `minutes` à `pct` % de VMA."""
     meters = minutes / 60 * vma * pct / 100 * 1000
     return min(choices, key=lambda c: abs(c - meters))
+
+
+def race_pct(km: float) -> float:
+    """Le % de VMA que l'on tient à fond sur une distance (repères du plan : 5 km 95, 10 km 90, semi 84,
+    marathon 78 ; au-delà, de moins en moins)."""
+    points = [(1.5, 105), (5, 95), (10, 90), (21.1, 84), (42.2, 78), (100, 62)]
+    if km <= points[0][0]:
+        return points[0][1]
+    for (a, pa), (b, pb) in zip(points, points[1:]):
+        if km <= b:
+            return pa + (pb - pa) * (km - a) / (b - a)
+    return points[-1][1]
+
+
+def race_defaults(km: float, mode: str) -> tuple[str, int]:
+    """(allègement avant, jours de récupération après) conseillés : à fond, 3 jours légers (la semaine dès le semi)
+    et un jour facile par mile couru ; comme une séance, 2 jours faciles ; tranquille, 1."""
+    if mode == "fond":
+        return ("semaine" if km >= 15 else "jours"), max(2, min(21, round(km / 1.6)))
+    return "rien", (2 if mode == "seance" else 1)
+
+
+def _clean_races(raw: Any, race: date) -> list[dict]:
+    """Les courses secondaires : avant le jour J (6 au plus), chacune avec sa façon de la courir, l'allègement avant
+    et les jours de récupération après (les conseils de race_defaults si rien n'est dit)."""
+    out = []
+    for c in raw if isinstance(raw, list) else []:
+        if not isinstance(c, dict):
+            continue
+        when = _day(c.get("date"))
+        km = _num(c.get("distance_km"), 0.5, 250, 0)
+        if not when or not km or when >= race - timedelta(days=6):
+            continue
+        mode = c.get("mode") if c.get("mode") in RACE_MODES else "seance"
+        before, after = race_defaults(km, mode)
+        out.append({"nom": str(c.get("nom") or "Course")[:60].strip() or "Course", "date": when.isoformat(),
+                    "distance_km": round(km, 1), "d_plus_m": int(_num(c.get("d_plus_m"), 0, 20000, 0)) or None,
+                    "mode": mode, "avant": c.get("avant") if c.get("avant") in RACE_BEFORE else before,
+                    "recup_jours": int(_num(c.get("recup_jours"), 0, 21, after))
+                    if str(c.get("recup_jours", "")).strip() != "" else after})
+    return sorted(out, key=lambda c: c["date"])[:6]
+
+
+def _race_calendar(p: dict) -> tuple[dict, dict]:
+    """Les jours de course secondaire, et les jours calmes autour (avant : allègement ; après : récupération)."""
+    on: dict[date, dict] = {}
+    calm: dict[date, tuple[str, dict]] = {}
+    for c in p["courses"]:
+        when = date.fromisoformat(c["date"])
+        on[when] = c
+        # avant : les 3 jours, ou toute la semaine depuis le lundi ; sans allègement, la veille si on la court à fond
+        before = (3 if c["avant"] == "jours" else max(1, when.weekday()) if c["avant"] == "semaine"
+                  else 1 if c["mode"] == "fond" else 0)
+        for k in range(1, before + 1):
+            calm.setdefault(when - timedelta(days=k), ("avant", c))
+        for k in range(1, c["recup_jours"] + 1):
+            calm[when + timedelta(days=k)] = ("apres", c)
+    return on, calm
+
+
+def _apply_races(sessions: list[dict], monday: date, on: dict, calm: dict, p: dict) -> None:
+    """Une semaine avec ou autour d'une course secondaire : la course remplace une séance (la sortie longue si on la
+    court tranquille, une séance de qualité sinon), et les jours calmes autour n'ont ni fractions ni sortie longue,
+    seulement des footings courts."""
+    vma, techn = p["vma_kmh"], p["titres"] == "technique"
+    here = [c for d0, c in on.items() if monday <= d0 <= monday + timedelta(days=6)]
+
+    def easy(s: dict, mins: int, side: str, c: dict) -> None:
+        # un titre court (le nom de la course est dans la consigne)
+        s.update(type="endurance", titre=(f"{dur_text(mins)} EF" if techn else f"Footing {mins} min")
+                 + (" (avant la course)" if side == "avant" else " (récup)"),
+                 blocs=[_block("Endurance fondamentale", "corps", minutes=mins, pct=EASY)],
+                 consigne=(f"Court et facile : des jambes fraîches pour {c['nom']}." if side == "avant"
+                           else f"Court et facile : le corps récupère de {c['nom']}."))
+        s.pop("nature", None)
+
+    replaced: dict[date, dict] = {}
+    for s in list(sessions):
+        when = monday + timedelta(days=s["jour"])
+        if s.get("sport", "course") != "course" or s["type"] == "course":
+            continue
+        if when in on:
+            sessions.remove(s)  # le jour de la course : elle seule
+            replaced[when] = s
+            continue
+        if when in calm:
+            side, c = calm[when]
+            cap = 30 if side == "avant" else 40
+            mins = round(_minutes(s["blocs"], vma)[0] + _minutes(s["blocs"], vma)[1])
+            if s["type"] in ("qualite", "sortie_longue") or mins > cap:
+                easy(s, min(cap, max(20, mins)) if s["type"] == "endurance" else cap, side, c)
+    for c in here:
+        when = date.fromisoformat(c["date"])
+        # la course prend la place de la séance de son jour ; courue tranquille, elle est la sortie longue de la
+        # semaine ; courue à fond ou comme une séance, elle est une séance dure : la semaine n'en garde qu'une autre
+        gone = replaced.get(when)
+        victim = None
+        if c["mode"] == "tranquille":
+            if not gone or gone["type"] != "sortie_longue":
+                victim = next((s for s in sessions if s["type"] == "sortie_longue"), None)
+        else:
+            quality = [s for s in sessions if s["type"] == "qualite"]
+            if len(quality) >= 2:
+                victim = next((s for s in quality if s.get("nature") == "allure"), quality[0])
+        if victim:
+            sessions.remove(victim)
+        km = c["distance_km"]
+        if c["mode"] == "fond":
+            pct = race_pct(km)
+        elif c["mode"] == "seance":  # en contrôle : l'allure de l'objectif, ou un tempo si la course est plus longue
+            pct = min(race_pct(km) - 3, p["allure_pct"])
+        else:
+            pct = EASY + 2
+        blocks = ([_block("Échauffement", "echauffement", minutes=15, pct=WARM)] if c["mode"] != "tranquille" else []) \
+            + [_block("La course", "corps", meters=round(km * 1000), pct=pct)]
+        tip = {"fond": f"Course B, à fond : vers {pace_text(pct, vma)}. Après : {c['recup_jours']} jours faciles, sans fractions.",
+               "seance": f"Comme une séance : {pace_text(pct, vma)} ({round(pct)} % de VMA), en contrôle, pas à fond.",
+               "tranquille": "En endurance, comme une sortie longue : profite, ne te laisse pas emporter."}[c["mode"]]
+        title = f"{c['nom']} · {km:g} km {RACE_MODES[c['mode']]}" if techn \
+            else f"Course : {c['nom']} ({km:g} km, {RACE_MODES[c['mode']]})"
+        sessions.append({"jour": when.weekday(), "type": "course", "secondaire": True, "titre": title,
+                         "distance_course": km, "mode_course": c["mode"], "blocs": blocks, "consigne": tip})
+
+
+def _race_warnings(p: dict, race: date, taper_start: date) -> list[str]:
+    """Une course secondaire qui gêne l'objectif : courue à fond trop près du jour J, ou plus longue que lui."""
+    out = []
+    main_km = DISTANCES[p["distance"]]["km"]
+    for c in p["courses"]:
+        when = date.fromisoformat(c["date"])
+        gap = (race - when).days
+        if c["mode"] == "fond" and (gap < 14 or (c["distance_km"] >= 15 and gap < 28)):
+            out.append(f"{c['nom']} à fond {gap} jours avant l'objectif : sa récupération empiète sur l'affûtage. "
+                       "Plutôt comme une séance, ou tranquille.")
+        elif c["mode"] == "fond" and when >= taper_start:
+            out.append(f"{c['nom']} à fond pendant l'affûtage : la fraîcheur du jour J en pâtit.")
+        if c["mode"] == "fond" and c["distance_km"] > main_km * 1.1:
+            out.append(f"{c['nom']} ({c['distance_km']:g} km) à fond, plus long que l'objectif : une grosse fatigue "
+                       "pour peu de bénéfice ; plutôt tranquille.")
+    return out
 
 
 def split_blocks(p: dict) -> tuple[int, int, int, int]:
@@ -781,6 +926,7 @@ def generate(params: Any, today: date | None = None) -> dict:
     weeks = []
     targets: list[float] = []
     too_much = False
+    race_on, race_calm = _race_calendar(p)
     phase_of = [w["phase"] for w in shape]
     for i, w in enumerate(shape):
         pos = phase_of[:i].count(w["phase"])  # la place de la semaine dans son bloc
@@ -790,6 +936,14 @@ def generate(params: Any, today: date | None = None) -> dict:
         computed = w["volume_km"]
         manual = monday.isoformat() in p["volumes"] and wtype != "course"
         target = p["volumes"][monday.isoformat()] if manual else computed
+        aim = target  # le volume visé, course comprise
+        here = [c for d0, c in race_on.items() if monday <= d0 <= monday + timedelta(days=6)]
+        if here and wtype not in ("course", "recup"):
+            if any(c["avant"] == "semaine" for c in here):
+                target *= 0.8  # la semaine allégée avant une course secondaire courue à fond
+            aim = target
+            # le reste de la semaine, autour de la course (qui compte dans le volume)
+            target = max(target * 0.35, target - sum(c["distance_km"] for c in here))
         days = list(p["jours"])
         if wtype == "course":
             days = [x for x in days if monday + timedelta(days=x) < race - timedelta(days=1)]
@@ -886,6 +1040,8 @@ def generate(params: Any, today: date | None = None) -> dict:
         # le volume visé d'abord : une semaine trop chargée pour lui perd un footing, puis une séance de qualité
         # (comme un coach allège une semaine : moins de séances, pas des séances de 10 min) ; la sortie longue
         # reprend ensuite ce qui manque
+        if wtype != "course" and (here or any(monday <= d0 <= monday + timedelta(days=6) for d0 in race_calm)):
+            _apply_races(sessions, monday, race_on, race_calm, p)
         removed = 0
         if p["priorite"] == "volume" and wtype not in ("course", "recup"):
             removed = _fit_volume(sessions, target, p, hard_at, wtype)
@@ -901,9 +1057,12 @@ def generate(params: Any, today: date | None = None) -> dict:
             if r["jours"]:  # les jours choisis d'abord (le moins mauvais en premier quand il en faut moins), puis Foulée
                 mine = sorted(r["jours"], key=lambda x: ((x + 1) % 7 in q_days, x))
                 spots = mine + [x for x in spots if x not in mine]
+            blocked = {(d0 - monday).days for d0 in race_on if 0 <= (d0 - monday).days < 7}
+            blocked |= {(d0 - monday).days for d0, (side, c) in race_calm.items()
+                        if 0 <= (d0 - monday).days < 7 and c["mode"] == "fond" and (side == "avant" or (d0 - date.fromisoformat(c["date"])).days <= 2)}
             seen: list[int] = []
             for x in spots:
-                if x not in seen:
+                if x not in seen and x not in blocked:
                     seen.append(x)
             for k, day_i in enumerate(seen[:count]):
                 if r["mode"] == "seances":
@@ -937,8 +1096,8 @@ def generate(params: Any, today: date | None = None) -> dict:
                 s["km"], s["duree_min"] = round(k_, 1), round(e + h)
                 easy_min, hard_min, km = easy_min + e, hard_min + h, km + k_
             elif s["type"] == "course":
-                s["km"] = d["km"]
-                km += d["km"]
+                s["km"] = s.get("distance_course", d["km"])
+                km += s["km"]
             else:
                 s["duree_min"] = r["duree_min"] if wtype == "charge" else min(r["duree_min"], 20)
             for b in s.get("blocs") or []:
@@ -946,11 +1105,11 @@ def generate(params: Any, today: date | None = None) -> dict:
                     b["allure"] = pace_text(b["pct_vma"], vma)
         sessions.sort(key=lambda s: (s["jour"], 0 if s["sport"] == "course" else 1))
         total = easy_min + hard_min
-        targets.append(target)
+        targets.append(aim)
         weeks.append({"num": i + 1, "lundi": monday.isoformat(), "phase": phase, "phase_nom": PHASES[phase],
                       "type": wtype, "type_nom": WEEK_TYPES[wtype], "volume_km": round(km, 1),
                       "duree_min": round(total), "part_facile": round(easy_min / total * 100) if total else None,
-                      "volume_vise": round(target, 1), "volume_calcule": round(computed, 1), "manuel": manual,
+                      "volume_vise": round(aim, 1), "volume_calcule": round(computed, 1), "manuel": manual,
                       "retirees": removed, "alertes": [], "seances": sessions})
     if too_much:
         warnings.append(f"{p['volume_pic_km']:.0f} km par semaine en {p['seances']} séances : les footings seraient trop "
@@ -972,6 +1131,8 @@ def generate(params: Any, today: date | None = None) -> dict:
                                 "peu. Monte le volume, ou laisse Foulée retirer des séances."))
     if any(w["manuel"] for w in weeks):
         _drift(weeks, p, warnings)
+    taper_start = next((date.fromisoformat(w["lundi"]) for w in weeks if w["type"] in ("affutage", "course")), race)
+    warnings.extend(_race_warnings(p, race, taper_start))
     split_now, split_advice, split_alerts = blocks_advice(p)
     if split_alerts:
         warnings.append("La durée des blocs s'écarte d'un plan classique (le détail : Volume et cycles → Les blocs).")

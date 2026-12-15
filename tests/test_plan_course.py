@@ -279,3 +279,35 @@ def test_block_lengths_by_hand_with_advice():
     assert any(a.startswith("Foncier : 1 semaine") for a in odd["resume"]["blocs_alertes"])
     assert any("Spécifique" in a for a in odd["resume"]["blocs_alertes"])
     assert any("durée des blocs" in a for a in odd["avertissements"])
+
+
+def test_secondary_races_fit_into_the_plan():
+    races = [{"nom": "Cross du club", "date": "2027-01-17", "distance_km": 8, "mode": "seance"},
+             {"nom": "10 km test", "date": "2027-02-14", "distance_km": 10, "mode": "fond"},
+             {"nom": "Trail", "date": "2027-03-14", "distance_km": 18, "mode": "tranquille"},
+             {"nom": "Trop tard", "date": "2027-03-31", "distance_km": 5, "mode": "fond"},  # 3 jours avant le jour J
+             {"nom": "Trop tôt", "date": "2026-12-01", "distance_km": 5, "mode": "fond"}]
+    out = pc.generate({**SEMI, "renfo": {"inclus": True, "seances": 2}, "courses": races}, today=TODAY)
+    kept = out["parametres"]["courses"]
+    assert [c["nom"] for c in kept] == ["Cross du club", "10 km test", "Trail"]
+    test = kept[1]
+    assert test["avant"] == "jours" and test["recup_jours"] == 6  # un jour facile par mile couru
+    sessions = {s["date"]: s for w in out["semaines"] for s in w["seances"] if s["sport"] == "course"}
+    renfo = {s["date"] for w in out["semaines"] for s in w["seances"] if s["type"] == "renfo"}
+    for c in kept:
+        s = sessions[c["date"]]
+        assert s["type"] == "course" and s["km"] == c["distance_km"] and c["date"] not in renfo
+    # autour du 10 km à fond : ni fractions ni sortie longue les 3 jours avant et les 6 jours après
+    race = date(2027, 2, 14)
+    around = [s for d, s in sessions.items() if 1 <= abs((date.fromisoformat(d) - race).days) and
+              (-3 <= (date.fromisoformat(d) - race).days <= 6)]
+    assert around and all(s["type"] == "endurance" for s in around)
+    # le trail couru tranquille tient lieu de sortie longue : pas d'autre sortie longue cette semaine-là
+    week = next(w for w in out["semaines"] if w["lundi"] == "2027-03-08")
+    assert not [s for s in week["seances"] if s["type"] == "sortie_longue"]
+    # sa distance compte dans le volume de la semaine
+    assert week["volume_km"] >= 18
+    # un 10 km à fond 13 jours avant le semi : Foulée prévient
+    late = pc.generate({**SEMI, "courses": [{"nom": "Soissons", "date": "2027-03-21", "distance_km": 10, "mode": "fond"}]},
+                       today=TODAY)
+    assert any("empiète sur l'affûtage" in a for a in late["avertissements"])
