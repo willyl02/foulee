@@ -482,6 +482,46 @@ def join_as_student(conn: sqlite3.Connection, account_id: int, code: str) -> dic
     return account_dict(conn.execute("SELECT * FROM comptes WHERE id = ?", (account_id,)).fetchone(), conn)
 
 
+def transfer_student(conn: sqlite3.Connection, old: sqlite3.Row, new: sqlite3.Row) -> dict:
+    """Bascule faite à la main sur le serveur : l'élève « old » passe sur le compte administrateur « new », qui prend la
+    double casquette. Tout ce que son coach voit suit (partage, accord, suivi et groupe de niveau, séances proposées,
+    plans, conversations et leur lecture) : pour le coach, c'est le même élève. L'ancien compte devient un compte sans
+    coach, rien n'y est effacé (son espace, sa montre)."""
+    if old["role"] != "eleve" or not old["coach_id"]:
+        raise RelayError(f"« {old['identifiant']} » n'est l'élève d'aucun coach.")
+    if new["role"] != "coach" or not new["admin"]:
+        raise RelayError(f"« {new['identifiant']} » doit être le compte coach administrateur du relais.")
+    if new["coach_id"]:
+        raise RelayError(f"« {new['identifiant']} » est déjà l'élève d'un coach.")
+    if old["coach_id"] == new["id"]:
+        raise RelayError("Un coach ne devient pas l'élève de lui-même.")
+    o, n = old["id"], new["id"]
+    moved: dict[str, int] = {}
+    for table in ("partages", "accords", "eleves_suivi"):
+        conn.execute(f"DELETE FROM {table} WHERE eleve_id = ?", (n,))  # un reste d'un essai : celui de l'élève prime
+        moved[table] = conn.execute(f"UPDATE {table} SET eleve_id = ? WHERE eleve_id = ?", (n, o)).rowcount
+    moved["propositions"] = conn.execute("UPDATE propositions SET eleve_id = ? WHERE eleve_id = ?", (n, o)).rowcount
+    moved["plans"] = conn.execute("UPDATE plans SET eleve_id = ? WHERE eleve_id = ?", (n, o)).rowcount
+    conn.execute("UPDATE plans SET coach_id = ? WHERE coach_id = ?", (n, o))     # ceux qu'il s'était faits
+    conn.execute("UPDATE plans SET auteur_id = ? WHERE auteur_id = ?", (n, o))
+    # les fils « eleve-<id> » et « seance-<id>-<séance> » changent de nom, pour le coach aussi (ses repères de lecture)
+    renames = [(f"eleve-{n}", f"eleve-{o}")] + [
+        (f"seance-{n}-" + fil[len(f"seance-{o}-"):], fil) for (fil,) in conn.execute(
+            "SELECT DISTINCT fil FROM messages WHERE fil LIKE ? UNION SELECT DISTINCT fil FROM lus WHERE fil LIKE ?",
+            (f"seance-{o}-%", f"seance-{o}-%")).fetchall()]
+    moved["messages"] = 0
+    for to, frm in renames:
+        moved["messages"] += conn.execute("UPDATE messages SET fil = ? WHERE fil = ?", (to, frm)).rowcount
+        conn.execute("UPDATE OR IGNORE lus SET fil = ? WHERE fil = ?", (to, frm))
+        conn.execute("DELETE FROM lus WHERE fil = ?", (frm,))
+    conn.execute("UPDATE messages SET auteur_id = ? WHERE auteur_id = ?", (n, o))
+    conn.execute("UPDATE OR IGNORE lus SET compte_id = ? WHERE compte_id = ?", (n, o))
+    conn.execute("DELETE FROM lus WHERE compte_id = ?", (o,))
+    conn.execute("UPDATE comptes SET coach_id = ? WHERE id = ?", (old["coach_id"], n))
+    conn.execute("UPDATE comptes SET role = 'solo', coach_id = NULL WHERE id = ?", (o,))
+    return moved
+
+
 def leave_coach(conn: sqlite3.Connection, account_id: int) -> None:
     """La double casquette s'arrête : le compte reste coach, sans coach à lui. Ce qu'il partageait comme élève, les
     séances et les plans de son ancien coach et leurs conversations sont effacés ; ses propres plans restent."""

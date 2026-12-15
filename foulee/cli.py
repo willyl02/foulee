@@ -910,7 +910,9 @@ def cmd_relais(args: argparse.Namespace) -> int:
             if not rows:
                 _say("Aucun compte. Crée le tien : foulee relais admin")
             for row in rows:
-                role = "coach" + (" (admin)" if row["admin"] else "") if row["role"] == "coach" \
+                role = "coach" + (" (admin)" if row["admin"] else "") + (
+                    f", élève de {(row.get('coach') or {}).get('nom', '?')}" if row.get("double") else "") \
+                    if row["role"] == "coach" \
                     else "sans coach (montre)" if row["role"] == "solo" \
                     else f"élève de {(row.get('coach') or {}).get('nom', '?')}"
                 state = "" if row["actif"] else "  [désactivé]"
@@ -956,6 +958,26 @@ def cmd_relais(args: argparse.Namespace) -> int:
         if row is None:
             _say(f"Compte « {args.identifiant} » introuvable (foulee relais comptes).")
             return 1
+        if action == "basculer-eleve":
+            target = store.find(conn, args.valeur or "")
+            if target is None:
+                _say(f"Compte « {args.valeur} » introuvable (foulee relais comptes).")
+                return 1
+            coach_row = conn.execute("SELECT nom FROM comptes WHERE id = ?", (row["coach_id"],)).fetchone()
+            _say(f"« {row['identifiant']} », élève de {coach_row['nom'] if coach_row else '?'}, passe sur "
+                 f"« {target['identifiant']} » : partage, séances proposées, plans et conversations suivent. "
+                 f"« {row['identifiant']} » devient un compte sans coach (rien n'y est effacé).")
+            if _ask("On bascule ? (oui/non)", "non").lower() != "oui":
+                _say("Rien n'a changé.")
+                return 1
+            try:
+                moved = store.transfer_student(conn, row, target)
+            except store.RelayError as exc:
+                _say(str(exc))
+                return 1
+            _say("C'est fait : " + ", ".join(f"{k} {v}" for k, v in moved.items()) + ".")
+            _say(f"Dans Foulée, sur « {target['identifiant']} » : Réglages → Coach et élèves, « Mon coach » est là.")
+            return 0
         if action == "mot-de-passe":
             password = _new_password("Nouveau mot de passe")
             if not password:
@@ -1059,7 +1081,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("relais", help="le relais du club (coach et élèves) : le lancer, gérer ses comptes")
     p.add_argument("action", choices=["serveur", "admin", "coach", "comptes", "groupes", "mot-de-passe", "desactiver",
-                                      "reactiver", "supprimer", "garmin", "email"],
+                                      "reactiver", "supprimer", "garmin", "email", "basculer-eleve"],
                    help="serveur : lancer le relais ; admin / coach : créer un compte coach ; comptes : la liste ; "
                         "groupes : chaque coach et ses élèves ; "
                         "mot-de-passe, desactiver, reactiver, supprimer : sur un compte (identifiant) ; "
@@ -1068,10 +1090,12 @@ def build_parser() -> argparse.ArgumentParser:
                         "les données reçues de Garmin ; « garmin donnees IDENTIFIANT » : l'accord d'un coureur ; « garmin verifier "
                         "IDENTIFIANT » : ce qu'il a permis chez Garmin ; « garmin rejouer IDENTIFIANT » : ranger à nouveau "
                         "dans son espace ce que la file garde) ; "
-                        "email : le service d'envoi d'e-mails (« email tester ADRESSE », « email retirer »)")
+                        "email : le service d'envoi d'e-mails (« email tester ADRESSE », « email retirer ») ; "
+                        "basculer-eleve ANCIEN ADMIN : l'élève ANCIEN passe sur le compte administrateur ADMIN "
+                        "(double casquette), sans que son coach voie de différence")
     p.add_argument("identifiant", nargs="?", help="identifiant du compte visé")
     p.add_argument("valeur", nargs="?", help="email tester : l'adresse où envoyer l'essai ; garmin donnees : "
-                                             "l'identifiant du coureur")
+                                             "l'identifiant du coureur ; basculer-eleve : le compte administrateur")
     p.add_argument("--nom", help="nom affiché du nouveau compte")
     p.add_argument("--port", type=int, default=config.DEFAULT_PORT, help="port du relais (8770 par défaut)")
     p.add_argument("--hote", default="127.0.0.1", help="adresse d'écoute (127.0.0.1 : derrière le tunnel)")

@@ -447,3 +447,44 @@ def test_double_hat_on_the_local_profile(relay):
         assert info["relie"] and info["compte"]["role"] == "coach" and not info["compte"].get("double")
         assert conn.execute("SELECT COUNT(*) FROM calendar_events WHERE uid LIKE 'coach:%'").fetchone()[0] == 0
         assert coach.exchange(conn)["fait"] is False
+
+
+def test_student_moves_onto_the_admin_account(relay, monkeypatch, capsys):
+    """« foulee relais basculer-eleve » : l'élève passe sur le compte administrateur, qui prend la double casquette ;
+    son coach retrouve tout (partage, séances, plans, conversations, lu / non lu) sous le même élève."""
+    from foulee import cli
+
+    with store.session() as conn:
+        store.create_account(conn, ident="marc", name="Marc T.", password=PASSWORD, role="coach")
+    marc = token(relay, "marc")
+    old, old_id = join(relay, marc, "sophie.eleve", "Sophie R.")
+    today = club._today()
+    relay.put("/api/v1/partage/accord", headers=old, json={"seances": True})
+    relay.put("/api/v1/partage", headers=old, json={"seances": [session("garmin:5", today)]})
+    relay.post("/api/v1/propositions", headers=marc, json={
+        "eleves": [old_id], "date": today.isoformat(), "titre": "Footing", "sport": "course",
+        "blocs": [{"nom": "Footing", "duree_min": 45, "pct_vma": 65}]})
+    params = {"distance": "10k", "date_course": (today + timedelta(weeks=10)).isoformat(), "vma_kmh": 15,
+              "volume_depart_km": 30, "seances": 3}
+    plan = relay.post("/api/v1/plans", headers=marc, json={"eleve": old_id, "parametres": params}).json()["plan"]
+    relay.post(f"/api/v1/fils/eleve-{old_id}", headers=old, json={"texte": "Bonne séance"})
+    relay.post(f"/api/v1/fils/seance-{old_id}-garmin:5", headers=marc, json={"texte": "Belle allure"})
+    relay.get(f"/api/v1/fils/eleve-{old_id}", headers=marc)  # Marc a lu
+    monkeypatch.setattr(cli, "_ask", lambda *a, **k: "oui")
+    assert cli.main(["relais", "basculer-eleve", "sophie.eleve", "sophie"]) == 0
+    assert "C'est fait" in capsys.readouterr().out
+    sophie = token(relay, "sophie")
+    me = relay.get("/api/v1/moi", headers=sophie).json()["compte"]
+    assert me["double"] and me["coach"]["nom"] == "Marc T."
+    new_id = me["id"]
+    assert [e["id"] for e in relay.get("/api/v1/eleves", headers=marc).json()["eleves"]] == [new_id]
+    fiche = relay.get(f"/api/v1/eleves/{new_id}/fiche", headers=marc).json()
+    assert fiche["seances"][0]["nom"] == "Seuil 3 × 10 min"
+    assert [p["titre"] for p in relay.get("/api/v1/moi/coach", headers=sophie).json()["propositions"]] == ["Footing"]
+    assert relay.get(f"/api/v1/plans/{plan['id']}", headers=marc).json()["plan"]["eleve_id"] == new_id
+    fils = {f["fil"]: f for f in relay.get("/api/v1/fils", headers=marc).json()["fils"]}
+    assert fils[f"eleve-{new_id}"]["non_lus"] == 0 and f"seance-{new_id}-garmin:5" in fils
+    mine = relay.get(f"/api/v1/fils/eleve-{new_id}?casquette=eleve", headers=sophie).json()["messages"]
+    assert mine[0]["texte"] == "Bonne séance" and mine[0]["moi"]
+    assert relay.get("/api/v1/moi", headers=old).json()["compte"]["role"] == "solo"  # l'ancien compte reste
+    assert cli.main(["relais", "basculer-eleve", "sophie.eleve", "sophie"]) == 1    # une seule fois
