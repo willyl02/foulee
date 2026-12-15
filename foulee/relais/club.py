@@ -483,7 +483,7 @@ def _with_status(items: list[dict], sessions: list[dict], plan: list[dict], vma:
 
 
 def students_of(conn: sqlite3.Connection, coach_id: int) -> dict[int, sqlite3.Row]:
-    rows = conn.execute("SELECT * FROM comptes WHERE role = 'eleve' AND coach_id = ?", (coach_id,)).fetchall()
+    rows = conn.execute("SELECT * FROM comptes WHERE role != 'solo' AND coach_id = ?", (coach_id,)).fetchall()
     return {row["id"]: row for row in rows}
 
 
@@ -963,7 +963,7 @@ def calendar_range(conn: sqlite3.Connection, account: sqlite3.Row, student_id: i
     """Le calendrier sur une période : l'élève le sien, le coach celui d'un élève de son groupe."""
     if student_id is None:
         student_id = account["id"]
-    elif conn.execute("SELECT 1 FROM comptes WHERE id = ? AND role = 'eleve' AND coach_id = ?",
+    elif conn.execute("SELECT 1 FROM comptes WHERE id = ? AND role != 'solo' AND coach_id = ?",
                       (student_id, account["id"])).fetchone() is None:
         raise PermissionError("Élève introuvable dans ton groupe.")
     start, end = _range(debut, fin)
@@ -984,7 +984,7 @@ def overview(conn: sqlite3.Connection, coach: sqlite3.Row) -> list[dict]:
     reads = {t["fil"]: t["non_lus"] for t in threads(conn, coach)}
     groups = levels(conn, coach["id"])
     out = []
-    rows = conn.execute("SELECT * FROM comptes WHERE role = 'eleve' AND coach_id = ? ORDER BY nom COLLATE NOCASE",
+    rows = conn.execute("SELECT * FROM comptes WHERE role != 'solo' AND coach_id = ? ORDER BY nom COLLATE NOCASE",
                         (coach["id"],)).fetchall()
     follow = _follow(conn, [r["id"] for r in rows])
     for row in rows:
@@ -1020,7 +1020,7 @@ def overview(conn: sqlite3.Connection, coach: sqlite3.Row) -> list[dict]:
 
 
 def student_page(conn: sqlite3.Connection, coach: sqlite3.Row, student_id: int, monday: date | None = None) -> dict:
-    row = conn.execute("SELECT * FROM comptes WHERE id = ? AND role = 'eleve' AND coach_id = ?",
+    row = conn.execute("SELECT * FROM comptes WHERE id = ? AND role != 'solo' AND coach_id = ?",
                        (student_id, coach["id"])).fetchone()
     if row is None:
         raise PermissionError("Élève introuvable dans ton groupe.")

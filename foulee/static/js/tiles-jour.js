@@ -84,7 +84,7 @@ export const jour = {
   title: () => "Ma séance du jour",
   async render(body, p, ctx) {
     const d = await ctx.get("/api/jour");
-    const linked = ctx.boot.coach?.role === "eleve";
+    const linked = ctx.boot.coach?.role === "eleve" || Boolean(ctx.boot.coach?.double);  // double casquette comprise
     const todo = d.prevues.filter((x) => x.statut !== "fait");
     const poste = d.poste;
     ctx.sub([poste?.nom && poste.actif ? `${poste.nom}${poste.debut ? ` ${poste.debut}–${poste.fin}` : ""}` : "", F.dateLong(d.date)].filter(Boolean).join(" · "));

@@ -10,10 +10,14 @@
 //   #/coach/plans                 les plans d'entraînement vers un objectif ; ?eleve=<id> (nouveau), ?id=<id> (coach)
 //   #/coach/partage               ce que je partage avec mon coach (élève)
 //   #/coach/zones                 mes zones FC : celles de ma montre, celles de Foulée (élève)
+//   #/moncoach[/…]                l'administrateur à double casquette, côté élève : les mêmes pages que l'élève
+// La double casquette (l'administrateur coach, aussi élève d'un autre coach) : « Mes élèves » (#/coach) et
+// « Mon coach » (#/moncoach). Une page qui n'existe que d'un côté choisit le sien ; les messages gardent le côté où
+// l'on était (le fil du groupe de son coach, ou ceux de ses élèves).
 // Le relevé des nouveautés (toutes les minutes) met à jour le badge de la colonne et prévient d'un message.
 import * as api from "./api.js";
 import { icon } from "./icons.js";
-import { fail, tabs } from "./coach-ui.js";
+import { fail, setSide, tabs } from "./coach-ui.js";
 import { renderGroup } from "./coach-groupe.js";
 import { renderStudent, renderSession } from "./coach-fiche.js";
 import { renderMessages } from "./coach-messages.js";
@@ -24,9 +28,19 @@ import { renderPlans } from "./coach-plans.js";
 import { renderMyCoach, renderAccord, renderMyZones } from "./coach-eleve.js";
 
 // ------------------------------------------------------------ relevé
-const watch = { timer: null, unread: 0, repere: null, role: null, toast: null, onBadge: null, busy: false };
+const watch = { timer: null, unread: 0, repere: null, role: null, toast: null, onBadge: null, busy: false, double: false,
+  repereEleve: null, unreadEleve: 0 };
 
 export function coachUnread() { return watch.unread; }
+/** Double casquette : les messages non lus côté « Mon coach » (le badge de « Mes élèves » garde les siens). */
+export function myCoachUnread() { return watch.unreadEleve; }
+
+const STUDENT_ONLY = new Set(["seance", "partage", "zones"]);
+const COACH_ONLY = new Set(["eleve", "proposer", "reglages", "organigramme", "plans"]);
+let studentSide = false;  // double casquette : du côté « Mon coach » ?
+
+/** Le côté où l'on est (double casquette) : pour la colonne de gauche. */
+export function onStudentSide() { return studentSide; }
 
 function setUnread(n) {
   watch.unread = n;
@@ -54,6 +68,17 @@ async function tick() {
       }
     }
     watch.repere = news.repere;
+    if (watch.double) {  // la double casquette : les nouvelles de son coach aussi (côté élève)
+      const mine = await api.get("/api/coach/re/nouveautes", null, { fresh: true });
+      const was = watch.repereEleve;
+      if (was !== null && mine.repere !== was && mine.repere.split("|")[1] !== was.split("|")[1]) {
+        try { await api.post("/api/coach/echange"); } catch (e) { /* le calendrier suivra à la prochaine synchro */ }
+        watch.toast?.("Ton coach a mis à jour tes séances : elles sont dans ton calendrier.");
+      }
+      watch.repereEleve = mine.repere;
+      watch.unreadEleve = mine.non_lus;
+      document.querySelectorAll("[data-mycoach-unread]").forEach((el) => { el.textContent = mine.non_lus; el.hidden = !mine.non_lus; });
+    }
     setUnread(news.non_lus);
   } catch (err) {
     if (/session|relié|reconnect/i.test(err.message)) stopWatch();
@@ -70,8 +95,10 @@ export function watchCoach(boot, { toast, onBadge } = {}) {
   watch.toast = toast || watch.toast;
   watch.onBadge = onBadge || watch.onBadge;
   watch.repere = null;
+  watch.repereEleve = null;
   if (!boot?.coach) { setUnread(0); return; }
   watch.role = boot.coach.role;
+  watch.double = Boolean(boot.coach.double);
   tick();
   watch.timer = setInterval(tick, 60000);
 }
@@ -103,11 +130,21 @@ export async function renderCoachPage(page, boot, { toast, onUnlinked, path = "/
     onUnlinked?.();
     return;
   }
-  const role = info.compte.role;
+  const double = Boolean(info.compte.double);
+  if (!double) studentSide = false;
+  else if (path.startsWith("/moncoach")) studentSide = true;
+  else if (STUDENT_ONLY.has(parts[0])) studentSide = true;
+  else if (!parts.length || COACH_ONLY.has(parts[0])) studentSide = false;
+  setSide(studentSide, double);
+  document.querySelectorAll(".nav-coach, .nav-moncoach").forEach((a) => {
+    if (a.classList.contains("nav-moncoach") === studentSide) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+  const role = studentSide ? "eleve" : info.compte.role;
   const ctx = {
     page, boot, info, role, me: info.compte, host: info.adresse.replace(/^https?:\/\//, ""), params, toast,
     head, poke: pokeCoach,
-    tabs: (active) => tabs(role, active, { unread: watch.unread }),
+    tabs: (active) => tabs(role, active, { unread: studentSide ? watch.unreadEleve : watch.unread }),
   };
   try {
     if (role === "coach") {

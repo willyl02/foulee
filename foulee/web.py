@@ -530,7 +530,7 @@ def create_app(online=None) -> FastAPI:
                     "foulee": {"methode": hrp["methode"], "profil_garmin": config.get("profil_garmin"),
                                "max": hrp["max"], "repos": hrp["rest"], "source_max": hrp["source_max"],
                                "planchers": hrp["floors"], "bornes": hrp["bornes"]},
-                    "partage": {"coach": bool(coach.role(conn) == "eleve"), "zones": bool(accord.get("zones"))}}
+                    "partage": {"coach": coach.student_side(conn), "zones": bool(accord.get("zones"))}}
 
     # ----------------------------------------------------------- objectifs
     @app.get("/api/objectifs")
@@ -683,9 +683,10 @@ def create_app(online=None) -> FastAPI:
         def action(conn):
             link = coach.status(conn)
             me = link.get("compte") or {}
-            if not link.get("relie") or me.get("role") != "eleve" or not me.get("id"):
+            if not coach.student_side(conn) or not me.get("id"):
                 raise coach.CoachError("Relie d'abord ton profil à ton coach (Réglages → Coach et élèves).", 409)
-            coach.proxy(conn, "POST", f"fils/eleve-{int(me['id'])}", {"texte": jour.coach_text(conn, activity_id)})
+            coach.proxy(conn, "POST", f"fils/eleve-{int(me['id'])}", {"texte": jour.coach_text(conn, activity_id)},
+                        student=True)
             jour.mark_sent(conn, activity_id)
             return {"envoye": True}
         try:
@@ -2117,7 +2118,7 @@ def create_app(online=None) -> FastAPI:
     def coach_accord(request: Request) -> dict:
         def run(conn):
             local = coach.local_accord(conn)
-            if local is None and coach.role(conn) == "eleve":
+            if local is None and coach.student_side(conn):
                 remote = coach.proxy(conn, "GET", "partage/accord").get("accord")
                 local = remote
             return {"accord": local, "defaut": coach.ACCORD_DEFAULT, "envoye_le": db.get_meta(conn, coach.META_PUSHED)}
@@ -2142,6 +2143,28 @@ def create_app(online=None) -> FastAPI:
                 raise HTTPException(400, "Requête illisible.") from None
         query = dict(request.query_params)
         return await run_in_threadpool(coach_call, lambda conn: coach.proxy(conn, request.method, path, payload, query))
+
+    @app.api_route("/api/coach/re/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
+    async def coach_proxy_student(path: str, request: Request) -> dict:
+        """La même passerelle, côté élève : l'administrateur à double casquette sur ses pages « Mon coach »."""
+        payload = None
+        if request.method in ("POST", "PUT"):
+            try:
+                payload = await request.json()
+            except ValueError:
+                raise HTTPException(400, "Requête illisible.") from None
+        query = dict(request.query_params)
+        return await run_in_threadpool(coach_call, lambda conn: coach.proxy(conn, request.method, path, payload, query,
+                                                                            student=True))
+
+    @app.post("/api/coach/double")
+    def coach_double(payload: dict = Body(...)) -> dict:
+        """L'administrateur coach rejoint aussi un coach, comme élève (code d'invitation de ce coach)."""
+        return coach_call(lambda conn: coach.join_double(conn, str(payload.get("code") or "")))
+
+    @app.delete("/api/coach/double")
+    def coach_double_leave() -> dict:
+        return coach_call(coach.leave_double)
 
     @app.delete("/api/coach/eleves/{student_id}")
     def coach_remove_student(student_id: int, request: Request) -> dict:

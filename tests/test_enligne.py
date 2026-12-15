@@ -48,6 +48,8 @@ OPEN = {
     "DELETE /api/coach/invitations/{code}", "GET /api/coach/moi", "DELETE /api/coach/eleves/{student_id}",
     "GET /api/coach/accord", "PUT /api/coach/accord", "POST /api/coach/echange", "GET /api/coach/r/{path:path}",
     "POST /api/coach/r/{path:path}", "PUT /api/coach/r/{path:path}", "DELETE /api/coach/r/{path:path}",
+    "GET /api/coach/re/{path:path}", "POST /api/coach/re/{path:path}", "PUT /api/coach/re/{path:path}",
+    "DELETE /api/coach/re/{path:path}", "POST /api/coach/double", "DELETE /api/coach/double",
     "GET /api/coach/seances/{proposal_id}.fit", "GET /api/coach/eleves/{student_id}/seances/{proposal_id}.fit",
     "GET /api/coach/garmin", "POST /api/coach/garmin/relier", "PUT /api/coach/garmin", "DELETE /api/coach/garmin",
     "POST /api/coach/seances/{proposal_id}/montre", "POST /api/coach/montres", "GET /api/notifications/qr.svg",

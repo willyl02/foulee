@@ -100,6 +100,10 @@ def create_relay_app() -> FastAPI:
         if found is None:
             raise HTTPException(401, "Session expirée ou fermée : reconnecte-toi.")
         account, fingerprint = found
+        if store.is_double(account) and (role == "eleve" or request.query_params.get("casquette") == "eleve"):
+            # L'administrateur à double casquette, côté élève : la requête le voit en élève de son coach (ses
+            # séances proposées, son partage, ses fils). Côté coach (par défaut), il reste le coach de son groupe.
+            return store.as_student(account), fingerprint
         if account["role"] == "solo":
             if not solo:
                 raise HTTPException(403, "Compte sans coach : il sert à envoyer tes séances sur ta montre. Pour le suivi "
@@ -239,9 +243,39 @@ def create_relay_app() -> FastAPI:
             account, _ = current(request, conn, role="eleve", solo=True)
             if not store.check_password(str(payload.get("mot_de_passe") or ""), account["mot_de_passe"]):
                 raise HTTPException(400, "Mot de passe incorrect.")
+            if account["casquette"] if "casquette" in account.keys() else False:
+                # double casquette : il quitte seulement le groupe de son coach, son compte de coach reste
+                store.leave_coach(conn, account["id"])
+                return {"ok": True}
             store.delete_account(conn, account["id"])
             log.info("%s a quitté le relais", account["identifiant"])
         return {"ok": True}
+
+    @app.post("/api/v1/moi/double")
+    def join_as_student(request: Request, payload: dict = Body(...)) -> dict:
+        """L'administrateur du relais, coach, devient aussi l'élève d'un coach (code d'invitation élève de ce coach) :
+        un seul compte, « Mes élèves » et « Mon coach ». Réservé à l'administrateur (débogage, essais)."""
+        keys = (f"ip:{client_ip(request)}",)
+        if throttle.blocked(*keys):
+            raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
+        with store.session() as conn:
+            account, _ = current(request, conn, role="coach")
+            if not account["admin"]:
+                raise HTTPException(403, "Réservé à l'administrateur du relais.")
+            try:
+                done = store.join_as_student(conn, account["id"], str(payload.get("code") or ""))
+            except store.RelayError as exc:
+                throttle.failure(*keys)
+                raise refuse(exc) from None
+            return {"compte": done}
+
+    @app.delete("/api/v1/moi/double")
+    def leave_as_student(request: Request) -> dict:
+        with store.session() as conn:
+            account, _ = current(request, conn, role="coach")
+            store.leave_coach(conn, account["id"])
+            return {"compte": store.account_dict(conn.execute("SELECT * FROM comptes WHERE id = ?",
+                                                              (account["id"],)).fetchone(), conn)}
 
     @app.post("/api/v1/moi/rejoindre")
     def attach(request: Request, payload: dict = Body(...)) -> dict:
@@ -272,11 +306,14 @@ def create_relay_app() -> FastAPI:
     def remove_student(student_id: int, request: Request) -> dict:
         with store.session() as conn:
             account, _ = current(request, conn, role="coach")
-            row = conn.execute("SELECT id FROM comptes WHERE id = ? AND role = 'eleve' AND coach_id = ?",
+            row = conn.execute("SELECT id, role FROM comptes WHERE id = ? AND role != 'solo' AND coach_id = ?",
                                (student_id, account["id"])).fetchone()
             if row is None:
                 raise HTTPException(404, "Élève introuvable dans ton groupe.")
-            store.delete_account(conn, student_id)
+            if row["role"] == "coach":  # un administrateur à double casquette : il sort du groupe, son compte reste
+                store.leave_coach(conn, student_id)
+            else:
+                store.delete_account(conn, student_id)
             return {"eleves": store.students(conn, account["id"])}
 
     @app.get("/api/v1/invitations")

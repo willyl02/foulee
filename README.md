@@ -943,6 +943,15 @@ de ses élèves et invisibles pour eux ; envoyer une de ses semaines ne propose 
 Garmin (Réglages → Coach et élèves ; en ligne, Mon compte en ligne) : `/api/v1/garmin/relier`, `/perso` et la
 déliaison acceptent les comptes coach ; `/envoyer` reste aux élèves. Un seul compte suffit pour les deux rôles.
 
+**Double casquette (administrateur)** : l'administrateur du relais, coach, peut aussi être l'élève d'un autre coach sur
+le même compte (pour déboguer et essayer les deux côtés). Réglages → Coach et élèves → « Aussi élève d'un coach », avec
+un code d'invitation élève de ce coach (`POST /api/v1/moi/double`, `DELETE` pour en sortir ; `store.is_double`).
+Le compte reste `coach` et garde son groupe ; son `coach_id` désigne son coach (un compte coach n'en a pas d'autre). Les
+routes d'élève le voient en élève, les autres en coach, sauf avec `?casquette=eleve` (passerelle `/api/coach/re/…`
+de Foulée). Dans l'interface, « Mon coach » (`#/moncoach`) s'ajoute à « Mes élèves » ; les pages d'un seul côté
+choisissent le leur, les messages gardent celui où l'on était. En sortir (ou que son coach soit retiré) n'efface
+jamais son compte : seulement ce qu'il partageait et ce que son coach lui avait envoyé.
+
 **Proposer du renfo (coach)** : `#/coach/proposer?type=renfo` (sous les onglets du coach, « Course et endurance » |
 « Renfo ») ouvre l'Atelier en mode élèves (`renderAtelier(…, { pour })`) : « Pour qui » et la date en tête, la même
 bibliothèque que l'Atelier du coach (ses séances, les toutes faites), « Ce que l'élève verra » (`renfoHtml` de

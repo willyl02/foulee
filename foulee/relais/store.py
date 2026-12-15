@@ -450,10 +450,50 @@ def account_dict(row: sqlite3.Row, conn: sqlite3.Connection | None = None) -> di
     if "a_valider" in keys and row["a_valider"]:
         data["a_valider"] = True
     data["testeur"] = bool(row["testeur"]) if "testeur" in keys else False
-    if conn is not None and row["role"] == "eleve" and row["coach_id"]:
+    if conn is not None and row["role"] in ("eleve", "coach") and row["coach_id"]:
         coach = conn.execute("SELECT nom, identifiant FROM comptes WHERE id = ?", (row["coach_id"],)).fetchone()
         data["coach"] = {"nom": coach["nom"], "identifiant": coach["identifiant"]} if coach else None
+    if is_double(row):
+        data["double"] = True
     return data
+
+
+def is_double(row) -> bool:
+    """L'administrateur coach qui est aussi l'élève d'un coach : « Mes élèves » et « Mon coach » sur un seul compte
+    (pour déboguer et essayer les deux côtés). Un compte coach n'a de coach_id que dans ce cas."""
+    return row["role"] == "coach" and bool(row["admin"]) and bool(row["coach_id"])
+
+
+def as_student(row) -> dict:
+    """Le même compte, vu côté élève le temps d'une requête (« casquette »)."""
+    return {**dict(row), "role": "eleve", "casquette": True}
+
+
+def join_as_student(conn: sqlite3.Connection, account_id: int, code: str) -> dict:
+    """L'administrateur coach rejoint le groupe d'un autre coach avec un code d'invitation élève de ce coach."""
+    row = _invitation(conn, code)
+    if row["role"] != "eleve":
+        raise RelayError("Il faut un code d'invitation élève, donné par le coach que tu veux rejoindre.")
+    if row["coach_id"] == account_id:
+        raise RelayError("Ce code est le tien : demande-le au coach que tu veux rejoindre.")
+    conn.execute("UPDATE comptes SET coach_id = ? WHERE id = ? AND role = 'coach' AND admin = 1",
+                 (row["coach_id"], account_id))
+    conn.execute("UPDATE invitations SET utilisee_par = ?, utilisee_le = ? WHERE code = ?", (account_id, now(), row["code"]))
+    return account_dict(conn.execute("SELECT * FROM comptes WHERE id = ?", (account_id,)).fetchone(), conn)
+
+
+def leave_coach(conn: sqlite3.Connection, account_id: int) -> None:
+    """La double casquette s'arrête : le compte reste coach, sans coach à lui. Ce qu'il partageait comme élève, les
+    séances et les plans de son ancien coach et leurs conversations sont effacés ; ses propres plans restent."""
+    row = conn.execute("SELECT coach_id FROM comptes WHERE id = ? AND role = 'coach'", (account_id,)).fetchone()
+    if row is None or not row["coach_id"]:
+        return
+    for sql in ("DELETE FROM partages WHERE eleve_id = ?", "DELETE FROM accords WHERE eleve_id = ?",
+                "DELETE FROM eleves_suivi WHERE eleve_id = ?", "DELETE FROM propositions WHERE eleve_id = ?",
+                "DELETE FROM plans WHERE eleve_id = ? AND coach_id != eleve_id"):
+        conn.execute(sql, (account_id,))
+    conn.execute("DELETE FROM messages WHERE fil = ? OR fil LIKE ?", (f"eleve-{account_id}", f"seance-{account_id}-%"))
+    conn.execute("UPDATE comptes SET coach_id = NULL WHERE id = ?", (account_id,))
 
 
 def create_account(conn: sqlite3.Connection, *, ident: str, name: str, password: str | None, role: str,
@@ -512,6 +552,10 @@ def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
     pour un coach, ses élèves et tout son groupe). Chacun est d'abord délié de Garmin, chez Garmin aussi."""
     from . import espaces, garmin
 
+    # un administrateur à double casquette dans ce groupe garde son compte : il en sort seulement (sinon la cascade
+    # de coach_id l'effacerait avec le groupe)
+    for double in conn.execute("SELECT id FROM comptes WHERE coach_id = ? AND role = 'coach'", (account_id,)).fetchall():
+        leave_coach(conn, double["id"])
     students = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE coach_id = ?", (account_id,))]
     garmin.unlink_all(conn, account_id)
     for gone in [account_id, *students]:
@@ -526,7 +570,7 @@ def accounts(conn: sqlite3.Connection) -> list[dict]:
 
 
 def students(conn: sqlite3.Connection, coach_id: int) -> list[dict]:
-    rows = conn.execute("SELECT * FROM comptes WHERE role = 'eleve' AND coach_id = ? ORDER BY nom COLLATE NOCASE",
+    rows = conn.execute("SELECT * FROM comptes WHERE role != 'solo' AND coach_id = ? ORDER BY nom COLLATE NOCASE",
                         (coach_id,)).fetchall()
     return [account_dict(row) for row in rows]
 

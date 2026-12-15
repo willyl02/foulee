@@ -35,7 +35,7 @@ def _row_dict(conn: sqlite3.Connection, row: sqlite3.Row, me: sqlite3.Row) -> di
     by_runner = _author(row) == row["eleve_id"]
     return {"id": row["id"], "eleve_id": row["eleve_id"], "eleve_nom": student["nom"] if student else None,
             "titre": row["titre"], "parametres": json.loads(row["parametres"]), **plan,
-            "par_eleve": by_runner, "modifiable": me["role"] == "coach" or by_runner,
+            "par_eleve": by_runner, "modifiable": by_runner or (me["role"] == "coach" and row["eleve_id"] != me["id"]),
             "envoyees": len(sent), "cree_le": row["cree_le"], "modifie_le": row["modifie_le"]}
 
 
@@ -60,7 +60,9 @@ def _get(conn: sqlite3.Connection, me: sqlite3.Row, plan_id: int, *, edit: bool 
     row = conn.execute("SELECT * FROM plans WHERE id = ?", (plan_id,)).fetchone()
     if row is None or row["eleve_id"] not in _mine(conn, me):
         raise RelayError("Plan introuvable.")
-    if edit and me["role"] != "coach" and _author(row) != me["id"]:
+    # le plan d'un coureur : à lui, ou à son coach ; celui qu'un coach a fait pour moi (double casquette comprise),
+    # je le lis seulement
+    if edit and _author(row) != me["id"] and not (me["role"] == "coach" and row["eleve_id"] != me["id"]):
         raise RelayError("Ce plan, c'est ton coach qui l'a fait : demande-lui de l'ajuster.")
     return row
 

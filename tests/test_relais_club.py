@@ -356,3 +356,94 @@ def test_coach_makes_his_own_plan(relay):
     assert relay.get("/api/v1/moi/coach", headers=lucas).json()["propositions"] == []
     tuned = relay.put(f"/api/v1/plans/{mine['id']}", headers=sophie, json={"parametres": {**params, "seances": 5}})
     assert tuned.status_code == 200 and tuned.json()["plan"]["eleve_id"] == sophie_id
+
+
+def test_admin_coach_is_also_a_student(relay):
+    """L'administrateur coach a la double casquette : élève d'un autre coach (son code d'invitation) sur le même
+    compte. Côté élève (routes d'élève, ou « casquette=eleve »), il partage et reçoit ses séances ; côté coach, il
+    garde son groupe. Seul l'administrateur y a droit ; il en sort sans perdre son compte, même si l'autre coach part."""
+    sophie = token(relay, "sophie")
+    lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
+    with store.session() as conn:
+        store.create_account(conn, ident="marc", name="Marc T.", password=PASSWORD, role="coach")
+    marc = token(relay, "marc")
+    sophie_id = relay.get("/api/v1/moi", headers=sophie).json()["compte"]["id"]
+    assert relay.get("/api/v1/moi/coach", headers=sophie).status_code == 403  # pas encore d'autre coach
+    code = relay.post("/api/v1/invitations", headers=marc).json()["invitation"]["code"]
+    assert relay.post("/api/v1/moi/double", headers=marc, json={"code": code}).status_code == 403  # pas admin
+    own = relay.post("/api/v1/invitations", headers=sophie).json()["invitation"]["code"]
+    assert relay.post("/api/v1/moi/double", headers=sophie, json={"code": own}).status_code == 400
+    done = relay.post("/api/v1/moi/double", headers=sophie, json={"code": code})
+    assert done.status_code == 200, done.text
+    me = relay.get("/api/v1/moi", headers=sophie).json()["compte"]
+    assert me["role"] == "coach" and me["double"] and me["coach"]["nom"] == "Marc T."
+    # côté coach : son groupe, sans elle ; chez Marc : elle, comme une élève
+    assert [e["id"] for e in relay.get("/api/v1/eleves", headers=sophie).json()["eleves"]] == [lucas_id]
+    assert [e["id"] for e in relay.get("/api/v1/eleves", headers=marc).json()["eleves"]] == [sophie_id]
+    # côté élève : son partage arrive chez Marc, la séance de Marc arrive chez elle
+    today = club._today()
+    relay.put("/api/v1/partage/accord", headers=sophie, json={"seances": True})
+    assert relay.put("/api/v1/partage", headers=sophie, json={"seances": [session("garmin:9", today)]}).json()["seances"] == 1
+    assert relay.get(f"/api/v1/eleves/{sophie_id}/fiche", headers=marc).json()["seances"][0]["nom"] == "Seuil 3 × 10 min"
+    sent = relay.post("/api/v1/propositions", headers=marc, json={
+        "eleves": [sophie_id], "date": today.isoformat(), "titre": "Footing", "sport": "course",
+        "blocs": [{"nom": "Footing", "duree_min": 45, "pct_vma": 65}]})
+    assert sent.status_code == 200, sent.text
+    assert [p["titre"] for p in relay.get("/api/v1/moi/coach", headers=sophie).json()["propositions"]] == ["Footing"]
+    # les fils : ceux de son groupe côté coach, ceux de Marc côté élève
+    relay.post(f"/api/v1/fils/eleve-{sophie_id}", headers=sophie, params={"casquette": "eleve"}, json={"texte": "Bien reçu"})
+    coach_side = {f["fil"] for f in relay.get("/api/v1/fils", headers=sophie).json()["fils"]}
+    student_side = {f["fil"] for f in relay.get("/api/v1/fils?casquette=eleve", headers=sophie).json()["fils"]}
+    assert f"eleve-{lucas_id}" in coach_side and f"eleve-{sophie_id}" not in coach_side
+    assert f"eleve-{sophie_id}" in student_side and f"eleve-{lucas_id}" not in student_side
+    assert relay.get(f"/api/v1/fils/eleve-{sophie_id}", headers=marc).json()["messages"][-1]["texte"] == "Bien reçu"
+    # elle en sort : son compte de coach et son groupe restent, ce qu'elle partageait part
+    assert "double" not in relay.delete("/api/v1/moi/double", headers=sophie).json()["compte"]
+    assert relay.get("/api/v1/eleves", headers=marc).json()["eleves"] == []
+    assert [e["id"] for e in relay.get("/api/v1/eleves", headers=sophie).json()["eleves"]] == [lucas_id]
+    # de nouveau élève de Marc, puis Marc retiré du relais : Sophie garde son compte (pas d'effacement en cascade)
+    code = relay.post("/api/v1/invitations", headers=marc).json()["invitation"]["code"]
+    relay.post("/api/v1/moi/double", headers=sophie, json={"code": code})
+    with store.session() as conn:
+        store.delete_account(conn, conn.execute("SELECT id FROM comptes WHERE identifiant = 'marc'").fetchone()["id"])
+    me = relay.get("/api/v1/moi", headers=sophie).json()["compte"]
+    assert me["role"] == "coach" and "double" not in me
+    assert [e["id"] for e in relay.get("/api/v1/eleves", headers=sophie).json()["eleves"]] == [lucas_id]
+    # un coach retire son élève à double casquette : elle sort du groupe, son compte reste
+    with store.session() as conn:
+        store.create_account(conn, ident="paul", name="Paul C.", password=PASSWORD, role="coach")
+    paul = token(relay, "paul")
+    code = relay.post("/api/v1/invitations", headers=paul).json()["invitation"]["code"]
+    relay.post("/api/v1/moi/double", headers=sophie, json={"code": code})
+    assert relay.delete(f"/api/v1/eleves/{sophie_id}", headers=paul).json()["eleves"] == []
+    assert relay.get("/api/v1/moi", headers=sophie).json()["compte"]["role"] == "coach"
+
+
+def test_double_hat_on_the_local_profile(relay):
+    """La double casquette vue de Foulée : le profil relié en coach (l'administrateur) devient aussi élève ; ses
+    séances proposées arrivent dans son calendrier, la passerelle côté élève lit les fils de son coach ; il en sort
+    sans être délié."""
+    with store.session() as conn:
+        store.create_account(conn, ident="marc", name="Marc T.", password=PASSWORD, role="coach")
+    marc = token(relay, "marc")
+    code = relay.post("/api/v1/invitations", headers=marc).json()["invitation"]["code"]
+    with db.session() as conn:
+        coach.login(conn, "https://relais.test", "sophie", PASSWORD)
+        assert not coach.student_side(conn) and "double" not in coach.light(conn)
+        info = coach.join_double(conn, code)
+        assert info["compte"]["double"] and info["compte"]["coach"]["nom"] == "Marc T."
+        assert coach.student_side(conn) and coach.light(conn)["double"] is True
+        me = info["compte"]["id"]
+    relay.post("/api/v1/propositions", headers=marc, json={
+        "eleves": [me], "date": (date.today() + timedelta(days=1)).isoformat(), "titre": "Footing",
+        "sport": "course", "blocs": [{"nom": "Footing", "duree_min": 45, "pct_vma": 65}]})
+    with db.session() as conn:
+        assert coach.exchange(conn)["fait"] is True
+        assert [r[0] for r in conn.execute("SELECT title FROM calendar_events WHERE uid LIKE 'coach:%'")] == ["Footing (coach)"]
+        coach.proxy(conn, "POST", f"fils/eleve-{me}", {"texte": "Merci"}, student=True)
+        assert any(f["fil"] == f"eleve-{me}" for f in coach.proxy(conn, "GET", "fils", student=True)["fils"])
+        assert not any(f["fil"] == f"eleve-{me}" for f in coach.proxy(conn, "GET", "fils")["fils"])
+        info = coach.leave_double(conn)
+        assert info["relie"] and info["compte"]["role"] == "coach" and not info["compte"].get("double")
+        assert conn.execute("SELECT COUNT(*) FROM calendar_events WHERE uid LIKE 'coach:%'").fetchone()[0] == 0
+        assert coach.exchange(conn)["fait"] is False

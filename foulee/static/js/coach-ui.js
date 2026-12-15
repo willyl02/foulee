@@ -6,7 +6,16 @@ import { icon } from "./icons.js";
 import { SPORT_ICON } from "./tiles-agenda.js";
 import { thumbHTML } from "./renfo-anim.js";
 
-const R = "/api/coach/r/";
+// L'administrateur à double casquette (coach, et élève d'un autre coach) : ses pages « Mon coach » passent par la
+// passerelle côté élève (/api/coach/re/), ses pages « Mes élèves » par la passerelle habituelle.
+let R = "/api/coach/r/";
+let doubleHat = false;
+export function setSide(student, double = false) {
+  doubleHat = Boolean(double);
+  R = student && doubleHat ? "/api/coach/re/" : "/api/coach/r/";
+}
+/** L'accueil de « Mon coach » : #/coach pour un élève, #/moncoach pour la double casquette. */
+export const myCoachHome = () => (doubleHat ? "#/moncoach" : "#/coach");
 export const rget = (path, params) => api.get(R + path, params, { fresh: true });
 export const rpost = (path, body) => api.post(R + path, body);
 export const rput = (path, body) => api.put(R + path, body);
@@ -200,10 +209,10 @@ export function tabs(role, active, { unread = 0 } = {}) {
     ? [["eleves", "#/coach", "club", "Mes élèves"], ["messages", "#/coach/messages", "chat", "Messages"], ["proposer", "#/coach/proposer", "plus", "Proposer une séance"],
       ["reglages", "#/coach/reglages", "settings", "Groupes et séances types"], ["organigramme", "#/coach/organigramme", "orgchart", "Organigramme"],
       ["plans", "#/coach/plans", "flag", "Plans"]]
-    : [["coach", "#/coach", "user", "Mon coach"], ["messages", "#/coach/messages", "chat", "Messages"], ["partage", "#/coach/partage", "lock", "Mon partage"],
+    : [["coach", myCoachHome(), "user", "Mon coach"], ["messages", "#/coach/messages", "chat", "Messages"], ["partage", "#/coach/partage", "lock", "Mon partage"],
       ["zones", "#/coach/zones", "heart", "Mes zones FC"]];
   return `<nav class="co-tabs" aria-label="Coach et élèves">${items.map(([id, href, ic, label]) => `<a href="${href}" class="co-tab" ${id === active ? 'aria-current="page"' : ""}>
-    ${icon(ic)}<span>${label}</span>${id === "messages" && unread ? `<span class="co-badge" data-coach-unread>${unread}</span>` : ""}</a>`).join("")}</nav>`;
+    ${icon(ic)}<span>${label}</span>${id === "messages" && unread ? `<span class="co-badge" ${role !== "coach" && doubleHat ? "data-mycoach-unread" : "data-coach-unread"}>${unread}</span>` : ""}</a>`).join("")}</nav>`;
 }
 
 // ------------------------------------------------------------ messages

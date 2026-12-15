@@ -16,7 +16,7 @@ import { brandMark, setFavicon } from "./logos.js";
 import { logoURL } from "./logo-choice.js";
 import { startUpdateAlert } from "./maj.js";
 import { renderSettings } from "./settings.js";
-import { coachUnread, renderCoachPage, watchCoach } from "./coach.js";
+import { coachUnread, myCoachUnread, onStudentSide, renderCoachPage, watchCoach } from "./coach.js";
 import { coachPageLabel } from "./settings-coach.js";
 import { renderChooser, whoButton, wireWho } from "./users.js";
 import { renderWelcome } from "./welcome.js";
@@ -389,7 +389,9 @@ function renderNav() {
     // « Mes élèves »)
     + (coach ? `<a class="nav-item nav-plans" href="#/plans" ${location.hash.startsWith("#/plans") ? 'aria-current="page"' : ""}>${icon("flag")}<span>${coach.role === "coach" ? "Mes plans" : "Plans"}</span></a>` : "")
     + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin">${icon("settings")}<span>Administration</span></a>` : "")
-    + (coach ? `<a class="nav-item nav-coach" href="#/coach" ${location.hash.startsWith("#/coach") ? 'aria-current="page"' : ""}>${icon(coach.role === "coach" ? "club" : "user")}<span>${coachPageLabel(coach)}</span><span class="co-badge nav-badge" data-coach-unread ${coachUnread() ? "" : "hidden"}>${coachUnread()}</span></a>` : "");
+    + (coach ? `<a class="nav-item nav-coach" href="#/coach" ${location.hash.startsWith("#/coach") && !(coach.double && onStudentSide()) ? 'aria-current="page"' : ""}>${icon(coach.role === "coach" ? "club" : "user")}<span>${coachPageLabel(coach)}</span><span class="co-badge nav-badge" data-coach-unread ${coachUnread() ? "" : "hidden"}>${coachUnread()}</span></a>` : "")
+    // la double casquette (l'administrateur, aussi élève d'un coach) : « Mon coach » en plus de « Mes élèves »
+    + (coach?.double ? `<a class="nav-item nav-moncoach" href="#/moncoach" ${location.hash.startsWith("#/moncoach") || (location.hash.startsWith("#/coach") && onStudentSide()) ? 'aria-current="page"' : ""}>${icon("user")}<span>Mon coach</span><span class="co-badge nav-badge" data-mycoach-unread ${myCoachUnread() ? "" : "hidden"}>${myCoachUnread()}</span></a>` : "");
   nav.querySelectorAll("[data-id]").forEach((b) => {
     b.addEventListener("click", () => { location.hash = `#/vue/${encodeURIComponent(b.dataset.id)}`; closeMenu(); });
     wireNavDrag(b);
@@ -475,7 +477,10 @@ function route() {
   if (path === "/mise-en-route" && isOnline(state.boot)) { showOnboarding(params); return; }
   if (path === "/aide") { showHelp(params); return; }
   if (path === "/retours") { showFeedback(params); return; }
-  if (path === "/coach" || path.startsWith("/coach/")) { showCoach(path, params); return; }
+  if (path === "/coach" || path.startsWith("/coach/") || path === "/moncoach" || path.startsWith("/moncoach/")) {
+    showCoach(path, params);
+    return;
+  }
   if (path === "/partenaire") { showPartner(); return; }
   if (path === "/atelier") { showAtelier(params); return; }
   if (path === "/plans") { showPlans(params); return; }

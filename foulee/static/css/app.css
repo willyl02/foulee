@@ -3833,3 +3833,9 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .pl-dragging { cursor: grabbing; position: relative; z-index: 5; box-shadow: 0 6px 18px rgb(0 0 0 / .25); }
 .pl-day.pl-drop { box-shadow: inset 0 0 0 2px var(--coach, var(--seq-3)); background: color-mix(in srgb, var(--seq-3) 10%, var(--surface)); }
 .pl-watch { margin: 0 0 8px; }
+
+/* La double casquette de l'administrateur (Réglages → Coach et élèves) */
+.co-double { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--hair); display: grid; gap: 10px; }
+.co-double h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1rem; }
+.co-double .hint, .co-double .computed { margin: 0; }
+.co-double h3 svg { width: 18px; height: 18px; flex: none; }

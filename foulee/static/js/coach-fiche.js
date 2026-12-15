@@ -8,7 +8,7 @@ import { pickPlan } from "./coach-groupe.js";
 import { icon } from "./icons.js";
 import {
   avatar, blocksHtml, renfoHtml, dayLabel, dur, km, loading, mountThread, rdel, rget, sessionFigures, sportIcon, statusChip, traceSvg,
-  watchLine, watchSummary, zoneProfilesHTML,
+  watchLine, watchSummary, zoneProfilesHTML, myCoachHome,
 } from "./coach-ui.js";
 import { beam, headline, pairs } from "./tiles-renfo.js";
 
@@ -233,7 +233,7 @@ export async function renderSession(ctx, sid, key) {
   ].filter(([, v]) => v);
   const prop = data.proposition;
   const name = who?.nom || "";
-  const crumb = coachSide ? `<a href="#/coach">Mes élèves</a> › <a href="#/coach/eleve/${sid}">${F.escape(name || "Élève")}</a> ›` : `<a href="#/coach">Mon coach</a> ›`;
+  const crumb = coachSide ? `<a href="#/coach">Mes élèves</a> › <a href="#/coach/eleve/${sid}">${F.escape(name || "Élève")}</a> ›` : `<a href="${myCoachHome()}">Mon coach</a> ›`;
   const when = s.debut ? F.whenActivity(s.debut) : F.dateLong(s.date, { year: true });
   const analysis = s.tours?.length > 1 ? analysisHTML(s.tours, s.courbe, { running }) : "";
 
