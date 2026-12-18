@@ -25,7 +25,7 @@ os.environ["FOULEE_DOMAINE"] = "foulee.test"
 import requests
 import uvicorn
 
-from foulee import db, demo, logotheque
+from foulee import db, demo, logotheque, objectifs
 from foulee.enligne import create_online_app, start_server
 from foulee.relais import courriel, espaces, garmin, hotes, store
 from foulee.relais.app import create_relay_app
@@ -81,6 +81,13 @@ for ident, days, seed, vma in (("camille", 430, 7, 15.2), ("hugo", 150, 11, 16.4
             db.set_setting(conn, "partenaire", {"actif": True, "nom": "Club en ligne", "adresse": "https://app.clubenligne.fr/"})
             db.set_meta(conn, "mise_en_route", "vu")
             db.set_meta(conn, "club_modele", store.now())
+            if ident == "camille":  # des courses avant le semi, à intégrer (ou non) dans son plan
+                soon = date.today()  # noqa: DTZ011 (le jour local)
+                db.set_setting(conn, "objectifs_secondaires", objectifs.clean_secondaries([
+                    {"nom": "Cross du club", "date": (soon + timedelta(days=33)).isoformat(), "distance_km": 8},
+                    {"nom": "10 km de la Saint-Valentin", "date": (soon + timedelta(days=61)).isoformat(), "distance_km": 10},
+                    {"nom": "Trail des coteaux", "date": (soon + timedelta(days=89)).isoformat(), "distance_km": 18,
+                     "d_plus_m": 450}]))
 
 app = hotes.Dispatch(create_relay_app(), create_online_app, create_site_app)
 start_server(app.app_for("app"), "127.0.0.1", PORT)

@@ -220,6 +220,26 @@ def browser_cards(account: dict) -> list[dict]:
     return sorted(cards, key=lambda c: (c["prenom"] or "").casefold())
 
 
+def shared_atelier_sessions(current: int, entries: list[dict]) -> dict:
+    """Les séances partagées (course et renfo) des autres comptes de la liste, avec le prénom de qui les partage."""
+    from . import atelier, db, renfo_seances
+
+    out: dict[str, list[dict]] = {"course": [], "renfo": []}
+    for entry in entries:
+        if entry["id"] == current or not espaces.exists(entry["id"]):
+            continue
+        who = (entry["nom"] or "?").split()[0]
+        try:
+            with espaces.using(entry["id"]), db.session(readonly=True) as conn:
+                found = {"course": atelier.saved(conn), "renfo": renfo_seances.saved(conn)}
+        except Exception:  # un espace illisible ne prive pas des autres
+            log.exception("Séances partagées du compte %s", entry["id"])
+            continue
+        for kind, sessions in found.items():
+            out[kind] += [{**s, "de": who} for s in sessions if s.get("partage")]
+    return out
+
+
 def _space_id(profile_id: str) -> int | None:
     import re
 
@@ -1568,6 +1588,13 @@ est changé. Par sécurité, tu es déconnecté partout (y compris de Claude s'i
         _set_others(response, [request.cookies.get(COOKIE), *[e["jeton"] for e in entries if e["id"] != target]])
         log.info("Bascule en ligne vers le compte %s", target)
         return response
+
+    # L'Atelier : les séances que mes autres comptes ouverts dans ce navigateur ont cochées « partagée » (William
+    # coach compose, William élève l'envoie sur sa montre). Rien d'un compte qui n'est pas ouvert ici.
+    @app.get("/api/en-ligne/atelier/partagees")
+    def shared_sessions(request: Request) -> dict:
+        account = _need(request)
+        return shared_atelier_sessions(account["id"], browser_accounts(others_of(request)))
 
     @app.get("/api/utilisateurs/{profile_id}/photo")
     def account_photo(request: Request, profile_id: str):

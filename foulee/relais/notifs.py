@@ -421,7 +421,7 @@ def message_event(conn: sqlite3.Connection, author: sqlite3.Row, thread: str, gr
     """Un message : les autres membres du fil (tout le groupe pour « groupe »)."""
     if thread == "groupe":
         members = [group] + [row["id"] for row in conn.execute(
-            "SELECT id FROM comptes WHERE role = 'eleve' AND coach_id = ?", (group,))]
+            "SELECT id FROM comptes WHERE role != 'solo' AND coach_id = ?", (group,))]
         where = "dans le fil du groupe"
     else:
         members = [group, int(thread.split("-")[1])]

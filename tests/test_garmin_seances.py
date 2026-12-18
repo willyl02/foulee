@@ -195,3 +195,19 @@ def test_efforts_without_target_take_the_pace_actually_run():
     blocks = seances.blocks_of(workout, 16)
     assert blocks[1] == {"genre": "corps", "duree_min": 0.5, "pct_vma": 122, "repetitions": 7, "recup_min": 3.0}
     assert blocks[0]["pct_vma"] == 69  # une allure visée reste celle du plan
+
+
+def test_a_session_known_by_its_name_keeps_its_sport_when_garmin_refuses_the_workout():
+    """« Ma routine #1 », renfo composé dans l'Atelier et envoyé sur la montre, revenait du calendrier Garmin en
+    course à pied (la clé ne donne pas accès aux séances prévues : seul le nom arrive)."""
+    from foulee import renfo_seances
+
+    with db.session() as conn:
+        calendrier.store(conn, calendrier.parse(_feed("Ma routine #1"), day(-1)), today=day(-1))
+        assert {p["titre"]: p["sport"] for p in calendrier.plan(conn, day(-3), day(3))}["Ma routine #1"] == "course"
+        renfo_seances.save(conn, [{"titre": "Ma routine #1", "exercices": [{"nom": "Squat", "series": 3, "reps": "10"}]}])
+        assert {p["titre"]: p["sport"] for p in calendrier.plan(conn, day(-3), day(3))}["Ma routine #1"] == "renfo"
+        # supprimée de l'Atelier : Foulée se souvient encore de l'avoir envoyée sur la montre
+        renfo_seances.save(conn, [])
+        calendrier.remember_sent(conn, "Ma routine #1", "renfo", day(2).isoformat())
+        assert {p["titre"]: p["sport"] for p in calendrier.plan(conn, day(-3), day(3))}["Ma routine #1"] == "renfo"

@@ -440,7 +440,8 @@ def _day_label(day: str) -> str:
 def _item(row: sqlite3.Row) -> dict:
     content = json.loads(row["contenu"])
     return {"id": row["id"], "date": row["date"], "titre": row["titre"], "sport": row["sport"],
-            "blocs": content.get("blocs", []), "consigne": content.get("consigne")}
+            "blocs": content.get("blocs", []), "consigne": content.get("consigne"),
+            **({"circuit": content["circuit"]} if content.get("circuit") else {})}  # renfo en circuit
 
 
 def _shared_vma(conn: sqlite3.Connection, student_id: int) -> float | None:
@@ -639,6 +640,10 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
             raise GarminError("Donne un nom à ta séance.")
         item = {"titre": title, "sport": payload.get("sport") if payload.get("sport") in garmin_training.SPORTS else "renfo",
                 "blocs": club.clean_blocks(payload.get("blocs")), "consigne": club._txt(payload.get("consigne"), 1500)}
+        circuit = payload.get("circuit")
+        if isinstance(circuit, dict) and club._num(circuit.get("tours"), 2, 10, 0):
+            item["circuit"] = {"tours": int(club._num(circuit.get("tours"), 2, 10, 0)),
+                               "repos_min": club._num(circuit.get("repos_min"), 0, 10, 2) or 0}
     except store.RelayError as exc:
         raise GarminError(str(exc)) from None
     today = store.local_now().date().isoformat()
@@ -656,6 +661,11 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
         raise GarminError(str(exc)) from None
     try:
         status, data = _with_retry(conn, account["id"], "POST", "/workoutportal/workout/v2", workout)
+        if status == 400 and garmin_training.has_exercises(workout):
+            # exercices de la base de Garmin refusés : la séance repart sans eux (ils restent écrits dans les étapes)
+            log.info("Exercices Garmin refusés (HTTP 400) : séance renvoyée sans eux")
+            workout = garmin_training.build(item, vma if 8 <= vma <= 30 else None, exercises=False)
+            status, data = _with_retry(conn, account["id"], "POST", "/workoutportal/workout/v2", workout)
     except NeedLink as need:
         return {"a_relier": True, "adresse": need.url, "raison": need.reason or None}
     workout_id = data.get("workoutId") if isinstance(data, dict) else None
@@ -667,7 +677,21 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
         _with_retry(conn, account["id"], "DELETE", f"/training-api/workout/v2/{workout_id}")
         raise GarminError(f"Garmin n'a pas pu planifier la séance au {_day_label(day)} (HTTP {status}).", 502)
     log.info("Séance perso envoyée sur le compte Garmin de %s", account["id"])
+    _remember_sent(account["id"], title, item["sport"], day)
     return {"envoi": {"date": day, "envoye_le": store.now(), "par": "eleve"}}
+
+
+def _remember_sent(account_id: int, title: str, sport: str, day: str) -> None:
+    """Dans l'espace du compte : le sport de la séance envoyée, que le calendrier de Garmin ne rendra pas."""
+    from .. import calendrier, db
+    from . import espaces
+
+    try:
+        with espaces.using(account_id), db.session() as conn:
+            calendrier.remember_sent(conn, title, sport, day)
+            conn.commit()
+    except Exception:  # la séance est partie : ne pas la retenir ne doit pas faire croire à un échec
+        log.exception("Séance envoyée non retenue dans l'espace %s", account_id)
 
 
 def coach_send(conn: sqlite3.Connection, coach: sqlite3.Row, proposal_ids: list[Any]) -> dict:

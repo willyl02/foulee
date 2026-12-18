@@ -19,7 +19,7 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
-from .. import metrics, renfo
+from .. import metrics, renfo, renfo_catalogue, renfo_seances
 from .. import appariement
 from . import garmin, notifs
 from .store import RelayError, local_now, now
@@ -386,6 +386,16 @@ def clean_blocks(raw: Any) -> list[dict]:
             block["libre"] = True  # jusqu'à la touche Lap (sur piste, de ligne à ligne)
         if item.get("recup_libre") and block["recup_min"] is None:
             block["recup_libre"] = True
+        # Renfo de l'Atelier : l'exercice de la base de Garmin, les répétitions comptées et la charge (la montre les
+        # affiche) ; contrôlés comme dans renfo_seances
+        if item.get("garmin") and renfo_catalogue.garmin_key_ok(str(item["garmin"])):
+            block["garmin"] = str(item["garmin"])
+            reps = _num(item.get("reps"), 1, 200, 0)
+            if reps and block.get("libre"):
+                block["reps"] = int(reps)
+        load = _num(item.get("charge_kg"), 0.5, 500, 1)
+        if load:
+            block["charge_kg"] = load
         if block["duree_min"] is None and block["distance_m"] is None and not block["note"] and not block.get("libre"):
             raise RelayError(f"Bloc « {block['nom']} » : indique une durée ou une distance (ou « libre », à la "
                              "touche Lap).")
@@ -395,6 +405,21 @@ def clean_blocks(raw: Any) -> list[dict]:
     return blocks
 
 
+def _renfo_content(raw: Any, title: str) -> dict:
+    """Une séance de renfo composée comme dans l'Atelier (exercices, séries, charge, circuit) : gardée telle quelle,
+    pour la reprendre, et que l'élève la voie exercice par exercice ; ses blocs (ceux de la montre) en sont tirés."""
+    try:
+        session = renfo_seances.clean({**raw, "titre": title})
+        item = renfo_seances.to_item(session)
+    except renfo_seances.SessionError as exc:
+        raise RelayError(str(exc)) from None
+    content = {"blocs": clean_blocks(item["blocs"]), "consigne": _txt(session["consigne"], 1500),
+               "renfo": {k: session[k] for k in ("exercices", "echauffement", "etirements", "circuit")}}
+    if item.get("circuit"):
+        content["circuit"] = item["circuit"]  # sur la montre : le tour se répète
+    return content
+
+
 def _clean_proposal(payload: dict) -> tuple[str, str, str, dict]:
     day = _day(payload.get("date"))
     if not day:
@@ -402,16 +427,31 @@ def _clean_proposal(payload: dict) -> tuple[str, str, str, dict]:
     title = _txt(payload.get("titre"), 80)
     if not title:
         raise RelayError("Donne un titre à la séance (par exemple « Seuil 3 × 10 min »).")
+    if isinstance(payload.get("renfo"), dict):
+        return day, title, "renfo", _renfo_content(payload["renfo"], title)
     sport = payload.get("sport") if payload.get("sport") in metrics.SPORTS else "course"
     content = {"blocs": clean_blocks(payload.get("blocs")), "consigne": _txt(payload.get("consigne"), 1500)}
     return day, title, sport, content
+
+
+def _with_anim(renfo_session: dict | None) -> dict | None:
+    """Le dessin de chaque exercice (vignette, animation), pour l'élève qui n'a pas le catalogue sous la main."""
+    if not renfo_session:
+        return None
+    out = []
+    for e in renfo_session.get("exercices") or []:
+        entry = renfo_catalogue.by_key(e.get("garmin")) or renfo_catalogue.by_name(e.get("nom")) or {}
+        out.append({**e, "anim": renfo_catalogue.anim_of(e.get("garmin"), e.get("nom")),
+                    "muscles": entry.get("muscles") or {}})  # les muscles en couleur sur la vignette
+    return {**renfo_session, "exercices": out}
 
 
 def _proposal_dict(row: sqlite3.Row) -> dict:
     content = json.loads(row["contenu"])
     return {"id": row["id"], "eleve_id": row["eleve_id"], "coach_id": row["coach_id"], "date": row["date"], "titre": row["titre"],
             "sport": row["sport"], "sport_label": metrics.SPORTS.get(row["sport"]), "blocs": content.get("blocs", []),
-            "consigne": content.get("consigne"), "cree_le": row["cree_le"], "modifie_le": row["modifie_le"]}
+            "consigne": content.get("consigne"), "cree_le": row["cree_le"], "modifie_le": row["modifie_le"],
+            **({"renfo": _with_anim(content["renfo"])} if content.get("renfo") else {})}
 
 
 def _with_status(items: list[dict], sessions: list[dict], plan: list[dict], vma: float | None,
@@ -443,7 +483,7 @@ def _with_status(items: list[dict], sessions: list[dict], plan: list[dict], vma:
 
 
 def students_of(conn: sqlite3.Connection, coach_id: int) -> dict[int, sqlite3.Row]:
-    rows = conn.execute("SELECT * FROM comptes WHERE role = 'eleve' AND coach_id = ?", (coach_id,)).fetchall()
+    rows = conn.execute("SELECT * FROM comptes WHERE role != 'solo' AND coach_id = ?", (coach_id,)).fetchall()
     return {row["id"]: row for row in rows}
 
 
@@ -923,7 +963,7 @@ def calendar_range(conn: sqlite3.Connection, account: sqlite3.Row, student_id: i
     """Le calendrier sur une période : l'élève le sien, le coach celui d'un élève de son groupe."""
     if student_id is None:
         student_id = account["id"]
-    elif conn.execute("SELECT 1 FROM comptes WHERE id = ? AND role = 'eleve' AND coach_id = ?",
+    elif conn.execute("SELECT 1 FROM comptes WHERE id = ? AND role != 'solo' AND coach_id = ?",
                       (student_id, account["id"])).fetchone() is None:
         raise PermissionError("Élève introuvable dans ton groupe.")
     start, end = _range(debut, fin)
@@ -944,7 +984,7 @@ def overview(conn: sqlite3.Connection, coach: sqlite3.Row) -> list[dict]:
     reads = {t["fil"]: t["non_lus"] for t in threads(conn, coach)}
     groups = levels(conn, coach["id"])
     out = []
-    rows = conn.execute("SELECT * FROM comptes WHERE role = 'eleve' AND coach_id = ? ORDER BY nom COLLATE NOCASE",
+    rows = conn.execute("SELECT * FROM comptes WHERE role != 'solo' AND coach_id = ? ORDER BY nom COLLATE NOCASE",
                         (coach["id"],)).fetchall()
     follow = _follow(conn, [r["id"] for r in rows])
     for row in rows:
@@ -980,7 +1020,7 @@ def overview(conn: sqlite3.Connection, coach: sqlite3.Row) -> list[dict]:
 
 
 def student_page(conn: sqlite3.Connection, coach: sqlite3.Row, student_id: int, monday: date | None = None) -> dict:
-    row = conn.execute("SELECT * FROM comptes WHERE id = ? AND role = 'eleve' AND coach_id = ?",
+    row = conn.execute("SELECT * FROM comptes WHERE id = ? AND role != 'solo' AND coach_id = ?",
                        (student_id, coach["id"])).fetchone()
     if row is None:
         raise PermissionError("Élève introuvable dans ton groupe.")

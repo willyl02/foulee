@@ -142,7 +142,8 @@ class Updater:
         # Le relais du club a ses propres réglages et son propre service (FOULEE_CONFIGURER, FOULEE_SERVICE)
         configure = os.environ.get("FOULEE_CONFIGURER") or "configurer-serveur.sh"
         self.run("bash", str(self.root / "scripts" / Path(configure).name))
-        self.state("termine", f"Foulée {after} est installé. L'interface redémarre…", installee=after, precedente=before)
+        self.state("termine", f"Foulée {after} est installé. L'interface redémarre (15 s au plus)…", installee=after,
+                   precedente=before)
         self.run(self.systemctl, "restart", os.environ.get("FOULEE_SERVICE") or "foulee-web.service")
 
     def from_interface(self) -> int:

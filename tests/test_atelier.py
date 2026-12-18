@@ -187,7 +187,9 @@ def test_done_strength_sessions_can_be_reused():
         (done,) = renfo_seances.done_sessions(conn)
     assert done["id"] == "garmin:9" and len(done["exercices"]) == 2
     squat, plank = done["exercices"]
-    assert squat["series"] == 3 and squat["reps"] == "12 à 16 kg" and plank["reps"] == "45 s"
+    # la charge a sa colonne, et l'exercice garde son exercice Garmin (la montre l'affiche)
+    assert squat["series"] == 3 and squat["reps"] == "12" and squat["charge_kg"] == 16 and plank["reps"] == "45 s"
+    assert squat["garmin"] == "squat/goblet_squat"
 
 
 def test_my_run_goes_to_my_watch_with_my_paces(relay, fake):

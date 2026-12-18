@@ -4,8 +4,18 @@ import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { SPORT_ICON } from "./tiles-agenda.js";
+import { thumbHTML } from "./renfo-anim.js";
 
-const R = "/api/coach/r/";
+// L'administrateur à double casquette (coach, et élève d'un autre coach) : ses pages « Mon coach » passent par la
+// passerelle côté élève (/api/coach/re/), ses pages « Mes élèves » par la passerelle habituelle.
+let R = "/api/coach/r/";
+let doubleHat = false;
+export function setSide(student, double = false) {
+  doubleHat = Boolean(double);
+  R = student && doubleHat ? "/api/coach/re/" : "/api/coach/r/";
+}
+/** L'accueil de « Mon coach » : #/coach pour un élève, #/moncoach pour la double casquette. */
+export const myCoachHome = () => (doubleHat ? "#/moncoach" : "#/coach");
 export const rget = (path, params) => api.get(R + path, params, { fresh: true });
 export const rpost = (path, body) => api.post(R + path, body);
 export const rput = (path, body) => api.put(R + path, body);
@@ -76,7 +86,8 @@ export function watchLine(montre, name) {
 
 /** Le résultat d'un envoi sur les montres, en une phrase. */
 export function watchSummary(res) {
-  const list = (names) => names.length > 2 ? `${names.length} élèves` : names.map((n) => n.split(" ")[0]).join(" et ");
+  // un même élève pour plusieurs séances (une semaine de plan) : nommé une fois
+  const list = (all) => { const names = [...new Set(all)]; return names.length > 2 ? `${names.length} élèves` : names.map((n) => n.split(" ")[0]).join(" et "); };
   const parts = [];
   if (res.envoyees?.length) parts.push(`Sur la montre de ${list(res.envoyees)}.`);
   if (res.non_reliees?.length) parts.push(`${list(res.non_reliees)} : montre non reliée.`);
@@ -132,6 +143,25 @@ export function blocksHtml(blocs, vma) {
   }).join("")}</div>`;
 }
 
+/**
+ * Une séance de renfo proposée par le coach, comme l'élève la voit : chaque exercice avec son dessin, son dosage
+ * (séries × répétitions, charge, récup) ; l'échauffement, le circuit et les étirements. anim(e) : le dessin d'un
+ * exercice (le relais le donne ; l'Atelier du coach le prend dans son catalogue).
+ */
+export function renfoHtml(r, { anim = (e) => e.anim, muscles = (e) => e.muscles } = {}) {
+  if (!r) return "";
+  const kg = (v) => String(v).replace(".", ",");
+  const rounds = r.circuit?.tours;
+  const line = (cls, label, sub) => `<div class="co-blk ${cls}"><i></i><div><b>${F.escape(label)}</b><span>${F.escape(sub)}</span></div></div>`;
+  return `<div class="co-blocks co-renfo">
+    ${r.echauffement !== false ? line("co-rf-warm", "Échauffement", "5 min : mobilité des hanches, montées de genoux, gainage léger") : ""}
+    ${rounds ? `<p class="co-rf-circuit">${icon("sync")}En circuit : ${rounds} tours, une série de chaque exercice par tour${r.circuit.repos_s ? `, ${r.circuit.repos_s} s de repos entre les tours` : ""}</p>` : ""}
+    ${(r.exercices || []).map((e) => `<div class="co-rf-ex">${thumbHTML(anim(e) ? { anim: anim(e), nom: e.nom, muscles: muscles(e) || {} } : null, { still: true, nom: e.nom })}
+      <div><b>${F.escape(e.nom)}</b><span>${F.escape([rounds ? e.reps || "" : `${e.series} × ${e.reps || "—"}`, e.charge_kg ? `${kg(e.charge_kg)} kg` : "", e.recup_s ? `${rounds ? "transition" : "récup"} ${e.recup_s} s` : ""].filter(Boolean).join(" · "))}</span></div></div>`).join("")}
+    ${r.etirements !== false ? line("co-rf-calm", "Étirements", "5 min, doux, sans forcer") : ""}
+  </div>`;
+}
+
 /** Durée totale estimée d'une séance (minutes) ; les blocs à la distance comptent avec l'allure si elle est connue. */
 export function totalMinutes(blocs, vma) {
   let total = 0;
@@ -177,11 +207,12 @@ export function traceSvg(points, { width = 520, height = 300 } = {}) {
 export function tabs(role, active, { unread = 0 } = {}) {
   const items = role === "coach"
     ? [["eleves", "#/coach", "club", "Mes élèves"], ["messages", "#/coach/messages", "chat", "Messages"], ["proposer", "#/coach/proposer", "plus", "Proposer une séance"],
-      ["reglages", "#/coach/reglages", "settings", "Groupes et séances types"], ["organigramme", "#/coach/organigramme", "orgchart", "Organigramme"]]
-    : [["coach", "#/coach", "user", "Mon coach"], ["messages", "#/coach/messages", "chat", "Messages"], ["partage", "#/coach/partage", "lock", "Mon partage"],
+      ["reglages", "#/coach/reglages", "settings", "Groupes et séances types"], ["organigramme", "#/coach/organigramme", "orgchart", "Organigramme"],
+      ["plans", "#/coach/plans", "flag", "Plans"]]
+    : [["coach", myCoachHome(), "user", "Mon coach"], ["messages", "#/coach/messages", "chat", "Messages"], ["partage", "#/coach/partage", "lock", "Mon partage"],
       ["zones", "#/coach/zones", "heart", "Mes zones FC"]];
   return `<nav class="co-tabs" aria-label="Coach et élèves">${items.map(([id, href, ic, label]) => `<a href="${href}" class="co-tab" ${id === active ? 'aria-current="page"' : ""}>
-    ${icon(ic)}<span>${label}</span>${id === "messages" && unread ? `<span class="co-badge" data-coach-unread>${unread}</span>` : ""}</a>`).join("")}</nav>`;
+    ${icon(ic)}<span>${label}</span>${id === "messages" && unread ? `<span class="co-badge" ${role !== "coach" && doubleHat ? "data-mycoach-unread" : "data-coach-unread"}>${unread}</span>` : ""}</a>`).join("")}</nav>`;
 }
 
 // ------------------------------------------------------------ messages

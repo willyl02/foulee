@@ -58,39 +58,79 @@ def _open_target() -> dict:
             "targetValueType": None}
 
 
-def _step(order: int, intensity: str, description: str | None, block: dict, target: dict) -> dict:
+def _step(order: int, intensity: str, description: str | None, block: dict, target: dict,
+          exercises: bool = False) -> dict:
     kind, value, unit = _duration(block)
-    return {"type": "WorkoutStep", "stepOrder": order, "intensity": intensity,
+    step = {"type": "WorkoutStep", "stepOrder": order, "intensity": intensity,
             "description": (description or None) and description[:512],
             "durationType": kind, "durationValue": value, "durationValueType": unit,
             **(_open_target() | target)}
+    # Renfo : l'exercice de la base de Garmin (la montre l'affiche), les répétitions et la charge. Si Garmin refuse
+    # la séance avec, le relais la renvoie sans (exercises=False) : l'exercice reste écrit dans la description.
+    if exercises and block.get("garmin"):
+        category, _, name = str(block["garmin"]).partition("/")
+        step.update({"exerciseCategory": category.upper(), "exerciseName": name.upper()})
+        if block.get("reps") and kind == "OPEN":
+            step.update({"durationType": "REPS", "durationValue": float(int(block["reps"])), "durationValueType": None})
+        if block.get("charge_kg"):
+            step.update({"weightValue": float(block["charge_kg"]), "weightDisplayUnit": "KILOGRAM"})
+    return step
 
 
-def build(item: dict, vma: float | None, *, zones: bool = True) -> dict[str, Any]:
-    """La séance (``item`` : titre, sport, blocs, consigne) au format de la Training API.
+def has_exercises(workout: dict) -> bool:
+    """La séance porte-t-elle des exercices de la base de Garmin (à retirer si Garmin la refuse) ?"""
+    def walk(steps):
+        return any(s.get("exerciseName") or walk(s.get("steps") or []) for s in steps)
+    return any(walk(seg.get("steps") or []) for seg in workout.get("segments") or [])
 
-    ``zones`` : cibles en zone de FC (sinon la zone n'est rappelée que dans la description de l'étape).
+
+def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool = True) -> dict[str, Any]:
+    """La séance (``item`` : titre, sport, blocs, consigne, circuit) au format de la Training API.
+
+    ``zones`` : cibles en zone de FC (sinon la zone n'est rappelée que dans la description de l'étape) ;
+    ``exercises`` : les exercices de renfo de la base de Garmin (sinon seulement leur nom en description).
     """
     family = item.get("sport") or "course"
     sport = SPORTS.get(family, "GENERIC")
+    circuit = item.get("circuit")
     steps: list[dict] = []
     order = 0
-    for block in item.get("blocs") or []:
+    loop: dict | None = None
+    blocks = item.get("blocs") or []
+    for index, block in enumerate(blocks):
         genre = block.get("genre") or "corps"
         reps = max(1, min(50, int(block.get("repetitions") or 1)))
         target, said = _target(block, family, vma, zones)
         name = block.get("nom") or GENRE_NAMES.get(genre, "Étape")
         description = " · ".join(x for x in (name, said, block.get("note")) if x)
+        if circuit and genre == "corps":
+            # En circuit : une boucle qui contient tous les exercices (et leurs transitions), répétée N tours
+            if loop is None:
+                order += 1
+                loop = {"type": "WorkoutRepeatStep", "stepOrder": order, "repeatType": "REPEAT_UNTIL_STEPS_CMPLT",
+                        "repeatValue": max(2, min(10, int(circuit["tours"]))), "steps": []}
+                steps.append(loop)
+            order += 1
+            loop["steps"].append(_step(order, "INTERVAL", description, block, target, exercises))
+            last = index + 1 >= len(blocks) or (blocks[index + 1].get("genre") or "corps") != "corps"
+            rest = float(circuit.get("repos_min") or 0) if last else float(block.get("recup_min") or 0)
+            if rest:
+                order += 1
+                loop["steps"].append(_step(order, "RECOVERY", "Repos du tour" if last else "Transition",
+                                           {"duree_min": rest}, {}))
+            if last:
+                loop = None
+            continue
         if reps == 1:
             order += 1
-            steps.append(_step(order, INTENSITY.get(genre, "ACTIVE"), description, block, target))
+            steps.append(_step(order, INTENSITY.get(genre, "ACTIVE"), description, block, target, exercises))
             continue
         order += 1  # la boucle prend son numéro avant ses étapes, comme dans l'exemple de Garmin
         repeat = {"type": "WorkoutRepeatStep", "stepOrder": order, "repeatType": "REPEAT_UNTIL_STEPS_CMPLT",
                   "repeatValue": reps, "steps": []}
         order += 1
         repeat["steps"].append(_step(order, "INTERVAL" if genre in ("corps", "libre") else INTENSITY[genre],
-                                     description, block, target))
+                                     description, block, target, exercises))
         rest = float(block.get("recup_min") or 0)
         if rest or block.get("recup_texte") or block.get("recup_libre"):
             order += 1

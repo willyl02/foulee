@@ -2,7 +2,9 @@
 // Chaque élève la reçoit dans son calendrier, avec ses allures à lui (calculées avec sa VMA).
 // « Une séance par groupe » (mode=groupes, deux groupes de niveau ou plus) : une date, un onglet par groupe avec sa
 // séance à lui, et un seul envoi ; chaque élève reçoit celle de son groupe.
+// Renfo (?type=renfo) : la page de l'Atelier, pour les élèves (exercice par exercice, même bibliothèque que pour soi).
 import * as api from "./api.js";
+import { renderAtelier } from "./atelier.js";
 import { levelRange } from "./coach-reglages.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
@@ -12,8 +14,45 @@ import {
   watchSummary,
 } from "./coach-ui.js";
 
+// Sous les onglets : une séance de course (en blocs) ou de renfo (exercice par exercice). Les élèves cochés, le
+// groupe et la date suivent d'un choix à l'autre.
+function kinds(active, params) {
+  const keep = new URLSearchParams([...params].filter(([k]) => ["eleves", "groupe", "date"].includes(k)));
+  const course = keep.toString();
+  keep.set("type", "renfo");
+  return `<nav class="segmented co-kinds" aria-label="Sorte de séance">
+    <a href="#/coach/proposer${course ? `?${course}` : ""}" aria-pressed="${active === "course"}">${icon("run")}Course et endurance</a>
+    <a href="#/coach/proposer?${keep}" aria-pressed="${active === "renfo"}">${icon("dumbbell")}Renfo</a></nav>`;
+}
+
+function sortStudents(group) {
+  const students = [...group.eleves].sort((a, b) => (a.niveau ? 0 : 1) - (b.niveau ? 0 : 1)
+    || (b.vma_kmh || 0) - (a.vma_kmh || 0) || a.nom.localeCompare(b.nom, "fr"));
+  const levels = [];
+  students.forEach((s) => { if (s.niveau && !levels.some((g) => g.id === s.niveau.id)) levels.push(s.niveau); });
+  return { students, levels };
+}
+
+/** Une séance de renfo pour mes élèves (ou en modifier une déjà proposée : edit, la proposition). */
+async function renderRenfo(ctx, edit = null) {
+  const { page, params, toast } = ctx;
+  const { students, levels } = sortStudents(await rget("groupe"));
+  const watchers = students.filter((s) => s.montre?.relie && s.montre.coach_peut_envoyer);
+  const chosen = new Set(edit ? [edit.eleve_id] : []);
+  (params.get("eleves") || "").split(",").map(Number).filter((id) => students.some((s) => s.id === id)).forEach((id) => chosen.add(id));
+  const groupParam = Number(params.get("groupe")) || null;
+  if (groupParam) students.filter((s) => s.niveau?.id === groupParam).forEach((s) => chosen.add(s.id));
+  if (!edit && students.length === 1) chosen.add(students[0].id);
+  const top = `${ctx.head(`<h1>${edit ? "Modifier une séance de renfo" : "Proposer une séance"}</h1>`,
+    `<span>${edit ? "L'élève voit la nouvelle version dans son calendrier à sa prochaine synchro." : "Elle arrive dans le calendrier de chaque élève choisi, exercice par exercice avec les dessins."}</span>`,
+    `<button class="btn btn-primary" type="button" data-pour-send>${icon("check")}<span data-send-label>Envoyer</span></button>`)}
+    ${ctx.tabs("proposer")}${edit ? "" : kinds("renfo", params)}`;
+  await renderAtelier(page, ctx.boot, { toast, params, pour: { top, students, levels, watchers, eleves: [...chosen], edit } });
+}
+
 export async function renderEditor(ctx) {
   const { page, params, toast } = ctx;
+  if (params.get("type") === "renfo" && !params.get("modele")) { await renderRenfo(ctx); return; }
   const editId = /^\d+$/.test(params.get("id") || "") ? Number(params.get("id")) : null;
   const editStudent = /^\d+$/.test(params.get("eleve") || "") ? Number(params.get("eleve")) : null;
   const tplParam = params.get("modele") || "";
@@ -59,6 +98,7 @@ export async function renderEditor(ctx) {
       page.innerHTML = `${ctx.head(`<h1>Modifier une séance</h1>`)}${ctx.tabs("proposer")}<div class="co-page">${fail("Cette séance proposée n'existe plus (ou elle est trop ancienne).")}</div>`;
       return;
     }
+    if (p.renfo) { await renderRenfo(ctx, { ...p, eleve_id: editStudent }); return; }  // renfo : la page de l'Atelier
     Object.assign(state, { date: p.date, titre: p.titre, sport: p.sport, blocs: clone(p.blocs), consigne: p.consigne || "" });
     state.eleves = new Set([editStudent]);
     editSent = Boolean(p.montre);
@@ -72,7 +112,7 @@ export async function renderEditor(ctx) {
   page.innerHTML = `${ctx.head(`<h1>${pageTitle}</h1>`,
     `<span>${tplMode ? "Elle reste dans ta bibliothèque : tu la proposeras quand tu voudras, à un élève ou à tout un groupe." : editId ? "L'élève voit la nouvelle version dans son calendrier à sa prochaine synchro." : multi ? "Une séance par onglet, le même jour : chaque élève reçoit celle de son groupe, avec ses allures à lui." : "Elle arrive dans le calendrier de chaque élève choisi, avec ses allures à lui."}</span>`,
     headActions)}
-    ${ctx.tabs(tplMode ? "reglages" : "proposer")}
+    ${ctx.tabs(tplMode ? "reglages" : "proposer")}${tplMode || editId ? "" : kinds("course", params)}
     <div class="co-grid2 editor">
       <div class="co-page">
         ${tplMode ? "" : multi ? `<section class="coach-card"><h2>${icon("club")}Pour qui</h2>

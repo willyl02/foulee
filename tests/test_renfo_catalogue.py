@@ -1,0 +1,108 @@
+"""Le catalogue d'exercices de l'Atelier (la base de Garmin en français), le matériel et les séances proposées."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from foulee import renfo, renfo_catalogue as rc, renfo_seances, workout_fit
+from foulee.web import create_app
+
+
+def test_catalogue_is_the_garmin_base_in_french():
+    cat = rc.catalogue()
+    assert len(cat) > 500
+    names = [e["nom"].lower() for e in cat]
+    assert len(names) == len(set(names))  # un seul exercice par nom français
+    # les conseillés de Foulée d'abord, reliés à leur exercice Garmin quand il existe
+    assert all(e["conseille"] for e in cat[:sum(len(v) for v in renfo.EXERCISE_LIBRARY.values())])
+    for key in rc.LIBRARY_KEYS.values():
+        assert rc.garmin_key_ok(key), key
+    assert all(e["muscles"] for e in cat if e["conseille"])
+    assert not any(e["cle"] and e["cle"].split("/")[1].startswith("weighted_") for e in cat)
+    # le matériel ne se perd pas dans la traduction
+    assert rc.by_key("banded_exercises/plank")["nom"] == "Planche avec élastique"
+    assert rc.fit_ids("squat/goblet_squat")[0] == "squat"
+
+
+@pytest.mark.parametrize("key, needs", [
+    ("push_up/push_up", []),
+    ("squat/goblet_squat", [{"halteres", "kettlebell"}]),
+    ("pull_up/lat_pulldown", [{"poulie"}]),
+    ("pull_up/pull_up", [{"traction", "anneaux"}]),
+    ("banded_exercises/row", [{"elastique", "mini_bande"}]),
+    ("bench_press/dumbbell_bench_press", [{"halteres"}, {"banc"}]),
+    ("hip_raise/hip_raise_with_feet_on_swiss_ball", [{"swiss_ball"}]),
+    ("curl/barbell_biceps_curl", [{"barre"}]),
+])
+def test_gear_is_read_in_the_name(key, needs):
+    category, name = key.split("/")
+    assert rc.gear_needs(category, name) == needs
+
+
+def test_gear_choice():
+    goblet = rc.by_key("squat/goblet_squat")
+    assert rc.fits(goblet, None)                     # pas précisé : tout
+    assert not rc.fits(goblet, [])                   # poids du corps
+    assert rc.fits(goblet, ["kettlebell"]) and rc.fits(goblet, ["salle"])
+    assert renfo.has_gear("Hip thrust", ["box"]) and not renfo.has_gear("Hip thrust", [])
+    assert renfo.clean_settings({"materiel": ["poulie", "swiss_ball", "elastique"]})["materiel"] == \
+        ["elastique", "swiss_ball", "poulie"]  # dans l'ordre de la liste
+    with pytest.raises(ValueError):
+        renfo.clean_settings({"materiel": ["tapis-volant"]})
+
+
+def test_body_map_colours_setting():
+    assert renfo.clean_settings({"couleurs_carte": {"style": "chaleur"}})["couleurs_carte"] == {"style": "chaleur"}
+    assert renfo.clean_settings({"couleurs_carte": {"style": "bleu"}})["couleurs_carte"] is None  # celui de Foulée
+    perso = renfo.clean_settings({"couleurs_carte": {"style": "perso", "perso": ["#FFEEDD", "#112233"]}})
+    assert perso["couleurs_carte"] == {"style": "perso", "perso": ["#ffeedd", "#112233"]}
+    for wrong in ({"style": "arc-en-ciel"}, {"style": "perso", "perso": ["rouge", "#000000"]}, {"style": "perso"}):
+        with pytest.raises(ValueError):
+            renfo.clean_settings({"couleurs_carte": wrong})
+
+
+def test_proposed_session_fits_my_gear_and_level():
+    bodyweight = rc.suggest("coureur", 30, {"renfo": {"materiel": []}}, seed=1)
+    assert len(bodyweight["exercices"]) == rc.COUNT[30]
+    for e in bodyweight["exercices"]:
+        assert rc.fits(rc.by_name(e["nom"]), []), e["nom"]
+    # l'arrière d'abord, quand on est frais
+    chains = [rc.by_name(e["nom"])["chaine"] for e in bodyweight["exercices"]]
+    assert chains[0] == "arriere" and chains == sorted(chains, key=lambda c: c != "arriere")
+    # avec du matériel, il sert ; une autre graine, une autre séance
+    gear = {"renfo": {"materiel": ["halteres", "elastique", "banc"], "niveau": "confirme"}}
+    loaded = rc.suggest("bas", 45, gear, seed=2)
+    assert any(rc.by_name(e["nom"])["materiel"] for e in loaded["exercices"])
+    assert all(e["series"] == 4 for e in loaded["exercices"])  # confirmé
+    assert any(rc.suggest("bas", 45, gear, seed=s)["exercices"] != loaded["exercices"] for s in range(3, 8))
+    # pour un muscle : tous les exercices le travaillent en principal
+    hams = rc.suggest("coureur", 20, gear, seed=1, muscle="ischios")
+    assert hams["exercices"] and all(rc.by_name(e["nom"])["muscles"]["ischios"] >= 1 for e in hams["exercices"])
+
+
+def test_session_keeps_the_garmin_exercise_for_the_watch_and_the_map():
+    session = {"titre": "Test", "exercices": [
+        {"nom": "Squat goblet", "series": 3, "reps": "12", "recup_s": 45, "garmin": "squat/goblet_squat"},
+        {"nom": "Truc inventé", "series": 2, "reps": "10", "recup_s": 30, "garmin": "squat/pas_un_exercice"}]}
+    clean = renfo_seances.clean(session)
+    assert clean["exercices"][0]["garmin"] == "squat/goblet_squat" and "garmin" not in clean["exercices"][1]
+    steps = workout_fit.decode(workout_fit.build(renfo_seances.to_item(session), None))["workout_step_mesgs"]
+    goblet = next(s for s in steps if s.get("wkt_step_name") == "Squat goblet")
+    assert goblet["exercise_category"] == "squat" and goblet["duration_type"] == "reps" and goblet["duration_value"] == 12
+    # les muscles viennent du catalogue (le squat goblet travaille les adducteurs en secondaire)
+    bilan = renfo_seances.composed_balance(session)
+    muscles = {m["cle"]: m["series"] for m in bilan["muscles"]}
+    assert muscles["quadriceps"] == 3 and muscles["adducteurs"] == 1.5
+
+
+def test_api_catalogue_and_proposal():
+    client = TestClient(create_app())
+    headers = {"X-Foulee": "1"}
+    cat = client.get("/api/renfo/catalogue").json()
+    assert len(cat["exercices"]) > 500 and cat["focus"] and cat["durees"] and cat["options"]["groupes_materiel"]
+    assert all(e["possible"] for e in cat["exercices"])  # pas de matériel réglé : tout est possible
+    client.put("/api/settings", headers=headers, json={"renfo": {"materiel": []}})
+    cat = client.get("/api/renfo/catalogue").json()
+    assert cat["materiel_reglage"] == [] and not all(e["possible"] for e in cat["exercices"])
+    prop = client.post("/api/renfo/proposer", headers=headers, json={"focus": "gainage", "duree": 20, "graine": 4})
+    assert prop.status_code == 200 and len(prop.json()["exercices"]) == rc.COUNT[20]
+    assert client.post("/api/renfo/proposer", headers=headers, json={"duree": "beaucoup"}).status_code == 400

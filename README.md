@@ -888,6 +888,119 @@ relais, `sudo foulee relais garmin recus` compte ce qui est arrivé (jamais le c
 séance (« En faire une séance pour ma montre ») ; l'élève la règle, la garde dans « Mes séances de renfo » et
 l'envoie sur sa montre par le même chemin (ou en fichier .fit, sans relais).
 
+**Catalogue d'exercices de l'Atelier** (`foulee/renfo_catalogue.py`, `static/js/atelier-renfo.js`) : la base
+d'exercices de Garmin, lue dans le profil FIT du paquet `garmin-fit-sdk` (rien n'est recopié dans le dépôt), en
+français (`renfo._translate`), sans les variantes « lestées » ni le cardio pur : un peu plus de 700 exercices. Le
+matériel se lit dans le nom et la catégorie (`gear_needs` : des groupes tous nécessaires, chacun satisfait par l'un de
+ses éléments), les muscles et la famille de mouvement viennent de `renfo.py`. Les exercices conseillés de Foulée passent
+en tête, reliés à leur exercice Garmin (`LIBRARY_KEYS`). Une séance garde la clé Garmin de chaque exercice
+(`"garmin": "squat/goblet_squat"`) : son bilan prend les muscles exacts, et le fichier .fit porte `exercise_category` /
+`exercise_name` (la montre affiche l'exercice) et des répétitions comptées (`duration_type = reps`) quand le nombre est
+simple. `suggest()` compose une séance (objectif, durée, graine) avec le matériel et le niveau des réglages.
+Le matériel (`renfo.GEAR_GROUPS`, 27 éléments en 6 familles, « salle » pour tout) se déclare dans Réglages → Renfo ou
+dans l'Atelier (« Mon matériel ») ; `couleurs_carte` règle le dégradé de la carte du corps (`bodymap.applyBodyColors`).
+API : `GET /api/renfo/catalogue`, `POST /api/renfo/proposer`, `POST /api/renfo/remplacer`.
+
+**Séances partagées entre mes comptes** (en ligne) : la case « Visible depuis mes autres comptes de ce navigateur »
+de l'Atelier (course et renfo) marque la séance `partage`. Les autres comptes ouverts dans le même navigateur (menu des
+comptes) la voient sous « Partagées avec moi » (`GET /api/en-ligne/atelier/partagees`) et en chargent une copie, à
+envoyer sur leur montre ou à garder. Rien d'un compte qui n'est pas ouvert dans ce navigateur.
+
+**Le mouvement en animation** (`foulee/static/js/renfo-anim.js`) : le bouton ▷ d'un exercice (sélecteur, lignes de la
+séance, « Remplacer ») ouvre une bulle où un petit mannequin fait le mouvement en boucle, avec la consigne : chaque
+segment a sa forme (cuisse, mollet, fesses, poitrine, tête de profil), et les muscles travaillés sont coloriés à leur
+place (quadriceps devant la cuisse, ischios derrière, fessiers, pectoraux, dorsaux…) dans le dégradé de la carte du
+corps, foncé pour « surtout », plus clair pour « aussi ». Le cadre suit le mouvement (un exercice au sol est vu de plus
+près) ; une barre « Tenir » se remplit pour le gainage. Tout est dessiné en SVG (aucune image venue d'ailleurs) : une pose donne la hanche, le buste, les mains et les
+pieds, les coudes et les genoux se calculent (cinématique inverse), et une charge (`:halteres`, `:barre`, `:kb`)
+s'ajoute aux mains. `renfo_catalogue.ANIMATIONS` relie les exercices (clé Garmin, ou nom) à leur animation : les plus
+courants d'abord (196 mouvements pour 498 exercices après le contrôle nom / dessin, dont tous les conseillés et les étirements du coureur ; les variantes reprennent le mouvement de base, avec leur charge : `:halteres`, `:barre`, `:kb`, `:haut`, `:halteres_haut`, `:barre_haut`, `:barre_avant`) ; `tests/test_renfo_anim.py` vérifie que chaque pose tient debout.
+Mouvements réduits (réglage du système) : la pose de départ en filigrane sous la pose d'effort, sans animation.
+**Vignettes** (`thumbHTML` / `drawThumbs` dans `renfo-anim.js`) : chaque ligne de la séance montre la pose d'effort
+figée, la pose de départ en filigrane et les muscles en couleur ; au survol la vignette fait le mouvement sur place, un
+clic ouvre la bulle. Les lignes s'adaptent à la largeur de l'éditeur (requête de conteneur sur `.rs-list`) : une ligne
+quand il est large, deux à côté de la vignette sinon, trois sur un téléphone. Le catalogue (« Ajouter un exercice »,
+« Remplacer ») a aussi ses vignettes, dessinées au fil du défilement (`drawThumbs(…, { lazy: true })`), et chaque
+séance de la colonne de gauche sa frise (`thumbHTML(…, { still: true })` : une image, sans mouvement ni bulle). Les
+séances reprises « D'après une séance faite » prennent le nom du catalogue de chaque exercice reconnu.
+
+**Plans d'entraînement (coach)** : onglet « Plans » (`#/coach/plans`, `coach-plans.js`). Les réglages sont en cinq onglets au-dessus du graphique et du calendrier (Objectif, Semaine type, Volume et cycles, Séances, Renfo et récup), chacun résumé sous son nom ; un plan enregistré s'ouvre replié. `foulee/plan_course.py`
+calcule un plan vers un objectif de 5 km, 10 km, semi ou marathon, sans base ni réseau : phases (foncier,
+développement, spécifique, affûtage, course), volume plafonné par la progression maximale, cycles charge / décharge
+(surcompensation), affûtage progressif (Bosquet 2007 : environ 2 semaines, 40 à 60 % de volume en moins, intensité
+gardée), séances de qualité selon la phase et la répartition (polarisée 80/20, pyramidale, seuil ; la part facile est
+calculée sur le temps, l'allure de course comptée comme « pas facile » même sous 75 % de VMA ; les fractions réduites
+si elle passe sous la cible ou si elles ne laissent pas la place à la sortie longue et aux footings), sortie longue
+toujours la plus longue de la semaine, avec blocs à l'allure de course en spécifique (semi, marathon), footings plafonnés, échauffements raccourcis sous 25 km par semaine (ou quand la semaine manque de place) ; options : côtes (`cotes` : `non`, `foncier`, `souvent` = côtes longues une semaine de charge sur trois en développement et spécifique), fractions sur piste (`lieu` : `piste` → répétitions à la distance, temps de la répétition et au tour en note), gammes et lignes droites à l'échauffement (`gammes`), titres techniques (`titres` : « 20' + gammes + 3 LD / 5 × 1000 (95 %) r2' / 10' »), blocs propres à chaque phase (`_quality_kinds` : foncier côtes ou fartlek + VMA courte/tempo/seuil, développement VMA longue + VMA courte ou seuil, spécifique allure + soutien, affûtage allure + VMA courte ; variantes dans un bloc : 30/30 ↔ 45/45, VMA longue 3 puis 4 min ; résumé `blocs` affiché au clic sur une phase), jours du renfo (`renfo.jours`, autant que de séances au plus), courses secondaires (`courses` : nom, date, distance, `mode` fond/seance/tranquille, `avant` rien/jours/semaine, `recup_jours` ; `race_defaults`, `_race_calendar`, `_apply_races` : la course remplace la séance de son jour, une qualité si la semaine en a deux ou la sortie longue si tranquille, jours calmes avant et après, renfo évité ; `_race_warnings`), durée des blocs (`foncier_semaines`, `developpement_semaines`, le spécifique prend le reste ; défaut : le spécifique à sa durée conseillée `SPEC_WEEKS`, foncier et développement se partagent le reste ; `blocks_advice` → `resume.blocs_semaines`, `blocs_conseil`, `blocs_alertes`), volume visé d'abord (`priorite` : `volume` → `_fit_volume` retire la seconde qualité puis des footings, une semaine allégée jusqu'à une sortie tranquille, la sortie longue reprend le manque ; `seances` → toutes gardées, plancher signalé), volumes à la main (`volumes` : {lundi: km}, on tire le haut d'une colonne du graphique, ou une pastille − / + au clic ; chaque semaine porte `volume_vise`, `volume_calcule`, `manuel`, `retirees`, `alertes` — écarts à un plan classique, `_drift`), récupération après la course (`recup_apres` : semaines `recup`, jours sans courir puis footings qui remontent, sans qualité ; 1, 1, 2, 3 semaines pour 5 km, 10 km, semi, marathon) et un avertissement quand les séances les plus courtes dépassent le volume visé (plancher) ; sous chaque curseur, son effet réel dans le plan (`resume` : `progression_pct`, `decharge_km`, `course_semaine_km`…), renfo (`renfo_catalogue.suggest`, ou un rappel). Le relais
+garde les plans (`plans`, `relais/plans.py`, routes `/api/v1/plans…`) et envoie une semaine en séances proposées ;
+recalculer garde les semaines envoyées. Une séance se glisse vers un autre jour de sa semaine (`deplacements` dans les
+paramètres, gardés quand on recalcule). Le coureur (élève ou compte sans coach) a aussi ses plans : « Plans » dans la
+colonne de gauche (`#/plans`, `renderMyPlans`), à partir de son objectif ; sa semaine envoyée va dans son calendrier
+(`uid` « plan:… », `coach.send_my_plan_week`) et sur sa montre s'il le coche. Le coach voit les plans de ses élèves
+(« fait par l'élève ») et peut les ajuster ; l'élève lit ceux de son coach. Un coach court aussi : « Mes plans » dans
+sa colonne de gauche, ses plans à lui (`eleve_id` = son compte, liste `GET /api/v1/plans?moi=1`), absents de la liste
+de ses élèves et invisibles pour eux ; envoyer une de ses semaines ne propose rien à personne. Il relie sa propre montre
+Garmin (Réglages → Coach et élèves ; en ligne, Mon compte en ligne) : `/api/v1/garmin/relier`, `/perso` et la
+déliaison acceptent les comptes coach ; `/envoyer` reste aux élèves. Un seul compte suffit pour les deux rôles.
+
+**Double casquette (administrateur)** : l'administrateur du relais, coach, peut aussi être l'élève d'un autre coach sur
+le même compte (pour déboguer et essayer les deux côtés). Réglages → Coach et élèves → « Aussi élève d'un coach », avec
+un code d'invitation élève de ce coach (`POST /api/v1/moi/double`, `DELETE` pour en sortir ; `store.is_double`).
+Le compte reste `coach` et garde son groupe ; son `coach_id` désigne son coach (un compte coach n'en a pas d'autre). Les
+routes d'élève le voient en élève, les autres en coach, sauf avec `?casquette=eleve` (passerelle `/api/coach/re/…`
+de Foulée). Dans l'interface, « Mon coach » (`#/moncoach`) s'ajoute à « Mes élèves » ; les pages d'un seul côté
+choisissent le leur, les messages gardent celui où l'on était. En sortir (ou que son coach soit retiré) n'efface
+jamais son compte : seulement ce qu'il partageait et ce que son coach lui avait envoyé.
+
+**Proposer du renfo (coach)** : `#/coach/proposer?type=renfo` (sous les onglets du coach, « Course et endurance » |
+« Renfo ») ouvre l'Atelier en mode élèves (`renderAtelier(…, { pour })`) : « Pour qui » et la date en tête, la même
+bibliothèque que l'Atelier du coach (ses séances, les toutes faites), « Ce que l'élève verra » (`renfoHtml` de
+`coach-ui.js`), et « Envoyer à … ». La proposition garde la séance telle quelle (`renfo` : exercices, échauffement,
+étirements, circuit) et en tire les blocs de la montre (`renfo_seances.to_item`, circuit compris) ; l'élève et la
+fiche du coach la voient exercice par exercice, avec les vignettes (le relais ajoute `anim` et `muscles`). Les
+vignettes-images sont des `<an-vignette>` qui se dessinent seules quand elles arrivent à l'écran.
+
+**Fiche à imprimer** (Atelier renfo, `printSheet` dans `atelier.js`) : une page A4 en clair quel que soit le thème
+(dessin, dosage, consigne, une case par série, carte des muscles), seule à l'impression (`body.printing`) ;
+« Enregistrer au format PDF » du navigateur en fait un fichier.
+
+**Le côté jeu** (`renfo_suivi.week` et `renfo_suivi.beaten`, rendus par `POST /api/atelier/renfo/bilan` →
+`semaine` et `historique[].record`) : onglet « Ta semaine » de la carte de droite. Les semaines d'affilée avec au
+moins une séance de renfo (la flamme, aussi en pastille dans le titre), les séances de la semaine face à
+`objectif_semaine`, la carte du corps de la semaine (au plus foncé à 8 séries), et les records battus ces 30 jours (le
+trophée) : plus lourd ; à la même charge record, plus de répétitions par série ; au poids du corps, plus de
+répétitions ; en secondes, plus longtemps, par rapport à toutes les fois d'avant (la première n'est pas un record).
+
+**Favoris** : l'étoile d'un exercice du sélecteur (réglage `renfo.favoris`, clé Garmin ou nom, comme `exclus`) ; les
+favoris passent en tête sous « Mes favoris », et une case n'affiche qu'eux. Le petit coureur vert marque les conseillés.
+
+**Contrôle nom / dessin** (`renfo_catalogue.ANIMATIONS_CORRIGEES`, vérifié par `tests/test_renfo_anim.py`) : un
+exercice « avec élastique » montre l'élastique (sous les pieds, autour des genoux, à un point fixe…), « à la poulie »
+le câble, « avec médecine-ball » le ballon, « avec un haltère » un seul haltère, « sur swiss ball » le gros ballon,
+« sur Bosu » le dôme, « sur un rouleau » le rouleau, « aux anneaux », « au TRX » ou « en suspension » les sangles,
+« incliné » ou « décliné » le banc en pente, « assis » une pose assise (sur un banc ou le ballon). Les variantes à un
+bras, sur une jambe ou les pieds surélevés se dessinent à partir du mouvement de base (`derive()` dans
+`renfo-anim.js`). Ce que la silhouette de profil ne sait pas montrer (une rotation du buste, un déplacement de côté)
+n'a pas d'animation plutôt qu'une fausse : 10 exercices.
+
+**Suivi du renfo** (`foulee/renfo_suivi.py`, rendu par `POST /api/atelier/renfo/bilan` avec la séance et la date) :
+- *Progression* : pour chaque exercice, la dernière fois (séances faites, table `exercises`, « weighted_X » compte pour
+  X) et le conseil de la double progression : en haut de la fourchette à toutes les séries, un cran de charge
+  (+1 kg sous 8 kg, +2 sous 20, +2,5 sous 40, +5 au-delà) et on repart du bas ; au poids du corps, +2 répétitions ou une
+  variante plus dure (`alternatives(…, harder=True)`) ; en secondes, +5 ou +10 s. « Appliquer » le reporte.
+- *Récupération* : une série laisse sa fatigue sur ses muscles (1 en principal, ½ en secondaire), effacée en 72 h ;
+  la course en laisse sur les jambes (0,3 série par km sur mollets et quadriceps, 0,2 sur ischios et fessiers, × 1,5
+  pour une séance dure, quadriceps × 1,3 en trail). Fatigué au-delà de 6 séries « résiduelles », en récupération
+  au-delà de 2,5. Alerte : une séance qui charge les jambes (6 séries ou plus) la veille ou le jour d'une séance clé du
+  calendrier (fractionné, seuil, VMA, côtes, compétition…), ou des jambes encore fatiguées.
+- *Charges* (`charge_kg` par exercice), *circuits* (`circuit: {tours, repos_s}` : une série de chaque exercice par
+  tour, la récup devient la transition) : dans le .fit (`exercise_weight`, une seule boucle) et par le relais
+  (`weightValue`, `WorkoutRepeatStep`). Par le relais, les étapes portent aussi `exerciseCategory` / `exerciseName` et
+  `durationType = REPS` ; si Garmin refuse la séance (400), elle repart sans ces champs (`has_exercises`).
+- *À éviter* (`renfo.AVOID` : sauts, genoux, dos, épaules, poignets, sol, rotation ; `AVOID_RULES` les lit dans la
+  catégorie et le nom) et exercices écartés un par un (`exclus`) : retirés des propositions, de « Remplacer » et du
+  catalogue (une case les remontre).
+
 **Avec un câble** : chaque séance se télécharge aussi en **fichier .fit** (« Fichier .fit »). Montre branchée en
 USB, il se copie dans le dossier `GARMIN\NewFiles` ; débranchée, la montre la range dans Entraînement →
 Entraînements. Le coach peut télécharger le même fichier, avec les allures de l'élève, depuis sa fiche.

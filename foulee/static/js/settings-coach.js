@@ -28,6 +28,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
     if (a.role === "solo") return soloLinked(a);
     const role = a.role === "coach" ? `coach${a.admin ? " et administrateur du relais" : ""}` : `élève de <b>${F.escape(a.coach?.nom || "?")}</b>`;
     return `<p class="computed ok">${icon("check")}<span>Relié au relais <b>${F.escape(info.adresse.replace(/^https?:\/\//, ""))}</b> en tant que ${role} : <b>${F.escape(a.nom)}</b> (identifiant <code>${F.escape(a.identifiant)}</code>).</span></p>
+      ${a.role === "coach" && !info.en_ligne ? `<div class="co-solo-watch" data-watch-state><p class="hint">Lecture du lien avec Garmin…</p></div>` : ""}
       <div class="inline-actions">
         <a class="btn" href="#/coach">${icon(a.role === "coach" ? "club" : "user")}${coachPageLabel(a)}</a>
         ${a.role === "eleve" ? `<a class="btn btn-ghost" href="#/coach/partage">${icon("edit")}Ce que je partage</a><button class="btn btn-ghost" type="button" data-push>${icon("sync")}Envoyer maintenant</button>` : ""}
@@ -36,9 +37,24 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         ${a.role === "eleve" && info.local && !info.en_ligne ? `<button class="btn btn-ghost btn-danger" type="button" data-leave>${icon("trash")}Quitter le groupe</button>` : ""}
       </div>
       ${a.role === "eleve" ? sameClub() : ""}
+      ${a.role === "coach" && a.admin ? doubleHat(a) : ""}
       <div data-extra></div>
       <p class="hint" data-status aria-live="polite"></p>`;
   };
+
+  // La double casquette, réservée à l'administrateur : coach de son groupe et élève d'un autre coach, sur un seul
+  // compte (pour déboguer et essayer les deux côtés)
+  const doubleHat = (a) => `<div class="co-double">
+      <h3>${icon("user")}Aussi élève d'un coach</h3>
+      ${a.double
+        ? `<p class="computed ok">${icon("check")}<span>Tu es aussi l'élève de <b>${F.escape(a.coach?.nom || "?")}</b> : « Mon coach » s'ajoute à « Mes élèves » dans la colonne de gauche.</span></p>
+          <div class="inline-actions"><a class="btn" href="#/moncoach">${icon("user")}Mon coach</a><a class="btn btn-ghost" href="#/moncoach/partage">${icon("edit")}Ce que je partage</a>
+          <button class="btn btn-ghost" type="button" data-push>${icon("sync")}Envoyer maintenant</button>
+          <button class="btn btn-ghost btn-danger" type="button" data-double-leave>${icon("close")}Quitter le groupe de ${F.escape((a.coach?.nom || "ton coach").split(" ")[0])}</button></div>
+          ${sameClub()}`
+        : `<p class="hint">Réservé à l'administrateur du relais : sur ce même compte, deviens l'élève d'un autre coach avec un code d'invitation élève qu'il te donne (ou que tu crées pour lui dans Administration). Tu gardes ton groupe ; « Mon coach » s'ajoute à la colonne de gauche.</p>
+          <div class="inline-actions"><button class="btn btn-ghost" type="button" data-double>${icon("club")}Rejoindre un coach</button></div>`}
+    </div>`;
 
   // « Ton coach fait-il partie de ton club ? » : si oui, le logo du club s'affiche sur « Mon coach »
   const sameClub = () => `<div class="co-sameclub">
@@ -147,6 +163,34 @@ export async function coachPanel(box, boot, { toast, onChange }) {
       } catch (err) { status.textContent = err.message; }
       button.disabled = false;
     });
+    box.querySelector("[data-double]")?.addEventListener("click", () => {
+      extra.innerHTML = `<form class="coach-form" data-double-form novalidate>
+          <label class="field narrow"><span>Code d'invitation élève de ce coach</span><input type="text" name="code" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="ABCD-EFGH"></label>
+          <div class="inline-actions"><button class="btn btn-primary" type="submit">${icon("check")}Devenir aussi son élève</button><button class="btn btn-ghost" type="button" data-cancel>Annuler</button></div>
+        </form>`;
+      const form = extra.querySelector("form");
+      form.querySelector("[data-cancel]").addEventListener("click", () => { extra.innerHTML = ""; });
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          info = await api.post("/api/coach/double", { code: form.elements.code.value.trim() });
+          toast(`Tu es aussi l'élève de ${info.compte.coach?.nom || "ce coach"} : choisis ce que tu partages.`);
+          render();
+          await onChange?.();
+          location.hash = "#/moncoach/partage";
+        } catch (err) { status.textContent = err.message; }
+      });
+    });
+    box.querySelector("[data-double-leave]")?.addEventListener("click", async () => {
+      const name = info.compte.coach?.nom || "ton coach";
+      if (!window.confirm(`Quitter le groupe de ${name} ? Ce que tu lui partageais et ses séances sont effacés du relais. Ton compte de coach et ton groupe restent.`)) return;
+      try {
+        info = await api.del("/api/coach/double");
+        toast(`Tu n'es plus l'élève de ${name}.`);
+        render();
+        onChange?.();
+      } catch (err) { status.textContent = err.message; }
+    });
     box.querySelectorAll("[data-same-club]").forEach((b) => b.addEventListener("click", async () => {
       const yes = b.dataset.sameClub === "1";
       if (yes === Boolean(info.meme_club)) return;
@@ -185,7 +229,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         } catch (err) { status.textContent = err.message; }
       });
     });
-    // Compte sans coach : le lien avec Garmin Connect, et « J'ai maintenant un coach »
+    // Compte sans coach, ou coach pour ses propres séances : le lien avec Garmin Connect ; et « J'ai maintenant un coach »
     const watch = box.querySelector("[data-watch-state]");
     const paintWatch = async () => {
       if (!watch) return;

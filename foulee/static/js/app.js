@@ -2,9 +2,11 @@
 import "./installer.js";  // écoute dès le chargement l'offre d'installation de Chrome et Edge
 import * as api from "./api.js";
 import { renderAtelier } from "./atelier.js";
+import { renderMyPlans } from "./coach-plans.js";
 import { opensInTab, renderPartnerPage, siteIcon } from "./appli-externe.js";
 import * as C from "./charts.js";
 import { applyAppearance } from "./apparence.js";
+import { applyBodyColors } from "./bodymap.js";
 import * as E from "./editor.js";
 import * as F from "./format.js";
 import { renderHelp } from "./faq.js";
@@ -14,7 +16,7 @@ import { brandMark, setFavicon } from "./logos.js";
 import { logoURL } from "./logo-choice.js";
 import { startUpdateAlert } from "./maj.js";
 import { renderSettings } from "./settings.js";
-import { coachUnread, renderCoachPage, watchCoach } from "./coach.js";
+import { coachUnread, myCoachUnread, onStudentSide, renderCoachPage, watchCoach } from "./coach.js";
 import { coachPageLabel } from "./settings-coach.js";
 import { renderChooser, whoButton, wireWho } from "./users.js";
 import { renderWelcome } from "./welcome.js";
@@ -199,6 +201,7 @@ async function loadBoot() {
   state.views = state.boot.vues;
   C.applyZoneColors(state.boot.reglages?.couleurs_zones);
   applyAppearance(state.boot.reglages?.apparence);
+  applyBodyColors(state.boot.reglages?.renfo?.couleurs_carte);
   watchCoach(state.boot, { toast });
 }
 
@@ -382,8 +385,13 @@ function renderNav() {
       : `<a class="nav-item nav-site" href="#/site/${encodeURIComponent(x.id)}" ${location.hash === `#/site/${x.id}` ? 'aria-current="page"' : ""}>${siteIcon(x)}<span>${F.escape(x.nom)}</span></a>`).join("")
     // L'Atelier (composer ses séances) et le coach : ce qu'on prépare, ensemble
     + `<div class="nav-sep" role="separator"></div><a class="nav-item nav-atelier" href="#/atelier" ${location.hash.startsWith("#/atelier") ? 'aria-current="page"' : ""}>${icon("atelier")}<span>Atelier</span></a>`
+    // mes plans d'entraînement : élève, compte sans coach, et coach pour lui-même (ceux de ses élèves sont dans
+    // « Mes élèves »)
+    + (coach ? `<a class="nav-item nav-plans" href="#/plans" ${location.hash.startsWith("#/plans") ? 'aria-current="page"' : ""}>${icon("flag")}<span>${coach.role === "coach" ? "Mes plans" : "Plans"}</span></a>` : "")
     + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin">${icon("settings")}<span>Administration</span></a>` : "")
-    + (coach ? `<a class="nav-item nav-coach" href="#/coach" ${location.hash.startsWith("#/coach") ? 'aria-current="page"' : ""}>${icon(coach.role === "coach" ? "club" : "user")}<span>${coachPageLabel(coach)}</span><span class="co-badge nav-badge" data-coach-unread ${coachUnread() ? "" : "hidden"}>${coachUnread()}</span></a>` : "");
+    + (coach ? `<a class="nav-item nav-coach" href="#/coach" ${location.hash.startsWith("#/coach") && !(coach.double && onStudentSide()) ? 'aria-current="page"' : ""}>${icon(coach.role === "coach" ? "club" : "user")}<span>${coachPageLabel(coach)}</span><span class="co-badge nav-badge" data-coach-unread ${coachUnread() ? "" : "hidden"}>${coachUnread()}</span></a>` : "")
+    // la double casquette (l'administrateur, aussi élève d'un coach) : « Mon coach » en plus de « Mes élèves »
+    + (coach?.double ? `<a class="nav-item nav-moncoach" href="#/moncoach" ${location.hash.startsWith("#/moncoach") || (location.hash.startsWith("#/coach") && onStudentSide()) ? 'aria-current="page"' : ""}>${icon("user")}<span>Mon coach</span><span class="co-badge nav-badge" data-mycoach-unread ${myCoachUnread() ? "" : "hidden"}>${myCoachUnread()}</span></a>` : "");
   nav.querySelectorAll("[data-id]").forEach((b) => {
     b.addEventListener("click", () => { location.hash = `#/vue/${encodeURIComponent(b.dataset.id)}`; closeMenu(); });
     wireNavDrag(b);
@@ -447,7 +455,7 @@ function wireNavDrag(item) {
 
 function isSettings() { return location.hash.startsWith("#/reglages"); }
 /** Une page qui n'est pas une vue : réglages, bienvenue, aide, retours. */
-function isOtherPage() { return /^#\/(reglages|bienvenue|mise-en-route|aide|retours|coach|atelier|partenaire|site\/)/.test(location.hash); }
+function isOtherPage() { return /^#\/(reglages|bienvenue|mise-en-route|aide|retours|coach|atelier|plans|partenaire|site\/)/.test(location.hash); }
 
 function markRailLinks(path) {
   [["#help-link", "/aide"], ["#feedback-link", "/retours"]].forEach(([selector, page]) => {
@@ -469,9 +477,13 @@ function route() {
   if (path === "/mise-en-route" && isOnline(state.boot)) { showOnboarding(params); return; }
   if (path === "/aide") { showHelp(params); return; }
   if (path === "/retours") { showFeedback(params); return; }
-  if (path === "/coach" || path.startsWith("/coach/")) { showCoach(path, params); return; }
+  if (path === "/coach" || path.startsWith("/coach/") || path === "/moncoach" || path.startsWith("/moncoach/")) {
+    showCoach(path, params);
+    return;
+  }
   if (path === "/partenaire") { showPartner(); return; }
   if (path === "/atelier") { showAtelier(params); return; }
+  if (path === "/plans") { showPlans(params); return; }
   const siteMatch = path.match(/^\/site\/([^/]+)/);
   if (siteMatch) { showPartner(decodeURIComponent(siteMatch[1])); return; }
   const match = path.match(/^\/vue\/([^/]+)/);
@@ -488,7 +500,7 @@ function currentView() { return state.views.find((v) => v.id === state.viewId); 
 
 function rerender() {
   // Formulaires en cours (bienvenue, retours) ou texte sans graphique (aide) : on ne redessine pas
-  if (/^#\/(bienvenue|mise-en-route|aide|retours|coach|atelier|partenaire|site\/)/.test(location.hash)) return;
+  if (/^#\/(bienvenue|mise-en-route|aide|retours|coach|atelier|plans|partenaire|site\/)/.test(location.hash)) return;
   if (isSettings()) showSettings(); else renderView();
 }
 
@@ -952,6 +964,15 @@ function showAtelier(params) {
   renderNav();
   window.scrollTo(0, 0);
   renderAtelier($("#page"), state.boot, { toast, params });
+}
+
+function showPlans(params) {
+  disposePass();
+  state.editing = false;
+  closeMenu();
+  renderNav();
+  window.scrollTo(0, 0);
+  renderMyPlans($("#page"), state.boot, { toast, params });
 }
 
 function showFeedback(params) {

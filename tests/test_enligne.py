@@ -26,7 +26,7 @@ OPEN = {
     "GET /api/club/logo", "GET /api/fast-laps", "GET /api/forme", "GET /api/horaires", "GET /api/jour",
     "GET /api/jour/meteo", "GET /api/journee", "GET /api/kpi", "GET /api/load", "GET /api/logos",
     "GET /api/logos/{logo_id}/image", "GET /api/objectifs", "GET /api/objective", "GET /api/profil",
-    "GET /api/profil/photo", "GET /api/records", "GET /api/reglages/export", "GET /api/renfo", "GET /api/renfo/seances",
+    "GET /api/profil/photo", "GET /api/records", "GET /api/reglages/export", "GET /api/renfo", "GET /api/renfo/seances", "GET /api/renfo/catalogue", "POST /api/renfo/proposer", "POST /api/renfo/remplacer",
     "GET /api/retours", "GET /api/scatter", "GET /api/semaine", "GET /api/series", "GET /api/settings", "GET /api/shifts",
     "GET /api/sites/{site_id}/logo", "GET /api/views", "GET /api/zones", "GET /api/zones/montre",
     "GET /manifest.webmanifest", "GET /static", "GET /sw.js", "POST /api/atelier/renfo/bilan",
@@ -48,10 +48,13 @@ OPEN = {
     "DELETE /api/coach/invitations/{code}", "GET /api/coach/moi", "DELETE /api/coach/eleves/{student_id}",
     "GET /api/coach/accord", "PUT /api/coach/accord", "POST /api/coach/echange", "GET /api/coach/r/{path:path}",
     "POST /api/coach/r/{path:path}", "PUT /api/coach/r/{path:path}", "DELETE /api/coach/r/{path:path}",
+    "GET /api/coach/re/{path:path}", "POST /api/coach/re/{path:path}", "PUT /api/coach/re/{path:path}",
+    "DELETE /api/coach/re/{path:path}", "POST /api/coach/double", "DELETE /api/coach/double",
     "GET /api/coach/seances/{proposal_id}.fit", "GET /api/coach/eleves/{student_id}/seances/{proposal_id}.fit",
     "GET /api/coach/garmin", "POST /api/coach/garmin/relier", "PUT /api/coach/garmin", "DELETE /api/coach/garmin",
     "POST /api/coach/seances/{proposal_id}/montre", "POST /api/coach/montres", "GET /api/notifications/qr.svg",
-    "POST /api/atelier/seance/montre", "POST /api/renfo/seance/montre", "POST /api/jour/ressenti/{activity_id}/coach",
+    "POST /api/atelier/seance/montre", "POST /api/renfo/seance/montre", "GET /api/plans/moi",
+    "POST /api/plans/{plan_id}/semaines/{num}/envoi", "POST /api/jour/ressenti/{activity_id}/coach",
 }
 
 
@@ -727,3 +730,24 @@ def test_club_settings_can_be_sent_part_by_part_and_taken_back(server):
     assert state["importes"] == [] and "club" not in state and not (theirs / "u1.png").exists()
     assert admin.post("/api/en-ligne/admin/club", json={"partie": "inconnue"}).status_code == 400
     assert admin.post("/api/en-ligne/admin/club", json={"action": "effacer"}).status_code == 400
+
+
+def test_shared_atelier_sessions_between_accounts_of_one_browser(server):
+    from foulee import renfo_seances
+
+    family = login(server, "jason")
+    family.post("/connexion", data={"identifiant": ADMIN, "mot_de_passe": PASSWORD, "ajout": "1"})
+    # William (le compte ouvert) partage une séance, en garde une pour lui
+    session = {"titre": "Ma routine", "exercices": [{"nom": "Squat", "series": 3, "reps": "10"}]}
+    res = family.put("/api/renfo/seances", json={"seances": [{**session, "partage": True}, {**session, "titre": "Perso"}]},
+                     headers={"X-Foulee": "1"})
+    assert [s.get("partage") for s in res.json()["seances"]] == [True, None]
+    assert renfo_seances.clean({**session, "partage": "oui"}).get("partage") is None   # seulement un vrai oui
+    assert family.get("/api/en-ligne/atelier/partagees").json() == {"course": [], "renfo": []}   # pas les siennes
+    # depuis Jason, ouvert dans le même navigateur : la séance partagée, avec qui la partage
+    cards = {c["prenom"]: c for c in family.get("/api/bootstrap").json()["utilisateurs"]}
+    family.post("/api/utilisateurs/choisir", json={"id": cards["Jason"]["id"]}, headers={"X-Foulee": "1"})
+    shared = family.get("/api/en-ligne/atelier/partagees").json()
+    assert [(s["titre"], s["de"]) for s in shared["renfo"]] == [("Ma routine", "William")]
+    # un navigateur où William n'est pas ouvert ne voit rien
+    assert login(server, "jason").get("/api/en-ligne/atelier/partagees").json() == {"course": [], "renfo": []}

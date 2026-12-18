@@ -16,7 +16,7 @@ from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import __version__
-from . import API_VERSION, club, garmin, garmin_recus, notifs, service, store
+from . import API_VERSION, club, garmin, garmin_recus, notifs, plans, service, store
 
 log = logging.getLogger("foulee.relais")
 
@@ -100,6 +100,10 @@ def create_relay_app() -> FastAPI:
         if found is None:
             raise HTTPException(401, "Session expirée ou fermée : reconnecte-toi.")
         account, fingerprint = found
+        if store.is_double(account) and (role == "eleve" or request.query_params.get("casquette") == "eleve"):
+            # L'administrateur à double casquette, côté élève : la requête le voit en élève de son coach (ses
+            # séances proposées, son partage, ses fils). Côté coach (par défaut), il reste le coach de son groupe.
+            return store.as_student(account), fingerprint
         if account["role"] == "solo":
             if not solo:
                 raise HTTPException(403, "Compte sans coach : il sert à envoyer tes séances sur ta montre. Pour le suivi "
@@ -239,9 +243,39 @@ def create_relay_app() -> FastAPI:
             account, _ = current(request, conn, role="eleve", solo=True)
             if not store.check_password(str(payload.get("mot_de_passe") or ""), account["mot_de_passe"]):
                 raise HTTPException(400, "Mot de passe incorrect.")
+            if account["casquette"] if "casquette" in account.keys() else False:
+                # double casquette : il quitte seulement le groupe de son coach, son compte de coach reste
+                store.leave_coach(conn, account["id"])
+                return {"ok": True}
             store.delete_account(conn, account["id"])
             log.info("%s a quitté le relais", account["identifiant"])
         return {"ok": True}
+
+    @app.post("/api/v1/moi/double")
+    def join_as_student(request: Request, payload: dict = Body(...)) -> dict:
+        """L'administrateur du relais, coach, devient aussi l'élève d'un coach (code d'invitation élève de ce coach) :
+        un seul compte, « Mes élèves » et « Mon coach ». Réservé à l'administrateur (débogage, essais)."""
+        keys = (f"ip:{client_ip(request)}",)
+        if throttle.blocked(*keys):
+            raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
+        with store.session() as conn:
+            account, _ = current(request, conn, role="coach")
+            if not account["admin"]:
+                raise HTTPException(403, "Réservé à l'administrateur du relais.")
+            try:
+                done = store.join_as_student(conn, account["id"], str(payload.get("code") or ""))
+            except store.RelayError as exc:
+                throttle.failure(*keys)
+                raise refuse(exc) from None
+            return {"compte": done}
+
+    @app.delete("/api/v1/moi/double")
+    def leave_as_student(request: Request) -> dict:
+        with store.session() as conn:
+            account, _ = current(request, conn, role="coach")
+            store.leave_coach(conn, account["id"])
+            return {"compte": store.account_dict(conn.execute("SELECT * FROM comptes WHERE id = ?",
+                                                              (account["id"],)).fetchone(), conn)}
 
     @app.post("/api/v1/moi/rejoindre")
     def attach(request: Request, payload: dict = Body(...)) -> dict:
@@ -272,11 +306,14 @@ def create_relay_app() -> FastAPI:
     def remove_student(student_id: int, request: Request) -> dict:
         with store.session() as conn:
             account, _ = current(request, conn, role="coach")
-            row = conn.execute("SELECT id FROM comptes WHERE id = ? AND role = 'eleve' AND coach_id = ?",
+            row = conn.execute("SELECT id, role FROM comptes WHERE id = ? AND role != 'solo' AND coach_id = ?",
                                (student_id, account["id"])).fetchone()
             if row is None:
                 raise HTTPException(404, "Élève introuvable dans ton groupe.")
-            store.delete_account(conn, student_id)
+            if row["role"] == "coach":  # un administrateur à double casquette : il sort du groupe, son compte reste
+                store.leave_coach(conn, student_id)
+            else:
+                store.delete_account(conn, student_id)
             return {"eleves": store.students(conn, account["id"])}
 
     @app.get("/api/v1/invitations")
@@ -305,10 +342,10 @@ def create_relay_app() -> FastAPI:
             return {"invitations": store.invitations(conn, account["id"])}
 
     # ------------------------------------------------- partage, messages, séances
-    def run(request: Request, action, *, role: str | None = None):
+    def run(request: Request, action, *, role: str | None = None, solo: bool = False):
         """Ouvre la base, vérifie la session (et le rôle), traduit les refus en réponses claires."""
         with store.session() as conn:
-            account, _ = current(request, conn, role=role)
+            account, _ = current(request, conn, role=role, solo=solo)
             try:
                 return action(conn, account)
             except store.RelayError as exc:
@@ -382,6 +419,36 @@ def create_relay_app() -> FastAPI:
     @app.delete("/api/v1/propositions/{proposal_id}")
     def drop_proposal(proposal_id: int, request: Request) -> dict:
         return run(request, lambda conn, me: {"ok": club.delete_proposal(conn, me["id"], proposal_id)}, role="coach")
+
+    # -------------------------------------------------- plans d'entraînement (coach, élève, compte sans coach)
+    @app.get("/api/v1/plans")
+    def list_plans(request: Request) -> dict:
+        own = request.query_params.get("moi") == "1"  # mes propres plans (un coach court aussi)
+        return run(request, lambda conn, me: {"plans": plans.plans_of(conn, me, own)}, solo=True)
+
+    @app.post("/api/v1/plans/apercu")
+    def preview_plan(request: Request, payload: dict = Body(...)) -> dict:
+        return run(request, lambda conn, me: plans.preview(payload.get("parametres")), solo=True)
+
+    @app.post("/api/v1/plans")
+    def new_plan(request: Request, payload: dict = Body(...)) -> dict:
+        return run(request, lambda conn, me: {"plan": plans.save(conn, me, payload)}, solo=True)
+
+    @app.get("/api/v1/plans/{plan_id}")
+    def get_plan(plan_id: int, request: Request) -> dict:
+        return run(request, lambda conn, me: {"plan": plans.get(conn, me, plan_id)}, solo=True)
+
+    @app.put("/api/v1/plans/{plan_id}")
+    def edit_plan(plan_id: int, request: Request, payload: dict = Body(...)) -> dict:
+        return run(request, lambda conn, me: {"plan": plans.update(conn, me, plan_id, payload)}, solo=True)
+
+    @app.delete("/api/v1/plans/{plan_id}")
+    def drop_plan(plan_id: int, request: Request) -> dict:
+        return run(request, lambda conn, me: {"ok": plans.delete(conn, me, plan_id)}, solo=True)
+
+    @app.post("/api/v1/plans/{plan_id}/semaines/{num}/envoi")
+    def send_plan_week(plan_id: int, num: int, request: Request) -> dict:
+        return run(request, lambda conn, me: plans.send_week(conn, me, plan_id, num), solo=True)
 
     @app.get("/api/v1/modeles")
     def list_templates(request: Request) -> dict:
@@ -482,8 +549,8 @@ def create_relay_app() -> FastAPI:
 
     @app.post("/api/v1/garmin/relier")
     def garmin_link(request: Request) -> dict:
-        return garmin_run(request, lambda conn, me: {"adresse": garmin.authorize_url(conn, me["id"])}, role="eleve",
-                          solo=True)
+        # élève, compte sans coach, ou coach pour sa propre montre (un coach court aussi)
+        return garmin_run(request, lambda conn, me: {"adresse": garmin.authorize_url(conn, me["id"])}, solo=True)
 
     @app.post("/api/v1/garmin/envoyer")
     def garmin_send(request: Request, payload: dict = Body(...)) -> dict:
@@ -495,8 +562,9 @@ def create_relay_app() -> FastAPI:
 
     @app.post("/api/v1/garmin/perso")
     def garmin_personal(request: Request, payload: dict = Body(...)) -> dict:
-        """Une séance que l'élève s'est composée (son renfo…), sur sa montre."""
-        return garmin_run(request, lambda conn, me: garmin.personal_send(conn, me, payload), role="eleve", solo=True)
+        """Une séance que je me suis composée (renfo, semaine de mon plan…), sur ma montre : élève, compte sans coach
+        ou coach pour lui-même."""
+        return garmin_run(request, lambda conn, me: garmin.personal_send(conn, me, payload), solo=True)
 
     @app.put("/api/v1/garmin")
     def garmin_settings(request: Request, payload: dict = Body(...)) -> dict:
@@ -510,7 +578,7 @@ def create_relay_app() -> FastAPI:
         def action(conn, me):
             garmin.unlink(conn, me["id"])
             return garmin.status(conn, me)
-        return garmin_run(request, action, role="eleve", solo=True)
+        return garmin_run(request, action, solo=True)
 
     @app.post("/api/v1/garmin/coach")
     def garmin_coach_send(request: Request, payload: dict = Body(...)) -> dict:

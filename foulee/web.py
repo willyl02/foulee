@@ -65,7 +65,9 @@ from . import (
     profile,
     reglages,
     renfo,
+    renfo_catalogue,
     renfo_seances,
+    renfo_suivi,
     retours,
     schedule,
     telephone,
@@ -528,7 +530,7 @@ def create_app(online=None) -> FastAPI:
                     "foulee": {"methode": hrp["methode"], "profil_garmin": config.get("profil_garmin"),
                                "max": hrp["max"], "repos": hrp["rest"], "source_max": hrp["source_max"],
                                "planchers": hrp["floors"], "bornes": hrp["bornes"]},
-                    "partage": {"coach": bool(coach.role(conn) == "eleve"), "zones": bool(accord.get("zones"))}}
+                    "partage": {"coach": coach.student_side(conn), "zones": bool(accord.get("zones"))}}
 
     # ----------------------------------------------------------- objectifs
     @app.get("/api/objectifs")
@@ -681,9 +683,10 @@ def create_app(online=None) -> FastAPI:
         def action(conn):
             link = coach.status(conn)
             me = link.get("compte") or {}
-            if not link.get("relie") or me.get("role") != "eleve" or not me.get("id"):
+            if not coach.student_side(conn) or not me.get("id"):
                 raise coach.CoachError("Relie d'abord ton profil à ton coach (Réglages → Coach et élèves).", 409)
-            coach.proxy(conn, "POST", f"fils/eleve-{int(me['id'])}", {"texte": jour.coach_text(conn, activity_id)})
+            coach.proxy(conn, "POST", f"fils/eleve-{int(me['id'])}", {"texte": jour.coach_text(conn, activity_id)},
+                        student=True)
             jour.mark_sent(conn, activity_id)
             return {"envoye": True}
         try:
@@ -1861,6 +1864,15 @@ def create_app(online=None) -> FastAPI:
                                                      password=str(payload.get("mot_de_passe") or "")),
                                         "local": True})
 
+    # Mon plan d'entraînement (élève ou compte sans coach) : les plans vivent au relais, avec le coach s'il y en a un
+    @app.get("/api/plans/moi")
+    def my_plan_data() -> dict:
+        return coach_call(coach.my_plan_data)
+
+    @app.post("/api/plans/{plan_id}/semaines/{num}/envoi")
+    def my_plan_week(plan_id: int, num: int, payload: dict = Body(default={})) -> dict:
+        return coach_call(lambda conn: coach.send_my_plan_week(conn, plan_id, num, bool(payload.get("montre"))))
+
     @app.post("/api/coach/solo")
     def coach_solo(request: Request, payload: dict = Body(...)) -> dict:
         """Un compte sans coach sur le relais, pour envoyer les séances de l'Atelier sur sa montre."""
@@ -1939,7 +1951,7 @@ def create_app(online=None) -> FastAPI:
             link = coach.status(conn)
             role = (link.get("compte") or {}).get("role") if link.get("relie") else None
             return {"seances": renfo_seances.saved(conn), "bibliotheque": renfo_seances.library(),
-                    "montre": role in ("eleve", "solo")}
+                    "montre": role in ("eleve", "solo", "coach")}
 
     @app.put("/api/renfo/seances")
     def renfo_sessions_save(payload: dict = Body(...)) -> dict:
@@ -1979,9 +1991,37 @@ def create_app(online=None) -> FastAPI:
                     "modeles_renfo": renfo_seances.templates(settings), "faites": renfo_seances.done_sessions(conn),
                     "bibliotheque": [{**f, "exercices": [{**e, "materiel_ok": renfo.has_gear(e["nom"], conf["materiel"])}
                                                          for e in f["exercices"]]} for f in renfo_seances.library()],
-                    "montre": role in ("eleve", "solo"), "relie": bool(link.get("relie")), "role": role,
+                    "montre": role in ("eleve", "solo", "coach"), "relie": bool(link.get("relie")), "role": role,
                     "vma": settings.get("vma_kmh"), "renfo_reglages": conf,
                     "date_renfo": atelier.next_day(conf["jours"]), "niveaux": renfo.options()["niveaux"]}
+
+    # Le catalogue d'exercices de l'Atelier (la base de Garmin en français, le matériel, les muscles) et les séances
+    # proposées avec le matériel des réglages
+    @app.get("/api/renfo/catalogue")
+    def renfo_catalogue_page() -> dict:
+        with db.session(readonly=True) as conn:
+            conf = renfo.settings_of(db.get_settings(conn))
+        return {"exercices": renfo_catalogue.public(conf["materiel"]), "materiel_reglage": conf["materiel"],
+                "familles": [{"cle": k, "nom": v[0], "chaine": v[1]} for k, v in renfo.CHAIN_FAMILIES.items()],
+                "muscles": [{"cle": k, "nom": v} for k, v in renfo.MUSCLES],
+                "focus": [{"cle": k, "nom": v[0], "pour": v[1]} for k, v in renfo_catalogue.FOCUS.items()],
+                "durees": list(renfo_catalogue.DURATIONS), "options": renfo.options()}
+
+    @app.post("/api/renfo/proposer")
+    def renfo_propose(payload: dict = Body(...)) -> dict:
+        with db.session(readonly=True) as conn:
+            settings = db.get_settings(conn)
+        try:
+            seed = int(payload.get("graine")) if payload.get("graine") is not None else None
+            minutes = int(payload.get("duree") or 20)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Durée ou tirage illisible.") from None
+        result = renfo_catalogue.suggest(str(payload.get("focus") or "coureur"), minutes, settings, seed,
+                                         muscle=payload.get("muscle") or None)
+        if not result["exercices"]:
+            raise HTTPException(400, "Aucun exercice possible avec ce matériel et ce niveau : coche un peu plus de "
+                                     "matériel, ou choisis un autre objectif.")
+        return result
 
     @app.put("/api/atelier/seances")
     def atelier_save(payload: dict = Body(...)) -> dict:
@@ -2013,9 +2053,28 @@ def create_app(online=None) -> FastAPI:
 
     @app.post("/api/atelier/renfo/bilan")
     def atelier_renfo_balance(payload: dict = Body(...)) -> dict:
-        """L'équilibre avant / arrière et les muscles de la séance de renfo en cours de composition."""
+        """L'équilibre avant / arrière et les muscles de la séance de renfo en cours de composition ; pour chaque
+        exercice, la dernière fois, le conseil de progression et le record battu ; la récupération des muscles au
+        jour choisi ; et ma semaine (séances, carte, semaines d'affilée, records du mois)."""
+        session = payload.get("seance")
+        try:
+            day = date.fromisoformat(str(payload.get("date"))) if payload.get("date") else None
+        except ValueError:
+            day = None
         with db.session(readonly=True) as conn:
-            return renfo_seances.composed_balance(payload.get("seance"), db.get_settings(conn))
+            settings = db.get_settings(conn)
+            return {**renfo_seances.composed_balance(session, settings),
+                    "historique": renfo_suivi.progression(conn, session, settings),
+                    "recuperation": renfo_suivi.recovery(conn, day, session=session),
+                    "semaine": renfo_suivi.week(conn, settings=settings)}
+
+    @app.post("/api/renfo/remplacer")
+    def renfo_replace(payload: dict = Body(...)) -> dict:
+        """Des exercices pour remplacer celui-ci (même mouvement, mêmes muscles, avec mon matériel)."""
+        with db.session(readonly=True) as conn:
+            settings = db.get_settings(conn)
+        return {"exercices": renfo_catalogue.alternatives(str(payload.get("nom") or ""), payload.get("garmin"),
+                                                          settings)}
 
     @app.get("/api/coach/seances/{proposal_id}.fit")
     def coach_workout_fit(proposal_id: int) -> Response:
@@ -2059,7 +2118,7 @@ def create_app(online=None) -> FastAPI:
     def coach_accord(request: Request) -> dict:
         def run(conn):
             local = coach.local_accord(conn)
-            if local is None and coach.role(conn) == "eleve":
+            if local is None and coach.student_side(conn):
                 remote = coach.proxy(conn, "GET", "partage/accord").get("accord")
                 local = remote
             return {"accord": local, "defaut": coach.ACCORD_DEFAULT, "envoye_le": db.get_meta(conn, coach.META_PUSHED)}
@@ -2084,6 +2143,28 @@ def create_app(online=None) -> FastAPI:
                 raise HTTPException(400, "Requête illisible.") from None
         query = dict(request.query_params)
         return await run_in_threadpool(coach_call, lambda conn: coach.proxy(conn, request.method, path, payload, query))
+
+    @app.api_route("/api/coach/re/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
+    async def coach_proxy_student(path: str, request: Request) -> dict:
+        """La même passerelle, côté élève : l'administrateur à double casquette sur ses pages « Mon coach »."""
+        payload = None
+        if request.method in ("POST", "PUT"):
+            try:
+                payload = await request.json()
+            except ValueError:
+                raise HTTPException(400, "Requête illisible.") from None
+        query = dict(request.query_params)
+        return await run_in_threadpool(coach_call, lambda conn: coach.proxy(conn, request.method, path, payload, query,
+                                                                            student=True))
+
+    @app.post("/api/coach/double")
+    def coach_double(payload: dict = Body(...)) -> dict:
+        """L'administrateur coach rejoint aussi un coach, comme élève (code d'invitation de ce coach)."""
+        return coach_call(lambda conn: coach.join_double(conn, str(payload.get("code") or "")))
+
+    @app.delete("/api/coach/double")
+    def coach_double_leave() -> dict:
+        return coach_call(coach.leave_double)
 
     @app.delete("/api/coach/eleves/{student_id}")
     def coach_remove_student(student_id: int, request: Request) -> dict:

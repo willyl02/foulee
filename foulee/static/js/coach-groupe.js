@@ -29,7 +29,21 @@ function strip(days) {
       title="${F.escape(`${F.dateLong(d.date)} : ${STRIP[d.etat]}${d.titre ? ` · ${d.titre}` : ""}`)}">${DOW[i]}</span>`).join("")}</div>`;
 }
 
-function card(s) {
+// le plan d'entraînement de l'élève : un lien direct (le plus récent qui vise une course à venir, sinon le dernier) ;
+// sans plan mais avec un objectif, de quoi lui en faire un
+export function pickPlan(plans, sid) {
+  const today = F.isoDate(new Date());
+  const mine = (plans || []).filter((p) => p.eleve_id === Number(sid));
+  return mine.find((p) => (p.date_course || "") >= today) || mine[0] || null;
+}
+function planChip(plan, s) {
+  if (plan) return `<a class="co-plan-link" href="#/coach/plans?id=${plan.id}" title="${F.escape(`Ouvrir son plan « ${plan.titre} » : ${plan.envoyees} semaine${plan.envoyees > 1 ? "s" : ""} envoyée${plan.envoyees > 1 ? "s" : ""} sur ${plan.total}`)}">${icon("chart")}Plan<span>${plan.envoyees}/${plan.total}</span></a>`;
+  if (s.objectif && s.accord) return `<a class="co-plan-link ghost" href="#/coach/plans?eleve=${s.id}" title="Lui faire un plan vers son objectif">${icon("plus")}Plan</a>`;
+  return "";
+}
+
+function card(s, plans) {
+  const plan = pickPlan(plans, s.id);
   const last = s.derniere_seance;
   const goal = s.objectif;
   const week = s.semaine || {};
@@ -55,7 +69,7 @@ function card(s) {
       <div title="${s.vma_source === "test" ? "VMA de ton test au club" : s.vma_source === "partagee" ? "VMA qu'il partage depuis Foulée" : "VMA inconnue : note-la dans « Groupes et séances types »"}"><dt>VMA${s.vma_source === "test" ? " (test)" : ""}</dt><dd><b>${s.vma_kmh ? F.dec1(s.vma_kmh) : "–"}</b></dd></div>
     </dl>
     <p class="co-goal">${icon("flag")}${goal ? `<span><b>${F.escape(goal.nom)}</b>${goal.temps_cible ? ` · ${F.escape(goal.temps_cible)}` : ""}</span>${goal.dans_jours != null ? `<span class="co-chip blue">${countdown(goal.dans_jours)}</span>` : ""}`
-      : `<span class="muted">pas d'objectif partagé</span>`}</p>
+      : `<span class="muted">pas d'objectif partagé</span>`}${planChip(plan, s)}</p>
     ${s.renfo ? `<p class="co-goal co-renfo" title="Renfo des 4 dernières semaines : séries devant : derrière (cible du coureur 1:1 à 1:2)">${icon("balance")}<span>Renfo <b>${F.escape(s.renfo.ratio_texte)}</b></span><span class="eq-pill z-${F.escape(s.renfo.zone)}">${F.escape(s.renfo.verdict)}</span></p>` : ""}
     <div class="co-actions">
       <a class="btn btn-small" href="#/coach/eleve/${s.id}">${icon("user")}Fiche</a>
@@ -113,6 +127,7 @@ export async function renderGroup(ctx) {
   const accountsBox = page.querySelector("[data-accounts]");
 
   let lastList = [];
+  let lastPlans = [];
   const drawStudents = (list) => {
     lastList = list;
     page.querySelector("[data-kpis]").innerHTML = list.length ? kpis(list) : "";
@@ -138,9 +153,9 @@ export async function renderGroup(ctx) {
         return `<section class="co-level"><header class="co-level-head">${level ? levelChip(level) : `<b>Sans groupe</b>`}
             <span>${F.escape(level ? levelRange(level) : "VMA inconnue ou hors des bornes")} · ${members.length} élève${members.length > 1 ? "s" : ""}${vmas.length ? ` · VMA ${F.dec1(Math.min(...vmas))}–${F.dec1(Math.max(...vmas))}` : ""}</span>
             ${level ? `<a class="btn btn-small btn-ghost" href="#/coach/proposer?groupe=${level.id}">${icon("plus")}Proposer au groupe</a>` : ""}</header>
-          <div class="co-students">${members.map(card).join("")}</div></section>`;
+          <div class="co-students">${members.map((m) => card(m, lastPlans)).join("")}</div></section>`;
       }).join("");
-    } else html = `<div class="co-students">${sorted.map(card).join("")}</div>`;
+    } else html = `<div class="co-students">${sorted.map((m) => card(m, lastPlans)).join("")}</div>`;
     studentsBox.innerHTML = list.length ? html
       : `<div class="co-empty-big">${icon("club")}<b>Personne pour l'instant</b><span>Invite ton premier élève : il te suffit de lui donner un code.</span></div>`;
     studentsBox.querySelectorAll("[data-student]").forEach((el) => el.addEventListener("click", (e) => {
@@ -212,7 +227,9 @@ export async function renderGroup(ctx) {
 
   async function load() {
     try {
-      const group = await rget("groupe");
+      // les plans, pour le lien sur chaque carte (un relais plus ancien n'en a pas : la carte s'en passe)
+      const [group, plans] = await Promise.all([rget("groupe"), rget("plans").catch(() => ({ plans: [] }))]);
+      lastPlans = plans.plans || [];
       drawRequests(group.demandes);
       drawStudents(group.eleves);
       drawCodes(group.invitations);

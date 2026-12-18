@@ -4,10 +4,11 @@ import * as F from "./format.js";
 import { analysisHTML, wireAnalysis } from "./fractions.js";
 import { calendarCard, wireCalendar } from "./coach-cal.js";
 import { levelChip } from "./coach-reglages.js";
+import { pickPlan } from "./coach-groupe.js";
 import { icon } from "./icons.js";
 import {
-  avatar, blocksHtml, dayLabel, dur, km, loading, mountThread, rdel, rget, sessionFigures, sportIcon, statusChip, traceSvg,
-  watchLine, watchSummary, zoneProfilesHTML,
+  avatar, blocksHtml, renfoHtml, dayLabel, dur, km, loading, mountThread, rdel, rget, sessionFigures, sportIcon, statusChip, traceSvg,
+  watchLine, watchSummary, zoneProfilesHTML, myCoachHome,
 } from "./coach-ui.js";
 import { beam, headline, pairs } from "./tiles-renfo.js";
 
@@ -106,7 +107,8 @@ export async function renderStudent(ctx, sid) {
   const { page, params, toast } = ctx;
   const semaine = /^\d{4}-\d{2}-\d{2}$/.test(params.get("semaine") || "") ? params.get("semaine") : null;
   page.innerHTML = `${ctx.head(`<h1>…</h1>`)}${ctx.tabs("eleves")}<div class="co-page wide">${loading()}</div>`;
-  const data = await rget(`eleves/${sid}/fiche`, semaine ? { semaine } : null);
+  const [data, plans] = await Promise.all([rget(`eleves/${sid}/fiche`, semaine ? { semaine } : null), rget("plans").catch(() => ({ plans: [] }))]);
+  const plan = pickPlan(plans.plans, sid);
   const e = data.eleve;
   const goal = data.objectif;
   const gp = goalPace(goal);
@@ -129,7 +131,7 @@ export async function renderStudent(ctx, sid) {
 
   page.innerHTML = `${ctx.head(`<div class="co-crumb"><a href="#/coach">Mes élèves</a> ›</div><h1 class="co-title">${avatar(e.nom, { size: "lg" })}${F.escape(e.nom)}${levelChip(data.suivi?.niveau)}</h1>`,
     `<span>Partage : ${F.escape(shareSummary(data.accord))}${data.partage_recu_le ? ` · données reçues ${F.escape(F.relative(data.partage_recu_le))}` : ""}</span>`,
-    `<a class="btn" href="#/coach/messages?fil=eleve-${sid}">${icon("chat")}Message</a><a class="btn btn-primary" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a>`)}
+    `${plan ? `<a class="btn" href="#/coach/plans?id=${plan.id}" title="${F.escape(plan.titre)}">${icon("chart")}Son plan</a>` : ""}<a class="btn" href="#/coach/messages?fil=eleve-${sid}">${icon("chat")}Message</a><a class="btn btn-primary" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a>`)}
     ${ctx.tabs("eleves")}
     ${data.mois ? calendarCard("Son calendrier", "", data.mois, {
       vma, goals: [goal, ...(data.objectifs || [])].filter(Boolean), coachSide: true,
@@ -157,6 +159,8 @@ export async function renderStudent(ctx, sid) {
             ${goal.d_plus_m ? `<dt>Dénivelé</dt><dd>${F.int(goal.d_plus_m)} m D+</dd>` : ""}
             <dt>VMA</dt><dd>${vma ? `${F.dec1(vma)} km/h` : "–"}</dd>${testLine ? `<dt>Test club</dt><dd>${testLine}</dd>` : ""}</dl>`
             : `<p class="co-empty">${data.accord?.objectif === false ? "Il ne partage pas son objectif." : "Pas d'objectif partagé."}${vma ? ` VMA : <b>${F.dec1(vma)} km/h</b>.` : ""}${testLine ? ` Test du club : <b>${testLine}</b>.` : ""}</p>`}
+          ${plan ? `<a class="co-plan-row" href="#/coach/plans?id=${plan.id}">${icon("chart")}<span><b>${F.escape(plan.titre)}</b><small>Son plan · ${plan.envoyees} semaine${plan.envoyees > 1 ? "s" : ""} envoyée${plan.envoyees > 1 ? "s" : ""} sur ${plan.total}${plan.par_eleve ? " · fait par l'élève" : ""}</small></span>${icon("right")}</a>`
+            : goal ? `<a class="btn btn-small btn-ghost" style="margin-top:10px" href="#/coach/plans?eleve=${sid}">${icon("plus")}Lui faire un plan vers cet objectif</a>` : ""}
           <p class="hint" style="margin:8px 0 0">${data.suivi?.niveau ? `Groupe de niveau : <b>${F.escape(data.suivi.niveau.nom)}</b>${data.suivi.niveau_force ? " (placé à la main)" : ""}. ` : data.niveaux?.length ? "Dans aucun de tes groupes. " : ""}<a href="#/coach/reglages">${data.niveaux?.length ? "Groupes et test VMA" : "Créer des groupes de niveau"}</a></p>
           ${otherGoals(data.objectifs)}
         </section>
@@ -175,7 +179,7 @@ export async function renderStudent(ctx, sid) {
             <button type="button" class="co-mini" data-drop="${p.id}" title="Supprimer">${icon("trash")}</button></span></div>`).join("")
             : `<p class="co-empty">Aucune séance proposée.</p>`}</div>
           ${watchLine(data.montre, e.nom)}
-          <div class="inline-actions" style="margin:10px 0 0"><a class="btn btn-small" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a></div></section>
+          <div class="inline-actions" style="margin:10px 0 0"><a class="btn btn-small" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a><a class="btn btn-small" href="#/coach/proposer?type=renfo&eleves=${sid}">${icon("dumbbell")}Proposer du renfo</a></div></section>
         ${health.length ? `<section class="coach-card"><h2>${icon("heart")}Forme</h2><div class="co-health">${health.map(([key, label, fmt, color]) => `<div>
             <small>${label}</small><b>${fmt(lastOf(key))}</b>${spark(metric(key), { color })}</div>`).join("")}</div>
           <p class="hint" style="margin:8px 0 0">Les 4 dernières semaines, telles qu'il les partage.</p></section>` : ""}
@@ -229,7 +233,7 @@ export async function renderSession(ctx, sid, key) {
   ].filter(([, v]) => v);
   const prop = data.proposition;
   const name = who?.nom || "";
-  const crumb = coachSide ? `<a href="#/coach">Mes élèves</a> › <a href="#/coach/eleve/${sid}">${F.escape(name || "Élève")}</a> ›` : `<a href="#/coach">Mon coach</a> ›`;
+  const crumb = coachSide ? `<a href="#/coach">Mes élèves</a> › <a href="#/coach/eleve/${sid}">${F.escape(name || "Élève")}</a> ›` : `<a href="${myCoachHome()}">Mon coach</a> ›`;
   const when = s.debut ? F.whenActivity(s.debut) : F.dateLong(s.date, { year: true });
   const analysis = s.tours?.length > 1 ? analysisHTML(s.tours, s.courbe, { running }) : "";
 
@@ -243,7 +247,7 @@ export async function renderSession(ctx, sid, key) {
       <div class="co-page">
         <section class="coach-card"><div class="co-stats">${stats.map(([k, v]) => `<div><small>${k}</small><b>${F.escape(v)}</b></div>`).join("")}</div>
           ${s.description ? `<blockquote class="co-quote">${F.escape(s.description)}</blockquote>` : ""}</section>
-        ${prop ? `<section class="coach-card"><h2>${icon("layers")}Ce qui était proposé : ${F.escape(prop.titre)}</h2>${blocksHtml(prop.blocs, data.vma_kmh)}
+        ${prop ? `<section class="coach-card"><h2>${icon("layers")}Ce qui était proposé : ${F.escape(prop.titre)}</h2>${prop.renfo ? renfoHtml(prop.renfo) : blocksHtml(prop.blocs, data.vma_kmh)}
           ${prop.consigne ? `<p class="co-consigne">« ${F.escape(prop.consigne)} »</p>` : ""}</section>` : ""}
         ${s.tours?.length ? `<section class="coach-card"><h2>${icon("list")}Tours <span class="co-count">${s.tours.length}</span></h2>${lapsTable(s.tours, running)}</section>` : ""}
         ${s.renfo?.length ? `<section class="coach-card"><h2>${icon("dumbbell")}Renforcement</h2><div class="co-table-wrap"><table class="co-tbl"><thead><tr><th>Exercice</th><th>Séries</th><th>Répétitions</th><th>Charge</th><th>Chaîne</th></tr></thead><tbody>

@@ -100,6 +100,20 @@ CREATE TABLE IF NOT EXISTS propositions (
     modifie_le  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS propositions_eleve ON propositions(eleve_id, date);
+-- Plans d'entraînement vers un objectif : faits par le coach pour un élève, ou par le coureur pour lui-même
+-- (coach_id : qui l'a fait, comme auteur_id) ; les paramètres, les semaines calculées, celles envoyées
+CREATE TABLE IF NOT EXISTS plans (
+    id          INTEGER PRIMARY KEY,
+    coach_id    INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    eleve_id    INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    titre       TEXT NOT NULL,
+    parametres  TEXT NOT NULL,
+    plan        TEXT NOT NULL,
+    envois      TEXT NOT NULL DEFAULT '{}',
+    cree_le     TEXT NOT NULL,
+    modifie_le  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS plans_coach ON plans(coach_id, eleve_id);
 CREATE TABLE IF NOT EXISTS modeles (
     id        INTEGER PRIMARY KEY,
     coach_id  INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
@@ -256,6 +270,7 @@ COLUMNS = [
     ("comptes", "coach_demande", "INTEGER"),                       # le coach qu'il demande à rejoindre (mise en route)
     ("comptes", "coach_demande_le", "TEXT"),
     ("comptes", "testeur", "INTEGER NOT NULL DEFAULT 0"),          # voit les nouveautés en test (service.py)
+    ("plans", "auteur_id", "INTEGER"),                              # qui l'a fait : le coach, ou l'élève lui-même
 ]
 
 SCHEMA_VERSION = 1
@@ -435,10 +450,90 @@ def account_dict(row: sqlite3.Row, conn: sqlite3.Connection | None = None) -> di
     if "a_valider" in keys and row["a_valider"]:
         data["a_valider"] = True
     data["testeur"] = bool(row["testeur"]) if "testeur" in keys else False
-    if conn is not None and row["role"] == "eleve" and row["coach_id"]:
+    if conn is not None and row["role"] in ("eleve", "coach") and row["coach_id"]:
         coach = conn.execute("SELECT nom, identifiant FROM comptes WHERE id = ?", (row["coach_id"],)).fetchone()
         data["coach"] = {"nom": coach["nom"], "identifiant": coach["identifiant"]} if coach else None
+    if is_double(row):
+        data["double"] = True
     return data
+
+
+def is_double(row) -> bool:
+    """L'administrateur coach qui est aussi l'élève d'un coach : « Mes élèves » et « Mon coach » sur un seul compte
+    (pour déboguer et essayer les deux côtés). Un compte coach n'a de coach_id que dans ce cas."""
+    return row["role"] == "coach" and bool(row["admin"]) and bool(row["coach_id"])
+
+
+def as_student(row) -> dict:
+    """Le même compte, vu côté élève le temps d'une requête (« casquette »)."""
+    return {**dict(row), "role": "eleve", "casquette": True}
+
+
+def join_as_student(conn: sqlite3.Connection, account_id: int, code: str) -> dict:
+    """L'administrateur coach rejoint le groupe d'un autre coach avec un code d'invitation élève de ce coach."""
+    row = _invitation(conn, code)
+    if row["role"] != "eleve":
+        raise RelayError("Il faut un code d'invitation élève, donné par le coach que tu veux rejoindre.")
+    if row["coach_id"] == account_id:
+        raise RelayError("Ce code est le tien : demande-le au coach que tu veux rejoindre.")
+    conn.execute("UPDATE comptes SET coach_id = ? WHERE id = ? AND role = 'coach' AND admin = 1",
+                 (row["coach_id"], account_id))
+    conn.execute("UPDATE invitations SET utilisee_par = ?, utilisee_le = ? WHERE code = ?", (account_id, now(), row["code"]))
+    return account_dict(conn.execute("SELECT * FROM comptes WHERE id = ?", (account_id,)).fetchone(), conn)
+
+
+def transfer_student(conn: sqlite3.Connection, old: sqlite3.Row, new: sqlite3.Row) -> dict:
+    """Bascule faite à la main sur le serveur : l'élève « old » passe sur le compte administrateur « new », qui prend la
+    double casquette. Tout ce que son coach voit suit (partage, accord, suivi et groupe de niveau, séances proposées,
+    plans, conversations et leur lecture) : pour le coach, c'est le même élève. L'ancien compte devient un compte sans
+    coach, rien n'y est effacé (son espace, sa montre)."""
+    if old["role"] != "eleve" or not old["coach_id"]:
+        raise RelayError(f"« {old['identifiant']} » n'est l'élève d'aucun coach.")
+    if new["role"] != "coach" or not new["admin"]:
+        raise RelayError(f"« {new['identifiant']} » doit être le compte coach administrateur du relais.")
+    if new["coach_id"]:
+        raise RelayError(f"« {new['identifiant']} » est déjà l'élève d'un coach.")
+    if old["coach_id"] == new["id"]:
+        raise RelayError("Un coach ne devient pas l'élève de lui-même.")
+    o, n = old["id"], new["id"]
+    moved: dict[str, int] = {}
+    for table in ("partages", "accords", "eleves_suivi"):
+        conn.execute(f"DELETE FROM {table} WHERE eleve_id = ?", (n,))  # un reste d'un essai : celui de l'élève prime
+        moved[table] = conn.execute(f"UPDATE {table} SET eleve_id = ? WHERE eleve_id = ?", (n, o)).rowcount
+    moved["propositions"] = conn.execute("UPDATE propositions SET eleve_id = ? WHERE eleve_id = ?", (n, o)).rowcount
+    moved["plans"] = conn.execute("UPDATE plans SET eleve_id = ? WHERE eleve_id = ?", (n, o)).rowcount
+    conn.execute("UPDATE plans SET coach_id = ? WHERE coach_id = ?", (n, o))     # ceux qu'il s'était faits
+    conn.execute("UPDATE plans SET auteur_id = ? WHERE auteur_id = ?", (n, o))
+    # les fils « eleve-<id> » et « seance-<id>-<séance> » changent de nom, pour le coach aussi (ses repères de lecture)
+    renames = [(f"eleve-{n}", f"eleve-{o}")] + [
+        (f"seance-{n}-" + fil[len(f"seance-{o}-"):], fil) for (fil,) in conn.execute(
+            "SELECT DISTINCT fil FROM messages WHERE fil LIKE ? UNION SELECT DISTINCT fil FROM lus WHERE fil LIKE ?",
+            (f"seance-{o}-%", f"seance-{o}-%")).fetchall()]
+    moved["messages"] = 0
+    for to, frm in renames:
+        moved["messages"] += conn.execute("UPDATE messages SET fil = ? WHERE fil = ?", (to, frm)).rowcount
+        conn.execute("UPDATE OR IGNORE lus SET fil = ? WHERE fil = ?", (to, frm))
+        conn.execute("DELETE FROM lus WHERE fil = ?", (frm,))
+    conn.execute("UPDATE messages SET auteur_id = ? WHERE auteur_id = ?", (n, o))
+    conn.execute("UPDATE OR IGNORE lus SET compte_id = ? WHERE compte_id = ?", (n, o))
+    conn.execute("DELETE FROM lus WHERE compte_id = ?", (o,))
+    conn.execute("UPDATE comptes SET coach_id = ? WHERE id = ?", (old["coach_id"], n))
+    conn.execute("UPDATE comptes SET role = 'solo', coach_id = NULL WHERE id = ?", (o,))
+    return moved
+
+
+def leave_coach(conn: sqlite3.Connection, account_id: int) -> None:
+    """La double casquette s'arrête : le compte reste coach, sans coach à lui. Ce qu'il partageait comme élève, les
+    séances et les plans de son ancien coach et leurs conversations sont effacés ; ses propres plans restent."""
+    row = conn.execute("SELECT coach_id FROM comptes WHERE id = ? AND role = 'coach'", (account_id,)).fetchone()
+    if row is None or not row["coach_id"]:
+        return
+    for sql in ("DELETE FROM partages WHERE eleve_id = ?", "DELETE FROM accords WHERE eleve_id = ?",
+                "DELETE FROM eleves_suivi WHERE eleve_id = ?", "DELETE FROM propositions WHERE eleve_id = ?",
+                "DELETE FROM plans WHERE eleve_id = ? AND coach_id != eleve_id"):
+        conn.execute(sql, (account_id,))
+    conn.execute("DELETE FROM messages WHERE fil = ? OR fil LIKE ?", (f"eleve-{account_id}", f"seance-{account_id}-%"))
+    conn.execute("UPDATE comptes SET coach_id = NULL WHERE id = ?", (account_id,))
 
 
 def create_account(conn: sqlite3.Connection, *, ident: str, name: str, password: str | None, role: str,
@@ -497,6 +592,10 @@ def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
     pour un coach, ses élèves et tout son groupe). Chacun est d'abord délié de Garmin, chez Garmin aussi."""
     from . import espaces, garmin
 
+    # un administrateur à double casquette dans ce groupe garde son compte : il en sort seulement (sinon la cascade
+    # de coach_id l'effacerait avec le groupe)
+    for double in conn.execute("SELECT id FROM comptes WHERE coach_id = ? AND role = 'coach'", (account_id,)).fetchall():
+        leave_coach(conn, double["id"])
     students = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE coach_id = ?", (account_id,))]
     garmin.unlink_all(conn, account_id)
     for gone in [account_id, *students]:
@@ -511,7 +610,7 @@ def accounts(conn: sqlite3.Connection) -> list[dict]:
 
 
 def students(conn: sqlite3.Connection, coach_id: int) -> list[dict]:
-    rows = conn.execute("SELECT * FROM comptes WHERE role = 'eleve' AND coach_id = ? ORDER BY nom COLLATE NOCASE",
+    rows = conn.execute("SELECT * FROM comptes WHERE role != 'solo' AND coach_id = ? ORDER BY nom COLLATE NOCASE",
                         (coach_id,)).fetchall()
     return [account_dict(row) for row in rows]
 

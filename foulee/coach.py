@@ -124,7 +124,14 @@ def light(conn: sqlite3.Connection) -> dict | None:
         return None
     account = info["compte"]
     return {"role": account.get("role"), "nom": account.get("nom"), "coach": (account.get("coach") or {}).get("nom"),
-            "meme_club": info["meme_club"]}
+            "meme_club": info["meme_club"], **({"double": True} if account.get("double") else {})}
+
+
+def student_side(conn: sqlite3.Connection) -> bool:
+    """Ce profil a-t-il un coach ? Un élève, ou l'administrateur coach à double casquette (aussi élève d'un coach)."""
+    info = status(conn)
+    account = info.get("compte") or {}
+    return bool(info.get("relie")) and (account.get("role") == "eleve" or bool(account.get("double")))
 
 
 def same_club(conn: sqlite3.Connection) -> bool:
@@ -136,7 +143,7 @@ def set_same_club(conn: sqlite3.Connection, yes: bool) -> dict:
     info = status(conn)
     if not info.get("relie"):
         raise CoachError("Ce profil n'est relié à aucun relais.", 401)
-    if info["compte"].get("role") != "eleve":
+    if not student_side(conn):
         raise CoachError("Cette question concerne les élèves.", 400)
     if yes:
         db.set_meta(conn, META_SAME_CLUB, "1")
@@ -167,7 +174,7 @@ def calendar_view(conn: sqlite3.Connection, linked: bool) -> None:
 
 
 def _public(account: dict) -> dict:
-    keys = ("id", "identifiant", "nom", "role", "admin", "coach")
+    keys = ("id", "identifiant", "nom", "role", "admin", "coach", "double")
     return {key: account.get(key) for key in keys if key in account}
 
 
@@ -246,6 +253,26 @@ def attach(conn: sqlite3.Connection, code: str) -> dict:
     data = _authed(conn, "POST", "/api/v1/moi/rejoindre", {"code": code})
     db.set_meta(conn, META_ACCOUNT, json.dumps(_public(data["compte"]), ensure_ascii=False))
     calendar_view(conn, True)
+    conn.commit()
+    return status(conn)
+
+
+def join_double(conn: sqlite3.Connection, code: str) -> dict:
+    """L'administrateur coach devient aussi l'élève d'un coach (son code d'invitation) : la double casquette."""
+    data = _authed(conn, "POST", "/api/v1/moi/double", {"code": code})
+    db.set_meta(conn, META_ACCOUNT, json.dumps(_public(data["compte"]), ensure_ascii=False))
+    conn.commit()
+    return status(conn)
+
+
+def leave_double(conn: sqlite3.Connection) -> dict:
+    """Fin de la double casquette : il reste coach ; ce qui venait de son coach repart de son calendrier."""
+    data = _authed(conn, "DELETE", "/api/v1/moi/double")
+    db.set_meta(conn, META_ACCOUNT, json.dumps(_public(data["compte"]), ensure_ascii=False))
+    for key in (META_SAME_CLUB, "relais_accord", "relais_envoye_le", "relais_propositions"):
+        db.delete_meta(conn, key)
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'calendar_events'").fetchone():
+        conn.execute("DELETE FROM calendar_events WHERE uid LIKE 'coach:%'")  # les séances proposées par son coach
     conn.commit()
     return status(conn)
 
@@ -525,6 +552,62 @@ def store_proposals(conn: sqlite3.Connection, items: list[dict]) -> None:
                                          f"coach:{item['id']}", stamp))
 
 
+# ------------------------------------------------- mon plan d'entraînement
+def my_plan_data(conn: sqlite3.Connection) -> dict:
+    """Ce dont mon plan part : mon objectif (et les suivants), ma VMA, ma course à pied des 4 dernières semaines."""
+    from . import objectifs
+
+    settings = db.get_settings(conn)
+    goal = settings.get("objectif") if isinstance(settings.get("objectif"), dict) else None
+    since = (date.today() - timedelta(days=28)).isoformat()
+    row = conn.execute("SELECT SUM(distance_m) AS m FROM activities WHERE date >= ? AND sport IN ('course', 'trail')",
+                       (since,)).fetchone()
+    info = status(conn)
+    return {"relie": bool(info.get("relie")), "role": (info.get("compte") or {}).get("role"),
+            "objectif": {k: goal.get(k) for k in ("nom", "date", "distance_km", "temps_cible")}
+            if goal and goal.get("nom") else None,
+            "objectifs": objectifs.shared(settings), "vma_kmh": settings.get("vma_kmh"),
+            "km_4s": round((row["m"] or 0) / 1000 / 4) if row and row["m"] else None}
+
+
+def send_my_plan_week(conn: sqlite3.Connection, plan_id: int, num: int, watch: bool = False) -> dict:
+    """Une semaine de mon plan : marquée envoyée au relais, ses séances dans mon calendrier (uid « plan:… »), et sur
+    ma montre si je le demande (par le relais du club, comme les séances de l'Atelier)."""
+    from . import calendrier, metrics, renfo_seances
+
+    res = _authed(conn, "POST", f"/api/v1/plans/{int(plan_id)}/semaines/{int(num)}/envoi", {})
+    week = res.get("semaine") or {}
+    vma = (res.get("plan") or {}).get("parametres", {}).get("vma_kmh") or db.get_settings(conn).get("vma_kmh")
+    stamp = db.now_iso()
+    sessions = [x for x in week.get("seances") or [] if x.get("type") != "course"]
+    if calendrier.ready(conn):
+        for k, item in enumerate(sessions):
+            lines = [block_text(b, vma) for b in item.get("blocs") or []]
+            for e in (item.get("renfo") or {}).get("exercices") or []:
+                lines.append(f"{e['nom']} : {e.get('series')} × {e.get('reps') or '—'}")
+            if item.get("consigne"):
+                lines.append(f"« {item['consigne']} »")
+            conn.execute(calendrier.INSERT, (item["date"], None, None, 1, f"{item['titre']} (plan)"[:200],
+                                             "\n".join(lines)[:2000] or None, None, "seance",
+                                             item.get("sport") if item.get("sport") in metrics.SPORTS else None,
+                                             f"plan:{int(plan_id)}:{int(num)}:{k}", stamp))
+    sent_watch, errors = 0, []
+    if watch:
+        for item in sessions:
+            try:
+                if item.get("renfo"):
+                    one = renfo_seances.to_item({**item["renfo"], "titre": item["titre"]}, item["date"])
+                else:
+                    one = {"date": item["date"], "titre": item["titre"], "sport": item.get("sport") or "course",
+                           "blocs": item["blocs"], "consigne": item.get("consigne"), "vma_kmh": vma}
+                garmin_personal(conn, one)
+                sent_watch += 1
+            except (CoachError, renfo_seances.SessionError) as exc:
+                errors.append(f"{item['titre']} : {exc}")
+    conn.commit()
+    return {"plan": res.get("plan"), "seances": len(sessions), "montre": sent_watch, "erreurs": errors[:3]}
+
+
 def workout_file(conn: sqlite3.Connection, proposal_id: int, student_id: int | None = None) -> tuple[str, bytes]:
     """Le fichier FIT d'une séance proposée : pour l'élève, avec sa VMA ; pour le coach, avec celle de l'élève."""
     from . import workout_fit
@@ -570,7 +653,7 @@ def garmin_send(conn: sqlite3.Connection, proposal_id: int) -> dict:
 
 def garmin_personal(conn: sqlite3.Connection, item: dict) -> dict:
     """Une séance que je me suis composée (renfo…), dans mon calendrier Garmin par le relais du club."""
-    if (status(conn).get("compte") or {}).get("role") not in ("eleve", "solo"):
+    if (status(conn).get("compte") or {}).get("role") not in ("eleve", "solo", "coach"):
         raise CoachError("L'envoi sur la montre passe par le relais : relie ce profil (Réglages → Coach et élèves, avec "
                          "ou sans coach), ou télécharge plutôt le fichier .fit.", 409)
     return _garmin(conn, "POST", "/perso", item)
@@ -628,8 +711,8 @@ def block_text(block: dict, vma_kmh: float | None) -> str:
 
 def exchange(conn: sqlite3.Connection, *, force: bool = False) -> dict:
     """Pour un élève relié : envoie l'extrait (après une synchro, ou un changement de choix) et relit les séances
-    proposées par le coach. Ne fait rien pour un coach ni sans accord."""
-    if role(conn) != "eleve":
+    proposées par le coach. Ne fait rien pour un coach (sauf à double casquette) ni sans accord."""
+    if not student_side(conn):
         return {"fait": False}
     accord = local_accord(conn)
     result: dict[str, Any] = {"fait": True}
@@ -685,22 +768,24 @@ def my_page(conn: sqlite3.Connection) -> dict:
 # ------------------------------------------------------- passerelle vers le relais
 PROXY_PATHS = re.compile(r"^(groupe|eleves/\d+/fiche|eleves/\d+/calendrier|moi/calendrier|eleves/\d+/seances/[A-Za-z0-9:_.-]+|propositions(/\d+)?|"
                          r"niveaux|eleves/\d+/niveau|notifications(/essai|/email/code|/email/verifier)?|"
-                         r"modeles(/\d+)?|fils(/[A-Za-z0-9:_.-]+)?|messages/\d+(/epingle)?|nouveautes|"
+                         r"modeles(/\d+)?|plans(/apercu|/\d+(/semaines/\d+/envoi)?)?|fils(/[A-Za-z0-9:_.-]+)?|messages/\d+(/epingle)?|nouveautes|"
                          r"moi/seances/[A-Za-z0-9:_.-]+|partage/accord|demandes/\d+)$")
 
 
 def proxy(conn: sqlite3.Connection, method: str, path: str, payload: dict | None = None,
-          query: dict | None = None) -> dict:
+          query: dict | None = None, student: bool = False) -> dict:
     """Relaie vers le relais une page de l'interface (Mes élèves, messages, séances…), avec le jeton de ce profil.
     Seules les routes connues passent ; c'est le relais qui vérifie les droits."""
     if method not in ("GET", "POST", "PUT", "DELETE") or not PROXY_PATHS.match(path or ""):
         raise CoachError("Demande inconnue.", 404)
     suffix = ""
     if query:
-        allowed = {k: str(v) for k, v in query.items() if k in ("semaine", "apres", "debut", "fin") and re.fullmatch(r"[0-9-]{1,12}",
+        allowed = {k: str(v) for k, v in query.items() if k in ("semaine", "apres", "debut", "fin", "moi") and re.fullmatch(r"[0-9-]{1,12}",
                                                                                                    str(v))}
         if allowed:
             suffix = "?" + "&".join(f"{k}={v}" for k, v in allowed.items())
+    if student:  # la double casquette, côté élève (« Mon coach ») ; le relais n'en tient compte que pour elle
+        suffix += ("&" if suffix else "?") + "casquette=eleve"
     from urllib.parse import quote
 
     return _authed(conn, method, "/api/v1/" + quote(path, safe="/:_.-") + suffix, payload)

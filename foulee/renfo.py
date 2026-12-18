@@ -1340,25 +1340,45 @@ LEVELS = {  # niveau → (libellé, séries par exercice, ce que ça veut dire)
     "intermediaire": ("Intermédiaire", 3, "3 séries par exercice : le dosage habituel des exercices conseillés."),
     "confirme": ("Confirmé", 4, "4 séries par exercice, des variantes plus exigeantes (une jambe, lesté)."),
 }
-GEAR: list[tuple[str, str]] = [
-    ("elastique", "Élastiques"), ("halteres", "Haltères"), ("kettlebell", "Kettlebell"), ("banc", "Banc"),
-    ("barre", "Barre et disques"), ("traction", "Barre de traction"), ("salle", "Salle de sport (machines, poulies)"),
+# Le matériel qu'on peut déclarer, par familles (Réglages → Renfo, et « Mon matériel » dans l'Atelier). Rien de coché :
+# au poids du corps, avec ce qu'on trouve chez soi (un mur, une chaise, une marche, une table solide). « salle » : une
+# salle de sport complète, donc tout le reste.
+GEAR_GROUPS: list[tuple[str, str, list[tuple[str, str]]]] = [
+    ("poids", "Poids libres", [
+        ("halteres", "Haltères"), ("barre", "Barre et disques"), ("barre_ez", "Barre EZ"), ("kettlebell", "Kettlebell"),
+        ("medecine_ball", "Médecine-ball ou slam ball"), ("sac_leste", "Sac lesté (sandbag)"),
+        ("gilet_leste", "Gilet lesté"), ("lests", "Lests de chevilles ou de poignets")]),
+    ("elastiques", "Élastiques et suspension", [
+        ("elastique", "Élastiques longs ou tubes"), ("mini_bande", "Mini-bandes"),
+        ("sangles", "Sangles de suspension (TRX)"), ("anneaux", "Anneaux de gym")]),
+    ("supports", "Bancs, ballons et accessoires", [
+        ("banc", "Banc de musculation"), ("box", "Box ou step"), ("swiss_ball", "Swiss ball"), ("bosu", "Bosu"),
+        ("disques_glissants", "Disques glissants"), ("rouleau", "Rouleau de massage"), ("roue", "Roue abdominale")]),
+    ("barres", "Barres", [("traction", "Barre de traction"), ("barres_dips", "Barres à dips ou parallettes")]),
+    ("machines", "Salle de sport", [
+        ("poulie", "Poulies et câbles"), ("machines", "Machines guidées (presse, leg curl, Smith…)"),
+        ("salle", "Salle de sport complète (tout le matériel)")]),
+    ("terrain", "Cardio et terrain", [
+        ("corde", "Corde à sauter"), ("echelle", "Échelle de rythme et plots"),
+        ("cordes_ondulatoires", "Cordes ondulatoires"), ("traineau", "Traîneau"), ("pneu", "Pneu et masse")]),
 ]
+GEAR: list[tuple[str, str]] = [item for _, _, items in GEAR_GROUPS for item in items]
 GEAR_KEYS = {k for k, _ in GEAR}
-# Le matériel qu'il faut pour chaque exercice conseillé : une liste de possibilités (l'une suffit) ; rien = au poids
-# du corps, avec ce qu'on trouve chez soi (un mur, une chaise, une marche, une table solide).
+LOAD = frozenset({"halteres", "kettlebell", "barre", "sac_leste", "medecine_ball", "gilet_leste"})  # une charge
+# Le matériel qu'il faut pour chaque exercice conseillé : tous les groupes, chacun satisfait par l'un de ses éléments
+# (« haltères ou kettlebell », et « un banc ») ; rien = au poids du corps.
 EXERCISE_GEAR: dict[str, list[set[str]]] = {
-    "Soulevé de terre roumain": [{"halteres"}, {"barre"}, {"kettlebell"}, {"salle"}],
-    "Hip thrust": [{"banc"}, {"salle"}],
-    "Kettlebell swing": [{"kettlebell"}, {"salle"}],
-    "Tirage horizontal à l'élastique": [{"elastique"}, {"salle"}],
-    "Rowing haltère un bras": [{"halteres"}, {"kettlebell"}, {"salle"}],
-    "Oiseau": [{"halteres"}, {"elastique"}, {"salle"}],
-    "Face pull": [{"elastique"}, {"salle"}],
-    "Tractions": [{"traction"}, {"salle"}],
-    "Extension des triceps à l'élastique": [{"elastique"}, {"salle"}],
-    "Développé militaire": [{"halteres"}, {"kettlebell"}, {"barre"}, {"salle"}],
-    "Curl biceps": [{"halteres"}, {"elastique"}, {"kettlebell"}, {"barre"}, {"salle"}],
+    "Soulevé de terre roumain": [set(LOAD)],
+    "Hip thrust": [{"banc", "box"}],
+    "Kettlebell swing": [{"kettlebell"}],
+    "Tirage horizontal à l'élastique": [{"elastique", "poulie"}],
+    "Rowing haltère un bras": [{"halteres", "kettlebell"}],
+    "Oiseau": [{"halteres", "elastique", "poulie"}],
+    "Face pull": [{"elastique", "poulie"}],
+    "Tractions": [{"traction", "anneaux"}],
+    "Extension des triceps à l'élastique": [{"elastique", "poulie"}],
+    "Développé militaire": [{"halteres", "kettlebell", "barre"}],
+    "Curl biceps": [{"halteres", "elastique", "kettlebell", "barre", "barre_ez", "poulie"}],
 }
 WEEKDAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 SETTINGS_DEFAULT: dict[str, Any] = {
@@ -1370,7 +1390,26 @@ SETTINGS_DEFAULT: dict[str, Any] = {
     "recup_s": 45,              # récupération entre deux séries, par défaut
     "echauffement": True, "etirements": True,  # 5 min au début, 5 min à la fin des séances composées
     "jours": [],                # jours préférés (1 = lundi … 7 = dimanche) : la date proposée pour l'envoi
+    "couleurs_carte": None,     # dégradé de la carte du corps : {"style": "bleu"…, "perso": ["#peu", "#beaucoup"]}
+    "eviter": [],               # mouvements à éviter (AVOID : sauts, genoux…) : ni proposés, ni conseillés
+    "exclus": [],               # exercices écartés un par un (clé Garmin « squat/pistol_squat » ou nom français)
+    "favoris": [],              # exercices mis en favoris (étoile du catalogue), même écriture que « exclus »
 }
+# Ce qu'on peut demander d'éviter (une douleur, une blessure, un âge…) : le catalogue range chaque exercice
+AVOID: dict[str, tuple[str, str]] = {  # clé → (libellé, exemples)
+    "sauts": ("Sauts et impacts", "pliométrie, burpees, corde à sauter, bonds"),
+    "genoux": ("Genoux très pliés", "fentes, squat bulgare, pistol, sauts en squat"),
+    "dos": ("Charge sur le dos", "soulevé de terre, squat à la barre, good morning, swing"),
+    "epaules": ("Bras au-dessus de la tête", "développés, tractions, dips"),
+    "poignets": ("Appui sur les mains", "pompes, mountain climbers, burpees"),
+    "sol": ("Au sol", "se coucher et se relever : planche, crunchs, ponts"),
+    "rotation": ("Rotations du buste", "rotation russe, bûcheron, twists"),
+}
+MAX_EXCLUDED = 200
+MAX_FAVORITES = 300
+# Les dégradés de la carte du corps (static/js/bodymap.js les dessine, en clair et en sombre)
+BODY_COLORS = {"bleu": "Bleu (Foulée)", "rouge": "Rouge", "chaleur": "Chaleur (jaune → rouge)", "vert": "Vert",
+               "violet": "Violet", "perso": "À mes couleurs"}
 
 
 def settings_of(settings: dict | None) -> dict:
@@ -1422,15 +1461,47 @@ def clean_settings(value: Any) -> dict | None:
     if not isinstance(days, list) or any(not isinstance(d, int) or not 1 <= d <= 7 for d in days):
         raise ValueError("Renfo : jours de 1 (lundi) à 7 (dimanche).")
     out["jours"] = sorted(set(days))
+    avoid = value.get("eviter") or []
+    if not isinstance(avoid, list) or any(a not in AVOID for a in avoid):
+        raise ValueError("Renfo : mouvement à éviter inconnu.")
+    out["eviter"] = [k for k in AVOID if k in avoid]
+    excluded = value.get("exclus") or []
+    if not isinstance(excluded, list):
+        raise ValueError("Renfo : liste d'exercices écartés illisible.")
+    out["exclus"] = list(dict.fromkeys(re.sub(r"\s+", " ", str(x)).strip()[:80] for x in excluded
+                                       if str(x or "").strip()))[:MAX_EXCLUDED]
+    favorites = value.get("favoris") or []
+    if not isinstance(favorites, list):
+        raise ValueError("Renfo : liste de favoris illisible.")
+    out["favoris"] = list(dict.fromkeys(re.sub(r"\s+", " ", str(x)).strip()[:80] for x in favorites
+                                        if str(x or "").strip()))[:MAX_FAVORITES]
+    colors = value.get("couleurs_carte")
+    if colors not in (None, {}):
+        style = colors.get("style") if isinstance(colors, dict) else None
+        if style not in BODY_COLORS:
+            raise ValueError("Renfo : dégradé de la carte du corps inconnu.")
+        clean_colors: dict[str, Any] = {"style": style}
+        if style == "perso":
+            pair = colors.get("perso")
+            if not (isinstance(pair, list) and len(pair) == 2
+                    and all(isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in pair)):
+                raise ValueError("Renfo : les deux couleurs du dégradé s'écrivent « #rrggbb ».")
+            clean_colors["perso"] = [c.lower() for c in pair]
+        out["couleurs_carte"] = None if style == "bleu" else clean_colors
     return out
 
 
-def has_gear(name: str, gear: list[str] | None) -> bool:
-    """L'exercice se fait-il avec le matériel des réglages ? (pas de réglage : oui)."""
-    if gear is None:
+def gear_ok(needs: list[set[str]] | None, gear: list[str] | None) -> bool:
+    """Ce matériel suffit-il ? (pas de réglage : oui ; « salle » : tout)."""
+    if gear is None or not needs or "salle" in gear:
         return True
-    needs = EXERCISE_GEAR.get(name)
-    return not needs or any(option <= set(gear) for option in needs)
+    mine = set(gear)
+    return all(group & mine for group in needs)
+
+
+def has_gear(name: str, gear: list[str] | None) -> bool:
+    """L'exercice conseillé se fait-il avec le matériel des réglages ? (pas de réglage : oui)."""
+    return gear_ok(EXERCISE_GEAR.get(name), gear)
 
 
 def _with_gear(exercises: list[dict], gear: list[str] | None) -> list[dict]:
@@ -1449,6 +1520,9 @@ def options() -> dict:
                     "bas_texte": ratio_text(v[1]), "haut_texte": ratio_text(v[2]), "vise_texte": ratio_text(v[3])}
                    for k, v in TARGETS.items()],
         "niveaux": [{"cle": k, "libelle": v[0], "series": v[1], "texte": v[2]} for k, v in LEVELS.items()],
-        "materiel": [{"cle": k, "libelle": v} for k, v in GEAR],
+        "materiel": [{"cle": k, "libelle": v, "groupe": g} for g, _, items in GEAR_GROUPS for k, v in items],
+        "groupes_materiel": [{"cle": g, "libelle": label} for g, label, _ in GEAR_GROUPS],
+        "couleurs_carte": [{"cle": k, "libelle": v} for k, v in BODY_COLORS.items()],
+        "eviter": [{"cle": k, "libelle": v[0], "exemples": v[1]} for k, v in AVOID.items()],
         "jours": WEEKDAYS,
     }

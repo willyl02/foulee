@@ -5,7 +5,7 @@ import * as F from "./format.js";
 import { calendarCard, wireCalendar } from "./coach-cal.js";
 import { icon } from "./icons.js";
 import {
-  avatar, blocksHtml, dayLabel, fail, loading, mountThread, statusChip, sportIcon, ZONE_METHODS, zoneProfilesHTML, zoneSport,
+  avatar, blocksHtml, myCoachHome, renfoHtml, dayLabel, fail, loading, mountThread, statusChip, sportIcon, ZONE_METHODS, zoneProfilesHTML, zoneSport,
 } from "./coach-ui.js";
 import { clubLogoURL } from "./settings-club.js";
 
@@ -41,7 +41,7 @@ function proposal(p, vma, watch) {
   const sent = p.montre && p.montre.a_jour;
   return `<article class="co-myprop is-${F.escape(p.statut || "")}">
     <header><span class="co-ico">${sportIcon(p.sport)}</span><div><b>${F.escape(p.titre)}</b><span>${F.escape(dayLabel(p.date))}${p.sport_label ? ` · ${F.escape(p.sport_label)}` : ""}</span></div><span class="co-chips">${watchChip(p.montre)}${statusChip(p.statut)}</span></header>
-    ${blocksHtml(p.blocs, vma)}
+    ${p.renfo ? renfoHtml(p.renfo) : blocksHtml(p.blocs, vma)}
     ${p.consigne ? `<p class="co-consigne">« ${F.escape(p.consigne)} »</p>` : ""}
     <div class="inline-actions" style="margin:8px 0 0">
       ${href ? `<a class="btn btn-small" href="${href}">${icon("activity")}Ma séance : ${F.escape(p.seance.nom || "voir")}</a>` : ""}
@@ -162,7 +162,7 @@ function bindWatch(ctx, page, data, first) {
           const done = waiting;
           waiting = null;
           toast(done.proposalId ? `Compte Garmin relié : « ${done.title} » est partie dans ton calendrier Garmin. Synchronise ta montre.` : "Compte Garmin relié : tes séances partiront maintenant en un clic.");
-          if (location.hash.startsWith("#/coach")) renderMyCoach(ctx);
+          if (location.hash.startsWith("#/coach") || location.hash.startsWith("#/moncoach")) renderMyCoach(ctx);
           return;
         }
       } catch { /* relais momentanément injoignable : on réessaie */ }
@@ -268,7 +268,7 @@ export async function renderAccord(ctx) {
           <dl class="co-dl"><dt>Coach</dt><dd>${F.escape(coachName)}</dd><dt>Relais</dt><dd>${F.escape(host)}</dd><dt>Identifiant</dt><dd>${F.escape(me.identifiant)}</dd>
             ${data.envoye_le ? `<dt>Dernier envoi</dt><dd>${F.escape(F.relative(data.envoye_le))}</dd>` : ""}</dl>
           <div class="inline-actions" style="margin:14px 0 0"><button class="btn btn-primary" type="button" data-save>${icon("check")}${firstTime ? "Valider et partager" : "Enregistrer et envoyer"}</button>
-            <a class="btn btn-ghost" href="#/coach">${firstTime ? "Plus tard" : "Annuler"}</a></div>
+            <a class="btn btn-ghost" href="${myCoachHome()}">${firstTime ? "Plus tard" : "Annuler"}</a></div>
           <p class="hint" data-status aria-live="polite"></p></section>
       </div>
     </div>`;
@@ -292,7 +292,7 @@ export async function renderAccord(ctx) {
       const res = await api.put("/api/coach/accord", accord);
       const sent = res.echange?.envoi;
       toast(sent ? `C'est fait : ${sent.seances} séance${sent.seances > 1 ? "s" : ""} partagée${sent.seances > 1 ? "s" : ""} avec ${coachName.split(" ")[0]}.` : "Choix enregistrés.");
-      location.hash = "#/coach";
+      location.hash = myCoachHome();
     } catch (err) {
       status.textContent = err.message;
       btn.disabled = false;

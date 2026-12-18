@@ -19,7 +19,7 @@ import sqlite3
 from datetime import date
 from typing import Any
 
-from . import db, renfo
+from . import db, renfo, renfo_catalogue
 
 META_KEY = "renfo_mes_seances"
 MAX_SESSIONS = 40
@@ -78,8 +78,15 @@ def clean(raw: Any) -> dict:
             rest = max(0, min(600, int(float(item.get("recup_s") or 0))))
         except (TypeError, ValueError):
             rest = 0
-        exercises.append({"nom": _text(item.get("nom"), 60), "series": sets, "reps": _text(item.get("reps"), 40),
-                          "recup_s": rest})
+        exercise = {"nom": _text(item.get("nom"), 60), "series": sets, "reps": _text(item.get("reps"), 40),
+                    "recup_s": rest}
+        # l'exercice de la base de Garmin (catalogue de l'Atelier) : la montre l'affiche, et ses muscles sont connus
+        if item.get("garmin") and renfo_catalogue.garmin_key_ok(item["garmin"]):
+            exercise["garmin"] = str(item["garmin"])
+        load = _load(item.get("charge_kg"))
+        if load:
+            exercise["charge_kg"] = load  # la charge (par haltère, ou la barre chargée), pour la montre et la progression
+        exercises.append(exercise)
     if not exercises:
         raise SessionError("Ajoute au moins un exercice à ta séance.")
     ident = str(raw.get("id") or "")
@@ -87,30 +94,66 @@ def clean(raw: Any) -> dict:
         ident = secrets.token_urlsafe(8)
     return {"id": ident, "titre": title, "consigne": _text(raw.get("consigne"), 500),
             "echauffement": bool(raw.get("echauffement", True)), "etirements": bool(raw.get("etirements", True)),
-            "exercices": exercises}
+            "exercices": exercises, "circuit": _circuit(raw.get("circuit")),
+            # visible depuis mes autres comptes Foulée ouverts dans ce navigateur (en ligne)
+            **({"partage": True} if raw.get("partage") is True else {})}
+
+
+def _load(value: Any) -> float | None:
+    """Une charge en kg, au demi-kilo : « 12,5 » → 12.5 ; rien, zéro ou illisible → None."""
+    try:
+        kg = float(str(value).replace(",", ".")) if value not in (None, "") else 0.0
+    except ValueError:
+        return None
+    return round(min(kg, 500.0) * 2) / 2 if kg > 0 else None
+
+
+def _circuit(value: Any) -> dict | None:
+    """En circuit : les exercices s'enchaînent (une série chacun), et le tour se répète (2 à 10 tours)."""
+    if not isinstance(value, dict) or not value.get("tours"):
+        return None
+    try:
+        rounds = max(2, min(10, int(value.get("tours"))))
+        rest = max(0, min(600, int(float(value.get("repos_s") or 0))))
+    except (TypeError, ValueError):
+        raise SessionError("Circuit : un nombre de tours (2 à 10) et un repos entre les tours en secondes.") from None
+    return {"tours": rounds, "repos_s": rest}
 
 
 def to_item(session: dict, day: str | None = None) -> dict:
     """La séance au format des séances proposées (titre, sport, blocs, consigne) : pour la montre ou le .fit."""
     session = clean(session)
+    circuit = session["circuit"]
     blocks = [dict(WARMUP)] if session["echauffement"] else []
     for e in session["exercices"]:
-        block: dict[str, Any] = {"genre": "corps", "nom": e["nom"], "repetitions": e["series"]}
+        # en circuit, chaque exercice ne fait qu'une série par tour : c'est le tour qui se répète
+        block: dict[str, Any] = {"genre": "corps", "nom": e["nom"], "repetitions": 1 if circuit else e["series"]}
+        key = e.get("garmin") or (renfo_catalogue.by_name(e["nom"]) or {}).get("cle")
+        if key:
+            block["garmin"] = key  # sur la montre (fichier .fit) : l'exercice de Garmin, son nom et son animation
         seconds = _seconds(e["reps"])
         if seconds:
             block["duree_min"] = round(seconds / 60, 2)
         else:
             block["libre"] = True  # jusqu'à la touche Lap : la série finie, on appuie
+            if re.fullmatch(r"\d{1,3}", e["reps"]) and block.get("garmin"):
+                block["reps"] = int(e["reps"])  # la montre compte les répétitions (fichier .fit)
             note = _reps_note(e["reps"])
             if note:
                 block["note"] = note
+        if e.get("charge_kg"):
+            block["charge_kg"] = e["charge_kg"]
+            block["note"] = " · ".join(x for x in (block.get("note"), f"{e['charge_kg']:g} kg".replace(".", ",")) if x)
         if e["recup_s"]:
-            block["recup_min"] = round(e["recup_s"] / 60, 2)
+            block["recup_min"] = round(e["recup_s"] / 60, 2)  # en circuit : la transition vers l'exercice suivant
         blocks.append(block)
     if session["etirements"]:
         blocks.append(dict(STRETCH))
-    return {"titre": session["titre"], "sport": "renfo", "blocs": blocks, "consigne": session["consigne"] or None,
+    item = {"titre": session["titre"], "sport": "renfo", "blocs": blocks, "consigne": session["consigne"] or None,
             "date": day or date.today().isoformat()}
+    if circuit:
+        item["circuit"] = {"tours": circuit["tours"], "repos_min": round(circuit["repos_s"] / 60, 2)}
+    return item
 
 
 # ------------------------------------------------------------------ bibliothèque et séances gardées
@@ -226,11 +269,22 @@ def composed_balance(session: Any, settings: dict | None = None) -> dict:
             sets = max(1, min(10, int(e.get("series") or 1)))
         except (TypeError, ValueError):
             sets = 1
-        rows.append({"category": "texte", "name": name, "sets": sets})
+        circuit = _circuit(session.get("circuit")) if isinstance(session, dict) else None
+        if circuit:
+            sets = circuit["tours"]  # en circuit, une série par tour
+        # l'exercice du catalogue (par sa clé Garmin, ou par son nom) : ses muscles et sa famille exacts ;
+        # sinon, ce que le nom écrit laisse deviner
+        entry = renfo_catalogue.by_key(e.get("garmin")) or renfo_catalogue.by_name(name)
+        if entry and entry["categorie"] and not entry["conseille"]:
+            row = {"category": entry["categorie"], "name": entry["cle"].split("/", 1)[1], "sets": sets}
+        else:
+            row = {"category": "texte", "name": name, "sets": sets}
+        row["muscles"] = entry["muscles"] if entry else renfo.text_muscles(name)
+        rows.append(row)
     target = renfo.target_of(settings)
     muscles: dict[str, float] = {}
     for r in rows:
-        for muscle, weight in renfo.text_muscles(r["name"]).items():
+        for muscle, weight in r["muscles"].items():
             muscles[muscle] = muscles.get(muscle, 0.0) + r["sets"] * weight
     return {"equilibre": renfo.balance(rows, target), "cible": target,
             "muscles": [{"cle": m, "nom": renfo.MUSCLE_LABELS[m], "series": round(muscles[m], 1)}
@@ -260,10 +314,22 @@ def done_sessions(conn: sqlite3.Connection, limit: int = 12) -> list[dict]:
                 reps = str(detail["par_serie"])
             else:
                 reps = ""
+            exercise = {"nom": info["nom"][:60], "series": max(1, min(10, int(e["sets"] or 1))),
+                        "reps": reps[:40], "recup_s": 45}
             if info["charge_max_kg"]:
-                reps = f"{reps} à {renfo._number(info['charge_max_kg'])} kg".strip()
-            exercises.append({"nom": info["nom"][:60], "series": max(1, min(10, int(e["sets"] or 1))),
-                              "reps": reps[:40], "recup_s": 45})
+                exercise["charge_kg"] = _load(info["charge_max_kg"])  # la charge a sa colonne dans l'Atelier
+            # l'exercice de la base de Garmin (sans « weighted_ » : la charge dit déjà qu'il est lesté)
+            name = (e["name"] or "").removeprefix("weighted_")
+            for key in (f"{e['category']}/{e['name']}", f"{e['category']}/{name}"):
+                if e["name"] and renfo_catalogue.garmin_key_ok(key):
+                    exercise["garmin"] = key
+                    # le nom du catalogue, celui de l'Atelier : la séance reprise retrouve la vignette de chaque
+                    # exercice, son ▷ et le bouton « Remplacer »
+                    entry = renfo_catalogue.by_key(key)
+                    if entry:
+                        exercise["nom"] = entry["nom"][:60]
+                    break
+            exercises.append(exercise)
         if exercises:
             out.append({"id": r["id"], "date": r["date"], "nom": r["name"] or "Séance de renfo",
                         "duree_s": r["duration_s"], "exercices": exercises[:MAX_EXERCISES]})

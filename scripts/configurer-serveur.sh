@@ -67,6 +67,8 @@ Environment=HOME=$DATA
 ExecStart=$ROOT/.venv/bin/foulee web --sans-navigateur --port $PORT
 Restart=always
 RestartSec=5
+# un arrêt borné : 5 s de grâce dans l'appli, puis 15 s au plus avant que systemd ne tranche
+TimeoutStopSec=15
 NoNewPrivileges=yes
 
 [Install]
