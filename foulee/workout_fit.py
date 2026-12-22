@@ -31,6 +31,17 @@ INTENSITY = {"echauffement": "warmup", "calme": "cooldown", "corps": "active", "
 GENRE_NAMES = {"echauffement": "Échauffement", "calme": "Retour au calme", "corps": "Effort", "libre": "Libre"}
 
 
+# Un exercice « par côté » : une étape par côté, dans l'ordre où on les fait
+SIDES = {"côté": ("côté gauche", "côté droit"), "jambe": ("jambe gauche", "jambe droite"),
+         "bras": ("bras gauche", "bras droit"), "pied": ("pied gauche", "pied droit"),
+         "main": ("main gauche", "main droite")}
+
+
+def sides(block: dict) -> tuple[str, ...]:
+    """Les étapes d'une série : une seule, ou une par côté (« 10 par jambe » : jambe gauche, puis jambe droite)."""
+    return SIDES.get(block.get("cote") or "", ("",))
+
+
 class WorkoutError(ValueError):
     pass
 
@@ -70,11 +81,11 @@ def _rest_step(minutes: float, text: str | None = None, name: str = "Récup") ->
             **({"notes": text[:80]} if text else {})}
 
 
-def _effort_step(block: dict, sport: str, vma: float | None) -> dict:
+def _effort_step(block: dict, sport: str, vma: float | None, side: str = "") -> dict:
     genre = block.get("genre") or "corps"
     kind, value = _duration(block)
     target, said = _target(block, sport, vma)
-    notes = " · ".join(x for x in (said, block.get("note")) if x)
+    notes = " · ".join(x for x in (side, said, block.get("note")) if x)
     step = {"wkt_step_name": (block.get("nom") or GENRE_NAMES.get(genre, "Étape"))[:32],
             "duration_type": kind, "duration_value": value, **target,
             "intensity": INTENSITY.get(genre, "active"), **({"notes": notes[:80]} if notes else {})}
@@ -103,7 +114,7 @@ def steps_for(item: dict, vma: float | None) -> list[dict]:
             # En circuit : les exercices s'enchaînent, une série chacun (avec la transition), puis le tour se répète
             if loop_start is None:
                 loop_start = len(steps)
-            steps.append(_effort_step(block, sport, vma))
+            steps += [_effort_step(block, sport, vma, side) for side in sides(block)]
             last = index + 1 >= len(blocks) or (blocks[index + 1].get("genre") or "corps") != "corps"
             if not last and (block.get("recup_min") or block.get("recup_libre")):
                 steps.append(_rest_step(float(block.get("recup_min") or 0), name="Transition"))
@@ -116,7 +127,7 @@ def steps_for(item: dict, vma: float | None) -> list[dict]:
                 loop_start = None
             continue
         first = len(steps)
-        steps.append(_effort_step(block, sport, vma))
+        steps += [_effort_step(block, sport, vma, side) for side in sides(block)]
         if reps > 1:
             rest = float(block.get("recup_min") or 0)
             if rest or block.get("recup_texte") or block.get("recup_libre"):

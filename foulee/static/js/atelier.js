@@ -825,6 +825,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         const when = F.dateLong(res.envoi.date, { weekday: true });
         // « confirme » : Foulée a relu la planification chez Garmin (true), ne l'y a pas trouvée (false), ne sait pas
         if (res.envoi.confirme === false) toast(`Garmin a accepté « ${s.titre} », mais ne la montre pas au ${when}. Recharge ton calendrier Garmin Connect dans une minute ; si elle n'y est pas, renvoie-la.`, { error: true });
+        else if (res.envoi.remplace) toast(`« ${s.titre} » remplace celle déjà envoyée pour le ${when} : synchronise ta montre.`);
         else toast(res.envoi.confirme ? `Garmin confirme : « ${s.titre} » est planifiée le ${when}. Synchronise ta montre.`
           : `« ${s.titre} » est envoyée à Garmin pour le ${when} : recharge ton calendrier Garmin Connect, puis synchronise ta montre.`);
       } else if (res.a_relier) {

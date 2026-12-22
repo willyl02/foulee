@@ -7,7 +7,7 @@ Une séance, telle que l'interface l'envoie et la garde :
      "exercices": [{"nom": "Pont fessier", "series": 3, "reps": "15", "recup_s": 45}, …]}
 « reps » se lit comme le dosage de la bibliothèque : « 15 », « 10 par jambe », « 8 à 12 », ou une durée « 30 s ».
 Sur la montre, chaque série est une étape « jusqu'à la touche Lap » qui dit l'exercice et ses répétitions, puis la
-récup ; une série en secondes est chronométrée. « recup_libre » : la récup dure elle aussi jusqu'à la touche Lap.
+récup ; une série en secondes est chronométrée. « 10 par jambe » : deux étapes de 10, une par côté. « recup_libre » : la récup dure elle aussi jusqu'à la touche Lap.
 """
 
 from __future__ import annotations
@@ -49,6 +49,16 @@ def _seconds(reps: str) -> int | None:
     """« 30 s », « 30 à 45 s », « 45 sec » : une série chronométrée (la première valeur)."""
     match = re.match(r"^(\d+)(?:\s*à\s*\d+)?\s*(s|sec|secondes?)$", reps.strip(), re.I)
     return int(match.group(1)) if match else None
+
+
+def split_side(reps: str) -> tuple[str, str | None]:
+    """« 10 par jambe » → (« 10 », « jambe ») ; « 30 s par côté » → (« 30 s », « côté ») ; « 12 » → (« 12 », None)."""
+    match = re.match(r"^(\d+(?:\s*à\s*\d+)?(?:\s*(?:s|sec|secondes?))?)\s*(?:par|/)\s*(côté|cote|jambe|bras|pied|main)s?$",
+                     reps.strip(), re.I)
+    if not match:
+        return reps, None
+    side = match.group(2).lower()
+    return match.group(1), "côté" if side == "cote" else side
 
 
 def _reps_note(reps: str) -> str:
@@ -133,13 +143,17 @@ def to_item(session: dict, day: str | None = None) -> dict:
         key = e.get("garmin") or (renfo_catalogue.by_name(e["nom"]) or {}).get("cle")
         if key:
             block["garmin"] = key  # sur la montre (fichier .fit) : l'exercice de Garmin, son nom et son animation
-        seconds = _seconds(e["reps"])
+        # « par côté » : la montre fait une étape par côté, chacune avec son compte
+        amount, side = split_side(e["reps"])
+        if side:
+            block["cote"] = side
+        seconds = _seconds(amount)
         if seconds:
             block["duree_min"] = round(seconds / 60, 2)
         else:
             block["libre"] = True  # jusqu'à la touche Lap : la série finie, on appuie
-            if re.fullmatch(r"\d{1,3}", e["reps"]) and block.get("garmin"):
-                block["reps"] = int(e["reps"])  # la montre compte les répétitions (fichier .fit)
+            if re.fullmatch(r"\d{1,3}", amount) and block.get("garmin"):
+                block["reps"] = int(amount)  # la montre compte les répétitions (fichier .fit)
             note = _reps_note(e["reps"])
             if note:
                 block["note"] = note

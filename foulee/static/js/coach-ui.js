@@ -168,7 +168,7 @@ export function totalMinutes(blocs, vma) {
   let meters = 0;
   for (const b of blocs || []) {
     const reps = b.repetitions || 1;
-    let one = b.duree_min || 0;
+    let one = (b.duree_min || 0) * (b.cote ? 2 : 1);  // « 30 s par côté » : les deux côtés
     if (!one && b.distance_m) {
       meters += reps * b.distance_m;
       const speed = vma && b.pct_vma ? vma * b.pct_vma / 100 : vma ? vma * 0.7 : 10;

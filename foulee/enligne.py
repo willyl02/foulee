@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import shutil
+import threading
 import time
 from typing import Any
 from urllib.parse import quote
@@ -25,7 +26,7 @@ from urllib.parse import quote
 from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from . import __version__, config, desktop, web
+from . import __version__, config, desktop, statique, web
 from .relais import courriel, espaces, garmin, notifs, service, store
 from .relais.app import Throttle, client_ip
 
@@ -1299,7 +1300,7 @@ def admin_shell(account: dict, body: str, *, script: str = "") -> HTMLResponse:
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Administration · Foulée</title>
 <meta name="theme-color" content="#101614"><link rel="icon" href="data:image/svg+xml,{quote(LOGO.format(s=32))}">
 <style>{STYLE}</style>
-<link rel="stylesheet" href="/static/css/admin-serveur.css?v={esc(__version__)}">{ADMIN_THEME_SCRIPT}</head><body>
+<link rel="stylesheet" href="{statique.url("/static/css/admin-serveur.css")}">{ADMIN_THEME_SCRIPT}</head><body>
 <div class="adm">
 <header class="adm-top"><button type="button" class="adm-menu" id="adm-menu" aria-controls="adm-rail" aria-expanded="false"
 aria-label="Les rubriques">{_icon('<path d="M4 7h16M4 12h16M4 17h16"/>')}</button>
@@ -1445,8 +1446,8 @@ gardée ; celles que tu fais à la main ne sont jamais effacées.</p>
 {_section("commandes", "Commandes", "Les commandes usuelles du serveur, à copier dans une session SSH.")}
 {_commands_card()}
 </section>""",
-                script=ADMIN_SCRIPT + f'<script type="module" src="/static/js/admin-serveur.js?v={esc(__version__)}"></script>'
-                f'<script type="module" src="/static/js/admin-club.js?v={esc(__version__)}"></script>')
+                script=ADMIN_SCRIPT + f'<script type="module" src="{statique.url("/static/js/admin-serveur.js")}"></script>'
+                f'<script type="module" src="{statique.url("/static/js/admin-club.js")}"></script>')
 
 
 # ---------------------------------------------------------------------- app
@@ -2260,30 +2261,54 @@ def wait_for(jobs, timeout: float = 3600) -> dict:
     return job.snapshot()
 
 
+PARALLEL_SYNCS = 3      # assez pour qu'une synchro lente ne bloque pas les autres, sans charger la petite VM
+
+
 class AutoSync(desktop.AutoSync):
     """La synchro automatique de la version en ligne, comme celle du PC : Withings, le calendrier et la clé Garmin
     gardée, au rythme choisi dans les Réglages de chaque compte. Sans la veille de l'appli du PC : la montre envoie
     ses séances d'elle-même."""
 
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._slots, self._busy_lock = threading.BoundedSemaphore(PARALLEL_SYNCS), threading.Lock()
+        self._busy: set[str] = set()  # les comptes en cours de synchro
+
     def watch(self) -> list[str]:
         return []
 
     def tick(self) -> dict | None:
+        """Les comptes dont la synchro est due, plusieurs à la fois (PARALLEL_SYNCS) : une synchro lente ne retarde plus
+        les autres. Celle qui dure encore au tour suivant continue de son côté, son compte passe son tour."""
         if not service_settings()["synchro_auto"]:  # arrêtée par l'administrateur
             return None
-        result = None
+        results: list[dict] = []
+        threads = []
         for entry in self.profiles():
-            if self.stopped.is_set():
-                break
-            try:  # un espace en défaut ne prive pas les autres de leur synchro
-                with config.using_profile(entry):
-                    state = self._tick_current(None)
-            except Exception:
-                log.exception("Synchro automatique de %s impossible", entry["id"])
-                continue
+            with self._busy_lock:
+                if self.stopped.is_set() or entry["id"] in self._busy:
+                    continue
+                self._busy.add(entry["id"])
+            # des fils « daemon » : l'arrêt du serveur n'attend pas la fin d'une synchro
+            thread = threading.Thread(target=self._one, args=(entry, results), name=f"synchro-{entry['id']}", daemon=True)
+            threads.append(thread)
+            thread.start()
+        end = time.monotonic() + self.check_every
+        for thread in threads:
+            thread.join(max(0.0, end - time.monotonic()))
+        return results[-1] if results else None
+
+    def _one(self, entry: dict, results: list[dict]) -> None:
+        try:  # un espace en défaut ne prive pas les autres de leur synchro
+            with self._slots, config.using_profile(entry):
+                state = None if self.stopped.is_set() else self._tick_current(None)
             if state is not None:
-                result = state
-        return result
+                results.append(state)
+        except Exception:
+            log.exception("Synchro automatique de %s impossible", entry["id"])
+        finally:
+            with self._busy_lock:
+                self._busy.discard(entry["id"])
 
 
 def install_sync_rules() -> None:
@@ -2299,11 +2324,12 @@ def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> Non
     """Au lancement du serveur (pas dans les tests) : la synchro automatique, et les appels des espaces au relais par
     la machine elle-même."""
     global LOOPBACK
-    from . import coach
+    from . import coach, reseau
 
     LOOPBACK = f"http://{'127.0.0.1' if host in ('0.0.0.0', '::', '') else host}:{port}"
     coach.transport = _loopback_transport(coach.transport)
     install_sync_rules()
+    reseau.PUBLIC_ONLY = True  # calendriers et serveurs ntfy des membres : jamais une adresse interne
     app.state.synchro_auto.begin()
     from .relais import sauvegarde
 

@@ -181,6 +181,19 @@ CREATE TABLE IF NOT EXISTS garmin_envois (
     vma_kmh         REAL,
     erreur          TEXT
 );
+-- Les séances envoyées depuis l'Atelier (ou son propre plan) : de quoi remplacer celle déjà envoyée pour le même
+-- jour, au lieu d'en ajouter une seconde. Le contenu n'est pas gardé.
+CREATE TABLE IF NOT EXISTS garmin_envois_perso (
+    id              INTEGER PRIMARY KEY,
+    compte_id       INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    cle             TEXT,                          -- l'identifiant de la séance gardée dans l'Atelier, s'il y en a un
+    titre           TEXT NOT NULL,
+    date            TEXT NOT NULL,
+    workout_id      INTEGER NOT NULL,
+    schedule_id     INTEGER,
+    envoye_le       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS garmin_envois_perso_jour ON garmin_envois_perso(compte_id, date);
 -- Ce que Garmin pousse (Health et Activity API, voir garmin_recus.py), pour les seuls comptes qui l'ont accepté
 -- (garmin_liens.donnees) : un résumé par clé, remplacé par sa version plus complète, chiffré comme les jetons
 -- Moins de 15 ans (version en ligne) : le compte reste fermé jusqu'à l'accord d'un parent, par un lien envoyé par e-mail

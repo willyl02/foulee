@@ -208,14 +208,14 @@ def test_cli_creates_admin(monkeypatch, capsys):
 
     answers = iter([PASSWORD, PASSWORD])
     monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
-    assert cli.main(["relais", "admin", "w.lequin", "--nom", "William"]) == 0
+    assert cli.main(["relais", "admin", "c.durand", "--nom", "Claude"]) == 0
     assert "créé" in capsys.readouterr().out
     with store.session() as conn:
-        row = store.find(conn, "w.lequin")
+        row = store.find(conn, "c.durand")
     assert row["admin"] == 1 and row["role"] == "coach"
     assert cli.main(["relais", "admin", "autre", "--nom", "X"]) == 1  # déjà un administrateur
     assert cli.main(["relais", "comptes"]) == 0
-    assert "w.lequin" in capsys.readouterr().out
+    assert "c.durand" in capsys.readouterr().out
 
 
 def test_cli_lists_groups(relay, capsys):

@@ -3,12 +3,18 @@
 
     maj_serveur.py verifier [--canal beta]   compare la version installée et celle de GitHub
     maj_serveur.py installer [--canal beta]  installe la dernière version et relance l'interface
+    maj_serveur.py installer --auto          la mise à jour de la nuit : seulement une version dont les tests ont
+                                             réussi sur GitHub, et rien si elle est déjà installée
+    maj_serveur.py installer --force         installe même si les tests de GitHub ont échoué
     maj_serveur.py --depuis-interface        traite la demande déposée par l'interface
                                              (c'est ce que fait le service foulee-maj)
 
 Canal « stable » : branche main du dépôt ; canal « beta » : branche beta. On ne
 redescend jamais de version : en quittant la bêta, on attend que la version stable
 la rattrape.
+
+Le filet : si une étape échoue, ou si le relais ne répond pas après son redémarrage, la version d'avant est remise ;
+celle qui a échoué est notée (fichier « refusee ») et la mise à jour de la nuit ne la reprend pas.
 
 Où il en est s'écrit dans etat.json (dossier FOULEE_MAJ), que les Réglages affichent.
 Le script n'utilise que la bibliothèque standard de Python : il continue de tourner
@@ -23,12 +29,18 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 ACTIONS = ("verifier", "installer")
 BRANCHES = {"stable": "main", "beta": "beta"}
 _VERSION = re.compile(r"^v?(\d+)\.(\d+)(?:\.(\d+))?(?:[-.]?(a|alpha|b|beta|rc)[-.]?(\d+)?)?$", re.IGNORECASE)
 _PRE_RANK = {"a": 0, "alpha": 0, "b": 1, "beta": 1, "rc": 2}
+
+
+TESTS_WAIT = 360      # à la main : on attend la fin des tests en cours, 6 minutes au plus
+HEALTH_WAIT = 60      # après le redémarrage : le relais répond en général en 10 s
 
 
 def version_key(text: str) -> tuple:
@@ -47,7 +59,10 @@ class Failure(Exception):
 
 
 class Updater:
-    def __init__(self, root: Path, state_dir: Path, *, console: bool = False, channel: str = "stable") -> None:
+    def __init__(self, root: Path, state_dir: Path, *, console: bool = False, channel: str = "stable",
+                 auto: bool = False, force: bool = False) -> None:
+        self.auto, self.force = auto, force
+        self.steps: dict = {}  # installée et disponible, rappelées à chaque étape
         self.root = root
         self.state_dir = state_dir
         self.console = console
@@ -55,6 +70,12 @@ class Updater:
         self.branch = BRANCHES[self.channel]
         self.uv = os.environ.get("FOULEE_UV", "/usr/local/bin/uv")
         self.systemctl = os.environ.get("FOULEE_SYSTEMCTL", "systemctl")
+        self.service = os.environ.get("FOULEE_SERVICE") or "foulee-web.service"
+        self.api = os.environ.get("FOULEE_GITHUB_API", "https://api.github.com")
+        # l'adresse qui dit si le service va bien : celle du relais, sur la machine ; sinon rien à vérifier
+        port = os.environ.get("FOULEE_PORT") or "8770"
+        self.health = os.environ.get("FOULEE_SANTE") or (
+            f"http://127.0.0.1:{port}/api/v1/sante" if self.service.startswith("foulee-relais") else "")
 
     # ------------------------------------------------------------------ outils
     def state(self, status: str, message: str, **extra: object) -> None:
@@ -83,6 +104,109 @@ class Updater:
     def version_at(self, ref: str) -> str:
         match = re.search(r'__version__\s*=\s*"([^"]+)"', self.git("show", f"{ref}:foulee/__init__.py"))
         return match.group(1) if match else "?"
+
+    # --------------------------------------------------------- les tests de GitHub
+    def _github(self, query: str) -> list[dict] | None:
+        """Les passages des tests (workflow tests.yml) ; None si GitHub ne répond pas, ou si le dépôt n'y est pas."""
+        found = re.search(r"github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?$", self.git("remote", "get-url", "origin").strip())
+        if not found and "FOULEE_GITHUB_API" not in os.environ:
+            return None
+        name = found.group(1) if found else "essai/essai"
+        request = urllib.request.Request(f"{self.api}/repos/{name}/actions/workflows/tests.yml/runs?{query}",
+                                         headers={"Accept": "application/vnd.github+json", "User-Agent": "Foulee"})
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                runs = json.load(response).get("workflow_runs")
+        except (OSError, ValueError, AttributeError):
+            return None
+        return runs if isinstance(runs, list) else None
+
+    def tests_of(self, commit: str) -> str:
+        """« reussis », « echoues », « en_cours », ou « inconnus » (GitHub muet, ou tests jamais lancés)."""
+        runs = self._github(f"head_sha={commit}&per_page=5")
+        if not runs:
+            return "inconnus"
+        if any(r.get("conclusion") == "success" for r in runs):
+            return "reussis"
+        return "en_cours" if any(r.get("status") != "completed" for r in runs) else "echoues"
+
+    def is_ancestor(self, old: str, new: str) -> bool:
+        return subprocess.run(["git", "-C", str(self.root), "merge-base", "--is-ancestor", old, new],
+                              capture_output=True).returncode == 0
+
+    def tested_commit(self, remote: str) -> str | None:
+        """Pour la nuit : le commit le plus récent de la branche dont les tests ont réussi, jamais plus vieux que
+        celui qui est installé."""
+        runs = self._github(f"branch={self.branch}&status=success&per_page=30")
+        if runs is None:
+            raise Failure("GitHub ne dit pas si les tests ont réussi : rien n'est installé, nouvel essai la nuit prochaine.")
+        head = self.git("rev-parse", "HEAD").strip()
+        green = {r.get("head_sha") for r in runs}
+        for commit in self.git("rev-list", remote, "--max-count=200").split():
+            if commit in green:
+                return commit if self.is_ancestor(head, commit) or not self.is_ancestor(commit, head) else head
+        return None
+
+    def wait_for_tests(self, commit: str) -> None:
+        """À la main : attend la fin des tests en cours, et refuse une version dont les tests ont échoué."""
+        result, end = self.tests_of(commit), time.monotonic() + TESTS_WAIT
+        if result == "en_cours":
+            self.state("en_cours", "Les tests de cette version tournent encore sur GitHub : j'attends leur résultat (3 min en général)…")
+        while result == "en_cours" and time.monotonic() < end:
+            time.sleep(10)
+            result = self.tests_of(commit)
+        if result in ("echoues", "en_cours"):
+            why = "ont échoué" if result == "echoues" else "ne sont pas finis"
+            raise Failure(f"Les tests de cette version {why} sur GitHub : elle n'est pas installée, Foulée reste comme il est. "
+                          "(Pour l'installer quand même : ajoute --force.)")
+
+    # ------------------------------------------------------- le contrôle et le retour
+    def answers(self, version: str) -> bool:
+        """Le service redémarré répond, avec la bonne version, et tient quelques secondes."""
+        if not self.health:
+            return True
+        end, good = time.monotonic() + float(os.environ.get("FOULEE_SANTE_ATTENTE") or HEALTH_WAIT), 0
+        while time.monotonic() < end:
+            try:
+                with urllib.request.urlopen(self.health, timeout=5) as response:
+                    good = good + 1 if json.load(response).get("version") == version else 0
+            except (OSError, ValueError, AttributeError):
+                good = 0
+            if good >= 3:
+                return True
+            time.sleep(1.5)
+        return False
+
+    def apply(self, commit: str) -> None:
+        """Le code de ce commit, ses bibliothèques et ses réglages système (le service n'est pas relancé)."""
+        self.git("checkout", "--quiet", "--force", "-B", self.branch, commit)
+        env = {**os.environ, "UV_PYTHON_INSTALL_DIR": os.environ.get("UV_PYTHON_INSTALL_DIR", "/opt/uv/python"),
+               "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", "/opt/uv/cache")}
+        if self.steps:
+            self.state("en_cours", "Mise à jour des bibliothèques…", **self.steps)
+        self.run(self.uv, "sync", "--no-dev", "--compile-bytecode", "--quiet", env=env)
+        self.run(str(self.root / ".venv" / "bin" / "python"), "-m", "compileall", "-q", str(self.root / "foulee"))
+        # Réglages système de la nouvelle version (nouveaux services, nouvelles options)
+        if self.steps:
+            self.state("en_cours", "Réglage des services…", **self.steps)
+        # Le relais du club a ses propres réglages et son propre service (FOULEE_CONFIGURER, FOULEE_SERVICE)
+        configure = os.environ.get("FOULEE_CONFIGURER") or "configurer-serveur.sh"
+        self.run("bash", str(self.root / "scripts" / Path(configure).name))
+
+    def go_back(self, commit: str, version: str, refused: str, why: str) -> None:
+        """Remet la version d'avant et la relance ; la version refusée est notée pour la mise à jour de la nuit."""
+        self.state("en_cours", f"{why} Je remets la version d'avant…")
+        self.steps = {}
+        (self.state_dir / "refusee").write_text(refused + "\n", encoding="utf-8")
+        try:
+            self.apply(commit)
+            self.run(self.systemctl, "restart", self.service)
+        except Failure as exc:
+            raise Failure(f"{why} Et la version d'avant n'a pas pu être remise ({exc}) : regarde "
+                          f"« journalctl -u {self.service} -n 50 ».") from exc
+        back = "Foulée répond de nouveau." if self.answers(version) else \
+            f"Mais Foulée ne répond toujours pas : regarde « journalctl -u {self.service} -n 50 »."
+        raise Failure(f"{why} La version d'avant est remise, tes données n'ont pas bougé. {back}")
 
     # ----------------------------------------------------------------- actions
     def fetch(self) -> str:
@@ -124,27 +248,41 @@ class Updater:
 
     def install(self) -> None:
         self.state("en_cours", "Récupération de la nouvelle version…")
-        before = self.version_at("HEAD")
+        before, previous = self.version_at("HEAD"), self.git("rev-parse", "HEAD").strip()
         remote = self.fetch()
         if version_key(self.version_at(remote)) < version_key(before):
             raise Failure(f"La version {self.version_at(remote)} est plus ancienne que la tienne ({before}) : "
                           "Foulée ne revient jamais en arrière.")
-        # Se place sur la branche du canal (main ou beta), au niveau de GitHub
-        self.git("checkout", "--quiet", "-B", self.branch, remote)
-        after = self.version_at("HEAD")
-        self.state("en_cours", "Mise à jour des bibliothèques…", installee=before, disponible=after)
-        env = {**os.environ, "UV_PYTHON_INSTALL_DIR": os.environ.get("UV_PYTHON_INSTALL_DIR", "/opt/uv/python"),
-               "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", "/opt/uv/cache")}
-        self.run(self.uv, "sync", "--no-dev", "--compile-bytecode", "--quiet", env=env)
-        self.run(str(self.root / ".venv" / "bin" / "python"), "-m", "compileall", "-q", str(self.root / "foulee"))
-        # Réglages système de la nouvelle version (nouveaux services, nouvelles options)
-        self.state("en_cours", "Réglage des services…", installee=before, disponible=after)
-        # Le relais du club a ses propres réglages et son propre service (FOULEE_CONFIGURER, FOULEE_SERVICE)
-        configure = os.environ.get("FOULEE_CONFIGURER") or "configurer-serveur.sh"
-        self.run("bash", str(self.root / "scripts" / Path(configure).name))
-        self.state("termine", f"Foulée {after} est installé. L'interface redémarre (15 s au plus)…", installee=after,
-                   precedente=before)
-        self.run(self.systemctl, "restart", os.environ.get("FOULEE_SERVICE") or "foulee-web.service")
+        target = self.git("rev-parse", remote).strip()
+        if self.auto:
+            target = self.tested_commit(remote)
+            refused = self.state_dir / "refusee"
+            if target is None:
+                raise Failure("Aucune version récente n'a réussi ses tests sur GitHub : rien n'est installé.")
+            if refused.exists() and refused.read_text(encoding="utf-8").strip() == target:
+                raise Failure("La dernière version n'avait pas démarré ici : j'attends la suivante.")
+            if target == previous:
+                self.state("termine", f"Foulée est à jour (version {before}).", installee=before)
+                return
+        elif not self.force:
+            self.wait_for_tests(target)
+        after = self.version_at(target)
+        self.steps = {"installee": before, "disponible": after}
+        done = {"installee": after, "precedente": before}
+        try:
+            self.apply(target)
+            if not self.health:  # l'interface se relance elle-même : le compte rendu d'abord
+                self.state("termine", f"Foulée {after} est installé. L'interface redémarre (15 s au plus)…", **done)
+            else:
+                self.state("en_cours", f"Foulée {after} est installé. L'interface redémarre (15 s au plus)…", **done)
+            self.run(self.systemctl, "restart", self.service)
+        except Failure as exc:
+            self.go_back(previous, before, target, f"La mise à jour a échoué ({exc}).")
+        if self.health:
+            if not self.answers(after):
+                self.go_back(previous, before, target, "La nouvelle version ne répond pas.")
+            self.state("termine", f"C'est fait : Foulée {after} répond.", **done)
+        (self.state_dir / "refusee").unlink(missing_ok=True)
 
     def from_interface(self) -> int:
         request = self.state_dir / "demande"
@@ -222,7 +360,8 @@ def main(argv: list[str]) -> int:
     if len(actions) != 1 or channel not in BRANCHES:
         print(__doc__)
         return 2
-    return Updater(root, state_dir, console="--console" in argv, channel=channel).do(actions[0])
+    return Updater(root, state_dir, console="--console" in argv, channel=channel, auto="--auto" in argv,
+                   force="--force" in argv).do(actions[0])
 
 
 if __name__ == "__main__":

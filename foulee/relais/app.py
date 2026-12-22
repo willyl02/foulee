@@ -255,11 +255,12 @@ def create_relay_app() -> FastAPI:
     def join_as_student(request: Request, payload: dict = Body(...)) -> dict:
         """L'administrateur du relais, coach, devient aussi l'élève d'un coach (code d'invitation élève de ce coach) :
         un seul compte, « Mes élèves » et « Mon coach ». Réservé à l'administrateur (débogage, essais)."""
-        keys = (f"ip:{client_ip(request)}",)
-        if throttle.blocked(*keys):
-            raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
         with store.session() as conn:
             account, _ = current(request, conn, role="coach")
+            # par compte, pas par adresse : en ligne, tous les membres arrivent de la machine elle-même
+            keys = (f"code:{account['id']}",)
+            if throttle.blocked(*keys):
+                raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
             if not account["admin"]:
                 raise HTTPException(403, "Réservé à l'administrateur du relais.")
             try:
@@ -280,11 +281,12 @@ def create_relay_app() -> FastAPI:
     @app.post("/api/v1/moi/rejoindre")
     def attach(request: Request, payload: dict = Body(...)) -> dict:
         """Un compte sans coach rejoint un coach avec son code d'invitation : il devient élève."""
-        keys = (f"ip:{client_ip(request)}",)
-        if throttle.blocked(*keys):
-            raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
         with store.session() as conn:
             account, _ = current(request, conn, solo=True)
+            # par compte, pas par adresse : en ligne, tous les membres arrivent de la machine elle-même
+            keys = (f"code:{account['id']}",)
+            if throttle.blocked(*keys):
+                raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
             if account["role"] != "solo":
                 raise HTTPException(400, "Ton compte a déjà un coach.")
             try:

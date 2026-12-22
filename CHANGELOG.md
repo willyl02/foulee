@@ -364,7 +364,7 @@ La version stable qui réunit les bêtas 0.8.2 ; le détail de chacune est dans 
 - **Quelle séance faite pour quelle séance prévue** : quand plusieurs séances sont prévues le même jour (ton plan et
   celle du coach), chaque séance faite va à celle qui lui ressemble le plus : le nom que lui donne la montre (« Mézy-
   Moulins - 21KM-S3-2-Seuil 60 » répond à « 21KM-S3-2-Seuil 60 »), puis sa durée face à celle des blocs prévus. Avant,
-  la première prévue du jour prenait la première faite : la séance de Jason passait « faite » alors que tu avais fait
+  la première prévue du jour prenait la première faite : la séance du coach passait « faite » alors que tu avais fait
   celle de ton plan. Même règle chez toi (calendrier, « Ta semaine ») et chez le coach (statut de ses séances, fiche,
   calendrier), et « Ce qui était proposé » n'apparaît plus sous une séance qui répondait à ton plan.
 - **Plus de doublon** : la séance du coach envoyée sur ta montre revient aussi par ton calendrier Garmin ; elle ne
@@ -381,7 +381,7 @@ La version stable qui réunit les bêtas 0.8.2 ; le détail de chacune est dans 
   (« 5 × 200 m à 100 % VMA ») ; à défaut, une séance type devinée du nom, en pâle. Le calendrier du mois grandit.
 - **Coach et élève** : un grand calendrier de neuf semaines (quatre passées, celle-ci, quatre à venir) sur la fiche de
   l'élève et dans « Mon coach » : séances prévues avec leur esquisse, séances faites (un clic les ouvre), courses visées.
-- **Répétitions libres** (demande de Jason) : dans l'éditeur de séance, « libre (Lap) » à la place d'une durée ou d'une
+- **Répétitions libres** (demande d'un coach) : dans l'éditeur de séance, « libre (Lap) » à la place d'une durée ou d'une
   distance, pour l'effort comme pour la récup ; la montre passe à la suite à la touche Lap (sur piste, de ligne à
   ligne). Sur la montre comme dans le fichier .fit.
 - **Corrigé** : une nouvelle installation n'a plus d'objectif d'office (c'était le semi de Paris du développeur) ; un

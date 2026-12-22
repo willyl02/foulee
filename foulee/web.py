@@ -40,8 +40,7 @@ from urllib.parse import urlsplit
 
 import segno
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from . import (
@@ -70,6 +69,7 @@ from . import (
     renfo_suivi,
     retours,
     schedule,
+    statique,
     telephone,
     updates,
     utilisateurs,
@@ -295,9 +295,11 @@ def create_app(online=None) -> FastAPI:
         path = request.url.path
         if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-foulee") != "1":
             return JSONResponse({"detail": "En-tête X-Foulee manquant"}, status_code=403)
+        if path.startswith("/static/"):  # les mêmes pour tous, sans chercher le compte ; leur cache : statique.py
+            return await call_next(request)
         account = online(request)
         if account is None:
-            if path.startswith("/static/") or path in ("/manifest.webmanifest", "/sw.js"):
+            if path in ("/manifest.webmanifest", "/sw.js"):
                 return await call_next(request)
             if path.startswith("/api/"):
                 return JSONResponse({"detail": "Connexion requise", "connexion": "/connexion"}, status_code=401)
@@ -362,10 +364,6 @@ def create_app(online=None) -> FastAPI:
             config.reset_profile(token)
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
-        elif request.url.path.startswith("/static/"):
-            # Le navigateur revérifie chaque fichier (réponse 304 s'il n'a pas changé) :
-            # après une mise à jour, le téléphone charge tout de suite la nouvelle version.
-            response.headers["Cache-Control"] = "no-cache"
         return response
 
     # ------------------------------------------------------------- démarrage
@@ -1196,11 +1194,11 @@ def create_app(online=None) -> FastAPI:
         return {"job": jobs.get().snapshot(), **info}
 
     # ------------------------------------------------------------------ pages
-    app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
+    app.mount("/static", statique.KeptStatic(directory=config.STATIC_DIR), name="static")
 
     @app.get("/")
-    def index() -> FileResponse:
-        return FileResponse(config.STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+    def index() -> HTMLResponse:
+        return HTMLResponse(statique.page(), headers={"Cache-Control": "no-cache"})
 
     # ------------------------------------------------ accès par le réseau local
     @app.get("/connexion")
@@ -1977,6 +1975,8 @@ def create_app(online=None) -> FastAPI:
             item = renfo_seances.to_item(payload.get("seance"), payload.get("date"))
         except renfo_seances.SessionError as exc:
             raise HTTPException(400, str(exc)) from None
+        # la clé de la séance gardée : la renvoyer le même jour remplace la précédente, même renommée
+        item["cle"] = payload["seance"].get("id")
         return coach_call(lambda conn: coach.garmin_personal(conn, item))
 
     # L'Atelier : mes séances en blocs (course…) et de renfo, les séances toutes faites, l'envoi sur la montre
@@ -2049,6 +2049,7 @@ def create_app(online=None) -> FastAPI:
             item = atelier.to_item(payload.get("seance"), payload.get("date"))
         except atelier.SessionError as exc:
             raise HTTPException(400, str(exc)) from None
+        item["cle"] = payload["seance"].get("id")
         return coach_call(lambda conn: coach.garmin_personal(conn, {**item, "vma_kmh": db.get_settings(conn).get("vma_kmh")}))
 
     @app.post("/api/atelier/renfo/bilan")

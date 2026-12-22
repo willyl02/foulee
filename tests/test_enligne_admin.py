@@ -20,7 +20,7 @@ def server():
     garmin.save_app("11111111-2222-3333-4444-555555555555", "secret-de-test", "relais.foulee.test")
     with store.session() as conn:
         store.create_account(conn, ident=ADMIN, name="William", password=PASSWORD, role="coach", admin=True)
-        store.create_account(conn, ident="jason", name="Jason C.", password=PASSWORD, role="coach")
+        store.create_account(conn, ident="simon", name="Simon C.", password=PASSWORD, role="coach")
     yield hotes.Dispatch(create_relay_app(), create_online_app, create_site_app)
     hotes.forget()
 
@@ -52,7 +52,7 @@ def test_settings_are_checked_and_keep_their_defaults():
 
 
 def test_admin_page_shows_settings_and_server_state(server):
-    assert login(server, "jason").put("/api/en-ligne/admin/service", json={"withings": False}).status_code == 403
+    assert login(server, "simon").put("/api/en-ligne/admin/service", json={"withings": False}).status_code == 403
     data = login(server, ADMIN).get("/api/en-ligne/admin").json()
     assert data["service"]["diffusion"] == list(service.SHARED) and data["etat"]["comptes"]["total"] == 2
     assert data["etat"]["disque"]["libre"] > 0 and data["etat"]["montres"] == {"reliees": 0, "donnees": 0}
@@ -63,14 +63,14 @@ def test_admin_page_shows_settings_and_server_state(server):
 
 
 def test_club_broadcast_sends_only_what_is_ticked(server):
-    admin, jason = login(server, ADMIN), login(server, "jason")
+    admin, simon = login(server, ADMIN), login(server, "simon")
     admin.get("/api/bootstrap")
-    jason.get("/api/bootstrap")
+    simon.get("/api/bootstrap")
     admin.put("/api/settings", json={"partenaire": {"actif": True, "nom": "ACCT en ligne", "adresse": "https://app.clubenligne.fr/acct"},
                                      "club": {"nom": "ACCT Château-Thierry"}})
     res = admin.post("/api/en-ligne/admin/club", json={"quoi": ["partenaire"]})
     assert res.status_code == 200 and res.json()["reglages"] == ["partenaire"]
-    settings = jason.get("/api/settings").json()
+    settings = simon.get("/api/settings").json()
     assert settings["partenaire"]["nom"] == "ACCT en ligne" and not (settings.get("club") or {}).get("nom")
     assert admin.get("/api/en-ligne/admin").json()["service"]["diffusion"] == ["partenaire"]   # vaut pour les suivants
     assert admin.post("/api/en-ligne/admin/club", json={"quoi": []}).status_code == 400
@@ -78,7 +78,7 @@ def test_club_broadcast_sends_only_what_is_ticked(server):
 
 def test_signups_can_be_closed_and_accounts_validated(server):
     admin = login(server, ADMIN)
-    code = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("jason")}).json()["code"]
+    code = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("simon")}).json()["code"]
     admin_set(server, inscriptions=False)
     assert "Inscriptions fermées" in browser(server).get("/inscription").text
     relay = browser(server, "relais.foulee.test")
@@ -97,9 +97,9 @@ def test_signups_can_be_closed_and_accounts_validated(server):
     assert admin.put(f"/api/en-ligne/admin/comptes/{account_id('lea')}", json={"valider": True}).json()["ouvert"]
     login(server, "lea")
     # en plus de l'accord parental : le parent ne suffit pas, puis l'administrateur ouvre
-    jason_id = account_id("jason")
+    simon_id = account_id("simon")
     with store.session() as conn:
-        code2 = store.create_invitation(conn, jason_id)["code"]
+        code2 = store.create_invitation(conn, simon_id)["code"]
         kid = store.join(conn, code=code2, ident="tom", name="Tom", password=PASSWORD)
         token = store.ask_parent(conn, kid["id"], "parent@example.fr")
         store.parent_accept(conn, token)
@@ -113,7 +113,7 @@ def test_code_duration_and_who_creates_codes(server):
     expiry = datetime.fromisoformat(made["expire_le"])
     assert timedelta(days=29) < expiry - store.local_now().replace(tzinfo=None) <= timedelta(days=30)
     relay = browser(server, "relais.foulee.test")
-    token = relay.post("/api/v1/connexion", json={"identifiant": "jason", "mot_de_passe": PASSWORD}).json()["jeton"]
+    token = relay.post("/api/v1/connexion", json={"identifiant": "simon", "mot_de_passe": PASSWORD}).json()["jeton"]
     refused = relay.post("/api/v1/invitations", headers={"Authorization": f"Bearer {token}"})
     assert refused.status_code == 403 and "administrateur" in refused.json()["detail"]
     admin_set(server, coachs_invitent=True)
@@ -121,17 +121,17 @@ def test_code_duration_and_who_creates_codes(server):
 
 
 def test_features_can_be_withdrawn(server, monkeypatch):
-    jason = login(server, "jason")
-    jason.get("/api/bootstrap")
-    with espaces.using(account_id("jason")):
+    simon = login(server, "simon")
+    simon.get("/api/bootstrap")
+    with espaces.using(account_id("simon")):
         vault.set_key("GCDC_cle-de-test")
     admin_set(server, withings=False, cle_garmin=False, calendrier=False)
-    boot = jason.get("/api/bootstrap").json()
+    boot = simon.get("/api/bootstrap").json()
     assert boot["en_ligne"]["fonctions"] == {"cle_garmin": False, "withings": False, "calendrier": False, "claude": True}
-    with espaces.using(account_id("jason")):
+    with espaces.using(account_id("simon")):
         assert not vault.has_key()                                        # la clé ne reste pas sur le serveur
     for path in ("/api/withings", "/api/cle", "/api/calendrier/statut"):
-        res = jason.get(path)
+        res = simon.get(path)
         assert res.status_code == 403 and "administrateur" in res.json()["detail"], path
     # les synchros du serveur suivent : sources retirées, délai minimal pour tous
     admin_set(server, synchro_min=360)
@@ -139,7 +139,7 @@ def test_features_can_be_withdrawn(server, monkeypatch):
     try:
         assert sync.disabled_sources() == {"garmin", "withings", "calendrier"}
         assert sync.intervals({})["withings"] == 360 and sync.intervals({"synchro_auto": {"withings": 30}})["withings"] == 360
-        with espaces.using(account_id("jason")):
+        with espaces.using(account_id("simon")):
             vault.set_key("GCDC_cle-de-test")
             assert sync.active_sources() == ["garmin"] and not sync.can_sync()   # la clé n'est plus utilisée
     finally:
@@ -152,24 +152,24 @@ def test_features_can_be_withdrawn(server, monkeypatch):
 
 def test_announcement_reaches_everyone(server):
     admin_set(server, annonce={"texte": "Samedi 9 h : côtes au parc", "jusqu_au": "2099-12-31"})
-    boot = login(server, "jason").get("/api/bootstrap").json()
+    boot = login(server, "simon").get("/api/bootstrap").json()
     assert boot["en_ligne"]["annonce"]["texte"] == "Samedi 9 h : côtes au parc" and boot["en_ligne"]["maintenance"] is False
 
 
 def test_maintenance_lets_only_the_admin_in(server):
-    jason = login(server, "jason")
+    simon = login(server, "simon")
     admin_set(server, maintenance=True, message_maintenance="Mise à jour du serveur jusqu'à 22 h.")
-    page = jason.get("/")
+    page = simon.get("/")
     assert page.status_code == 503 and "Mise à jour du serveur" in page.text
-    api = jason.get("/api/views")
+    api = simon.get("/api/views")
     assert api.status_code == 503 and "22 h" in api.json()["detail"]
-    refused = browser(server).post("/connexion", data={"identifiant": "jason", "mot_de_passe": PASSWORD})
+    refused = browser(server).post("/connexion", data={"identifiant": "simon", "mot_de_passe": PASSWORD})
     assert refused.status_code == 503 and "22 h" in refused.text
     admin = login(server, ADMIN)
     assert admin.get("/api/views").status_code == 200 and admin.get("/api/bootstrap").json()["en_ligne"]["maintenance"]
     assert browser(server, "relais.foulee.test").get("/api/v1/sante").status_code == 200   # le relais continue
     admin_set(server, maintenance=False)
-    assert jason.get("/api/views").status_code == 200
+    assert simon.get("/api/views").status_code == 200
 
 
 def test_new_account_gets_only_the_shared_parts(server):
@@ -204,16 +204,16 @@ def test_first_login_asks_for_a_coach_who_accepts_in_his_group(server):
     runner = login(server, "lea")
     choice = runner.get("/api/en-ligne/coachs").json()
     # la liste : les coachs ouverts, sans l'administrateur (William) ni les comptes bloqués
-    assert [c["nom"] for c in choice["coachs"]] == ["Jason C.", "Paul B."]
+    assert [c["nom"] for c in choice["coachs"]] == ["Paul B.", "Simon C."]
     assert choice["mon_coach"] is None and choice["demande"] is None
     assert runner.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id(ADMIN)}).status_code == 400
-    asked = runner.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id("jason")}).json()
-    assert asked["demande"]["nom"] == "Jason C."
+    asked = runner.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id("simon")}).json()
+    assert asked["demande"]["nom"] == "Simon C."
     assert runner.delete("/api/en-ligne/coachs/demande").json()["demande"] is None
-    runner.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id("jason")})
-    # Jason voit la demande dans « Mes élèves » (par le relais) et l'accepte
+    runner.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id("simon")})
+    # Simon voit la demande dans « Mes élèves » (par le relais) et l'accepte
     relay = browser(server, "relais.foulee.test")
-    token = relay.post("/api/v1/connexion", json={"identifiant": "jason", "mot_de_passe": PASSWORD}).json()["jeton"]
+    token = relay.post("/api/v1/connexion", json={"identifiant": "simon", "mot_de_passe": PASSWORD}).json()["jeton"]
     auth = {"Authorization": f"Bearer {token}"}
     group = relay.get("/api/v1/groupe", headers=auth).json()
     assert [d["identifiant"] for d in group["demandes"]] == ["lea"]
@@ -222,14 +222,14 @@ def test_first_login_asks_for_a_coach_who_accepts_in_his_group(server):
     assert relay.post(f"/api/v1/demandes/{account_id('lea')}", headers={"Authorization": f"Bearer {other}"}).status_code == 400
     assert relay.post(f"/api/v1/demandes/{account_id('lea')}", headers=auth).json()["accepte"] is True
     choice = runner.get("/api/en-ligne/coachs").json()
-    assert choice["mon_coach"]["nom"] == "Jason C." and choice["coachs"] == [] and choice["demande"] is None
+    assert choice["mon_coach"]["nom"] == "Simon C." and choice["coachs"] == [] and choice["demande"] is None
     assert runner.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id("paul")}).status_code == 400
     assert relay.get("/api/v1/groupe", headers=auth).json()["demandes"] == []
     # un coach n'a pas de coach à choisir ; un refus efface la demande
     assert login(server, "paul").get("/api/en-ligne/coachs").json()["coachs"] == []
     with store.session() as conn:
         tom = store.create_account(conn, ident="tom", name="Tom", password=PASSWORD, role="solo")
-        store.ask_coach(conn, tom["id"], account_id_in(conn, "jason"))
+        store.ask_coach(conn, tom["id"], account_id_in(conn, "simon"))
     assert relay.delete(f"/api/v1/demandes/{tom['id']}", headers=auth).json()["accepte"] is False
     assert login(server, "tom").get("/api/en-ligne/coachs").json()["demande"] is None
 
@@ -265,16 +265,16 @@ def test_ssh_reminder_commands_are_all_explained():
 
 
 def test_each_account_chooses_beta_and_the_admin_sees_it(server):
-    jason = login(server, "jason")
-    assert jason.get("/api/bootstrap").json()["en_ligne"]["testeur"] is False
-    assert jason.put("/api/en-ligne/beta", json={"beta": "oui"}).status_code == 400
-    assert jason.put("/api/en-ligne/beta", json={"beta": True}).json() == {"beta": True}
-    boot = jason.get("/api/bootstrap").json()["en_ligne"]
+    simon = login(server, "simon")
+    assert simon.get("/api/bootstrap").json()["en_ligne"]["testeur"] is False
+    assert simon.put("/api/en-ligne/beta", json={"beta": "oui"}).status_code == 400
+    assert simon.put("/api/en-ligne/beta", json={"beta": True}).json() == {"beta": True}
+    boot = simon.get("/api/bootstrap").json()["en_ligne"]
     assert boot["testeur"] is True and boot["canal"] in ("beta", "stable") and boot["en_test"] == []
     admin = login(server, ADMIN)
-    row = next(c for c in admin.get("/api/en-ligne/admin").json()["comptes"] if c["identifiant"] == "jason")
+    row = next(c for c in admin.get("/api/en-ligne/admin").json()["comptes"] if c["identifiant"] == "simon")
     assert row["testeur"] is True                       # la colonne « Version » de la liste : bêta
-    assert jason.put("/api/en-ligne/beta", json={"beta": False}).json() == {"beta": False}
+    assert simon.put("/api/en-ligne/beta", json={"beta": False}).json() == {"beta": False}
     assert admin.put("/api/en-ligne/beta", json={"beta": False}).json() == {"beta": True}  # l'administrateur, toujours
 
 

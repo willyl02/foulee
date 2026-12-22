@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import threading
+import time
 from datetime import date, timedelta
 from typing import Any
 
@@ -649,6 +650,11 @@ def schema_base() -> dict[str, Any]:
     return {"tables": tables}
 
 
+SQL_SECONDS = 5            # une requête sans fin ne bloque pas le serveur partagé
+SQL_VALUE = 8 * 1024 ** 2   # la plus grosse valeur fabriquée ou lue
+SQL_ANSWER = 2 * 1024 ** 2  # la réponse entière : au-delà, elle est coupée
+
+
 @mcp.tool(annotations=READ)
 def requete_sql(sql: str, limite: int = 200) -> dict[str, Any]:
     """Requête SQL en LECTURE SEULE (SELECT / WITH) sur la base SQLite. Pratique pour les questions sur mesure."""
@@ -661,17 +667,28 @@ def requete_sql(sql: str, limite: int = 200) -> dict[str, Any]:
     # Jamais d'autre base que celle de Foulée (le cache Strava n'est pas pour Claude : règles de Strava)
     conn.set_authorizer(lambda action, *args: sqlite3.SQLITE_DENY if action == sqlite3.SQLITE_ATTACH
                         else sqlite3.SQLITE_OK)
+    limite = max(1, min(limite, 1000))
+    deadline = time.monotonic() + SQL_SECONDS
+    conn.set_progress_handler(lambda: time.monotonic() > deadline, 20_000)
+    conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, SQL_VALUE)
+    rows, size, truncated = [], 0, False
     try:
         conn.execute("PRAGMA query_only = ON")
         cursor = conn.execute(text)
         columns = [c[0] for c in cursor.description or []]
-        rows = cursor.fetchmany(max(1, min(limite, 1000)) + 1)
+        for row in cursor:
+            size += sum(len(v) if isinstance(v, (str, bytes)) else 8 for v in row)
+            if len(rows) >= limite or size > SQL_ANSWER:
+                truncated = True
+                break
+            rows.append(list(row))
     except sqlite3.Error as exc:
+        if time.monotonic() > deadline:
+            return {"erreur": f"Requête arrêtée après {SQL_SECONDS} secondes : ajoute des dates ou une limite."}
         return {"erreur": f"SQLite : {exc}"}
     finally:
         conn.close()
-    truncated = len(rows) > limite
-    return {"colonnes": columns, "lignes": [list(r) for r in rows[:limite]], "tronque": truncated}
+    return {"colonnes": columns, "lignes": rows, "tronque": truncated}
 
 
 # -------------------------------------------------------------------- vues

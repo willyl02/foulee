@@ -36,6 +36,7 @@ from typing import Any, Callable
 
 import requests
 
+from .. import reseau
 from . import courriel, store
 
 log = logging.getLogger("foulee.relais")
@@ -62,7 +63,10 @@ SYNC = False  # les tests envoient sur-le-champ
 
 
 def _transport(url: str, payload: dict) -> tuple[int, str]:
-    response = requests.post(url, json=payload, timeout=TIMEOUT)
+    reseau.check(url)  # l'adresse vient d'un membre : jamais un service interne du serveur
+    response = requests.post(url, json=payload, timeout=TIMEOUT, allow_redirects=not reseau.PUBLIC_ONLY)
+    if response.is_redirect:
+        return 502, "Ce serveur ntfy renvoie vers une autre adresse : donne l'adresse finale."
     return response.status_code, response.text[:300]
 
 
@@ -107,6 +111,10 @@ def _server(value: Any) -> str:
     text = str(value or "").strip().rstrip("/") or DEFAULT_SERVER
     if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?(/[A-Za-z0-9._~/-]*)?", text):
         raise store.RelayError("Serveur ntfy : une adresse https://…, par exemple https://ntfy.sh.")
+    try:
+        reseau.check(text)
+    except reseau.InternalAddress as exc:
+        raise store.RelayError(f"Serveur ntfy : {exc}") from None
     return text
 
 

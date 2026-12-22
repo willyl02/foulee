@@ -593,14 +593,15 @@ def send_my_plan_week(conn: sqlite3.Connection, plan_id: int, num: int, watch: b
                                              f"plan:{int(plan_id)}:{int(num)}:{k}", stamp))
     sent_watch, errors = 0, []
     if watch:
-        for item in sessions:
+        for k, item in enumerate(sessions):
             try:
                 if item.get("renfo"):
                     one = renfo_seances.to_item({**item["renfo"], "titre": item["titre"]}, item["date"])
                 else:
                     one = {"date": item["date"], "titre": item["titre"], "sport": item.get("sport") or "course",
                            "blocs": item["blocs"], "consigne": item.get("consigne"), "vma_kmh": vma}
-                garmin_personal(conn, one)
+                # une clé par séance du plan : deux footings le même jour restent deux ; la semaine renvoyée remplace
+                garmin_personal(conn, {**one, "cle": f"plan-{int(plan_id)}-{int(num)}-{k}"})
                 sent_watch += 1
             except (CoachError, renfo_seances.SessionError) as exc:
                 errors.append(f"{item['titre']} : {exc}")

@@ -27,6 +27,7 @@ import html
 import json
 import logging
 import os
+import re
 import secrets
 import sqlite3
 from datetime import date, datetime, timedelta
@@ -415,6 +416,7 @@ def _leave_other(conn: sqlite3.Connection, account_id: int, previous: sqlite3.Ro
         except (GarminError, NeedLink) as exc:
             log.info("Ancien compte Garmin de %s non retiré chez Garmin : %s", account_id, exc)
     conn.execute("DELETE FROM garmin_envois WHERE compte_id = ?", (account_id,))
+    conn.execute("DELETE FROM garmin_envois_perso WHERE compte_id = ?", (account_id,))
     conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))
     log.info("Compte %s : changement de compte Garmin", account_id)
 
@@ -422,6 +424,7 @@ def _leave_other(conn: sqlite3.Connection, account_id: int, previous: sqlite3.Ro
 def forget(conn: sqlite3.Connection, account_id: int) -> None:
     conn.execute("DELETE FROM garmin_liens WHERE compte_id = ?", (account_id,))
     conn.execute("DELETE FROM garmin_envois WHERE compte_id = ?", (account_id,))
+    conn.execute("DELETE FROM garmin_envois_perso WHERE compte_id = ?", (account_id,))
 
 
 def unlink(conn: sqlite3.Connection, account_id: int) -> None:
@@ -487,6 +490,10 @@ def _with_retry(conn: sqlite3.Connection, account_id: int, method: str, path: st
         raise NeedLink(authorize_url(conn, account_id), "Garmin ne reconnaît plus ton autorisation : relie à nouveau "
                                                        "ton compte.")
     if status == 403:
+        if _still_allowed(conn, account_id):
+            log.warning("Garmin refuse %s %s (HTTP 403) alors que l'autorisation est là : lien gardé", method, path)
+            raise GarminError("Garmin refuse pour l'instant, alors que ton autorisation est bien là : réessaie dans "
+                              "quelques minutes. Ta montre reste reliée.", 502)
         forget(conn, account_id)
         raise NeedLink(authorize_url(conn, account_id), "Foulée n'a pas le droit d'ajouter des entraînements à ton "
                                                        "compte Garmin : relie-le à nouveau en laissant cochée "
@@ -494,6 +501,16 @@ def _with_retry(conn: sqlite3.Connection, account_id: int, method: str, path: st
     if status == 429:
         raise GarminError("Garmin limite le nombre d'envois : réessaie dans quelques minutes.", 429)
     return status, data
+
+
+def _still_allowed(conn: sqlite3.Connection, account_id: int) -> bool:
+    """Un 403 peut n'être qu'un incident chez Garmin : on ne délie que si Garmin dit lui-même que l'autorisation des
+    entraînements n'est plus là (absente de la liste, ou jeton refusé). Dans le doute, le lien reste."""
+    status, data = _user_api("GET", "permissions", _access(conn, account_id))
+    if status == 401:
+        return False
+    granted = permissions_list(data) if status < 400 else None
+    return granted is None or PERMISSION in granted
 
 
 def _schedule_id(data: Any) -> int | None:
@@ -687,7 +704,7 @@ def student_send(conn: sqlite3.Connection, student: sqlite3.Row, proposal_id: in
 def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict) -> dict:
     """Une séance que l'élève s'est composée lui-même (dans l'Atelier : son renfo, son fractionné…) : dans son
     calendrier Garmin, à sa date, les % de VMA en allures calculées sur la VMA qu'il envoie (« vma_kmh »). Elle n'est
-    pas gardée sur le relais ; chaque envoi en ajoute une."""
+    pas gardée sur le relais ; renvoyée pour le même jour (même séance, ou même nom), elle remplace la précédente."""
     from . import club
 
     if not isinstance(payload, dict):
@@ -737,9 +754,37 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
     schedule_id = _schedule_id(data)
     log.info("Séance perso envoyée sur le compte Garmin de %s : séance %s, planification %s (HTTP %s)", account["id"],
              workout_id, schedule_id if schedule_id is not None else f"sans numéro ({str(data)[:120]})", status)
+    replaced = _replace_personal(conn, account["id"], _personal_key(payload), title, day, int(workout_id), schedule_id)
     _remember_sent(account["id"], title, item["sport"], day)
-    return {"envoi": {"date": day, "envoye_le": store.now(), "par": "eleve",
+    return {"envoi": {"date": day, "envoye_le": store.now(), "par": "eleve", "remplace": replaced,
                       "confirme": _confirmed(conn, account["id"], schedule_id, day)}}
+
+
+def _personal_key(payload: dict) -> str | None:
+    key = str(payload.get("cle") or "")
+    return key if re.fullmatch(r"[A-Za-z0-9_-]{6,24}", key) else None
+
+
+def _replace_personal(conn: sqlite3.Connection, account_id: int, key: str | None, title: str, day: str,
+                      workout_id: int, schedule_id: int | None) -> bool:
+    """La séance vient d'arriver chez Garmin : celle envoyée avant elle pour le même jour (la même séance de l'Atelier,
+    même renommée, ou une séance sans clé du même nom) en est retirée. La nouvelle d'abord : un échec ici ne laisse pas le jour vide."""
+    old = conn.execute("SELECT * FROM garmin_envois_perso WHERE compte_id = ? AND date = ? AND (cle = ? OR "
+                       "(titre = ? AND (cle IS NULL OR ? IS NULL)))", (account_id, day, key, title, key)).fetchall()
+    replaced = False
+    for sent in old:
+        try:
+            _remove_remote(conn, sent)
+        except (GarminError, NeedLink) as exc:  # déjà retirée, ou Garmin occupé : la nouvelle est là, c'est l'essentiel
+            log.info("Séance %s non retirée de Garmin : %s", sent["workout_id"], exc)
+            continue
+        conn.execute("DELETE FROM garmin_envois_perso WHERE id = ?", (sent["id"],))
+        replaced = True
+    conn.execute("INSERT INTO garmin_envois_perso(compte_id, cle, titre, date, workout_id, schedule_id, envoye_le) "
+                 "VALUES (?,?,?,?,?,?,?)", (account_id, key, title, day, workout_id, schedule_id, store.now()))
+    limit = (store.local_now().date() - timedelta(days=30)).isoformat()
+    conn.execute("DELETE FROM garmin_envois_perso WHERE date < ?", (limit,))
+    return replaced
 
 
 def _remember_sent(account_id: int, title: str, sport: str, day: str) -> None:

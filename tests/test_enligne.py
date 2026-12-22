@@ -64,7 +64,7 @@ def server(monkeypatch):
     garmin.save_app("11111111-2222-3333-4444-555555555555", "secret-de-test", "relais.foulee.test")
     with store.session() as conn:
         store.create_account(conn, ident=ADMIN, name="William", password=PASSWORD, role="coach", admin=True)
-        store.create_account(conn, ident="jason", name="Jason C.", password=PASSWORD, role="coach")
+        store.create_account(conn, ident="simon", name="Simon C.", password=PASSWORD, role="coach")
     app = hotes.Dispatch(create_relay_app(), create_online_app, create_site_app)
     yield app
     hotes.forget()
@@ -107,35 +107,35 @@ def test_three_addresses_on_one_relay(server):
 
 
 def test_login_bootstrap_and_closed_doors(server):
-    assert browser(server).post("/connexion", data={"identifiant": "jason", "mot_de_passe": "faux"}).status_code == 401
-    jason = login(server, "jason")
-    boot = jason.get("/api/bootstrap").json()
-    assert boot["machine"] == "en_ligne" and boot["en_ligne"]["compte"]["identifiant"] == "jason"
-    assert [u["prenom"] for u in boot["utilisateurs"]] == ["Jason"]   # les comptes ouverts dans ce navigateur
+    assert browser(server).post("/connexion", data={"identifiant": "simon", "mot_de_passe": "faux"}).status_code == 401
+    simon = login(server, "simon")
+    boot = simon.get("/api/bootstrap").json()
+    assert boot["machine"] == "en_ligne" and boot["en_ligne"]["compte"]["identifiant"] == "simon"
+    assert [u["prenom"] for u in boot["utilisateurs"]] == ["Simon"]   # les comptes ouverts dans ce navigateur
     assert boot["dossier_donnees"] == "" and boot["en_ligne"]["appareil"] == "Garmin"
-    assert jason.get("/api/views").status_code == 200
-    assert espaces.exists(account_id("jason"))                  # son espace, créé à la première requête
+    assert simon.get("/api/views").status_code == 200
+    assert espaces.exists(account_id("simon"))                  # son espace, créé à la première requête
     for method, path in (("GET", "/api/maj"), ("GET", "/api/strava"), ("GET", "/api/utilisateurs"),
                          ("GET", "/api/dossier"), ("GET", "/api/claude"), ("POST", "/api/coach/connexion"),
                          ("DELETE", "/api/coach"), ("POST", "/api/coach/quitter")):
-        assert jason.request(method, path, json={}).status_code == 403, path
-    del jason.headers["X-Foulee"]
-    assert jason.put("/api/settings", json={}).status_code == 403    # en-tête X-Foulee exigé
-    jason.get("/deconnexion")
-    assert jason.get("/api/views").status_code == 401
+        assert simon.request(method, path, json={}).status_code == 403, path
+    del simon.headers["X-Foulee"]
+    assert simon.put("/api/settings", json={}).status_code == 403    # en-tête X-Foulee exigé
+    simon.get("/deconnexion")
+    assert simon.get("/api/views").status_code == 401
 
 
 def test_each_account_sees_only_its_space(server):
     from foulee.garmin import officiel
 
-    with espaces.using(account_id("jason")), db.session() as conn:
+    with espaces.using(account_id("simon")), db.session() as conn:
         officiel.import_records(conn, "activities", [{
             "summaryId": "1", "activityId": 1, "activityType": "RUNNING", "startTimeInSeconds": 1795856400,
             "startTimeOffsetInSeconds": 3600, "durationInSeconds": 1800, "distanceInMeters": 6000,
             "deviceName": "Forerunner 970"}])
-    jason, admin = login(server, "jason"), login(server, ADMIN)
-    assert len(jason.get("/api/activities", params={"start": "2026-11-01", "end": "2026-11-30"}).json()) == 1
-    assert jason.get("/api/bootstrap").json()["en_ligne"]["appareil"] == "Garmin Forerunner 970"
+    simon, admin = login(server, "simon"), login(server, ADMIN)
+    assert len(simon.get("/api/activities", params={"start": "2026-11-01", "end": "2026-11-30"}).json()) == 1
+    assert simon.get("/api/bootstrap").json()["en_ligne"]["appareil"] == "Garmin Forerunner 970"
     assert admin.get("/api/activities", params={"start": "2026-11-01", "end": "2026-11-30"}).json() == []
 
 
@@ -151,13 +151,13 @@ def test_online_routes_are_all_classified():
 
 
 def test_admin_codes_signup_and_accounts(server, monkeypatch):
-    jason = login(server, "jason")
-    assert jason.get("/api/en-ligne/admin").status_code == 403
-    assert jason.get("/admin").status_code == 403
+    simon = login(server, "simon")
+    assert simon.get("/api/en-ligne/admin").status_code == 403
+    assert simon.get("/admin").status_code == 403
     admin = login(server, ADMIN)
     assert "Créer un code" in admin.get("/admin").text
-    # un code élève pour le groupe de Jason, un code coach
-    res = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("jason")})
+    # un code élève pour le groupe de Simon, un code coach
+    res = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("simon")})
     student_code = res.json()["code"]
     assert res.json()["lien"] == f"https://app.foulee.test/inscription?code={student_code}"
     coach_code = admin.post("/api/en-ligne/admin/codes", json={"role": "coach"}).json()["code"]
@@ -174,10 +174,10 @@ def test_admin_codes_signup_and_accounts(server, monkeypatch):
     assert visitor.post("/inscription", data={**form, "code": student_code}).status_code == 400   # conditions
     res = visitor.post("/inscription", data={**form, "code": student_code, "conditions": "1"})
     assert res.status_code == 303 and COOKIE in res.cookies
-    jason_id = account_id("jason")
+    simon_id = account_id("simon")
     with store.session() as conn:
         lucas = store.find(conn, "lucas")
-        assert lucas["role"] == "eleve" and lucas["coach_id"] == jason_id
+        assert lucas["role"] == "eleve" and lucas["coach_id"] == simon_id
         # relais sans service d'envoi : le compte s'ouvre tout de suite, l'adresse attend d'être confirmée
         assert notifs.settings(conn, lucas["id"])["email"] == {"actif": False, "adresse": "lucas@exemple.fr",
                                                                "verifiee_le": None}
@@ -210,7 +210,7 @@ def test_under_15_needs_a_parent(server, monkeypatch):
     monkeypatch.setattr(courriel, "ready", lambda: True)
     monkeypatch.setattr(courriel, "send", lambda to, subject, text, **kw: sent.append((to, text)))
     admin = login(server, ADMIN)
-    code = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("jason")}).json()["code"]
+    code = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("simon")}).json()["code"]
     form = {"code": code, "nom": "Ruben", "identifiant": "ruben", "email": "ruben@exemple.fr", "mot_de_passe": PASSWORD,
             "mot_de_passe2": PASSWORD, "conditions": "1", "moins15": "1"}
     assert browser(server).post("/inscription", data=form).status_code == 400            # e-mail du parent manquant
@@ -248,11 +248,11 @@ def test_signup_confirms_the_email_first(server, monkeypatch):
     monkeypatch.setattr(courriel, "ready", lambda: True)
     monkeypatch.setattr(courriel, "send", lambda to, subject, text, **kw: sent.append((to, subject, text)))
     admin = login(server, ADMIN)
-    code = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("jason")}).json()["code"]
+    code = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("simon")}).json()["code"]
     assert 'name="email"' in browser(server).get("/inscription", params={"code": code}).text
     form = {"code": code, "nom": "Léa M.", "identifiant": "lea", "email": "Lea@Exemple.fr", "mot_de_passe": PASSWORD,
             "mot_de_passe2": PASSWORD, "conditions": "1"}
-    taken = browser(server).post("/inscription", data={**form, "identifiant": "jason"})
+    taken = browser(server).post("/inscription", data={**form, "identifiant": "simon"})
     assert taken.status_code == 400 and "déjà pris" in taken.text and not sent    # vérifié avant l'envoi du code
     res = browser(server).post("/inscription", data=form)
     assert res.status_code == 200 and "Vérifie ton e-mail" in res.text and COOKIE not in res.cookies
@@ -331,19 +331,19 @@ def test_signup_code_limits(server, monkeypatch):
 
 
 def test_online_garmin_watch(server, monkeypatch):
-    jason = login(server, "jason")
-    res = jason.post("/api/en-ligne/garmin/relier", json={})
+    simon = login(server, "simon")
+    res = simon.post("/api/en-ligne/garmin/relier", json={})
     assert res.json()["adresse"].startswith("https://connect.garmin.com/oauth2Confirm?")
-    assert jason.put("/api/en-ligne/garmin/donnees", json={"accepte": True}).status_code == 400   # pas encore reliée
-    me = jason.get("/api/en-ligne/moi").json()
-    assert me["compte"]["identifiant"] == "jason" and me["garmin"]["relie"] is False
+    assert simon.put("/api/en-ligne/garmin/donnees", json={"accepte": True}).status_code == 400   # pas encore reliée
+    me = simon.get("/api/en-ligne/moi").json()
+    assert me["compte"]["identifiant"] == "simon" and me["garmin"]["relie"] is False
 
 
 def test_onboarding_flag(server):
-    jason = login(server, "jason")
-    assert jason.get("/api/bootstrap").json()["en_ligne"]["mise_en_route"] is None
-    assert jason.put("/api/en-ligne/mise-en-route", json={}).status_code == 200
-    assert jason.get("/api/bootstrap").json()["en_ligne"]["mise_en_route"]
+    simon = login(server, "simon")
+    assert simon.get("/api/bootstrap").json()["en_ligne"]["mise_en_route"] is None
+    assert simon.put("/api/en-ligne/mise-en-route", json={}).status_code == 200
+    assert simon.get("/api/bootstrap").json()["en_ligne"]["mise_en_route"]
 
 
 def test_club_settings_reach_every_account(server):
@@ -354,14 +354,14 @@ def test_club_settings_reach_every_account(server):
     logo = espaces.folder(account_id(ADMIN)) / "logos"
     logo.mkdir(parents=True, exist_ok=True)
     (logo / "logos.json").write_text('{"importes": [], "club": null, "partenaire": null, "accueil": true}')
-    jason = login(server, "jason")                                     # nouveau compte : réglages du club d'office
-    boot = jason.get("/api/bootstrap").json()
+    simon = login(server, "simon")                                     # nouveau compte : réglages du club d'office
+    boot = simon.get("/api/bootstrap").json()
     assert boot["partenaire"]["actif"] is True and boot["partenaire"]["adresse"] == "https://app.clubenligne.fr/"
-    assert (espaces.folder(account_id("jason")) / "logos" / "logos.json").exists()
-    jason.put("/api/settings", json={"partenaire": {**partner, "actif": False}})
+    assert (espaces.folder(account_id("simon")) / "logos" / "logos.json").exists()
+    simon.put("/api/settings", json={"partenaire": {**partner, "actif": False}})
     res = admin.post("/api/en-ligne/admin/club").json()                 # diffusé à nouveau
     assert res["comptes"] == 1 and "partenaire" in res["reglages"]
-    assert jason.get("/api/bootstrap").json()["partenaire"]["actif"] is True
+    assert simon.get("/api/bootstrap").json()["partenaire"]["actif"] is True
 
 
 def test_history_import_keeps_or_forgets_the_key(server, monkeypatch):
@@ -370,8 +370,8 @@ def test_history_import_keeps_or_forgets_the_key(server, monkeypatch):
     from foulee import config, profile, vault
     from foulee import sync as sync_module
 
-    jason = login(server, "jason")
-    with espaces.using(account_id("jason")):
+    simon = login(server, "simon")
+    with espaces.using(account_id("simon")):
         vault.set_key("GCDC_cle-de-test")
     seen = {}
 
@@ -383,35 +383,35 @@ def test_history_import_keeps_or_forgets_the_key(server, monkeypatch):
     monkeypatch.setattr(profile, "fetch_garmin_photo", lambda conn: seen.setdefault("photo", True))
 
     def run(**body):
-        assert jason.post("/api/sync", json={"depuis": "2025-01-01", **body}).json()["lance"] is True
+        assert simon.post("/api/sync", json={"depuis": "2025-01-01", **body}).json()["lance"] is True
         for _ in range(100):
-            if not jason.get("/api/sync").json()["job"]["en_cours"]:
+            if not simon.get("/api/sync").json()["job"]["en_cours"]:
                 return
             time.sleep(0.05)
 
     run()                                                             # comme la version installée : la clé reste
-    assert seen["profil"] == f"compte-{account_id('jason')}" and seen["photo"] is True
-    pills = {p["cle"]: p for p in jason.get("/api/sync").json()["connexions"]}
+    assert seen["profil"] == f"compte-{account_id('simon')}" and seen["photo"] is True
+    pills = {p["cle"]: p for p in simon.get("/api/sync").json()["connexions"]}
     assert "garmin" in pills and pills["garmin"]["reglages"] == "en-ligne"
-    with espaces.using(account_id("jason")):
+    with espaces.using(account_id("simon")):
         assert vault.has_key()
     run(oublier_cle=True)                                             # effacée si le coureur le demande
-    with espaces.using(account_id("jason")):
+    with espaces.using(account_id("simon")):
         assert not vault.has_key()
     assert login(server, ADMIN).get("/api/sync").json()["job"]["en_cours"] is False   # chacun sa synchro
-    res = jason.post("/api/sync", json={}).json()                     # sans clé ni Withings : le message en ligne
+    res = simon.post("/api/sync", json={}).json()                     # sans clé ni Withings : le message en ligne
     assert res["lance"] is False and "toutes seules" in res["message"]
 
 
 def test_online_pills(server):
-    jason = login(server, "jason")
-    (pill,) = jason.get("/api/bootstrap").json()["connexions"]
+    simon = login(server, "simon")
+    (pill,) = simon.get("/api/bootstrap").json()["connexions"]
     assert pill["cle"] == "garmin" and pill["etat"] == "ko" and "pas encore reliée" in pill["texte"]
-    jason_id = account_id("jason")
+    simon_id = account_id("simon")
     with store.session() as conn:
         conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees) VALUES (?,?,?,?,1)",
-                     (jason_id, "u-1", "scelle", store.now()))
-    (pill,) = jason.get("/api/bootstrap").json()["connexions"]
+                     (simon_id, "u-1", "scelle", store.now()))
+    (pill,) = simon.get("/api/bootstrap").json()["connexions"]
     assert pill["etat"] == "ok" and "envoie tes données" in pill["texte"]
 
 
@@ -424,9 +424,9 @@ def test_online_auto_sync_visits_each_space(server, monkeypatch):
     from foulee import config, enligne
     from foulee import sync as sync_module
 
-    login(server, "jason").get("/api/bootstrap")                      # l'espace de Jason existe, pas celui du club
-    jason_space = f"compte-{account_id('jason')}"
-    assert [p["id"] for p in enligne.sync_profiles()] == [jason_space]
+    login(server, "simon").get("/api/bootstrap")                      # l'espace de Simon existe, pas celui du club
+    simon_space = f"compte-{account_id('simon')}"
+    assert [p["id"] for p in enligne.sync_profiles()] == [simon_space]
     calls = []
 
     def due(conn, now=None):
@@ -440,10 +440,10 @@ def test_online_auto_sync_visits_each_space(server, monkeypatch):
                             lambda: {"resultat": {"statut": "ok"}}, lambda message: None,
                             profiles=lambda: [broken, *enligne.sync_profiles()])
     assert auto.tick() == {"resultat": {"statut": "ok"}}               # l'espace en panne ne bloque pas les autres
-    assert calls == [(jason_space, ["calendrier"])]
+    assert calls == [(simon_space, ["calendrier"])]
     assert auto.watch() == []                                         # la montre envoie ses séances d'elle-même
     with store.session() as conn:
-        conn.execute("UPDATE comptes SET actif = 0 WHERE identifiant = 'jason'")
+        conn.execute("UPDATE comptes SET actif = 0 WHERE identifiant = 'simon'")
     assert enligne.sync_profiles() == []                              # un compte bloqué ne se synchronise plus
 
 
@@ -458,22 +458,22 @@ def test_online_account_is_linked_to_the_relay_like_a_local_profile(server, monk
         return res.status_code, res.json() if res.content else {}
 
     monkeypatch.setattr(coach, "transport", send)
-    jason_id = account_id("jason")
-    with store.session() as conn:                                     # Jason invite un élève, qui s'inscrit en ligne
-        code = store.create_invitation(conn, jason_id)["code"]
+    simon_id = account_id("simon")
+    with store.session() as conn:                                     # Simon invite un élève, qui s'inscrit en ligne
+        code = store.create_invitation(conn, simon_id)["code"]
         store.join(conn, code=code, ident="lea", name="Léa", password=PASSWORD)
-    jason, lea = login(server, "jason"), login(server, "lea")
-    boot = jason.get("/api/bootstrap").json()
-    assert boot["coach"] == {"role": "coach", "nom": "Jason C.", "coach": None, "meme_club": False}
+    simon, lea = login(server, "simon"), login(server, "lea")
+    boot = simon.get("/api/bootstrap").json()
+    assert boot["coach"] == {"role": "coach", "nom": "Simon C.", "coach": None, "meme_club": False}
     assert lea.get("/api/coach").json()["relie"] is False             # relié au chargement de l'interface
-    assert lea.get("/api/bootstrap").json()["coach"]["coach"] == "Jason C."
+    assert lea.get("/api/bootstrap").json()["coach"]["coach"] == "Simon C."
     info = lea.get("/api/coach").json()
     assert info["relie"] and info["adresse"] == "https://relais.foulee.test" and info["en_ligne"] is True
-    assert info["compte"]["role"] == "eleve" and info["compte"]["coach"]["nom"] == "Jason C."
+    assert info["compte"]["role"] == "eleve" and info["compte"]["coach"]["nom"] == "Simon C."
     with espaces.using(account_id("lea")):
         assert vault.get_secret("relais")                             # le jeton reste dans le coffre de l'espace
     assert "jeton" not in json.dumps(info)
-    group = jason.get("/api/coach/groupe").json()                     # « Mes élèves », par le relais
+    group = simon.get("/api/coach/groupe").json()                     # « Mes élèves », par le relais
     assert [s["identifiant"] for s in group["eleves"]] == ["lea"]
     assert lea.get("/api/coach/r/notifications").status_code == 200   # Réglages → Notifications
     assert lea.get("/api/coach/moi").status_code == 200              # « Mon coach »
@@ -509,16 +509,16 @@ def test_space_calls_to_the_relay_stay_on_the_machine(server, monkeypatch):
 def test_several_accounts_in_one_browser_switch_like_local_profiles(server):
     from foulee.enligne import OTHERS
 
-    family = login(server, "jason")
+    family = login(server, "simon")
     res = family.post("/connexion", data={"identifiant": ADMIN, "mot_de_passe": PASSWORD, "ajout": "1"})
-    assert res.status_code == 303 and OTHERS in family.cookies          # Jason reste ouvert dans ce navigateur
+    assert res.status_code == 303 and OTHERS in family.cookies          # Simon reste ouvert dans ce navigateur
     boot = family.get("/api/bootstrap").json()
     assert boot["en_ligne"]["compte"]["identifiant"] == ADMIN
     cards = {c["prenom"]: c for c in boot["utilisateurs"]}
-    assert set(cards) == {"Jason", "William"} and cards["William"]["courant"] and not cards["Jason"]["courant"]
+    assert set(cards) == {"Simon", "William"} and cards["William"]["courant"] and not cards["Simon"]["courant"]
     # la bascule : sans mot de passe, comme un profil de la version installée
-    assert family.post("/api/utilisateurs/choisir", json={"id": cards["Jason"]["id"]}).status_code == 200
-    assert family.get("/api/bootstrap").json()["en_ligne"]["compte"]["identifiant"] == "jason"
+    assert family.post("/api/utilisateurs/choisir", json={"id": cards["Simon"]["id"]}).status_code == 200
+    assert family.get("/api/bootstrap").json()["en_ligne"]["compte"]["identifiant"] == "simon"
     assert family.get(f"/api/utilisateurs/{cards['William']['id']}/photo").status_code == 404   # pas de photo
     # un compte qui n'est pas ouvert dans ce navigateur : ni bascule, ni photo
     with store.session() as conn:
@@ -529,14 +529,14 @@ def test_several_accounts_in_one_browser_switch_like_local_profiles(server):
     assert family.post("/api/utilisateurs/choisir", json={"id": cards["William"]["id"]},
                        headers={"X-Foulee": ""}).status_code == 403   # en-tête exigé (pas de bascule forcée)
     # se reconnecter au même compte ne le double pas
-    family.post("/connexion", data={"identifiant": "jason", "mot_de_passe": PASSWORD, "ajout": "1"})
+    family.post("/connexion", data={"identifiant": "simon", "mot_de_passe": PASSWORD, "ajout": "1"})
     assert len(family.get("/api/bootstrap").json()["utilisateurs"]) == 2
     # « Déconnexion » ferme le compte affiché ; l'autre prend la suite, puis plus personne
     assert family.get("/deconnexion").headers["location"] == "/#/vue/accueil"
     assert family.get("/api/bootstrap").json()["en_ligne"]["compte"]["identifiant"] == ADMIN
     assert family.get("/deconnexion").headers["location"] == "/connexion"
     assert family.get("/api/views").status_code == 401
-    assert "Ajouter un compte" in login(server, "jason").get("/connexion?ajout=1").text
+    assert "Ajouter un compte" in login(server, "simon").get("/connexion?ajout=1").text
 
 
 def test_the_notice_downloads_from_the_site_and_the_app(server):
@@ -568,18 +568,18 @@ def test_forgotten_password_by_email(server, monkeypatch):
     monkeypatch.setattr(courriel, "send", lambda to, subject, text, **kw: sent.append((to, subject, text)))
     assert "Mot de passe oublié" in browser(server).get("/connexion").text
     with store.session() as conn:
-        jason = store.find(conn, "jason")["id"]
-        notifs.signup_email(conn, jason, "jason@exemple.fr", verified=True)
-    old = login(server, "jason")                        # une session ouverte, qui sera fermée
+        simon = store.find(conn, "simon")["id"]
+        notifs.signup_email(conn, simon, "simon@exemple.fr", verified=True)
+    old = login(server, "simon")                        # une session ouverte, qui sera fermée
     # un identifiant inconnu, ou un compte sans adresse confirmée : la même page, rien n'est envoyé
     for ident in ("personne", ADMIN):
         res = browser(server).post("/mot-de-passe-oublie", data={"identifiant": ident})
         assert res.status_code == 200 and "Nouveau mot de passe" in res.text
     assert not sent
-    res = browser(server).post("/mot-de-passe-oublie", data={"identifiant": "Jason"})
+    res = browser(server).post("/mot-de-passe-oublie", data={"identifiant": "Simon"})
     ((to, subject, text),) = sent
     token, code = form_token(res.text), pin(text)
-    assert to == "jason@exemple.fr" and code in subject
+    assert to == "simon@exemple.fr" and code in subject
     new = "un-tout-nouveau-mot-de-passe"
     form = {"jeton": token, "code_email": code, "mot_de_passe": new, "mot_de_passe2": new}
     assert browser(server).post("/mot-de-passe-oublie/changer", data={**form, "mot_de_passe2": "autre"}).status_code == 400
@@ -593,13 +593,13 @@ def test_forgotten_password_by_email(server, monkeypatch):
     assert sent[-1][1] == "Foulée : ton mot de passe a changé"
     assert old.get("/api/en-ligne/boot").status_code in (401, 303)      # l'ancienne session est fermée
     with store.session() as conn:
-        assert store.check_password(new, store.find(conn, "jason")["mot_de_passe"])
+        assert store.check_password(new, store.find(conn, "simon")["mot_de_passe"])
     again = browser(server).post("/mot-de-passe-oublie/changer", data=form)
     assert again.status_code == 400 and "expiré" in again.text           # le code ne sert qu'une fois
     # cinq codes par heure et par compte, puis plus rien ne part (la page ne change pas)
     count = len(sent)
     for _ in range(6):
-        browser(server).post("/mot-de-passe-oublie", data={"identifiant": "jason"})
+        browser(server).post("/mot-de-passe-oublie", data={"identifiant": "simon"})
     assert len(sent) == count + 5
 
 
@@ -607,27 +607,27 @@ def test_club_settings_are_merged_not_replaced(server):
     """« Diffuser » ajoute les sites et les logos du club à ceux de l'élève : rien de ce qu'il avait ne disparaît."""
     import json
 
-    admin, jason = login(server, ADMIN), login(server, "jason")
+    admin, simon = login(server, ADMIN), login(server, "simon")
     club_sites = [{"id": "s1", "nom": "FFA", "adresse": "https://www.athle.fr/"},
                   {"id": "s2", "nom": "Ligue", "adresse": "https://ligue.example.org/"}]
     assert admin.put("/api/settings", json={"sites_externes": club_sites}).status_code == 200
     mine = [{"id": "s1", "nom": "Strava", "adresse": "https://www.strava.com/"},
             {"id": "s2", "nom": "athle", "adresse": "http://athle.fr"}]
-    assert jason.put("/api/settings", json={"sites_externes": mine}).status_code == 200
-    folder = {who: espaces.folder(account_id(who)) / "logos" for who in (ADMIN, "jason")}
-    for who, name in ((ADMIN, "club"), ("jason", "perso")):
+    assert simon.put("/api/settings", json={"sites_externes": mine}).status_code == 200
+    folder = {who: espaces.folder(account_id(who)) / "logos" for who in (ADMIN, "simon")}
+    for who, name in ((ADMIN, "club"), ("simon", "perso")):
         folder[who].mkdir(parents=True, exist_ok=True)
         (folder[who] / "u1.png").write_bytes(name.encode())
     (folder[ADMIN] / "logos.json").write_text(json.dumps({"importes": [{"id": "u1", "nom": "Club", "empreinte": "c"}],
                                                           "club": "u1", "sites": {"s2": "u1"}, "accueil": True}))
-    (folder["jason"] / "logos.json").write_text(json.dumps({"importes": [{"id": "u1", "nom": "Moi", "empreinte": "p"}],
+    (folder["simon"] / "logos.json").write_text(json.dumps({"importes": [{"id": "u1", "nom": "Moi", "empreinte": "p"}],
                                                             "club": None, "sites": {"s1": "u1"}, "accueil": False}))
     assert admin.post("/api/en-ligne/admin/club", json={"quoi": ["sites_externes", "logos"]}).status_code == 200
-    sites = jason.get("/api/settings").json()["sites_externes"]
+    sites = simon.get("/api/settings").json()["sites_externes"]
     assert [(s["id"], s["nom"]) for s in sites] == [("s1", "Strava"), ("s2", "FFA"), ("s3", "Ligue")]
-    state = json.loads((folder["jason"] / "logos.json").read_text())
+    state = json.loads((folder["simon"] / "logos.json").read_text())
     assert [x["id"] for x in state["importes"]] == ["u1", "u2"]                        # le sien garde sa place
-    assert (folder["jason"] / "u1.png").read_bytes() == b"perso" and (folder["jason"] / "u2.png").read_bytes() == b"club"
+    assert (folder["simon"] / "u1.png").read_bytes() == b"perso" and (folder["simon"] / "u2.png").read_bytes() == b"club"
     assert state["club"] == "u2" and state["sites"] == {"s1": "u1", "s3": "u2"} and state["accueil"] is False
 
 
@@ -636,14 +636,14 @@ def test_club_settings_choose_what_how_and_to_whom(server):
     des sites et logos vaut aussi pour les nouveaux comptes."""
     import json
 
-    admin, jason = login(server, ADMIN), login(server, "jason")
-    coach = account_id("jason")
+    admin, simon = login(server, ADMIN), login(server, "simon")
+    coach = account_id("simon")
     with store.session() as conn:
         lea = store.create_account(conn, ident="lea", name="Léa", password=PASSWORD, role="eleve", coach_id=coach)["id"]
     club_sites = [{"id": "s1", "nom": "FFA", "adresse": "https://www.athle.fr/"},
                   {"id": "s2", "nom": "Ligue", "adresse": "https://ligue.example.org/"}]
     assert admin.put("/api/settings", json={"sites_externes": club_sites}).status_code == 200
-    jason.put("/api/settings", json={"sites_externes": [{"id": "s1", "nom": "Strava", "adresse": "https://www.strava.com/"}]})
+    simon.put("/api/settings", json={"sites_externes": [{"id": "s1", "nom": "Strava", "adresse": "https://www.strava.com/"}]})
     logos = espaces.folder(account_id(ADMIN)) / "logos"
     logos.mkdir(parents=True, exist_ok=True)
     for n in (1, 2):
@@ -654,23 +654,23 @@ def test_club_settings_choose_what_how_and_to_whom(server):
     material = admin.get("/api/en-ligne/admin/club").json()
     assert [s["nom"] for s in material["sites"]] == ["FFA", "Ligue"]
     assert [x["nom"] for x in material["logos"] if not x["integre"]] == ["Écusson", "Ancien"]
-    assert {c["identifiant"] for c in material["comptes"]} >= {"jason", "lea"} and material["choix"]["club"] == "u1"
-    assert login(server, "jason").get("/api/en-ligne/admin/club").status_code == 403
+    assert {c["identifiant"] for c in material["comptes"]} >= {"simon", "lea"} and material["choix"]["club"] == "u1"
+    assert login(server, "simon").get("/api/en-ligne/admin/club").status_code == 403
 
     def sites_of(who):
         return [s["nom"] for s in login(server, who).get("/api/settings").json().get("sites_externes") or []]
 
-    # Fusion, à Jason seulement, la Ligue seule et l'écusson seul
+    # Fusion, à Simon seulement, la Ligue seule et l'écusson seul
     res = admin.post("/api/en-ligne/admin/club", json={"quoi": ["sites_externes", "logos"], "sites": ["s2"], "logos": ["u1"],
-                                                     "mode": "fusion", "comptes": [account_id("jason")]})
+                                                     "mode": "fusion", "comptes": [account_id("simon")]})
     assert res.status_code == 200 and res.json()["comptes"] == 1
-    assert sites_of("jason") == ["Strava", "Ligue"] and "Ligue" not in sites_of("lea")   # Léa : pas choisie
-    state = json.loads((espaces.folder(account_id("jason")) / "logos" / "logos.json").read_text())
+    assert sites_of("simon") == ["Strava", "Ligue"] and "Ligue" not in sites_of("lea")   # Léa : pas choisie
+    state = json.loads((espaces.folder(account_id("simon")) / "logos" / "logos.json").read_text())
     assert [x["nom"] for x in state["importes"]] == ["Écusson"] and state["club"] == "u1"
     assert state["sites"] == {}                                  # l'ancien logo de la Ligue n'est pas parti
     # Écraser, à tous, tous les sites
     admin.post("/api/en-ligne/admin/club", json={"quoi": ["sites_externes"], "sites": None, "mode": "ecraser", "comptes": "tous"})
-    assert sites_of("jason") == ["FFA", "Ligue"] and sites_of("lea") == ["FFA", "Ligue"]
+    assert sites_of("simon") == ["FFA", "Ligue"] and sites_of("lea") == ["FFA", "Ligue"]
     assert admin.post("/api/en-ligne/admin/club", json={"mode": "ecraser", "comptes": []}).status_code == 400
     assert admin.post("/api/en-ligne/admin/club", json={"mode": "remplacer"}).status_code == 400
     assert admin.post("/api/en-ligne/admin/club", json={"comptes": [999999]}).status_code == 400
@@ -682,17 +682,17 @@ def test_club_settings_can_be_sent_part_by_part_and_taken_back(server):
     partenaire ; ce que le compte a ajouté lui-même reste."""
     import json
 
-    admin, jason = login(server, ADMIN), login(server, "jason")
+    admin, simon = login(server, ADMIN), login(server, "simon")
     assert admin.put("/api/settings", json={
         "club": {"actif": True, "numero": "99999", "nom": "Club modèle", "ville": "Quelque-part", "telephone": "01 02 03 04 05"},
         "partenaire": {"actif": True, "nom": "Appli du club", "adresse": "https://appli.example.org/"},
         "sites_externes": [{"id": "s1", "nom": "FFA", "adresse": "https://www.athle.fr/"},
                            {"id": "s2", "nom": "Ligue", "adresse": "https://ligue.example.org/"}]}).status_code == 200
-    assert jason.put("/api/settings", json={"club": {"actif": True, "numero": "99999", "nom": "Mon ancien nom", "licence": {"numero": "123"}},
+    assert simon.put("/api/settings", json={"club": {"actif": True, "numero": "99999", "nom": "Mon ancien nom", "licence": {"numero": "123"}},
                                      "sites_externes": [{"id": "s1", "nom": "Strava", "adresse": "https://www.strava.com/"}]}).status_code == 200
     champs = {c["id"] for c in admin.get("/api/en-ligne/admin/club").json()["champs"]}
     assert {"nom", "ville", "telephone", "actif"} <= champs and "licence" not in champs
-    me = [account_id("jason")]
+    me = [account_id("simon")]
 
     def post(**body):
         res = admin.post("/api/en-ligne/admin/club", json={"comptes": me, **body})
@@ -700,7 +700,7 @@ def test_club_settings_can_be_sent_part_by_part_and_taken_back(server):
         return res.json()
 
     def club_of():
-        return jason.get("/api/settings").json()["club"]
+        return simon.get("/api/settings").json()["club"]
 
     post(partie="club", champs=["telephone"])                       # une seule info
     assert club_of()["telephone"] == "01 02 03 04 05" and club_of()["nom"] == "Mon ancien nom"
@@ -711,19 +711,19 @@ def test_club_settings_can_be_sent_part_by_part_and_taken_back(server):
     # les sites : la Ligue part, Strava (à lui) reste
     post(partie="sites_externes", sites=None)
     post(partie="sites_externes", sites=["s2"], action="retirer")
-    assert [s["nom"] for s in jason.get("/api/settings").json()["sites_externes"]] == ["Strava", "FFA"]
+    assert [s["nom"] for s in simon.get("/api/settings").json()["sites_externes"]] == ["Strava", "FFA"]
     # l'application partenaire : diffusée, puis retirée
     post(partie="partenaire")
-    assert jason.get("/api/settings").json()["partenaire"]["nom"] == "Appli du club"
+    assert simon.get("/api/settings").json()["partenaire"]["nom"] == "Appli du club"
     post(partie="partenaire", action="retirer")
-    assert (jason.get("/api/settings").json()["partenaire"] or {}).get("nom") != "Appli du club"
+    assert (simon.get("/api/settings").json()["partenaire"] or {}).get("nom") != "Appli du club"
     # un logo : diffusé, puis retiré (son fichier aussi)
     logos = espaces.folder(account_id(ADMIN)) / "logos"
     logos.mkdir(parents=True, exist_ok=True)
     (logos / "u1.png").write_bytes(b"club")
     (logos / "logos.json").write_text(json.dumps({"importes": [{"id": "u1", "nom": "Écusson", "empreinte": "e"}], "club": "u1"}))
     post(partie="logos", logos=["u1"])
-    theirs = espaces.folder(account_id("jason")) / "logos"
+    theirs = espaces.folder(account_id("simon")) / "logos"
     assert json.loads((theirs / "logos.json").read_text())["club"] == "u1"
     post(partie="logos", logos=["u1"], action="retirer")
     state = json.loads((theirs / "logos.json").read_text())
@@ -735,7 +735,7 @@ def test_club_settings_can_be_sent_part_by_part_and_taken_back(server):
 def test_shared_atelier_sessions_between_accounts_of_one_browser(server):
     from foulee import renfo_seances
 
-    family = login(server, "jason")
+    family = login(server, "simon")
     family.post("/connexion", data={"identifiant": ADMIN, "mot_de_passe": PASSWORD, "ajout": "1"})
     # William (le compte ouvert) partage une séance, en garde une pour lui
     session = {"titre": "Ma routine", "exercices": [{"nom": "Squat", "series": 3, "reps": "10"}]}
@@ -744,10 +744,10 @@ def test_shared_atelier_sessions_between_accounts_of_one_browser(server):
     assert [s.get("partage") for s in res.json()["seances"]] == [True, None]
     assert renfo_seances.clean({**session, "partage": "oui"}).get("partage") is None   # seulement un vrai oui
     assert family.get("/api/en-ligne/atelier/partagees").json() == {"course": [], "renfo": []}   # pas les siennes
-    # depuis Jason, ouvert dans le même navigateur : la séance partagée, avec qui la partage
+    # depuis Simon, ouvert dans le même navigateur : la séance partagée, avec qui la partage
     cards = {c["prenom"]: c for c in family.get("/api/bootstrap").json()["utilisateurs"]}
-    family.post("/api/utilisateurs/choisir", json={"id": cards["Jason"]["id"]}, headers={"X-Foulee": "1"})
+    family.post("/api/utilisateurs/choisir", json={"id": cards["Simon"]["id"]}, headers={"X-Foulee": "1"})
     shared = family.get("/api/en-ligne/atelier/partagees").json()
     assert [(s["titre"], s["de"]) for s in shared["renfo"]] == [("Ma routine", "William")]
     # un navigateur où William n'est pas ouvert ne voit rien
-    assert login(server, "jason").get("/api/en-ligne/atelier/partagees").json() == {"course": [], "renfo": []}
+    assert login(server, "simon").get("/api/en-ligne/atelier/partagees").json() == {"course": [], "renfo": []}

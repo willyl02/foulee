@@ -81,6 +81,53 @@ def project(tmp_path):
     return origin, install, tmp_path / "etat"
 
 
+class Watcher:
+    """Le relais qui répond (ou pas) après son redémarrage, et les tests de GitHub."""
+
+    def __init__(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from threading import Thread
+
+        self.version, self.runs = lambda: None, []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                version = outer.version()
+                if self.path == "/sante":
+                    code, body = (200, {"version": version}) if version else (503, {})
+                else:
+                    code, body = 200, {"workflow_runs": [
+                        r for r in outer.runs if f"head_sha={r['head_sha']}" in self.path
+                        or ("status=success" in self.path and r["conclusion"] == "success")]}
+                self.send_response(code)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+            def log_message(self, *args):
+                pass
+
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tests(self, commit, conclusion):
+        self.runs = [r for r in self.runs if r["head_sha"] != commit]
+        self.runs.append({"head_sha": commit, "status": "completed" if conclusion else "in_progress",
+                          "conclusion": conclusion})
+
+
+@pytest.fixture
+def watcher():
+    it = Watcher()
+    yield it
+    it.server.shutdown()
+
+
+def head(repo: Path, ref: str = "HEAD") -> str:
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", ref], capture_output=True, text=True).stdout.strip()
+
+
 def run_updater(install: Path, state: Path, *args: str) -> dict:
     env = {**os.environ, "FOULEE_MAJ": str(state), "FOULEE_UV": "true", "FOULEE_SYSTEMCTL": "true",
            "GIT_TERMINAL_PROMPT": "0"}
@@ -191,7 +238,7 @@ def test_a_beta_install_follows_betas_until_told_otherwise(monkeypatch):
     assert client.get("/api/maj").json()["canal"] == "stable"
 
 
-def test_the_club_relay_uses_its_own_service_and_channel(project, monkeypatch):
+def test_the_club_relay_uses_its_own_service_and_channel(project, watcher, monkeypatch):
     """Le relais du club : son canal vient de FOULEE_CANAL, ses réglages et son service ont leur nom."""
     origin, install, state = project
     (origin / "scripts" / "configurer-relais.sh").write_text('#!/bin/sh\ntouch "$(dirname "$0")/../relais-ok"\n')
@@ -204,7 +251,9 @@ def test_the_club_relay_uses_its_own_service_and_channel(project, monkeypatch):
     fake.chmod(0o755)
     env = {**os.environ, "FOULEE_MAJ": str(state), "FOULEE_UV": "true", "FOULEE_SYSTEMCTL": str(fake),
            "GIT_TERMINAL_PROMPT": "0", "FOULEE_CANAL": "beta", "FOULEE_SERVICE": "foulee-relais.service",
-           "FOULEE_CONFIGURER": "configurer-relais.sh", "FOULEE_DATA": str(install.parent / "donnees")}
+           "FOULEE_CONFIGURER": "configurer-relais.sh", "FOULEE_DATA": str(install.parent / "donnees"),
+           "FOULEE_SANTE": watcher.url + "/sante"}
+    watcher.version = lambda: "0.2.0"
     subprocess.run([sys.executable, str(install / "scripts" / "maj_serveur.py"), "installer"], env=env,
                    capture_output=True, text=True, timeout=120)
     done = json.loads((state / "etat.json").read_text(encoding="utf-8"))
@@ -235,3 +284,70 @@ def test_relay_channel_chosen_in_the_admin_page_comes_first(tmp_path, monkeypatc
     assert service.server_channel({"canal": ""}) == ("beta", "serveur")
     (data / "canal-maj").write_text("n'importe quoi\n")
     assert module.configured_channel() == "beta"
+
+
+# ------------------------------------------------------------------- le filet
+@pytest.fixture
+def night(project, watcher, monkeypatch):
+    """L'installation du relais, son contrôle de santé et les tests de GitHub."""
+    origin, install, state = project
+    for key, value in {"FOULEE_SANTE": watcher.url + "/sante", "FOULEE_SANTE_ATTENTE": "7",
+                       "FOULEE_GITHUB_API": watcher.url, "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}.items():
+        monkeypatch.setenv(key, value)
+
+    def version():  # ce que répond le service « redémarré » : la version du code en place
+        text = (install / "foulee" / "__init__.py").read_text()
+        return None if "casse" in text else text.split('"')[1]
+
+    watcher.version = version
+    return origin, install, state, watcher
+
+
+def test_the_night_only_takes_a_version_whose_tests_passed(night):
+    origin, install, state, watcher = night
+    start = head(install)
+    watcher.tests(head(origin), "failure")
+    assert run_updater(install, state, "installer", "--auto")["statut"] == "erreur" and head(install) == start
+    good = head(origin)
+    watcher.tests(good, "success")
+    write_version(origin, "0.2.1", "Pas encore testée")
+    watcher.tests(head(origin), None)
+    done = run_updater(install, state, "installer", "--auto")
+    assert done["statut"] == "termine" and "répond" in done["message"] and head(install) == good  # la dernière testée
+    again = run_updater(install, state, "installer", "--auto")
+    assert again["statut"] == "termine" and "à jour" in again["message"]
+    # à la main : une version dont les tests ont échoué est refusée, sauf --force
+    watcher.tests(head(origin), "failure")
+    refused = run_updater(install, state, "installer")
+    assert refused["statut"] == "erreur" and "--force" in refused["message"] and head(install) == good
+    assert run_updater(install, state, "installer", "--force")["statut"] == "termine"
+    assert head(install) == head(origin)
+
+
+def test_a_version_that_does_not_answer_is_undone(night):
+    origin, install, state, watcher = night
+    start = head(install)
+    (origin / "foulee" / "__init__.py").write_text('__version__ = "0.2.1"\n# casse\n')
+    git(origin, "commit", "-qam", "Une version qui ne démarre pas")
+    bad = head(origin)
+    watcher.tests(bad, "success")
+    done = run_updater(install, state, "installer", "--auto")
+    assert done["statut"] == "erreur" and "version d'avant est remise" in done["message"]
+    assert "répond de nouveau" in done["message"] and head(install) == start
+    assert (state / "refusee").read_text().strip() == bad
+    # la nuit suivante ne la reprend pas ; la suivante, réparée, s'installe
+    assert "attends la suivante" in run_updater(install, state, "installer", "--auto")["message"]
+    write_version(origin, "0.2.2", "Réparée")
+    watcher.tests(head(origin), "success")
+    assert run_updater(install, state, "installer", "--auto")["statut"] == "termine"
+    assert not (state / "refusee").exists() and head(install) == head(origin)
+
+
+def test_a_failed_step_puts_the_previous_version_back(night):
+    origin, install, state, watcher = night
+    start = head(install)
+    (origin / "scripts" / "configurer-serveur.sh").write_text("#!/bin/sh\nexit 3\n")
+    git(origin, "commit", "-qam", "Réglages cassés")
+    watcher.tests(head(origin), "success")
+    done = run_updater(install, state, "installer")
+    assert done["statut"] == "erreur" and "a échoué" in done["message"] and head(install) == start

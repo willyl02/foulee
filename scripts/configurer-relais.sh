@@ -91,7 +91,7 @@ Type=oneshot
 WorkingDirectory=$ROOT
 EnvironmentFile=$ENV_FILE
 Environment=HOME=/root GIT_TERMINAL_PROMPT=0 UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_CACHE_DIR=/opt/uv/cache PATH=/usr/local/bin:/usr/bin:/bin
-ExecStart=$ROOT/.venv/bin/python $ROOT/scripts/maj_serveur.py installer --console
+ExecStart=$ROOT/.venv/bin/python $ROOT/scripts/maj_serveur.py installer --auto --console
 TimeoutStartSec=20min
 EOF
 

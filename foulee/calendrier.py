@@ -24,9 +24,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable
 from urllib.parse import urlsplit
 
-import requests
-
-from . import __version__, appariement, config, db, metrics, vault
+from . import __version__, appariement, config, db, metrics, reseau, vault
 
 LOG = logging.getLogger("foulee.calendrier")
 
@@ -134,7 +132,10 @@ def _fetch(url: str) -> str:
     headers = {"User-Agent": f"Foulee/{__version__} (calendrier iCal)",
                "Accept": "text/calendar, text/plain;q=0.8, */*;q=0.5"}
     try:
-        response = requests.get(url, headers=headers, timeout=TIMEOUT, stream=True)
+        response = reseau.get(url, headers=headers, timeout=TIMEOUT, stream=True)
+    except reseau.InternalAddress:
+        raise CalendarError("Ce lien mène à une adresse interne, pas à un calendrier publié sur Internet : colle le lien "
+                            "de publication de ton agenda.") from None
     except Exception as exc:  # le message d'origine (requests, urllib3) recopie l'adresse : jamais affiché
         raise CalendarError(f"Calendrier injoignable ({type(exc).__name__}) : vérifie la connexion à Internet, "
                             "puis réessaie.") from None

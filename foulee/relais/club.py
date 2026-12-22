@@ -19,7 +19,7 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
-from .. import metrics, renfo, renfo_catalogue, renfo_seances
+from .. import metrics, renfo, renfo_catalogue, renfo_seances, workout_fit
 from .. import appariement
 from . import garmin, notifs
 from .store import RelayError, local_now, now
@@ -393,6 +393,8 @@ def clean_blocks(raw: Any) -> list[dict]:
             reps = _num(item.get("reps"), 1, 200, 0)
             if reps and block.get("libre"):
                 block["reps"] = int(reps)
+        if item.get("cote") in workout_fit.SIDES:
+            block["cote"] = item["cote"]  # « 10 par jambe » : une étape par côté sur la montre
         load = _num(item.get("charge_kg"), 0.5, 500, 1)
         if load:
             block["charge_kg"] = load
