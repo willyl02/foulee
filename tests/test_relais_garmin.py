@@ -36,6 +36,7 @@ class FakeGarmin:
         self.refused_access = set()
         self.reject_zones = False
         self.reject_exercises = False  # « exerciseName » refusé : le relais renvoie la séance sans
+        self.hides_schedules = False   # planification acceptée, mais introuvable ensuite
         self.registered = True
         self.tokens = 0
 
@@ -91,6 +92,16 @@ class FakeGarmin:
             self.next_id += 1
             self.schedules[self.next_id] = body
             return 200, self.next_id
+        if path.startswith("/training-api/schedule/") and method == "GET":
+            found = self.schedules.get(int(path.rsplit("/", 1)[1])) if not self.hides_schedules else None
+            return (200, found) if found else (404, None)
+        if path == "/training-api/schedule" and method == "GET":
+            query = parse_qs(urlsplit(url).query)
+            return 200, [s for s in self.schedules.values()
+                         if query["startDate"][0] <= s["date"] <= query["endDate"][0]]
+        if path.startswith("/training-api/workout/v2/") and method == "GET":
+            found = self.workouts.get(int(path.rsplit("/", 1)[1]))
+            return (200, found) if found else (404, None)
         if path.startswith("/training-api/schedule/") and method == "DELETE":
             return (204, None) if self.schedules.pop(int(path.rsplit("/", 1)[1]), None) else (404, None)
         if path.startswith("/training-api/workout/v2/") and method == "DELETE":

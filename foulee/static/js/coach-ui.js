@@ -157,7 +157,7 @@ export function renfoHtml(r, { anim = (e) => e.anim, muscles = (e) => e.muscles 
     ${r.echauffement !== false ? line("co-rf-warm", "Échauffement", "5 min : mobilité des hanches, montées de genoux, gainage léger") : ""}
     ${rounds ? `<p class="co-rf-circuit">${icon("sync")}En circuit : ${rounds} tours, une série de chaque exercice par tour${r.circuit.repos_s ? `, ${r.circuit.repos_s} s de repos entre les tours` : ""}</p>` : ""}
     ${(r.exercices || []).map((e) => `<div class="co-rf-ex">${thumbHTML(anim(e) ? { anim: anim(e), nom: e.nom, muscles: muscles(e) || {} } : null, { still: true, nom: e.nom })}
-      <div><b>${F.escape(e.nom)}</b><span>${F.escape([rounds ? e.reps || "" : `${e.series} × ${e.reps || "—"}`, e.charge_kg ? `${kg(e.charge_kg)} kg` : "", e.recup_s ? `${rounds ? "transition" : "récup"} ${e.recup_s} s` : ""].filter(Boolean).join(" · "))}</span></div></div>`).join("")}
+      <div><b>${F.escape(e.nom)}</b><span>${F.escape([rounds ? e.reps || "" : `${e.series} × ${e.reps || "—"}`, e.charge_kg ? `${kg(e.charge_kg)} kg` : "", e.recup_libre || e.recup_s ? `${rounds ? "transition" : "récup"} ${e.recup_libre ? "libre (Lap)" : `${e.recup_s} s`}` : ""].filter(Boolean).join(" · "))}</span></div></div>`).join("")}
     ${r.etirements !== false ? line("co-rf-calm", "Étirements", "5 min, doux, sans forcer") : ""}
   </div>`;
 }

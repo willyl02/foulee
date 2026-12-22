@@ -164,6 +164,10 @@ def _http(method: str, url: str, *, headers: dict, form: dict | None = None,
         data = response.json() if response.content else None
     except ValueError:
         data = response.text[:300]
+    if response.history and response.request.method != method:
+        # une redirection a changé notre POST en GET : rien n'a été enregistré chez Garmin, malgré le « 200 » final
+        log.warning("Garmin a redirigé %s (HTTP %s) : rien d'enregistré", method, response.history[0].status_code)
+        return 502, {"message": "redirection"}
     return response.status_code, data
 
 
@@ -475,6 +479,44 @@ def _with_retry(conn: sqlite3.Connection, account_id: int, method: str, path: st
     return status, data
 
 
+def _schedule_id(data: Any) -> int | None:
+    """Le numéro de la planification, tel que Garmin le rend (seul, ou dans un objet)."""
+    value = (data.get("scheduleId") or data.get("workoutScheduleId")) if isinstance(data, dict) else data
+    return int(value) if isinstance(value, (int, float, str)) and str(value).isdigit() else None
+
+
+def _confirmed(conn: sqlite3.Connection, account_id: int, schedule_id: int | None, day: str) -> bool | None:
+    """Relit chez Garmin la planification qu'on vient de créer : True (elle y est, au bon jour), False (elle n'y est
+    pas), None (Garmin ne l'a pas dit). Jamais une erreur : la séance, elle, est partie."""
+    if schedule_id is None:
+        return None
+    try:
+        # sans _with_retry : un refus de lire (403) ne doit pas délier la montre
+        status, data = _api("GET", f"/training-api/schedule/{schedule_id}", _access(conn, account_id))
+    except (GarminError, NeedLink):
+        return None
+    found = data.get("date") if status < 300 and isinstance(data, dict) else None
+    log.info("Planification %s relue chez Garmin : HTTP %s, date %s (attendue : %s)", schedule_id, status, found, day)
+    if status == 404:
+        return False
+    return str(found)[:10] == day if found else None
+
+
+def planned(conn: sqlite3.Connection, account_id: int, start: str, end: str) -> list[dict]:
+    """Ce que Garmin a de planifié par Foulée entre deux jours (diagnostic : « foulee relais garmin planning »)."""
+    access = _access(conn, account_id)
+    status, data = _api("GET", f"/training-api/schedule?startDate={start}&endDate={end}", access)
+    if status >= 300 or not isinstance(data, list):
+        raise GarminError(f"Garmin n'a pas donné le planning (HTTP {status}).", 502)
+    out = []
+    for item in (x for x in data if isinstance(x, dict)):
+        code, workout = _api("GET", f"/training-api/workout/v2/{item.get('workoutId')}", access)
+        workout = workout if code < 300 and isinstance(workout, dict) else {}
+        out.append({"date": str(item.get("date") or "")[:10], "titre": workout.get("workoutName"),
+                    "sport": workout.get("sport"), "http": code})
+    return sorted(out, key=lambda x: x["date"])
+
+
 def _remove_remote(conn: sqlite3.Connection, sent: sqlite3.Row) -> None:
     """Retire de Garmin une séance déjà envoyée (planification, puis séance) ; déjà partie : pas une erreur."""
     if sent["schedule_id"]:
@@ -507,8 +549,7 @@ def send(conn: sqlite3.Connection, row: sqlite3.Row, vma: float | None, *, by: s
     if status >= 400:
         _with_retry(conn, student_id, "DELETE", f"/training-api/workout/v2/{workout_id}")
         raise GarminError(f"Garmin n'a pas pu planifier la séance au {_day_label(day)} (HTTP {status}).", 502)
-    schedule = data.get("scheduleId") if isinstance(data, dict) else data
-    schedule_id = int(schedule) if isinstance(schedule, (int, float, str)) and str(schedule).isdigit() else None
+    schedule_id = _schedule_id(data)
     stamp = store.now()
     conn.execute("INSERT INTO garmin_envois(proposition_id, compte_id, workout_id, schedule_id, date, envoye_le, par, "
                  "version, vma_kmh, erreur) VALUES (?,?,?,?,?,?,?,?,?,NULL) ON CONFLICT(proposition_id) DO UPDATE SET "
@@ -676,9 +717,12 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
     if status >= 400:
         _with_retry(conn, account["id"], "DELETE", f"/training-api/workout/v2/{workout_id}")
         raise GarminError(f"Garmin n'a pas pu planifier la séance au {_day_label(day)} (HTTP {status}).", 502)
-    log.info("Séance perso envoyée sur le compte Garmin de %s", account["id"])
+    schedule_id = _schedule_id(data)
+    log.info("Séance perso envoyée sur le compte Garmin de %s : séance %s, planification %s (HTTP %s)", account["id"],
+             workout_id, schedule_id if schedule_id is not None else f"sans numéro ({str(data)[:120]})", status)
     _remember_sent(account["id"], title, item["sport"], day)
-    return {"envoi": {"date": day, "envoye_le": store.now(), "par": "eleve"}}
+    return {"envoi": {"date": day, "envoye_le": store.now(), "par": "eleve",
+                      "confirme": _confirmed(conn, account["id"], schedule_id, day)}}
 
 
 def _remember_sent(account_id: int, title: str, sport: str, day: str) -> None:

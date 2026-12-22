@@ -7,7 +7,7 @@ Une séance, telle que l'interface l'envoie et la garde :
      "exercices": [{"nom": "Pont fessier", "series": 3, "reps": "15", "recup_s": 45}, …]}
 « reps » se lit comme le dosage de la bibliothèque : « 15 », « 10 par jambe », « 8 à 12 », ou une durée « 30 s ».
 Sur la montre, chaque série est une étape « jusqu'à la touche Lap » qui dit l'exercice et ses répétitions, puis la
-récup ; une série en secondes est chronométrée.
+récup ; une série en secondes est chronométrée. « recup_libre » : la récup dure elle aussi jusqu'à la touche Lap.
 """
 
 from __future__ import annotations
@@ -84,6 +84,8 @@ def clean(raw: Any) -> dict:
         if item.get("garmin") and renfo_catalogue.garmin_key_ok(item["garmin"]):
             exercise["garmin"] = str(item["garmin"])
         load = _load(item.get("charge_kg"))
+        if item.get("recup_libre") is True:
+            exercise["recup_libre"] = True  # la récup dure jusqu'à la touche Lap (recup_s : gardé si on y revient)
         if load:
             exercise["charge_kg"] = load  # la charge (par haltère, ou la barre chargée), pour la montre et la progression
         exercises.append(exercise)
@@ -144,7 +146,9 @@ def to_item(session: dict, day: str | None = None) -> dict:
         if e.get("charge_kg"):
             block["charge_kg"] = e["charge_kg"]
             block["note"] = " · ".join(x for x in (block.get("note"), f"{e['charge_kg']:g} kg".replace(".", ",")) if x)
-        if e["recup_s"]:
+        if e.get("recup_libre"):
+            block["recup_libre"] = True
+        elif e["recup_s"]:
             block["recup_min"] = round(e["recup_s"] / 60, 2)  # en circuit : la transition vers l'exercice suivant
         blocks.append(block)
     if session["etirements"]:

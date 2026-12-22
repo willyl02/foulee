@@ -114,10 +114,12 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
             loop["steps"].append(_step(order, "INTERVAL", description, block, target, exercises))
             last = index + 1 >= len(blocks) or (blocks[index + 1].get("genre") or "corps") != "corps"
             rest = float(circuit.get("repos_min") or 0) if last else float(block.get("recup_min") or 0)
-            if rest:
+            lap = not last and not rest and block.get("recup_libre")
+            if rest or lap:
                 order += 1
-                loop["steps"].append(_step(order, "RECOVERY", "Repos du tour" if last else "Transition",
-                                           {"duree_min": rest}, {}))
+                loop["steps"].append(_step(order, "RECOVERY", "Repos du tour" if last else
+                                           "Transition · touche Lap" if lap else "Transition",
+                                           {"duree_min": rest} if rest else {}, {}))
             if last:
                 loop = None
             continue

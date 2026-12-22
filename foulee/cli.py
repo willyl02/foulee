@@ -667,7 +667,7 @@ def _relay_garmin(args: argparse.Namespace) -> int:
     from .relais import garmin
 
     current = garmin.app_settings()
-    if args.identifiant in ("recus", "donnees", "verifier", "rejouer"):
+    if args.identifiant in ("recus", "donnees", "verifier", "rejouer", "planning"):
         return _relay_garmin_data(args)
     if args.identifiant == "retirer":
         from . import vault
@@ -772,6 +772,19 @@ def _relay_garmin_data(args: argparse.Namespace) -> int:
             conn.commit()  # la file se relit dans sa propre session : rien ne doit rester verrouillé ici
             count = garmin_recus.replay(account["id"])
             _say(f"✓ {count} résumé(s) de la file rangé(s) dans l'espace de « {ident} ».")
+            return 0
+        if args.identifiant == "planning":
+            today = store.local_now().date()
+            try:
+                items = garmin.planned(conn, account["id"], (today - timedelta(days=1)).isoformat(),
+                                       (today + timedelta(days=14)).isoformat())
+            except (garmin.GarminError, garmin.NeedLink) as exc:
+                _say(f"Planning illisible : {exc}")
+                return 1
+            _say(f"Montre de « {ident} » reliée le {row['relie_le']}. Envoyé par Foulée et planifié chez Garmin, d'hier "
+                 f"à dans 14 jours : {len(items) or 'rien'}.")
+            for x in items:
+                _say(f"  {x['date']}  {x['titre'] or 'séance illisible (HTTP ' + str(x['http']) + ')'}  {x['sport'] or ''}".rstrip())
             return 0
         if args.identifiant == "verifier":
             try:
@@ -1088,7 +1101,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "garmin : enregistrer l'appli Garmin du club (envoi des séances sur les montres ; "
                         "« garmin tester » pour la vérifier, « garmin retirer » pour la retirer ; « garmin recus » : "
                         "les données reçues de Garmin ; « garmin donnees IDENTIFIANT » : l'accord d'un coureur ; « garmin verifier "
-                        "IDENTIFIANT » : ce qu'il a permis chez Garmin ; « garmin rejouer IDENTIFIANT » : ranger à nouveau "
+                        "IDENTIFIANT » : ce qu'il a permis chez Garmin ; « garmin planning IDENTIFIANT » : les séances que "
+                        "Garmin a planifiées pour lui ; « garmin rejouer IDENTIFIANT » : ranger à nouveau "
                         "dans son espace ce que la file garde) ; "
                         "email : le service d'envoi d'e-mails (« email tester ADRESSE », « email retirer ») ; "
                         "basculer-eleve ANCIEN ADMIN : l'élève ANCIEN passe sur le compte administrateur ADMIN "

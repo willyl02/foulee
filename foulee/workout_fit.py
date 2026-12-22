@@ -105,8 +105,8 @@ def steps_for(item: dict, vma: float | None) -> list[dict]:
                 loop_start = len(steps)
             steps.append(_effort_step(block, sport, vma))
             last = index + 1 >= len(blocks) or (blocks[index + 1].get("genre") or "corps") != "corps"
-            if not last and block.get("recup_min"):
-                steps.append(_rest_step(float(block["recup_min"]), name="Transition"))
+            if not last and (block.get("recup_min") or block.get("recup_libre")):
+                steps.append(_rest_step(float(block.get("recup_min") or 0), name="Transition"))
             if last:
                 rest = float(circuit.get("repos_min") or 0)
                 if rest:

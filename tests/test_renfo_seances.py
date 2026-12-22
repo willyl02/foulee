@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from foulee import coach, db, garmin_training, renfo, renfo_seances, workout_fit
 from foulee.web import create_app
+from foulee.relais import club
 from test_relais_garmin import ADDRESS, PASSWORD, accept, fake, relay, token  # noqa: F401
 
 SESSION = {"titre": "Renfo arrière", "consigne": "Lentement",
@@ -72,7 +73,7 @@ def test_my_session_goes_to_my_watch_through_the_relay(relay, fake):
     assert not fake.workouts  # relier ne l'envoie pas toute seule : on la renvoie
     with db.session() as conn:
         sent = coach.garmin_personal(conn, item)
-    assert sent["envoi"]["date"] == day
+    assert sent["envoi"]["date"] == day and sent["envoi"]["confirme"] is True  # relue chez Garmin
     (workout,) = fake.workouts.values()
     assert workout["sport"] == "STRENGTH_TRAINING" and workout["workoutName"] == "Renfo arrière"
     loop = workout["segments"][0]["steps"][1]
@@ -113,3 +114,54 @@ def test_circuit_and_exercises_refused_by_garmin(relay, fake):
     steps = workout_fit.decode(workout_fit.build(item, None))["workout_step_mesgs"]
     assert [s["target_value"] for s in steps if s["duration_type"] == "repeat_until_steps_cmplt"] == [4]
     assert next(s for s in steps if s.get("wkt_step_name") == "Pont fessier")["exercise_weight"] == 10
+
+
+def test_send_says_when_garmin_does_not_show_it(relay, fake, monkeypatch, capsys):
+    """Garmin accepte la séance mais ne la montre pas au jour dit : l'envoi le dit, et « garmin planning » liste ce
+    que Garmin a noté."""
+    from foulee import cli
+
+    sophie = token(relay, "sophie")
+    code = relay.post("/api/v1/invitations", headers=sophie).json()["invitation"]["code"]
+    day = date.today().isoformat()
+    item = renfo_seances.to_item(SESSION, day)
+    with db.session() as conn:
+        coach.join(conn, ADDRESS, code=code, ident="lucas", name="Lucas B.", password=PASSWORD)
+        accept(relay, fake, coach.garmin_personal(conn, item)["adresse"])
+        fake.hides_schedules = True
+        assert coach.garmin_personal(conn, item)["envoi"]["confirme"] is False
+    assert cli.main(["relais", "garmin", "planning", "lucas"]) == 0
+    out = capsys.readouterr().out
+    assert "Renfo arrière" in out and "STRENGTH_TRAINING" in out
+
+
+def test_redirected_post_is_not_a_success(monkeypatch):
+    """Une redirection qui change le POST en GET finit en « 200 », sans rien enregistrer : ce n'est pas un envoi."""
+    from types import SimpleNamespace as NS
+
+    from foulee.relais import garmin
+
+    answer = NS(status_code=200, content=b"[]", json=lambda: [], history=[NS(status_code=301)], request=NS(method="GET"))
+    monkeypatch.setattr(garmin.requests, "request", lambda *a, **k: answer)
+    assert garmin._http("POST", "https://exemple.test", headers={})[0] == 502
+    assert garmin._http("GET", "https://exemple.test", headers={})[0] == 200
+
+
+def test_rest_until_the_lap_button():
+    """« Récup : touche Lap » : une étape ouverte chez Garmin et dans le .fit, les secondes gardées pour y revenir."""
+    session = {**SESSION, "exercices": [{**SESSION["exercices"][0], "recup_s": 60, "recup_libre": True},
+                                        *SESSION["exercices"][1:]]}
+    kept = renfo_seances.clean(session)["exercices"]
+    assert kept[0]["recup_libre"] is True and kept[0]["recup_s"] == 60 and "recup_libre" not in kept[1]
+    item = {**renfo_seances.to_item(session)}
+    item["blocs"] = club.clean_blocks(item["blocs"])  # comme au relais
+    rest = garmin_training.build(item, None)["segments"][0]["steps"][1]["steps"][1]
+    assert rest["intensity"] == "RECOVERY" and rest["durationType"] == "OPEN" and rest["durationValue"] is None
+    steps = workout_fit.decode(workout_fit.build(item, None))["workout_step_mesgs"]
+    assert next(s for s in steps if s["intensity"] == "recovery")["duration_type"] == "open"
+    # en circuit : la transition attend la touche Lap aussi
+    item = renfo_seances.to_item({**session, "circuit": {"tours": 3, "repos_s": 60}})
+    loop = garmin_training.build(item, None)["segments"][0]["steps"][1]["steps"]
+    assert loop[1]["durationType"] == "OPEN" and "Lap" in loop[1]["description"]
+    steps = workout_fit.decode(workout_fit.build(item, None))["workout_step_mesgs"]
+    assert next(s for s in steps if s.get("wkt_step_name") == "Transition")["duration_type"] == "open"

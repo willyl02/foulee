@@ -85,6 +85,8 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
          "À sa demande seulement."),
         ("sudo foulee relais garmin verifier IDENTIFIANT", "Ce qu'il a permis chez Garmin",
          "Si une case manque (Training, Courses…), il refait « Relier ma montre »."),
+        ("sudo foulee relais garmin planning IDENTIFIANT", "Ses séances planifiées chez Garmin",
+         "Quand une séance envoyée ne se voit pas : ce que Garmin a vraiment noté, d'hier à dans 14 jours."),
         ("sudo foulee relais garmin rejouer IDENTIFIANT", "Ranger à nouveau ses données reçues",
          "Remet dans son espace ce que la file d'attente garde, après un souci."),
     ]),

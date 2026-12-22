@@ -3430,7 +3430,7 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .rs-list { container-type: inline-size; }
 .rs-list > .rs-head, .rs-list > .rs-row { display: grid; gap: 5px 6px; align-items: center;
   grid-template-columns: 66px minmax(40px, .7fr) minmax(64px, 1.4fr) minmax(44px, .8fr) minmax(44px, .8fr) 84px;
-  grid-template-areas: "thumb name name name name tools" "thumb series reps kg recup ."; }
+  grid-template-areas: "thumb name name name name tools" "thumb series reps kg recup recup"; }
 .rs-list > .rs-head { display: grid; align-items: end; padding: 0 2px 4px; }
 .rs-list > .rs-row { padding: 6px 0; }
 .rs-list > .rs-row > .an-thumb { grid-area: thumb; }
@@ -3443,15 +3443,25 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .rs-list > .rs-head > .rs-c-name { padding-left: 2px; }
 /* très étroit (téléphone) : la récup et les outils passent sur une troisième ligne */
 @container (max-width: 379px) {
-  .rs-list > .rs-head, .rs-list > .rs-row { grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
-    grid-template-areas: "thumb name name name" "thumb series reps kg" "thumb recup tools tools"; }
+  .rs-list > .rs-head, .rs-list > .rs-row { grid-template-columns: 56px minmax(0, 1fr) 32px minmax(0, 1.2fr) minmax(0, .9fr);
+    grid-template-areas: "thumb name name name name" "thumb series reps reps kg" "thumb recup recup tools tools"; }
 }
 @container (min-width: 660px) {
   .rs-list > .rs-head, .rs-list > .rs-row { row-gap: 0;
-    grid-template-columns: 58px minmax(110px, 1fr) 48px minmax(68px, 120px) 58px 58px 84px;
+    grid-template-columns: 58px minmax(110px, 1fr) 52px minmax(68px, 120px) 58px 96px 84px;
     grid-template-areas: "thumb name series reps kg recup tools"; }
   .rs-list > .rs-head > .rs-c-name { padding-left: 0; }
 }
+/* des cases étroites : sans les flèches du navigateur, qui mangeaient le 2e chiffre (« 10 » coupé) */
+.rs-list input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+.rs-list input[type="number"]::-webkit-inner-spin-button, .rs-list input[type="number"]::-webkit-outer-spin-button { appearance: none; -webkit-appearance: none; margin: 0; }
+/* la récup : des secondes, ou « jusqu'à la touche Lap » */
+.rs-rest { display: flex; gap: 4px; align-items: stretch; min-width: 0; }
+.rs-rest input { flex: 1; min-width: 0; }
+.rs-rest input[hidden] { display: none; }
+.rs-lap { flex: none; padding: 0 7px; min-height: 36px; border: 1px solid var(--hair); border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.rs-lap:hover { color: var(--ink); background: var(--surface-2); }
+.rs-lap[aria-pressed="true"] { flex: 1; color: var(--ink); background: color-mix(in srgb, var(--s1) 14%, transparent); border-color: color-mix(in srgb, var(--s1) 45%, transparent); }
 .rs-name:has(.anim-btn) input { padding-right: 30px; }
 .rs-name .anim-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
 /* à la souris, le ▷ des lignes n'apparaît qu'au survol de la ligne : le nom de l'exercice garde toute la place */

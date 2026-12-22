@@ -303,6 +303,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         series: Math.max(1, Math.min(10, Number(row.querySelector("[data-r=series]")?.value ?? before[Number(row.dataset.row)]?.series) || 1)),
         reps: row.querySelector("[data-r=reps]").value.trim(),
         recup_s: Math.max(0, Math.min(600, Number(row.querySelector("[data-r=recup]").value) || 0)),
+        ...(row.querySelector("[data-lap]").getAttribute("aria-pressed") === "true" ? { recup_libre: true } : {}),
       };
       // l'exercice de Garmin suit le nom : renommé à la main, il se retrouve par son nouveau nom (ou plus du tout)
       const key = entryOf(CAT, { nom: e.nom, garmin: row.dataset.garmin })?.cle;
@@ -320,7 +321,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         ${s.circuit ? `<input type="number" class="rs-c-series" value="${s.circuit.tours}" disabled title="En circuit : une série par tour" aria-label="Tours">` : `<input type="number" class="rs-c-series" data-r="series" min="1" max="10" value="${e.series}" aria-label="Séries">`}
         <input type="text" class="rs-c-reps" data-r="reps" maxlength="40" value="${F.escape(e.reps || "")}" placeholder="15, 10 par jambe, 30 s" aria-label="Répétitions ou durée">
         <input type="text" class="rs-c-kg" inputmode="decimal" data-r="kg" maxlength="6" value="${e.charge_kg ? String(e.charge_kg).replace(".", ",") : ""}" placeholder="—" aria-label="Charge en kilos">
-        <input type="number" class="rs-c-recup" data-r="recup" min="0" max="600" step="15" value="${e.recup_s ?? conf.recup_s ?? 45}" aria-label="${s.circuit ? "Transition" : "Récupération"} en secondes">
+        <span class="rs-c-recup rs-rest ${e.recup_libre ? "is-lap" : ""}"><input type="number" data-r="recup" min="0" max="600" step="15" value="${e.recup_s ?? conf.recup_s ?? 45}" aria-label="${s.circuit ? "Transition" : "Récupération"} en secondes" ${e.recup_libre ? "hidden" : ""}><button type="button" class="rs-lap" data-lap="${i}" aria-pressed="${Boolean(e.recup_libre)}" title="${e.recup_libre ? "Revenir à une récup chronométrée" : "Récup libre : jusqu'à l'appui sur la touche Lap"}">${e.recup_libre ? "Touche Lap" : "Lap"}</button></span>
         <span class="rs-tools">${lacks ? `<span class="co-mini rs-warn" title="${F.escape(`Matériel : ${gearText(x.materiel, CAT.labels)} — pas dans ton matériel`)}">${icon("warning")}</span>` : ""}${x && avoided(x, conf) ? `<span class="co-mini rs-warn" title="À éviter pour toi (Réglages → Renfo) : ⟳ pour un exercice proche">${icon("info")}</span>` : ""}${x && CAT ? `<button type="button" class="co-mini" data-swap="${i}" title="Remplacer par un exercice proche">${icon("sync")}</button>` : ""}<button type="button" class="co-mini" data-del-row="${i}" title="Retirer">${icon("trash")}</button><button type="button" class="co-mini rs-grip" data-grip="${i}" title="Glisse pour changer l'ordre (ou ↑ ↓ au clavier)" aria-label="Déplacer « ${F.escape(e.nom)} »">${icon("grip")}</button></span>
         <div class="rs-prog" data-prog="${i}" hidden></div>
       </div>`; }).join("")}` : `<p class="co-empty">Aucun exercice : ajoute-en ci-dessous, fais-toi proposer une séance, ou pars d'une séance toute faite.</p>`;
@@ -482,10 +483,12 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     readRenfo();
     const rest = conf.recup_s ?? 45;
     const timed = entry && /\bs\b/.test(entry.reps || "");
+    // toute la séance est à la touche Lap : le nouvel exercice aussi
+    const lap = S.renfo.exercices.length && S.renfo.exercices.every((x) => x.recup_libre) ? { recup_libre: true } : {};
     S.renfo.exercices.push(entry
       ? { nom: entry.nom, series: entry.conseille && entry.series !== 3 ? entry.series : levelSeries, reps: entry.reps,
-        recup_s: timed ? Math.min(30, rest) : rest, ...(entry.cle ? { garmin: entry.cle } : {}) }
-      : { nom: "", series: levelSeries, reps: "12", recup_s: rest });
+        recup_s: timed ? Math.min(30, rest) : rest, ...lap, ...(entry.cle ? { garmin: entry.cle } : {}) }
+      : { nom: "", series: levelSeries, reps: "12", recup_s: rest, ...lap });
     drawRows();
     const last = $("[data-list]").querySelector("[data-row]:last-child");
     if (!entry) last?.querySelector("[data-r=nom]")?.focus();
@@ -710,7 +713,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       return `<article class="ps-ex">
         <div class="ps-pic">${thumbHTML(x, { still: true, nom: e.nom })}</div>
         <div class="ps-txt"><h3><span class="ps-n">${i + 1}</span>${F.escape(e.nom)}</h3>
-          <p class="ps-dose"><b>${rounds ? F.escape(e.reps || "—") : `${sets} × ${F.escape(e.reps || "—")}`}</b>${e.charge_kg ? ` · ${kg(e.charge_kg)} kg` : ""} · ${rounds ? "transition" : "récup"} ${e.recup_s ?? 45} s</p>
+          <p class="ps-dose"><b>${rounds ? F.escape(e.reps || "—") : `${sets} × ${F.escape(e.reps || "—")}`}</b>${e.charge_kg ? ` · ${kg(e.charge_kg)} kg` : ""} · ${rounds ? "transition" : "récup"} ${e.recup_libre ? "libre (touche Lap)" : `${e.recup_s ?? 45} s`}</p>
           ${tip ? `<p class="ps-tip">${F.escape(tip)}</p>` : ""}
           ${muscles ? `<p class="ps-mus">${F.escape(muscles)}</p>` : ""}
           <p class="ps-boxes" aria-label="${sets} ${rounds ? "tours" : "séries"} à cocher">${"<i></i>".repeat(sets)}</p></div>
@@ -799,7 +802,11 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       const res = await api.post(S.tab === "course" ? "/api/atelier/seance/montre" : "/api/renfo/seance/montre", { seance: s, date: day });
       if (res.envoi) {
         S.link = null;
-        toast(`« ${s.titre} » est dans ton calendrier Garmin pour le ${F.dateLong(res.envoi.date, { weekday: true })} : synchronise ta montre.`);
+        const when = F.dateLong(res.envoi.date, { weekday: true });
+        // « confirme » : Foulée a relu la planification chez Garmin (true), ne l'y a pas trouvée (false), ne sait pas
+        if (res.envoi.confirme === false) toast(`Garmin a accepté « ${s.titre} », mais ne la montre pas au ${when}. Recharge ton calendrier Garmin Connect dans une minute ; si elle n'y est pas, renvoie-la.`, { error: true });
+        else toast(res.envoi.confirme ? `Garmin confirme : « ${s.titre} » est planifiée le ${when}. Synchronise ta montre.`
+          : `« ${s.titre} » est envoyée à Garmin pour le ${when} : recharge ton calendrier Garmin Connect, puis synchronise ta montre.`);
       } else if (res.a_relier) {
         S.link = `${icon("watch")}<span>${F.escape(res.raison || "Relie d'abord ton compte Garmin Connect (une seule fois) :")} <a href="${F.escape(res.adresse)}" target="_blank" rel="noopener">ouvrir Garmin Connect</a>, accepte, puis renvoie la séance.</span>`;
         const link = $("[data-link]");
@@ -868,6 +875,16 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       const del = e.target.closest("[data-del-row]");
       const apply = e.target.closest("[data-apply]");
       const swap = e.target.closest("[data-swap]");
+      const lap = e.target.closest("[data-lap]");
+      if (lap) {
+        readRenfo();
+        const x = S.renfo.exercices[Number(lap.dataset.lap)];
+        if (!x) return;  // une ligne encore sans nom
+        if (x.recup_libre) delete x.recup_libre; else x.recup_libre = true;
+        drawRows();
+        list.querySelector(`[data-lap="${lap.dataset.lap}"]`)?.focus();
+        return;
+      }
       if (apply) { applyAdvice(Number(apply.dataset.apply)); return; }
       if (swap) { swapExercise(Number(swap.dataset.swap)); return; }
       if (!del) return;

@@ -997,6 +997,12 @@ n'a pas d'animation plutôt qu'une fausse : 10 exercices.
   tour, la récup devient la transition) : dans le .fit (`exercise_weight`, une seule boucle) et par le relais
   (`weightValue`, `WorkoutRepeatStep`). Par le relais, les étapes portent aussi `exerciseCategory` / `exerciseName` et
   `durationType = REPS` ; si Garmin refuse la séance (400), elle repart sans ces champs (`has_exercises`).
+- *Récup à la touche Lap* (`recup_libre` par exercice, bouton « Lap » à côté des secondes) : l'étape de récup est
+  ouverte (`OPEN`), dans le .fit et par le relais ; les secondes restent gardées pour y revenir.
+- *Envoi vérifié* : après avoir planifié une séance de l'Atelier, le relais relit la planification chez Garmin
+  (`GET /training-api/schedule/{id}`) et le message dit si elle y est (`envoi.confirme` : vrai, faux, ou rien quand
+  Garmin ne répond pas). Une séance envoyée qui ne se voit pas : `sudo foulee relais garmin planning IDENTIFIANT`
+  liste ce que Garmin a planifié d'hier à dans 14 jours.
 - *À éviter* (`renfo.AVOID` : sauts, genoux, dos, épaules, poignets, sol, rotation ; `AVOID_RULES` les lit dans la
   catégorie et le nom) et exercices écartés un par un (`exclus`) : retirés des propositions, de « Remplacer » et du
   catalogue (une case les remontre).
