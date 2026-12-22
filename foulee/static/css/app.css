@@ -3431,7 +3431,12 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .rs-list > .rs-head, .rs-list > .rs-row { display: grid; gap: 5px 6px; align-items: center;
   grid-template-columns: 66px minmax(40px, .7fr) minmax(64px, 1.4fr) minmax(44px, .8fr) minmax(44px, .8fr) 84px;
   grid-template-areas: "thumb name name name name tools" "thumb series reps kg recup recup"; }
-.rs-list > .rs-head { display: grid; align-items: end; padding: 0 2px 4px; }
+/* sur deux lignes par exercice, l'en-tête serait loin de ses cases : chaque case porte alors son nom */
+.rs-list > .rs-head { display: none; }
+.rs-cell { display: grid; gap: 2px; min-width: 0; align-content: end; }
+.rs-cell > small { color: var(--muted); font-size: 11.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rs-cell > small i { font-style: normal; }
+.rs-cell input { width: 100%; min-width: 0; }
 .rs-list > .rs-row { padding: 6px 0; }
 .rs-list > .rs-row > .an-thumb { grid-area: thumb; }
 .rs-list > * > .rs-name, .rs-list > .rs-head > .rs-c-name { grid-area: name; }
@@ -3450,7 +3455,21 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
   .rs-list > .rs-head, .rs-list > .rs-row { row-gap: 0;
     grid-template-columns: 58px minmax(110px, 1fr) 52px minmax(68px, 120px) 58px 96px 84px;
     grid-template-areas: "thumb name series reps kg recup tools"; }
+  .rs-list > .rs-head { display: grid; align-items: end; padding: 0 2px 4px; }
   .rs-list > .rs-head > .rs-c-name { padding-left: 0; }
+  .rs-cell > small { display: none; }
+}
+/* les exercices proposés sous le nom qu'on tape */
+.rs-suggest { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; min-width: min(320px, 86vw); max-height: 340px; overflow: auto;
+  padding: 4px; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--hair), 0 10px 28px rgb(0 0 0 / .28); }
+.rs-sg { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: center; padding: 4px 6px; border-radius: 7px; cursor: pointer; }
+.rs-sg:hover, .rs-sg[aria-selected="true"] { background: var(--surface-2); }
+.rs-sg .an-thumb { width: 44px; border-radius: 6px; }
+.rs-sg b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.rs-sg small { display: block; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 379px) {  /* téléphone : toute la largeur, sous la vignette aussi */
+  .rs-suggest { left: -62px; min-width: 0; }
+  .rs-cell > small i { display: none; }
 }
 /* des cases étroites : sans les flèches du navigateur, qui mangeaient le 2e chiffre (« 10 » coupé) */
 .rs-list input[type="number"] { appearance: textfield; -moz-appearance: textfield; }

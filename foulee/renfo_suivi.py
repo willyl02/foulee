@@ -129,7 +129,11 @@ def advise(exercise: dict, done: list[dict], settings: dict | None = None) -> di
     if last["charge_kg"] and last["reps"]:
         low, high = span or (last["reps"], last["reps"])
         did = f"{last['series']} × {last['reps']} à {_fmt(last['charge_kg'])} kg le {when}"
-        if last["reps"] >= high and last["series"] >= planned_sets:
+        if last["reps"] >= high and last["series"] < planned_sets:
+            # le haut de la fourchette, mais sur moins de séries que prévu : les séries d'abord, la charge ensuite
+            out["conseil"] = {"texte": f"{did} : les répétitions y sont, garde {_fmt(last['charge_kg'])} kg et tiens "
+                                       f"{planned_sets} séries de {high}.", "charge_kg": last["charge_kg"]}
+        elif last["reps"] >= high:
             new = last["charge_kg"] + _step(last["charge_kg"])
             out["conseil"] = {"texte": f"{did} : en haut de la fourchette, passe à {_fmt(new)} kg et repars à {low} "
                                        "répétitions.", "charge_kg": new, "reps": str(low) if span else None}
