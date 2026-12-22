@@ -71,7 +71,7 @@ for _ in $(seq 1 30); do
     sleep 1
 done
 curl -fsS -o /dev/null "http://127.0.0.1:$PORT/api/v1/sante" || fail "Le relais ne répond pas : journalctl -u foulee-relais -n 50"
-say "Le relais répond sur la machine (port $PORT). Mise à jour automatique chaque nuit vers 4 h 30 (canal $(grep '^FOULEE_CANAL=' /etc/default/foulee | cut -d= -f2))."
+say "Le relais répond sur la machine (port $PORT). Mise à jour automatique chaque nuit vers 4 h 45 (canal $(grep '^FOULEE_CANAL=' /etc/default/foulee | cut -d= -f2))."
 
 # ---------------------------------------------------------------------------
 step 5/6 "Tunnel Cloudflare"

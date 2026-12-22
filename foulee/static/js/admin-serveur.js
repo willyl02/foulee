@@ -318,7 +318,7 @@ function drawBackupForm() {
       <input type="file" id="bk-file" accept=".zip,application/zip" hidden></label>
       <span class="hint">Une archive téléchargée plus tôt, pour la restaurer (100 Mo au plus : la limite de Cloudflare).</span></div>
     <p class="hint">Les archives restent sur le serveur (<code>${esc(bk.dossier)}</code>) jusqu'à ce que tu les supprimes :
-      télécharge-les chez toi. Les sauvegardes automatiques arriveront avec Proxmox, à la maison.</p>`;
+      télécharge-les chez toi de temps en temps. Seule l'automatique de la nuit remplace la précédente.</p>`;
   syncSecret();
 }
 function syncSecret() {
@@ -337,6 +337,7 @@ function paintBackups() {
   $("#bk-rows").innerHTML = bk.sauvegardes.length ? bk.sauvegardes.map((b) => `<tr${b.nom === restoring ? ' class="chosen"' : ""}>
       <td><b>${when(b.cree_le)}</b><br><span class="hint">${esc(b.nom)}</span></td>
       <td>${b.parties.map((p) => `<span class="chip ${p === "secrets" ? "warn" : "good"}">${esc(partName(p))}</span>`).join(" ")}
+        ${/-auto(-\d+)?\.zip$/.test(b.nom) ? '<br><span class="hint">automatique, de la nuit : remplacée par la suivante</span>' : ""}
         ${b.origine === "securite" ? '<br><span class="hint">de sécurité, faite avant une restauration</span>' : ""}
         ${b.parties.includes("espaces") ? `<br><span class="hint">${b.espaces} espace(s) · ${b.comptes} compte(s)</span>` : ""}</td>
       <td class="nowrap">${bytes(b.taille)}</td><td class="hint">${esc(b.foulee || "")}</td>

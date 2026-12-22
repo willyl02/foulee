@@ -195,3 +195,41 @@ def test_supervision_needs_no_linux_extras(server, admin, monkeypatch):  # noqa:
     assert data["voisins"]["mise_a_jour"] is None
     assert not any(c["joignable"] for c in data["cloudflare"]["exterieur"])
     supervision.forget()
+
+
+def test_nightly_backup_keeps_only_the_last(server, admin):  # noqa: F811
+    """Chaque nuit à 4 h 30 : une sauvegarde sans les secrets, qui remplace celle de la veille ; celles faites à la
+    main restent. Manquée (serveur éteint), elle est due dès le retour."""
+    from datetime import datetime, timedelta
+
+    admin.post("/api/en-ligne/admin/sauvegardes", json={"parties": ["reglages"]})
+    (manual,) = wait_done(admin)["sauvegardes"]
+    assert sauvegarde.auto_due()  # aucune automatique encore
+    sauvegarde.start_auto()
+    names = [b["nom"] for b in wait_done(admin)["sauvegardes"]]
+    (first,) = [n for n in names if n.endswith("-auto.zip")]
+    assert manual["nom"] in names and len(names) == 2
+    data = next(b for b in sauvegarde.listing() if b["nom"] == first)
+    assert set(data["parties"]) == {"relais", "reglages", "espaces"} and data["origine"] == "auto"
+    # faite : plus rien à faire avant le prochain 4 h 30
+    now = store.local_now()
+    slot = now.replace(hour=4, minute=30, second=0, microsecond=0)
+    slot = slot if now < slot else slot + timedelta(days=1)
+    assert not sauvegarde.auto_due(now) and not sauvegarde.auto_due(slot - timedelta(minutes=1))
+    assert sauvegarde.auto_due(slot) and sauvegarde.auto_due(slot + timedelta(hours=5))
+    assert isinstance(now, datetime)
+    # la même, téléchargée puis renvoyée, n'est plus « celle de la nuit »
+    sent = sauvegarde.receive([sauvegarde.path_of(first).read_bytes()], first)
+    sauvegarde.start_auto()
+    names = [b["nom"] for b in wait_done(admin)["sauvegardes"]]
+    autos = [n for n in names if sauvegarde.AUTO_NAME.search(n)]
+    assert len(autos) == 1 and autos != [first] and manual["nom"] in names and sent in names
+
+
+def test_nightly_backup_without_room_keeps_the_previous(server, admin, monkeypatch):  # noqa: F811
+    sauvegarde.start_auto()
+    wait_done(admin)
+    monkeypatch.setattr(sauvegarde, "estimate", lambda parts: 10 ** 18)
+    with pytest.raises(sauvegarde.BackupError, match="Pas assez de place"):
+        sauvegarde.start_auto()
+    assert len(sauvegarde.listing()) == 1

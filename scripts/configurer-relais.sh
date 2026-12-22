@@ -4,7 +4,8 @@
 #
 # Services mis en place :
 #   foulee-relais          le relais, sur 127.0.0.1:8770 (le tunnel Cloudflare l'amène sur Internet en HTTPS)
-#   foulee-relais-maj      la mise à jour automatique depuis GitHub, chaque nuit vers 4 h 30
+#   foulee-relais-maj      la mise à jour automatique depuis GitHub, chaque nuit vers 4 h 45 (après la
+#                          sauvegarde automatique de 4 h 30)
 #                          (canal de FOULEE_CANAL : « beta » pendant les essais, puis « stable »)
 # Et le message d'accueil à la connexion SSH (/etc/update-motd.d/90-foulee, modèle scripts/motd-relais.sh) :
 # l'état du relais et les commandes usuelles (FOULEE_MOTD=0 dans /etc/default/foulee pour s'en passer).
@@ -99,7 +100,7 @@ cat > /etc/systemd/system/foulee-relais-maj.timer <<EOF
 Description=Foulée : mise à jour du relais, chaque nuit
 
 [Timer]
-OnCalendar=*-*-* 04:30
+OnCalendar=*-*-* 04:45
 RandomizedDelaySec=20min
 Persistent=true
 

@@ -3,6 +3,7 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { calendarCard, wireCalendar } from "./coach-cal.js";
+import { confirmErase, isOnline } from "./en-ligne.js";
 import { icon } from "./icons.js";
 import {
   avatar, blocksHtml, myCoachHome, renfoHtml, dayLabel, fail, loading, mountThread, statusChip, sportIcon, ZONE_METHODS, zoneProfilesHTML, zoneSport,
@@ -222,8 +223,9 @@ function bindWatch(ctx, page, data, first) {
     } catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
   });
   page.querySelector("[data-watch-unlink]")?.addEventListener("click", async (e) => {
-    if (!window.confirm("Délier ton compte Garmin ? Foulée perd le droit d'y déposer des séances (l'autorisation est aussi retirée chez Garmin). Les séances déjà envoyées restent dans ton calendrier Garmin.")) return;
     const btn = e.currentTarget; // après un await, e.currentTarget ne vaut plus rien
+    const ask = "Délier ton compte Garmin ? Foulée perd le droit d'y déposer des séances (l'autorisation est aussi retirée chez Garmin). Les séances déjà envoyées restent dans ton calendrier Garmin.";
+    if (!(isOnline(ctx.boot) ? confirmErase(ask) : window.confirm(ask))) return;  // en ligne, délier efface l'espace
     btn.disabled = true;
     try { await api.del("/api/coach/garmin"); toast("Compte Garmin délié."); renderMyCoach(ctx); }
     catch (err) { toast(err.message); btn.disabled = false; }

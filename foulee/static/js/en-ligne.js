@@ -59,6 +59,12 @@ export function onlineSections() {
     <div data-body><p class="computed">Chargement…</p></div></section>`;
 }
 
+/** Un geste qui efface tout l'espace en ligne : il faut taper EFFACER, un clic par erreur ne suffit pas. */
+export function confirmErase(what) {
+  const typed = window.prompt(`${what}\n\nTOUT ton espace Foulée sera effacé : séances, sommeil, vues, réglages, historique. Ça ne se défait pas.\n\nPour confirmer, tape EFFACER :`);
+  return (typed || "").trim().toUpperCase() === "EFFACER";
+}
+
 /** Avant de changer de compte Garmin : Garmin prend celui qui est ouvert dans ce navigateur. */
 export const CHANGE_GARMIN = "Changer de compte Garmin ? Garmin va relier le compte ouvert dans ce navigateur : vérifie d'abord sur connect.garmin.com que c'est bien le tien. Tes séances, tes vues et tes réglages restent dans Foulée.";
 
@@ -81,7 +87,7 @@ export function watchPanel(box, { toast, onChange, guide = false }) {
     } else {
       box.innerHTML = `<p class="computed ok">${icon("watch")}<span>Montre Garmin reliée${g.relie_le ? ` depuis le ${F.escape(F.dateLong(g.relie_le.slice(0, 10), { weekday: false }))}` : ""}.</span></p>
         <label class="co-check ol-consent"><input type="checkbox" data-consent ${g.donnees ? "checked" : ""}>
-          <span><b>Recevoir mes données Garmin</b> : séances, journée, sommeil, fréquence cardiaque et VFC, poids… Ce sont des données de santé : elles ne servent qu'à ton tableau de bord (et à ce que tu choisis de partager avec ton coach), jamais à une IA ni à quelqu'un d'autre. Décocher efface tout ce qui a été reçu.</span></label>
+          <span><b>Recevoir mes données Garmin</b> : séances, journée, sommeil, fréquence cardiaque et VFC, poids… Ce sont des données de santé : elles ne servent qu'à ton tableau de bord (et à ce que tu choisis de partager avec ton coach), jamais à une IA ni à quelqu'un d'autre. Décocher efface tout ton espace Foulée.</span></label>
         ${g.donnees ? `<p class="hint">${F.int(g.recus || 0)} envoi(s) de Garmin ces 7 derniers jours. Tes données arrivent à chaque synchro de ta montre, à partir du jour où tu l'as reliée.</p>` : ""}
         <div class="inline-actions"><button class="btn btn-ghost" type="button" data-link="change">${icon("sync")}Changer de compte Garmin</button>
         <button class="btn btn-ghost" type="button" data-refresh hidden>${icon("check")}J'ai accepté chez Garmin</button>
@@ -102,12 +108,12 @@ export function watchPanel(box, { toast, onChange, guide = false }) {
     box.querySelector("[data-refresh]")?.addEventListener("click", () => { paint(); onChange?.(); });
     box.querySelector("[data-consent]")?.addEventListener("change", async (e) => {
       const on = e.target.checked;
-      if (!on && !window.confirm("Ne plus recevoir tes données Garmin ? Tout ce qui a été reçu est effacé de Foulée.")) { e.target.checked = true; return; }
+      if (!on && !confirmErase("Ne plus recevoir tes données Garmin ?")) { e.target.checked = true; return; }
       try { await api.put("/api/en-ligne/garmin/donnees", { accepte: on }); toast(on ? "C'est noté : tes données arriveront à la prochaine synchro." : "Réception arrêtée, données effacées."); paint(); onChange?.(); }
       catch (err) { e.target.checked = !on; toast(err.message, true); }
     });
     box.querySelector("[data-unlink]")?.addEventListener("click", async () => {
-      if (!window.confirm("Délier ta montre ? Garmin n'enverra plus rien, et TOUT ton espace Foulée est effacé : séances, sommeil, vues, réglages, historique. Pour relier un autre compte Garmin, choisis plutôt « Changer de compte Garmin ».")) return;
+      if (!confirmErase("Délier ta montre ? Garmin n'enverra plus rien. Pour relier un autre compte Garmin sans rien perdre, annule et choisis « Changer de compte Garmin ».")) return;
       try { await api.del("/api/en-ligne/garmin"); toast("Montre déliée."); paint(); onChange?.(); } catch (err) { toast(err.message, true); }
     });
   };

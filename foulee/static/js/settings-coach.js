@@ -4,7 +4,7 @@
 // Tailscale) ; le jeton va dans le coffre, comme la clé Garmin.
 import * as api from "./api.js";
 import * as F from "./format.js";
-import { CHANGE_GARMIN } from "./en-ligne.js";
+import { CHANGE_GARMIN, confirmErase } from "./en-ligne.js";
 import { icon } from "./icons.js";
 
 const fail = (text) => `<p class="computed warn">${icon("warning")}<span>${F.escape(text)}</span></p>`;
@@ -250,7 +250,8 @@ export async function coachPanel(box, boot, { toast, onChange }) {
           } catch (err) { status.textContent = err.message; }
         });
         watch.querySelector("[data-unlink]")?.addEventListener("click", async () => {
-          if (!window.confirm(`Délier ta montre Garmin ? Les séances déjà envoyées restent dans ton calendrier Garmin.${info.en_ligne ? " Attention : TOUT ton espace Foulée en ligne est effacé (séances, vues, réglages, historique)." : ""} Pour un autre compte Garmin, choisis plutôt « Changer de compte Garmin ».`)) return;
+          const ask = "Délier ta montre Garmin ? Les séances déjà envoyées restent dans ton calendrier Garmin. Pour un autre compte Garmin, choisis plutôt « Changer de compte Garmin ».";
+          if (!(info.en_ligne ? confirmErase(ask) : window.confirm(ask))) return;
           try { await api.del("/api/coach/garmin"); paintWatch(); } catch (err) { status.textContent = err.message; }
         });
       } catch (err) { watch.innerHTML = `<p class="hint">${F.escape(err.message)}</p>`; }

@@ -35,7 +35,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
          "S'il est arrêté, plus rien n'arrive de l'extérieur : ni le site, ni l'appli en ligne, ni les données de Garmin."),
         ("df -h /", "Place libre sur le disque", "Aussi dans la rubrique « Serveur » de cette page."),
     ]),
-    ("Mises à jour et service", "Le relais se met à jour seul chaque nuit vers 4 h 30.", [
+    ("Mises à jour et service", "Le relais se met à jour seul chaque nuit vers 4 h 45, après la sauvegarde automatique.", [
         ("sudo bash {ROOT}/scripts/mettre-a-jour-serveur.sh", "Mettre à jour tout de suite",
          "Récupère la dernière version du canal suivi (beta ou stable) et relance le relais. Les données ne bougent "
          "pas."),

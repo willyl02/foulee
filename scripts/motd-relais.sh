@@ -11,7 +11,7 @@ state() {
 }
 
 printf '\n%sFoulée · relais du club%s   version %s (canal %s)\n' "$B" "$R" "${VERSION:-?}" "${CANAL:-stable}"
-printf '  relais : %s · tunnel Cloudflare : %s · mise à jour automatique chaque nuit vers 4 h 30\n\n' \
+printf '  relais : %s · tunnel Cloudflare : %s · mise à jour automatique chaque nuit vers 4 h 45\n\n' \
     "$(state foulee-relais)" "$(state cloudflared)"
 printf '%sComptes%s  %s(les élèves s'"'"'inscrivent eux-mêmes, avec le code d'"'"'invitation de leur coach)%s\n' "$B" "$R" "$D" "$R"
 printf '  sudo foulee relais comptes                   tous les comptes (coachs et élèves)\n'

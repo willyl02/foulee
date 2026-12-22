@@ -722,7 +722,7 @@ sudo apt update && sudo apt install -y git && sudo git clone -b beta https://git
 ```
 
 Le script installe le service `foulee-relais` (sur `127.0.0.1:8770` seulement), sa mise à jour automatique
-chaque nuit vers 4 h 30 (canal `FOULEE_CANAL` de `/etc/default/foulee` : `beta` pendant les essais, puis
+chaque nuit vers 4 h 45 (canal `FOULEE_CANAL` de `/etc/default/foulee` : `beta` pendant les essais, puis
 `stable`), et crée ton compte d'**administrateur** (tu es aussi coach). Aucun port n'est à ouvrir : un
 **tunnel Cloudflare** (Zero Trust → Networks → Tunnels, service HTTP `localhost:8770`) amène le relais sur
 ton adresse, par exemple `https://relais.mon-club.com`.
@@ -844,8 +844,10 @@ l'administrateur, clé Scrypt) — en `.zip` à télécharger ; les bases SQLite
 arrêter le relais. La restauration (tout ou partie, et pour les espaces, tous les membres ou certains) demande de taper
 RESTAURER, fait d'abord une sauvegarde de sécurité, passe en maintenance le temps du travail, refuse une sauvegarde
 d'une version plus récente, et vérifie le mot de passe des secrets avant de toucher à quoi que ce soit. Une archive
-téléchargée peut être renvoyée (100 Mo au plus derrière Cloudflare). Les sauvegardes automatiques viendront avec
-Proxmox (`create(..., origin="auto")`).
+téléchargée peut être renvoyée (100 Mo au plus derrière Cloudflare). **Chaque nuit à 4 h 30**, une
+sauvegarde automatique (`start_ticker`, lancé avec le serveur) : tout sauf les secrets, dont le mot de passe n'est connu
+que de l'administrateur. Une seule est gardée (`…-auto.zip`), l'ancienne effacée une fois la nouvelle finie ; celles
+faites à la main et celles de sécurité ne bougent pas. Serveur éteint à cette heure-là : elle se fait à son retour.
 
 Un code
 « coureur qui choisira son coach » ouvre un compte sans coach : à la mise en route, l'étape « Ton coach » propose les
@@ -1005,7 +1007,7 @@ n'a pas d'animation plutôt qu'une fausse : 10 exercices.
   liste ce que Garmin a planifié d'hier à dans 14 jours. Si la séance y est mais pas dans Garmin Connect, le compte est
   relié à un autre compte Garmin (« Foulée » manque alors dans les applications connectées de Garmin Connect) :
   « Changer de compte Garmin » (Réglages → Mon compte en ligne) refait la liaison sans rien effacer, alors que
-  « Délier » efface tout l'espace du compte.
+  « Délier » efface tout l'espace du compte (la page de confidentialité le promet) : il faut taper EFFACER.
 - *À éviter* (`renfo.AVOID` : sauts, genoux, dos, épaules, poignets, sol, rotation ; `AVOID_RULES` les lit dans la
   catégorie et le nom) et exercices écartés un par un (`exclus`) : retirés des propositions, de « Remplacer » et du
   catalogue (une case les remontre).

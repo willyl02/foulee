@@ -1407,7 +1407,7 @@ d'envoyer leurs données.</p></div>
 {_section("beta", "Bêta et version", "La version du serveur, et les nouveautés en test.")}
 <div class="card"><h2>Bêta</h2>
 {_select("canal", "Version du serveur", "Pour tous les comptes.", channels)}
-<p class="hint">Prise en compte à la mise à jour automatique (chaque nuit vers 4 h 30), ou tout de suite avec
+<p class="hint">Prise en compte à la mise à jour automatique (chaque nuit vers 4 h 45, après la sauvegarde), ou tout de suite avec
 « Mettre à jour tout de suite » (section Commandes). Foulée ne revient jamais en arrière : de bêta à
 stable, le serveur garde sa version jusqu'à la version stable suivante.</p>
 <p class="hint">Chaque compte choisit s'il reçoit les nouveautés en test (Réglages → Application → Version bêta) : son
@@ -1428,6 +1428,8 @@ proposées en ligne.</p>
 <p class="hint">Une sauvegarde complète, ou une partie seulement : la base du relais (comptes, coachs, codes,
 messages), les réglages du service, les espaces des membres (leurs données), les secrets. Elle se télécharge chez toi ;
 la restauration remet tout ou partie d'une sauvegarde, après en avoir fait une de sécurité.</p>
+<p class="hint"><b>Chaque nuit à 4 h 30</b>, une sauvegarde automatique : tout, sauf les secrets. Seule la dernière est
+gardée ; celles que tu fais à la main ne sont jamais effacées.</p>
 <div id="bk"><p class="hint">Chargement…</p></div></div>
 </section>
 {_section("comptes", "Comptes", "Coachs et élèves, en liste ou en organigramme.")}
@@ -2303,4 +2305,7 @@ def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> Non
     coach.transport = _loopback_transport(coach.transport)
     install_sync_rules()
     app.state.synchro_auto.begin()
+    from .relais import sauvegarde
+
+    sauvegarde.start_ticker()  # chaque nuit à 4 h 30
 
