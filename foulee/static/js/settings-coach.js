@@ -4,6 +4,7 @@
 // Tailscale) ; le jeton va dans le coffre, comme la clé Garmin.
 import * as api from "./api.js";
 import * as F from "./format.js";
+import { CHANGE_GARMIN } from "./en-ligne.js";
 import { icon } from "./icons.js";
 
 const fail = (text) => `<p class="computed warn">${icon("warning")}<span>${F.escape(text)}</span></p>`;
@@ -237,10 +238,11 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         const g = await api.get("/api/coach/garmin", null, { fresh: true });
         watch.innerHTML = g.relie
           ? `<p class="computed ok">${icon("watch")}<span>Montre Garmin reliée${g.relie_le ? ` depuis le ${F.escape(F.dateLong(g.relie_le.slice(0, 10), { weekday: false }))}` : ""}.</span></p>
-             <div class="inline-actions"><button class="btn btn-ghost btn-small" type="button" data-unlink>${icon("close")}Délier ma montre</button></div>`
+             <div class="inline-actions"><button class="btn btn-ghost btn-small" type="button" data-link-garmin="change">${icon("sync")}Changer de compte Garmin</button><button class="btn btn-ghost btn-small" type="button" data-unlink>${icon("close")}Délier ma montre</button></div>`
           : `<p class="computed">${icon("watch")}<span>Ta montre n'est pas encore reliée : la première séance envoyée depuis l'Atelier te le propose, ou relie-la maintenant (chez Garmin, une seule fois).</span></p>
              <div class="inline-actions"><button class="btn btn-small" type="button" data-link-garmin>${icon("watch")}Relier ma montre Garmin</button></div>`;
-        watch.querySelector("[data-link-garmin]")?.addEventListener("click", async () => {
+        watch.querySelector("[data-link-garmin]")?.addEventListener("click", async (e) => {
+          if (e.currentTarget.dataset.linkGarmin === "change" && !window.confirm(CHANGE_GARMIN)) return;
           try {
             const res = await api.post("/api/coach/garmin/relier", {});
             window.open(res.adresse, "_blank", "noopener");
@@ -248,7 +250,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
           } catch (err) { status.textContent = err.message; }
         });
         watch.querySelector("[data-unlink]")?.addEventListener("click", async () => {
-          if (!window.confirm("Délier ta montre Garmin ? Les séances déjà envoyées restent dans ton calendrier Garmin.")) return;
+          if (!window.confirm(`Délier ta montre Garmin ? Les séances déjà envoyées restent dans ton calendrier Garmin.${info.en_ligne ? " Attention : TOUT ton espace Foulée en ligne est effacé (séances, vues, réglages, historique)." : ""} Pour un autre compte Garmin, choisis plutôt « Changer de compte Garmin ».`)) return;
           try { await api.del("/api/coach/garmin"); paintWatch(); } catch (err) { status.textContent = err.message; }
         });
       } catch (err) { watch.innerHTML = `<p class="hint">${F.escape(err.message)}</p>`; }

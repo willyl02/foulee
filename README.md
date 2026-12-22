@@ -1002,7 +1002,10 @@ n'a pas d'animation plutôt qu'une fausse : 10 exercices.
 - *Envoi vérifié* : après avoir planifié une séance de l'Atelier, le relais relit la planification chez Garmin
   (`GET /training-api/schedule/{id}`) et le message dit si elle y est (`envoi.confirme` : vrai, faux, ou rien quand
   Garmin ne répond pas). Une séance envoyée qui ne se voit pas : `sudo foulee relais garmin planning IDENTIFIANT`
-  liste ce que Garmin a planifié d'hier à dans 14 jours.
+  liste ce que Garmin a planifié d'hier à dans 14 jours. Si la séance y est mais pas dans Garmin Connect, le compte est
+  relié à un autre compte Garmin (« Foulée » manque alors dans les applications connectées de Garmin Connect) :
+  « Changer de compte Garmin » (Réglages → Mon compte en ligne) refait la liaison sans rien effacer, alors que
+  « Délier » efface tout l'espace du compte.
 - *À éviter* (`renfo.AVOID` : sauts, genoux, dos, épaules, poignets, sol, rotation ; `AVOID_RULES` les lit dans la
   catégorie et le nom) et exercices écartés un par un (`exclus`) : retirés des propositions, de « Remplacer » et du
   catalogue (une case les remontre).

@@ -38,6 +38,7 @@ class FakeGarmin:
         self.reject_exercises = False  # « exerciseName » refusé : le relais renvoie la séance sans
         self.hides_schedules = False   # planification acceptée, mais introuvable ensuite
         self.registered = True
+        self.user = "garmin-user-1"    # le compte Garmin ouvert dans le navigateur
         self.tokens = 0
 
     def authorize(self, url):
@@ -73,7 +74,7 @@ class FakeGarmin:
             return 401, None
         path = urlsplit(url).path
         if path == "/wellness-api/rest/user/id":
-            return 200, {"userId": "garmin-user-1"}
+            return 200, {"userId": self.user}
         if path == "/wellness-api/rest/user/permissions":
             return 200, self.permissions
         if path == "/wellness-api/rest/user/registration" and method == "DELETE":
@@ -435,3 +436,31 @@ def test_token_service_falls_back_to_the_other_address(monkeypatch):
     assert result["ok"] and calls == [garmin.TOKEN_URL, garmin.TOKEN_URL, garmin.TOKEN_URL_ALT]
     assert garmin._reason("<html><title>HTTP Status 401 – Unauthorized</title></html>") == "HTTP Status 401 – Unauthorized"
     garmin.vault.delete_secret("relais-garmin-appli")
+
+
+def test_changing_garmin_account_keeps_the_space(relay, fake):
+    """Relié au mauvais compte Garmin : « Changer de compte Garmin » refait la liaison, retire l'autorisation de
+    l'ancien chez Garmin, et n'efface pas l'espace du compte (délier, lui, l'efface)."""
+    from foulee.relais import espaces
+
+    sophie = token(relay, "sophie")
+    lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
+    accept(relay, fake, relay.post("/api/v1/garmin/relier", headers=lucas).json()["adresse"])
+    relay.post("/api/v1/garmin/envoyer", headers=lucas, json={"proposition": propose(relay, sophie, lucas_id)})
+    folder = espaces.folder(lucas_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "temoin.txt").write_text("là")
+    fake.user = "garmin-user-2"
+    before = len(fake.calls)
+    page = accept(relay, fake, relay.post("/api/v1/garmin/relier", headers=lucas).json()["adresse"])
+    assert page.status_code == 200
+    revoked = [c for c in fake.calls[before:] if c[0] == "DELETE" and c[1].endswith("/user/registration")]
+    assert len(revoked) == 1 and (folder / "temoin.txt").exists()
+    with store.session() as conn:
+        assert conn.execute("SELECT garmin_user FROM garmin_liens WHERE compte_id = ?", (lucas_id,)).fetchone()[0] == "garmin-user-2"
+        assert conn.execute("SELECT COUNT(*) FROM garmin_envois WHERE compte_id = ?", (lucas_id,)).fetchone()[0] == 0
+    # refaire la liaison avec le même compte Garmin ne retire rien
+    before = len(fake.calls)
+    accept(relay, fake, relay.post("/api/v1/garmin/relier", headers=lucas).json()["adresse"])
+    assert not [c for c in fake.calls[before:] if c[0] == "DELETE"]
+    assert relay.get("/api/v1/garmin", headers=lucas).json()["relie"] is True

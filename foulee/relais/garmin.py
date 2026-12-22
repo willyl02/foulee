@@ -377,6 +377,9 @@ def complete(conn: sqlite3.Connection, state: str | None, code: str | None, erro
                 "texte": "Garmin n'a pas donné à Foulée le droit d'ajouter des entraînements à ton compte. "
                          "Recommence depuis « Envoyer sur ma montre », et laisse cochée l'autorisation des "
                          "entraînements (« Workout import ») sur la page de Garmin."}
+    previous = link_row(conn, account_id)
+    if previous is not None and previous["garmin_user"] != user:
+        _leave_other(conn, account_id, previous)
     # Un compte Garmin ne se relie qu'à un seul compte du relais : l'ancien lien est remplacé
     conn.execute("DELETE FROM garmin_liens WHERE garmin_user = ? AND compte_id != ?", (user, account_id))
     conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, autorisations) VALUES (?,?,?,?,?) "
@@ -400,6 +403,20 @@ def complete(conn: sqlite3.Connection, state: str | None, code: str | None, erro
                                  f"Garmin Connect pour le {_day_label(sent['date'])}. Synchronise ta montre "
                                  f"(appli Garmin Connect ouverte) : elle l'y trouvera.")
     return done
+
+
+def _leave_other(conn: sqlite3.Connection, account_id: int, previous: sqlite3.Row) -> None:
+    """Changer de compte Garmin sans délier : l'autorisation de l'ancien est retirée chez Garmin (si Garmin répond),
+    et ce qui le concernait ici est oublié (ses envois, sa file). L'espace du compte (séances, vues, réglages) reste."""
+    tokens = _open(previous["jetons"])
+    if tokens:
+        try:
+            _user_api("DELETE", "registration", _access(conn, account_id))
+        except (GarminError, NeedLink) as exc:
+            log.info("Ancien compte Garmin de %s non retiré chez Garmin : %s", account_id, exc)
+    conn.execute("DELETE FROM garmin_envois WHERE compte_id = ?", (account_id,))
+    conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))
+    log.info("Compte %s : changement de compte Garmin", account_id)
 
 
 def forget(conn: sqlite3.Connection, account_id: int) -> None:
