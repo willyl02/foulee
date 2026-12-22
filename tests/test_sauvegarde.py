@@ -164,7 +164,7 @@ def test_admin_page_has_the_server_map_and_the_backups(server, admin):  # noqa: 
                   'class="adm-rail"', 'data-go="sauvegardes"', 'id="sec-sauvegardes"', 'href="/">', 'id="carte-comptes"', 'id="carte-commandes"'):
         assert piece in page, piece
     # une rubrique par entrée de la colonne, chacune bien refermée
-    from foulee.enligne import ADMIN_SECTIONS
+    from foulee.enligne_admin import ADMIN_SECTIONS
     assert page.count('<section class="adm-sec"') == page.count("</section>") == len(ADMIN_SECTIONS)
     for key, _title, _icon in ADMIN_SECTIONS:
         assert f'data-go="{key}"' in page and f'data-sec="{key}"' in page, key

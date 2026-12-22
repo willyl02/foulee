@@ -1,0 +1,237 @@
+"""Les pages de Foulée en ligne vues sans être connecté (connexion, inscription, mot de passe oublié, accord d'un
+parent, maintenance), et l'habillage commun à toutes."""
+
+from __future__ import annotations
+
+import html
+import re
+from typing import Any
+from urllib.parse import quote
+
+from fastapi import Request
+from fastapi.responses import HTMLResponse
+
+from . import __version__
+from .relais import service, store
+
+MINOR_AGE = 15
+
+LOGO = ('<svg viewBox="0 0 32 32" width="{s}" height="{s}" aria-hidden="true"><rect width="32" height="32" rx="7" '
+        'fill="#182020"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" '
+        'width="16.5" height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" '
+        'fill="#d3263a"/></svg>')
+
+STYLE = """
+@font-face { font-family: Barlow; font-weight: 400; src: url(/static/fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; src: url(/static/fonts/barlow-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 700; src: url(/static/fonts/barlow-latin-700-normal.woff2) format("woff2"); }
+:root { color-scheme: dark; --page: #101614; --surface: #182020; --surface-2: #1e2827; --ink: #e8eeeb;
+  --ink-2: #aeb9b4; --muted: #84908a; --hair: #29332f; --red: #d3263a; --focus: #3987e5; --good: #1fae7b;
+  --bad: #e66767; --warn: #e0a72e; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 Barlow, system-ui, sans-serif; }
+a { color: var(--ink); text-decoration-color: var(--red); text-underline-offset: 3px; }
+main { max-width: 440px; margin: 0 auto; padding: 48px 16px 64px; }
+main.wide { max-width: 1100px; }
+.brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 26px; margin-bottom: 28px; }
+.brand small { font-weight: 400; color: var(--muted); font-size: 15px; margin-left: auto; }
+.card { background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; padding: 22px; margin-bottom: 18px; }
+h1 { font-size: 22px; margin: 0 0 6px; } h2 { font-size: 18px; margin: 0 0 12px; }
+p.hint, .hint { color: var(--muted); font-size: 14px; }
+p.field-hint { margin: 6px 0 0; font-size: 13px; }
+label { display: block; margin: 14px 0 0; font-size: 14px; color: var(--ink-2); }
+input[type=text], input[type=password], input[type=email], select { width: 100%; margin-top: 6px; padding: 11px 12px;
+  border-radius: 10px; border: 1px solid var(--hair); background: var(--surface-2); color: var(--ink); font: inherit; }
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+label.check { display: flex; gap: 10px; align-items: flex-start; color: var(--ink); }
+label.check input { margin-top: 4px; }
+button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px;
+  padding: 11px 16px; border-radius: 10px; border: 1px solid var(--hair); background: var(--surface-2); color: var(--ink);
+  font: 600 15px Barlow, system-ui, sans-serif; cursor: pointer; text-decoration: none; }
+button.primary, .btn.primary { background: var(--ink); color: var(--page); border-color: var(--ink); width: 100%; }
+button.small { margin: 0; padding: 6px 10px; font-size: 13px; }
+button.danger { color: var(--bad); }
+.msg { padding: 10px 12px; border-radius: 10px; background: rgba(230, 103, 103, .12); color: var(--bad); margin: 0 0 12px; }
+.msg.ok { background: rgba(31, 174, 123, .12); color: var(--good); }
+.msg.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60; margin: 0;
+  width: max-content; max-width: min(92vw, 640px); padding: 12px 16px; cursor: pointer; background: #2a1a1c;
+  border: 1px solid rgba(230, 103, 103, .5); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); animation: toast-in .2s ease-out; }
+.msg.toast.ok { background: #13281f; border-color: rgba(31, 174, 123, .5); }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: var(--surface-2);
+  border: 1px solid var(--hair); color: var(--ink-2); white-space: nowrap; }
+.chip.good { color: var(--good); } .chip.warn { color: var(--warn); } .chip.bad { color: var(--bad); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+.row > * { flex: 1 1 180px; }
+code { font: 600 15px ui-monospace, Consolas, monospace; background: var(--surface-2); padding: 2px 6px; border-radius: 6px; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.scroll { overflow-x: auto; }
+footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 28px; }
+"""
+
+
+def page(title: str, body: str, *, wide: bool = False, script: str = "", status: int = 200) -> HTMLResponse:
+    text = f"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(title)} · Foulée</title>
+<meta name="theme-color" content="#182020"><link rel="icon" href="data:image/svg+xml,{quote(LOGO.format(s=32))}">
+<style>{STYLE}</style></head><body><main class="{'wide' if wide else ''}">
+<div class="brand">{LOGO.format(s=40)}<span>Foulée</span><small>en ligne</small></div>
+{body}
+<footer>Foulée {html.escape(__version__)} · <a href="/notice.pdf" target="_blank">La notice (PDF)</a> · <a href="{site_url('/confidentialite')}">Confidentialité</a> ·
+<a href="{site_url('/conditions')}">Conditions d'utilisation</a></footer></main>{script}</body></html>"""
+    response = HTMLResponse(text, status_code=status)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+def site_url(path: str = "/") -> str:
+    from .relais import hotes
+
+    domain = hotes.domain()
+    return f"https://{domain}{path}" if domain else path
+
+
+def origin(request: Request) -> str:
+    """L'adresse publique de l'appli (https://app.<domaine>), pour les liens envoyés par e-mail ou copiés : derrière
+    le tunnel, la requête arrive en http sur la machine."""
+    from .relais import hotes
+
+    domain = hotes.domain()
+    return f"https://app.{domain}" if domain else str(request.base_url).rstrip("/")
+
+
+def esc(value: Any) -> str:
+    return html.escape("" if value is None else str(value))
+
+
+def service_settings() -> dict:
+    """Les réglages du service, choisis par l'administrateur (relus au plus toutes les 10 secondes)."""
+    return service.cached(store.session)
+
+
+def next_page(value: str | None) -> str:
+    """Où aller après la connexion : seulement la page « Autoriser Claude » (claude_en_ligne.py), jamais ailleurs."""
+    value = (value or "").strip()
+    return value if re.fullmatch(r"/claude/autoriser\?demande=[A-Za-z0-9_-]{16,64}", value) else ""
+
+
+def login_page(message: str = "", ident: str = "", status: int = 200, *, adding: bool = False,
+               suite: str = "") -> HTMLResponse:
+    head = ("<h1>Ajouter un compte</h1><p class=\"hint\">Celui d'une autre personne qui utilise ce navigateur (ta famille, "
+            "par exemple). Les comptes déjà ouverts restent dans le menu en haut à droite de l'Accueil : tu passes de "
+            "l'un à l'autre sans retaper de mot de passe.</p>" if adding
+            else "<h1>Connexion</h1><p class=\"hint\">Avec l'identifiant et le mot de passe de ton compte Foulée.</p>")
+    back = '<p class="hint"><a href="/#/vue/accueil">Annuler</a></p>' if adding else ""
+    return page("Connexion", f"""<div class="card">{head}
+{f'<p class="msg">{esc(message)}</p>' if message else ''}
+<form method="post" action="/connexion">{'<input type="hidden" name="ajout" value="1">' if adding else ''}{f'<input type="hidden" name="suite" value="{esc(suite)}">' if suite else ''}
+<label>Identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" required></label>
+<label>Mot de passe<input type="password" name="mot_de_passe" autocomplete="current-password" required></label>
+<button class="primary" type="submit">Se connecter</button></form>
+{'' if adding else '<p class="hint"><a href="/mot-de-passe-oublie">Mot de passe oublié ?</a></p>'}</div>{back}
+<p class="hint">Pas encore de compte ? Il te faut un code d'inscription, donné par ton coach ou par le club :
+<a href="/inscription">je m'inscris</a>.</p>""", status=status)
+
+
+def forgot_page(message: str = "", ident: str = "", status: int = 200) -> HTMLResponse:
+    """« Mot de passe oublié », premier temps : l'identifiant."""
+    return page("Mot de passe oublié", f"""<div class="card"><h1>Mot de passe oublié</h1>
+<p class="hint">Un code à six chiffres part à l'adresse e-mail confirmée de ton compte (celle de l'inscription, ou des
+réglages de notifications).</p>
+{f'<p class="msg">{esc(message)}</p>' if message else ''}
+<form method="post" action="/mot-de-passe-oublie">
+<label>Ton identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" required autofocus></label>
+<button class="primary" type="submit">Recevoir un code</button></form></div>
+<p class="hint"><a href="/connexion">Retour à la connexion</a></p>""", status=status)
+
+
+def reset_page(token: str, message: str = "", status: int = 200) -> HTMLResponse:
+    """« Mot de passe oublié », deuxième temps : le code reçu et le nouveau mot de passe. Même page que le compte
+    existe ou non : elle ne dit pas si un identifiant est pris."""
+    return page("Mot de passe oublié", f"""<div class="card"><h1>Nouveau mot de passe</h1>
+<p>Si ce compte a une adresse e-mail confirmée, un code à six chiffres vient d'y partir. Il vaut
+{store.RESET_MINUTES} minutes ; regarde aussi dans les indésirables.</p>
+{f'<p class="msg">{esc(message)}</p>' if message else ''}
+<form method="post" action="/mot-de-passe-oublie/changer"><input type="hidden" name="jeton" value="{esc(token)}">
+<label>Code reçu par e-mail<input type="text" name="code_email" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required autofocus></label>
+<label>Nouveau mot de passe (10 caractères au moins)<input type="password" name="mot_de_passe" autocomplete="new-password" required></label>
+<label>Le même, pour confirmer<input type="password" name="mot_de_passe2" autocomplete="new-password" required></label>
+<button class="primary" type="submit">Changer mon mot de passe</button></form></div>
+<p class="hint">Rien reçu ? Ton compte n'a peut-être pas encore d'adresse confirmée : l'administrateur de Foulée
+peut remettre ton mot de passe. <a href="/mot-de-passe-oublie">Redemander un code</a>.</p>""", status=status)
+
+
+def signup_page(code: str = "", message: str = "", values: dict | None = None, status: int = 200) -> HTMLResponse:
+    v = values or {}
+    checked = "checked" if v.get("moins15") else ""
+    return page("Inscription", f"""<div class="card"><h1>Créer mon compte</h1>
+<p class="hint">Avec le code à usage unique que t'a donné ton coach ou le club.</p>
+{f'<p class="msg">{esc(message)}</p>' if message else ''}
+<form method="post" action="/inscription">
+<label>Code d'inscription<input type="text" name="code" value="{esc(code)}" autocapitalize="characters" required></label>
+<label>Prénom et nom (vus par ton coach)<input type="text" name="nom" value="{esc(v.get('nom'))}" required></label>
+<label>Ton adresse e-mail<input type="email" name="email" value="{esc(v.get('email'))}" autocomplete="email" autocapitalize="off" spellcheck="false" required></label>
+<p class="hint field-hint">Un code à six chiffres y part pour la confirmer. Ensuite, Foulée t'y prévient quand ton coach
+ajoute, modifie ou annule une séance, et quand il t'écrit (à couper quand tu veux, dans les réglages).</p>
+<label>Identifiant (pour te connecter)<input type="text" name="identifiant" value="{esc(v.get('identifiant'))}" autocapitalize="off" autocomplete="username" required></label>
+<label>Mot de passe (10 caractères au moins)<input type="password" name="mot_de_passe" autocomplete="new-password" required></label>
+<label>Le même, pour confirmer<input type="password" name="mot_de_passe2" autocomplete="new-password" required></label>
+<label class="check"><input type="checkbox" name="moins15" value="1" {checked} onchange="document.getElementById('parent').hidden=!this.checked">
+<span>J'ai moins de {MINOR_AGE} ans</span></label>
+<div id="parent" {'' if checked else 'hidden'}><label>E-mail d'un parent : il recevra un lien pour donner son accord ; ton compte
+s'ouvrira dès qu'il aura cliqué<input type="email" name="parent" value="{esc(v.get('parent'))}"></label></div>
+<label class="check"><input type="checkbox" name="conditions" value="1" required>
+<span>J'ai lu et j'accepte les <a href="{site_url('/conditions')}" target="_blank">conditions d'utilisation</a> et la
+<a href="{site_url('/confidentialite')}" target="_blank">politique de confidentialité</a>.</span></label>
+<button class="primary" type="submit">Créer mon compte</button></form></div>
+<p class="hint">Déjà un compte ? <a href="/connexion">Connexion</a>.</p>""", status=status)
+
+
+def verify_page(token: str, address: str, code: str, message: str = "", status: int = 200, *, sent: bool = False) -> HTMLResponse:
+    """Inscription, deuxième temps : le code reçu par e-mail. Le compte n'existe qu'une fois l'adresse confirmée."""
+    note = (f'<p class="msg">{esc(message)}</p>' if message
+            else '<p class="msg ok">Nouveau code envoyé : seul le dernier compte.</p>' if sent else "")
+    return page("Inscription", f"""<div class="card"><h1>Vérifie ton e-mail</h1>
+<p>Un code à six chiffres vient de partir à <b>{esc(address)}</b>. Tape-le ici pour créer ton compte.</p>
+<p class="hint">Il vaut {store.SIGNUP_MINUTES} minutes. Rien reçu ? Regarde dans les indésirables (ou « Promotions »).</p>
+{note}
+<form method="post" action="/inscription/verifier"><input type="hidden" name="jeton" value="{esc(token)}">
+<label>Code reçu par e-mail<input type="text" name="code_email" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required autofocus></label>
+<button class="primary" type="submit">Créer mon compte</button></form>
+<form method="post" action="/inscription/renvoyer"><input type="hidden" name="jeton" value="{esc(token)}">
+<button type="submit">Renvoyer un code</button></form></div>
+<p class="hint">Mauvaise adresse ? <a href="/inscription?code={quote(code)}">Recommence l'inscription</a>.</p>""", status=status)
+
+
+def parent_page(row, token: str, done: bool = False) -> HTMLResponse:
+    if row is None:
+        return page("Accord parental", '<div class="card"><h1>Lien inconnu</h1><p>Ce lien a expiré ou a déjà été '
+                    'remplacé. Demande à ton enfant de refaire son inscription.</p></div>', status=404)
+    if done or row["accepte_le"]:
+        return page("Accord parental", f"""<div class="card"><h1>Merci</h1><p class="msg ok">Le compte de
+<b>{esc(row['nom'])}</b> est ouvert.</p><p>Il peut se connecter sur Foulée avec son identifiant
+« {esc(row['identifiant'])} ». Pour refermer le compte, écris au club ou à l'administrateur de Foulée.</p></div>""")
+    return page("Accord parental", f"""<div class="card"><h1>Accord parental</h1>
+<p><b>{esc(row['nom'])}</b> a créé un compte sur Foulée, l'outil d'entraînement du club, et indiqué avoir moins de
+{MINOR_AGE} ans. La loi demande l'accord d'un parent.</p>
+<p>Foulée affiche ses séances et, s'il relie sa montre Garmin, ses données d'activité et de santé (sommeil, fréquence
+cardiaque…). Son coach voit ce que ton enfant choisit de partager. Rien n'est vendu ni montré à d'autres.</p>
+<p class="hint">Détails : <a href="{site_url('/confidentialite')}" target="_blank">politique de confidentialité</a>.</p>
+<form method="post" action="/accord-parent"><input type="hidden" name="jeton" value="{esc(token)}">
+<button class="primary" type="submit">J'accepte que mon enfant utilise Foulée</button></form></div>""")
+
+
+def closed_signup_page() -> HTMLResponse:
+    return page("Inscription", """<div class="card"><h1>Inscriptions fermées</h1><p>Le club n'ouvre pas de nouveaux
+comptes pour l'instant. Vois avec ton coach ou le club.</p></div>
+<p class="hint">Déjà un compte ? <a href="/connexion">Connexion</a>.</p>""", status=403)
+
+
+def maintenance_text() -> str:
+    return (service_settings()["message_maintenance"]
+            or "Foulée en ligne est en maintenance : reviens dans un moment. Les données de ta montre arrivent quand même.")

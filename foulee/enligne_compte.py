@@ -1,0 +1,290 @@
+"""Le compte de la requête en ligne : sa session, les autres comptes ouverts dans le navigateur, son espace relié au
+relais, et ce que l'interface reçoit à la place des réglages de la machine."""
+
+from __future__ import annotations
+
+import json
+import logging
+
+from fastapi import HTTPException, Request
+
+from .enligne_club import apply_club, club_source
+from .enligne_pages import service_settings, site_url
+from .relais import espaces, garmin, service, store
+
+log = logging.getLogger("foulee.enligne")
+
+COOKIE = "foulee_compte"
+OTHERS = "foulee_autres"  # les autres comptes ouverts dans ce navigateur (leurs jetons), pour passer de l'un à l'autre
+COOKIE_DAYS = 180
+MAX_BROWSER = 8           # comptes ouverts dans un même navigateur, au plus
+
+
+def account_of(request: Request) -> dict | None:
+    """Le compte de la session (cookie), avec son profil Foulée (son espace) ; None sans session valable."""
+    token = request.cookies.get(COOKIE)
+    if not token:
+        return None
+    with store.session() as conn:
+        found = store.session_account(conn, token)
+        if found is None:
+            return None
+        row = found[0]
+        account = store.account_dict(row, conn)
+    account["profil"] = espaces.profile(account["id"])
+    account["autres"] = others_of(request)
+    account["ferme"] = lambda method, path: service.closed_path(service_settings(), path)
+    account["boot"] = lambda conn: boot(account, conn)
+    account["prepare"] = lambda conn: prepare(account, conn)
+    account["pastilles"] = lambda items: pills(account, items)
+    return account
+
+
+def others_of(request: Request) -> list[str]:
+    """Les jetons des autres comptes ouverts dans ce navigateur (cookie « foulee_autres »)."""
+    raw = request.cookies.get(OTHERS) or ""
+    return [t for t in raw.split(".") if 20 <= len(t) <= 64 and t.replace("-", "").replace("_", "").isalnum()][:MAX_BROWSER]
+
+
+def browser_accounts(tokens: list[str | None]) -> list[dict]:
+    """Les comptes valables parmi ces jetons, sans doublon, dans l'ordre : [{"id", "nom", "jeton", "empreinte"}]."""
+    found_accounts, seen = [], set()
+    with store.session() as conn:
+        for token in tokens:
+            found = store.session_account(conn, token) if token else None
+            if found is None or found[0]["id"] in seen:
+                continue
+            seen.add(found[0]["id"])
+            found_accounts.append({"id": found[0]["id"], "nom": found[0]["nom"], "jeton": token, "empreinte": found[1]})
+    return found_accounts
+
+
+def _set_others(response, tokens: list[str]) -> None:
+    if tokens:
+        response.set_cookie(OTHERS, ".".join(tokens[:MAX_BROWSER - 1]), max_age=COOKIE_DAYS * 86400, httponly=True,
+                            secure=True, samesite="lax", path="/")
+    else:
+        response.delete_cookie(OTHERS, path="/")
+
+
+def open_in_browser(request: Request, response, account_id: int, token: str) -> None:
+    """Ce compte devient celui du navigateur ; ceux déjà ouverts restent dans le menu des comptes (une ancienne
+    session du même compte se ferme)."""
+    kept = []
+    for entry in browser_accounts([request.cookies.get(COOKIE), *others_of(request)]):
+        if entry["id"] == account_id:
+            with store.session() as conn:
+                store.close_session(conn, entry["empreinte"])
+        else:
+            kept.append(entry["jeton"])
+    _cookie(response, token)
+    _set_others(response, kept)
+
+
+def browser_cards(account: dict) -> list[dict]:
+    """Le menu des comptes (en haut à droite de l'Accueil), comme celui des profils de la version installée."""
+    from . import utilisateurs
+
+    entries = browser_accounts([None, *account.get("autres", [])])
+    entries = [{"id": account["id"], "nom": account["nom"]}, *[e for e in entries if e["id"] != account["id"]]]
+    cards = []
+    for entry in entries:
+        first = (entry["nom"] or "?").split()[0]
+        card = {"id": espaces.profile(entry["id"])["id"], "prenom": first, "principal": False, "code": False,
+                "claude": False, "logo": "foulee", "photo": False, "photo_maj": None}
+        if espaces.exists(entry["id"]):
+            try:
+                card = utilisateurs.card(espaces.profile(entry["id"]))
+            except Exception:  # un espace illisible garde sa carte simple
+                log.exception("Carte du compte %s", entry["id"])
+            if card.get("prenom") in (None, "", "Sans nom", "Moi"):
+                card["prenom"] = first
+        cards.append({**card, "principal": False, "code": False, "courant": entry["id"] == account["id"]})
+    return sorted(cards, key=lambda c: (c["prenom"] or "").casefold())
+
+
+def shared_atelier_sessions(current: int, entries: list[dict]) -> dict:
+    """Les séances partagées (course et renfo) des autres comptes de la liste, avec le prénom de qui les partage."""
+    from . import atelier, db, renfo_seances
+
+    out: dict[str, list[dict]] = {"course": [], "renfo": []}
+    for entry in entries:
+        if entry["id"] == current or not espaces.exists(entry["id"]):
+            continue
+        who = (entry["nom"] or "?").split()[0]
+        try:
+            with espaces.using(entry["id"]), db.session(readonly=True) as conn:
+                found = {"course": atelier.saved(conn), "renfo": renfo_seances.saved(conn)}
+        except Exception:  # un espace illisible ne prive pas des autres
+            log.exception("Séances partagées du compte %s", entry["id"])
+            continue
+        for kind, sessions in found.items():
+            out[kind] += [{**s, "de": who} for s in sessions if s.get("partage")]
+    return out
+
+
+def _space_id(profile_id: str) -> int | None:
+    import re
+
+    found = re.fullmatch(r"compte-(\d{1,9})", profile_id or "")
+    return int(found.group(1)) if found else None
+
+
+def device(conn) -> str:
+    """« Garmin Forerunner 970 » : la montre de la dernière séance (mention de la source exigée par Garmin)."""
+    row = conn.execute("SELECT extra FROM activities WHERE source = 'garmin' AND extra LIKE '%appareil%' "
+                       "ORDER BY start_local DESC LIMIT 1").fetchone()
+    try:
+        name = json.loads(row["extra"]).get("appareil") if row else None
+    except ValueError:
+        name = None
+    if not name:
+        return "Garmin"
+    return name if str(name).lower().startswith("garmin") else f"Garmin {name}"
+
+
+def prepare(account: dict, conn) -> None:
+    """Avant /api/bootstrap : au premier passage, les réglages du club arrivent d'eux-mêmes dans l'espace ; le compte
+    est relié au relais (coach, élèves, messages, notifications), comme un profil de la version installée."""
+    from . import db
+
+    if db.get_meta(conn, "club_modele") is None:
+        source = club_source()
+        if source is not None and source != account["id"] and apply_club(conn, account["id"], source):
+            conn.commit()
+    if not service_settings()["cle_garmin"]:  # retirée par l'administrateur : la clé ne reste pas sur le serveur
+        from . import vault
+
+        if vault.has_key():
+            vault.delete_key()
+    link_relay(account, conn)
+
+
+SPACE_DEVICE = "Foulée en ligne"
+
+
+def relay_url() -> str | None:
+    """L'adresse publique du relais (relais.<domaine>), celle qu'affichent les Réglages."""
+    from .relais import hotes
+
+    base = hotes.domain()
+    return f"https://relais.{base}" if base else None
+
+
+def link_relay(account: dict, conn) -> bool:
+    """En ligne, le compte EST un compte du relais : son espace y est relié d'office, avec une session à lui (gardée
+    dans le coffre de l'espace, comme le jeton d'un profil de la version installée). Le rôle et le nom du coach
+    suivent ceux du relais. Renvoie True si l'espace est relié."""
+    import json as json_
+
+    from . import coach, db
+
+    url = relay_url()
+    if url is None:
+        return False
+    with store.session() as relay:
+        row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
+        if row is None or not row["actif"]:
+            return False
+        info = coach._public(store.account_dict(row, relay))
+        raw = db.get_meta(conn, coach.META_ACCOUNT)
+        known = json_.loads(raw) if raw else {}
+        if coach.linked() and db.get_meta(conn, coach.META_URL) == url and known.get("id") == account["id"]:
+            if known != info:  # rôle changé par l'administrateur, nouveau coach…
+                db.set_meta(conn, coach.META_ACCOUNT, json_.dumps(info, ensure_ascii=False))
+                coach.calendar_view(conn, info.get("role") != "solo")
+                conn.commit()
+            return True
+        token = store.open_session(relay, account["id"], SPACE_DEVICE)
+    coach._save(conn, url, token, info)
+    log.info("Espace du compte %s relié au relais", account["id"])
+    return True
+
+
+def space_session(account_id: int) -> str | None:
+    """L'empreinte de la session qui relie l'espace au relais (à garder quand le mot de passe change)."""
+    from . import vault
+
+    with espaces.using(account_id):
+        token = vault.get_secret("relais")
+    return store._fingerprint(token) if token else None
+
+
+def boot(account: dict, conn) -> dict:
+    """Ce que /api/bootstrap remplace en ligne : rien de la machine, ni des autres comptes."""
+    from . import db
+
+    with store.session() as relay:
+        row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
+        watch = garmin.status(relay, row) if row else {}
+    settings = service_settings()
+    return {
+        "machine": "en_ligne", "acces": "en_ligne", "installation": "en_ligne", "application": False,
+        "dossier_donnees": "", "maj": False, "claude_possible": False, "utilisateurs": browser_cards(account),
+        "utilisateur": {"id": account["profil"]["id"], "principal": False, "code": False, "claude": False},
+        "strava": {"connecte": False, "appli": False, "refus": None, "seances": 0},  # Strava : version installée
+        "en_ligne": {"compte": {k: account.get(k) for k in ("identifiant", "nom", "role", "admin")},
+                     "garmin": watch, "appareil": device(conn), "site": site_url("").rstrip("/"),
+                     "mise_en_route": db.get_meta(conn, "mise_en_route"),
+                     # choisis par l'administrateur pour tous (relais/service.py)
+                     "fonctions": {name: service.enabled(settings, name) for name in service.FEATURES},
+                     "annonce": service.active_announcement(settings),
+                     # nouveautés en test : ouvertes à ce compte ou non (testeurs, ou tous)
+                     "testeur": service.is_tester(account),
+                     "canal": service.server_channel(settings)[0],
+                     "en_test": [PREVIEW_LABELS.get(name, (name,))[0] for name in service.PREVIEWS
+                                 if settings.get(name) == "testeurs"],
+                     "nouveautes": {name: service.open_to(settings, name, account) for name in service.PREVIEWS},
+                     "maintenance": bool(settings["maintenance"])},
+    }
+
+
+def pills(account: dict, items: list[dict]) -> list[dict]:
+    """Les pastilles de l'en-tête, en ligne : Garmin est vert dès que la montre est reliée et que ses données
+    arrivent (API officielle) ; la clé personnelle, si elle est gardée, permet en plus la synchro manuelle."""
+    with store.session() as relay:
+        row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
+        watch = garmin.status(relay, row) if row else {}
+    out = [item for item in items if item.get("cle") != "strava"]
+    garmin_item = next((item for item in out if item.get("cle") == "garmin"), None)
+    if garmin_item is None:
+        garmin_item = {"cle": "garmin", "nom": "Garmin", "derniere": None, "derniere_reussie": None, "erreur": None,
+                       "alertes": 0}
+        out.insert(0, garmin_item)
+    keyed = garmin_item.get("etat") == "ok" or (garmin_item.get("etat") == "attente" and not garmin_item.get("bloque"))
+    garmin_item["reglages"] = "en-ligne"
+    if watch.get("relie") and watch.get("donnees"):
+        garmin_item.update(etat="ok", bloque=False, erreur=None,
+                           texte="Montre reliée : Garmin envoie tes données à chaque synchro de ta montre."
+                                 + (" Clé personnelle enregistrée : synchro manuelle complète possible." if keyed else ""))
+    elif watch.get("relie"):
+        garmin_item.update(etat="attente", bloque=True,
+                           texte="Montre reliée : autorise la réception de tes données (Réglages → Connexions).")
+    elif not keyed:
+        garmin_item.update(etat="ko", bloque=True,
+                           texte="Montre pas encore reliée : relie-la dans Réglages → Connexions.")
+    return out
+
+
+def _need(request: Request) -> dict:
+    account = account_of(request)
+    if account is None:
+        raise HTTPException(401, "Connexion requise.")
+    if request.method not in ("GET", "HEAD") and request.headers.get("x-foulee") != "1":
+        raise HTTPException(403, "En-tête X-Foulee manquant.")
+    return account
+
+
+def _admin(request: Request) -> dict:
+    account = _need(request)
+    if not account.get("admin"):
+        raise HTTPException(403, "Réservé à l'administrateur.")
+    return account
+
+
+def _cookie(response, token: str) -> None:
+    response.set_cookie(COOKIE, token, max_age=COOKIE_DAYS * 86400, httponly=True, secure=True, samesite="lax", path="/")
+
+
+# Les nouveautés en test de la carte du même nom (relais/service.py, PREVIEWS) : (titre, explication)
+PREVIEW_LABELS: dict[str, tuple[str, str]] = {}

@@ -1,5 +1,5 @@
 """Les commandes usuelles du serveur du relais, expliquées : la carte « Commandes du serveur » de la page
-d'administration (enligne.py). La page ne les exécute pas : elles se tapent dans une session SSH sur la VM (ou la
+d'administration (enligne_admin.py). La page ne les exécute pas : elles se tapent dans une session SSH sur la VM (ou la
 console de la VM dans Proxmox). Un terminal dans le navigateur donnerait la main sur le serveur à quiconque volerait
 la session de l'administrateur.
 

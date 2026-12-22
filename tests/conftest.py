@@ -69,3 +69,11 @@ def isolated(tmp_path, monkeypatch):
     yield tmp_path
     updates.WATCH.forget()
     service.forget_cache()
+
+
+def version_installee(monkeypatch, version: str) -> None:
+    """Fait croire à l'interface qu'elle tourne en ``version`` (chaque partie de l'API lit son numéro)."""
+    from foulee.api import machine, tableau
+
+    for part in (machine, tableau):
+        monkeypatch.setattr(part, "__version__", version)

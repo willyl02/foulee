@@ -16,7 +16,7 @@ from foulee.vitrine import create_site_app
 PASSWORD = "un-mot-de-passe-solide"
 ADMIN = "admin.club"
 
-# Les adresses de l'interface ouvertes en ligne : une nouvelle adresse de web.py doit être classée (ici, ou fermée
+# Les adresses de l'interface ouvertes en ligne : une nouvelle adresse de foulee/api/ doit être classée (ici, ou fermée
 # dans web.ONLINE_CLOSED)
 OPEN = {
     "DELETE /api/club/logo", "DELETE /api/logos/{logo_id}", "DELETE /api/objectifs/{goal_id}", "DELETE /api/profil/photo",
@@ -147,7 +147,7 @@ def test_online_routes_are_all_classified():
         for method in sorted(getattr(route, "methods", None) or {"GET"}):
             if path and method != "HEAD" and not web.online_closed(method, path):
                 seen.add(f"{method} {path}")
-    assert seen == OPEN, "nouvelle adresse dans web.py : à ouvrir (OPEN) ou fermer (web.ONLINE_CLOSED) en ligne"
+    assert seen == OPEN, "nouvelle adresse dans foulee/api/ : à ouvrir (OPEN) ou fermer (web.ONLINE_CLOSED) en ligne"
 
 
 def test_admin_codes_signup_and_accounts(server, monkeypatch):
@@ -507,7 +507,7 @@ def test_space_calls_to_the_relay_stay_on_the_machine(server, monkeypatch):
 
 
 def test_several_accounts_in_one_browser_switch_like_local_profiles(server):
-    from foulee.enligne import OTHERS
+    from foulee.enligne_compte import OTHERS
 
     family = login(server, "simon")
     res = family.post("/connexion", data={"identifiant": ADMIN, "mot_de_passe": PASSWORD, "ajout": "1"})

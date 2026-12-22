@@ -1,6 +1,6 @@
 // Page d'administration : « Réglages du club pour tous ». Ce que l'administrateur diffuse (application partenaire,
 // sites externes, club, logos), lesquels (sites et logos choisis un par un), comment (fusionner avec les réglages de
-// chacun, ou les remplacer) et à qui (tous les comptes, ou ceux choisis). API : /api/en-ligne/admin/club (enligne.py).
+// chacun, ou les remplacer) et à qui (tous les comptes, ou ceux choisis). API : /api/en-ligne/admin/club (enligne_admin_api.py).
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

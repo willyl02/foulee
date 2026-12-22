@@ -727,6 +727,12 @@ chaque nuit vers 4 h 45 (canal `FOULEE_CANAL` de `/etc/default/foulee` : `beta` 
 **tunnel Cloudflare** (Zero Trust → Networks → Tunnels, service HTTP `localhost:8770`) amène le relais sur
 ton adresse, par exemple `https://relais.mon-club.com`.
 
+**Le filet de la mise à jour** (`scripts/maj_serveur.py`) : la nuit, seule une version dont les tests ont réussi sur
+GitHub s'installe. À la main (`sudo bash /opt/foulee/scripts/mettre-a-jour-serveur.sh`), la commande attend la fin des
+tests en cours et refuse une version qui les a ratés ; `--force` passe outre. Si une étape échoue, ou si le relais ne
+répond pas dans la minute qui suit son redémarrage, la version d'avant revient toute seule, et celle qui a échoué est
+notée dans `DONNEES/maj/refusee` pour que la nuit suivante ne la reprenne pas.
+
 **Les comptes** :
 - l'administrateur crée les comptes coach sur la machine du relais : `sudo foulee relais coach` ;
 - un coach se connecte dans Foulée (Réglages → Coach et élèves → « J'ai déjà un compte ») ; une page
@@ -779,7 +785,9 @@ Garmin Connect s'ouvre dans une autre fenêtre : l'élève s'y connecte, chez Ga
 mot de passe), et clique sur « Accepter » ; la séance part aussitôt, les suivantes en un clic. Elle arrive dans
 son **calendrier Garmin Connect**, à sa date : chaque bloc devient une étape, les répétitions une boucle, les %
 de VMA une fourchette d'allure calculée avec **sa** VMA (± 3 %), la zone de FC une cible de FC. La montre la
-récupère à sa synchro. « Renvoyer » la remplace ; une séance modifiée par le coach est renvoyée toute seule,
+récupère à sa synchro. Un exercice de renfo « 10 par jambe » ou « 30 s par côté » devient deux étapes, une par côté, et
+la récup vient après les deux. « Renvoyer » la remplace (une séance de l'Atelier ou une semaine de son propre plan aussi,
+pour le même jour : table `garmin_envois_perso` du relais) ; une séance modifiée par le coach est renvoyée toute seule,
 supprimée elle quitte le calendrier Garmin. La carte « Ta montre Garmin » (page « Mon coach ») dit si le coach
 peut envoyer lui-même ses séances sur la montre (oui par défaut) et permet de délier le compte (l'autorisation
 est retirée chez Garmin aussi, comme quand on quitte le groupe). Côté coach : une petite montre verte marque les
@@ -811,7 +819,7 @@ d'être confirmée dans les réglages), « Mot de passe oublié » par un code e
 `mots_de_passe_oublies` ; même réponse que l'identifiant existe ou non, sessions et connexions Claude fermées après
 le changement), accord d'un parent par e-mail avant 15 ans, page `/admin` pour l'administrateur. Comme la version installée (sauf Strava, qui
 reste réservé à celle-ci) : clé API Garmin facultative (historique, synchro complète), Withings, calendrier, bouton
-« Synchroniser » et synchro automatique de chaque espace au rythme choisi dans ses Réglages, coach et élèves
+« Synchroniser » et synchro automatique (trois espaces à la fois) de chaque espace au rythme choisi dans ses Réglages, coach et élèves
 (« Mes élèves », « Mon coach », messages, séances sur la montre) et notifications : le compte en ligne est le compte
 du relais, son espace y est relié d'office (sans se déconnecter ni quitter son coach : c'est l'affaire de
 l'administrateur), et ses appels au relais restent sur la machine. Plusieurs comptes dans un même navigateur (la
@@ -885,6 +893,10 @@ et effacé quand le coureur retire son accord, délie sa montre ou se déconnect
 relais, `sudo foulee relais garmin recus` compte ce qui est arrivé (jamais le contenu). Seul Garmin doit pouvoir
 écrire sur ces adresses : une règle de pare-feu Cloudflare les réserve à ses plages d'adresses
 (`FOULEE_GARMIN_PUSH_IPS` ajoute le même filtre dans le relais).
+
+**Les adresses données par les membres** (lien de calendrier, serveur ntfy) : en ligne, le serveur n'appelle que des
+adresses publiques d'Internet, jamais son propre réseau. Pour en permettre une chez toi (un ntfy sur la même machine),
+son nom dans `FOULEE_HOTES_INTERNES` de `/etc/default/foulee`, séparés par des virgules.
 
 **Ses propres séances de renfo** : dans la vue Renfo, la tuile « exercices pour rééquilibrer » en fait une
 séance (« En faire une séance pour ma montre ») ; l'élève la règle, la garde dans « Mes séances de renfo » et
@@ -1152,7 +1164,17 @@ foulee/
   garmin/          connecteur Garmin : client (rythme, reprises), parseurs, synchro, diagnostic
   withings/        connecteur Withings : appli et jetons (OAuth par la page relais), lecture des mesures, synchro, vue
   desktop.py       application Windows : icône près de l'horloge, synchro auto, une seule copie
-  web.py           API locale + pages, accès réseau, clé, dossier, Claude, mises à jour
+  web.py           l'entrée de l'interface : contrôle des requêtes, profil visé, puis les parties de api/
+  api/             l'API de l'interface (/api/...), par sujet : tableau (démarrage, courbes, Accueil, séances, vues),
+                   profils (et réglages), machine (synchro, accès réseau, mises à jour, clé, dossier, Claude Desktop),
+                   services (Withings, Strava, calendrier), coachs (« Mon coach », « Mes élèves ») ; commun.py : ce
+                   qu'elles partagent. Chacune a une fonction install(ctx) qui déclare ses adresses
+  enligne.py       Foulée en ligne : connexion, inscription, montre du compte, synchro automatique, lancement
+  enligne_*.py     compte (la session et l'espace), pages (vues sans être connecté), club (réglages diffusés),
+                   admin (la page /admin) et admin_api (ses adresses)
+  statique.py      les fichiers de l'interface à une adresse qui change avec leur contenu (/static/v-…/) : le
+                   navigateur les garde jusqu'à la version suivante
+  reseau.py        en ligne, les adresses données par un membre (calendrier, ntfy) ne mènent que sur Internet
   updates.py       mises à jour (versions GitHub du PC, canaux stable et bêta)
   retours.py       aide et retours : adresses des sujets GitHub, dépôt public ou privé
   utilisateurs.py  profils : liste, profil courant (cookie signé), codes, accès de Claude

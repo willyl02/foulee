@@ -1,6 +1,6 @@
 // Page d'administration de Foulée en ligne : « Le serveur » (le schéma de tout ce qui s'enchaîne, la supervision en
 // direct de la VM et de Cloudflare) et « Sauvegardes » (manuelles, téléchargeables ; restauration complète ou
-// partielle). Données : /api/en-ligne/admin/supervision et /api/en-ligne/admin/sauvegardes (enligne.py).
+// partielle). Données : /api/en-ligne/admin/supervision et /api/en-ligne/admin/sauvegardes (enligne_admin_api.py).
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -31,7 +31,7 @@ async function call(method, url, body, raw) {
   if (!res.ok) throw new Error(data.detail || res.statusText);
   return data;
 }
-function say(text, ok) {      // le même message flottant que le reste de la page (enligne.py, ADMIN_SCRIPT)
+function say(text, ok) {      // le même message flottant que le reste de la page (enligne_admin.py, ADMIN_SCRIPT)
   if (typeof window.say === "function") { window.say(text, ok); return; }
   const m = $("#msg"); if (!m) return;
   m.textContent = text; m.className = ok ? "msg toast ok" : "msg toast"; m.hidden = !text;

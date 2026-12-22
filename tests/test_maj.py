@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import version_installee
+
 from foulee import web
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "maj_serveur.py"
@@ -21,7 +23,7 @@ def test_interface_drops_a_request_and_reads_the_state(tmp_path, monkeypatch):
     folder = tmp_path / "maj"
     folder.mkdir()
     monkeypatch.setenv("FOULEE_MAJ", str(folder))
-    monkeypatch.setattr(web, "__version__", "0.3.0")  # version stable installée
+    version_installee(monkeypatch, "0.3.0")  # version stable installée
     client = TestClient(web.create_app())
     assert client.get("/api/bootstrap").json()["maj"] is True
     status = client.get("/api/maj").json()
@@ -231,7 +233,7 @@ def test_channel_is_read_without_leaving_files_behind(tmp_path, monkeypatch):
 
 
 def test_a_beta_install_follows_betas_until_told_otherwise(monkeypatch):
-    monkeypatch.setattr(web, "__version__", "0.4.0b1")
+    version_installee(monkeypatch, "0.4.0b1")
     client = TestClient(web.create_app())
     assert client.get("/api/maj").json()["canal"] == "beta"
     client.put("/api/settings", json={"canal_maj": "stable"}, headers=WRITE)

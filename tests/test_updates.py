@@ -6,6 +6,8 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import version_installee
+
 from foulee import updates, vault, web
 
 WRITE = {"X-Foulee": "1"}
@@ -166,7 +168,7 @@ def test_local_job_checks_then_installs(github, monkeypatch, tmp_path):
 def test_web_api_on_an_installed_pc(github, monkeypatch):
     monkeypatch.setattr(updates, "mode", lambda: "exe")
     monkeypatch.setattr(updates, "__version__", "0.3.0")
-    monkeypatch.setattr(web, "__version__", "0.3.0")
+    version_installee(monkeypatch, "0.3.0")
     client = TestClient(web.create_app())
     status = client.get("/api/maj").json()
     assert status["mode"] == "exe" and status["disponible"] and status["jeton_github"] is False
@@ -247,7 +249,7 @@ def releases_asked(github):
 def test_alert_api(github, monkeypatch):
     monkeypatch.setattr(updates, "mode", lambda: "exe")
     monkeypatch.setattr(updates, "__version__", "0.3.0")
-    monkeypatch.setattr(web, "__version__", "0.3.0")
+    version_installee(monkeypatch, "0.3.0")
     client = TestClient(web.create_app())
     calm = client.get("/api/maj/alerte").json()  # canal stable : 0.3.0 est la dernière
     assert calm["nouvelle"] is False and calm["canal"] == "stable" and calm["installee"] == "0.3.0"
@@ -268,7 +270,7 @@ def test_alert_api(github, monkeypatch):
 def test_a_check_from_the_settings_updates_the_alert(github, monkeypatch):
     monkeypatch.setattr(updates, "mode", lambda: "exe")
     monkeypatch.setattr(updates, "__version__", "0.3.0")
-    monkeypatch.setattr(web, "__version__", "0.3.0")
+    version_installee(monkeypatch, "0.3.0")
     client = TestClient(web.create_app())
     client.put("/api/settings", json={"canal_maj": "beta"}, headers=WRITE)
     sent = client.post("/api/maj", json={"action": "verifier"}, headers=WRITE).json()
