@@ -23,6 +23,7 @@ OPEN = {
     "DELETE /api/sites/{site_id}/logo", "DELETE /api/views/{view_id}", "GET /", "GET /api/activities",
     "GET /api/activities/{activity_id}", "GET /api/activities/{activity_id}/streams", "GET /api/allures",
     "GET /api/atelier", "GET /api/bootstrap", "GET /api/calendar", "GET /api/calendrier", "GET /api/calendrier/statut", "GET /api/calendrier/liens", "PUT /api/calendrier/liens", "DELETE /api/calendrier/liens",
+    "DELETE /api/calendrier/evenements/{event_id}",
     "GET /api/club/logo", "GET /api/fast-laps", "GET /api/forme", "GET /api/horaires", "GET /api/jour",
     "GET /api/jour/meteo", "GET /api/journee", "GET /api/kpi", "GET /api/load", "GET /api/logos",
     "GET /api/logos/{logo_id}/image", "GET /api/objectifs", "GET /api/objective", "GET /api/profil",

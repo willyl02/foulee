@@ -279,7 +279,8 @@ def install(ctx: Contexte) -> None:
             raise HTTPException(400, "Période trop longue pour le calendrier (400 jours au plus).")
         with db.session(readonly=True, strava=True) as conn:
             rows = analysis.fetch_activities(conn, a, b)
-            planned = calendrier.plan(conn, a, b, activities=rows)
+            settings = db.get_settings(conn)
+            planned = objectifs.with_goals(conn, settings, calendrier.plan(conn, a, b, activities=rows), a, b)
             data = {
                 **calendrier.status(conn), "debut": analysis.iso(a), "fin": analysis.iso(b),
                 "evenements": planned, "bilan": calendrier.tally(planned),
@@ -290,7 +291,10 @@ def install(ctx: Contexte) -> None:
                              "source": r["source"]} for r in rows],
                 "sources": analysis.sources_for(conn, [], a, b, activities=True),
             }
-            if planned or data["lie"]:
+            # la prochaine course : du calendrier, ou un objectif qui n'y est pas (à date égale, le calendrier a l'heure)
+            data["prochaine_course"] = min((r for r in (data["prochaine_course"], objectifs.next_goal(settings)) if r),
+                                           key=lambda r: r["date"], default=None)
+            if data["lie"] or any(isinstance(p["id"], int) for p in planned):
                 data["sources"].append(calendrier.source(conn))
             return data
 
@@ -338,6 +342,18 @@ def install(ctx: Contexte) -> None:
                 return calendrier.link_choices(conn, seance)
             except ValueError as exc:
                 raise HTTPException(404, str(exc)) from None
+
+    @app.delete("/api/calendrier/evenements/{event_id}")
+    def delete_missed_event(event_id: int) -> dict:
+        """Retire du calendrier une séance manquée qui n'est plus prévue (annulée ou déplacée dans Garmin)."""
+        with db.session() as conn:
+            try:
+                removed = calendrier.remove_missed(conn, event_id)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from None
+            conn.commit()
+            _share_links(conn)
+            return {"retiree": removed}
 
     # ------------------------------------------------------- ma séance du jour
     @app.get("/api/jour")

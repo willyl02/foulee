@@ -1052,6 +1052,25 @@ def reset_links(conn: sqlite3.Connection, activity_id: str) -> int:
     return conn.execute("DELETE FROM calendar_links WHERE activity_id = ?", (activity_id,)).rowcount
 
 
+def _removable(row: Any, garmin: bool) -> bool:
+    """Une séance passée du calendrier Garmin : lui ne la publie plus, Foulée seul la garde, elle ne reviendra pas. Un
+    autre agenda la redonnerait à la lecture suivante ; celles du coach et de mon plan se retirent là où elles vivent."""
+    return garmin and row["kind"] != "autre" and not (row["uid"] or "").startswith(("coach:", "plan:"))
+
+
+def remove_missed(conn: sqlite3.Connection, event_id: int, today: date | None = None) -> dict:
+    """Retire du calendrier une séance manquée (annulée ou déplacée dans Garmin après la dernière lecture)."""
+    row = conn.execute("SELECT * FROM calendar_events WHERE id = ?", (event_id,)).fetchone()
+    if row is None:
+        raise ValueError("Cette séance n'est plus dans le calendrier.")
+    day = date.fromisoformat(row["date"])
+    state = next((p["statut"] for p in plan(conn, day, day, today) if p["id"] == event_id), None)
+    if state != "manque" or not _removable(row, bool(feed_info(conn).get("garmin"))):
+        raise ValueError("Seule une séance manquée de ton calendrier Garmin se retire ici.")
+    conn.execute("DELETE FROM calendar_events WHERE id = ?", (event_id,))
+    return {"date": row["date"], "titre": row["title"]}
+
+
 def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = None,
          activities: list | None = None) -> list[dict]:
     """Événements de la période, chacun avec son état : « fait » (une séance du même sport ce jour-là),
@@ -1147,6 +1166,7 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
             if real:
                 sketches[row["id"]] = (real, False)
     out = []
+    from_garmin = bool(feed_info(conn).get("garmin"))
     for row in events:
         day = date.fromisoformat(row["date"])
         done = matched.get(row["id"])
@@ -1167,6 +1187,8 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
             "lien": "manuel" if row["id"] in manual else "auto" if done is not None else None,
         })
         item = out[-1]
+        if state == "manque" and _removable(row, from_garmin):
+            item["retirable"] = True
         blocks, approx = sketches.get(row["id"], ([], False))
         if blocks:
             item["blocs"] = blocks

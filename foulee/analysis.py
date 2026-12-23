@@ -1650,13 +1650,14 @@ def day_form(conn: sqlite3.Connection, day: date | None, settings: dict) -> dict
 def week_summary(conn: sqlite3.Connection, day: date | None, settings: dict) -> dict:
     """Semaine en cours (lundi → dimanche) : séances, volume et charge face aux 4 semaines précédentes, et les
     séances prévues par le calendrier d'entraînement (faites, manquées, à venir) s'il est relié."""
-    from . import calendrier  # import tardif : le calendrier importe les métriques
+    from . import calendrier, objectifs  # import tardif : ils importent les métriques et ce module
 
     day = day or date.today()
     monday = day - timedelta(days=day.weekday())
     plan = schedule.Schedule.of(settings)
     rows = fetch_activities(conn, monday, monday + timedelta(days=6))
-    planned = calendrier.plan(conn, monday, monday + timedelta(days=6), activities=rows)
+    planned = objectifs.with_goals(conn, settings, calendrier.plan(conn, monday, monday + timedelta(days=6), activities=rows),
+                                   monday, monday + timedelta(days=6))
     days = []
     for offset in range(7):
         current = monday + timedelta(days=offset)

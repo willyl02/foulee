@@ -209,3 +209,29 @@ def test_the_coach_sees_the_secondary_goals():
     assert relay._upcoming_goals(clean["profil"], TODAY)[0]["dans_jours"] == 20
     main = {**clean["profil"]["objectif"], "dans_jours": 50}
     assert relay._next_goal(main, clean["profil"], TODAY)["nom"] == "10 km de Reims"  # la course la plus proche
+
+
+# --------------------------------------------------------------- le calendrier
+def test_dated_goals_show_in_the_calendar(web):
+    from foulee import calendrier
+
+    with db.session() as conn:
+        db.set_setting(conn, "objectif", {"nom": "Semi de Paris", "date": _in(50), "distance_km": 21.0975,
+                                          "temps_cible": "1:25:00"})
+        db.set_setting(conn, "objectifs_secondaires", [
+            {"id": "a", "nom": "Cross départemental", "date": _in(20), "distance_km": 8, "note": "cross long"},
+            {"id": "b", "nom": "Trail blanc", "date": _in(26), "distance_km": 13.8},
+            {"id": "c", "nom": "Semi-marathon de Paris", "date": _in(50), "distance_km": 21.1},   # noté deux fois
+            {"id": "d", "nom": "Sans date", "date": "", "distance_km": 5},
+            {"id": "e", "nom": "10 km couru", "date": _in(-3), "distance_km": 10}])
+        conn.execute("INSERT INTO activities(id, source, source_id, start_local, date, sport, name, distance_m, duration_s) "
+                     "VALUES ('garmin:1', 'garmin', '1', ?, ?, 'course', '10 km', 10050, 2400)", (f"{_in(-3)} 10:00:00", _in(-3)))
+        race = conn.execute(calendrier.INSERT, (_in(26), f"{_in(26)} 10:00:00", None, 0, "Trail blanc 2027", None, "Reims",
+                                                "course", "trail", "x", db.now_iso())).lastrowid
+        conn.commit()
+    data = web.get("/api/calendrier", params={"start": _in(-10), "end": _in(60)}).json()
+    assert [(e["id"], e["date"], e["statut"], e["objectif"]["nom"]) for e in data["evenements"]] == [
+        ("objectif:e", _in(-3), "fait", "10 km couru"), ("objectif:a", _in(20), "a_venir", "Cross départemental"),
+        (race, _in(26), "a_venir", "Trail blanc"), ("objectif:principal", _in(50), "a_venir", "Semi de Paris")]
+    assert data["evenements"][0]["seance_id"] == "garmin:1" and data["evenements"][3]["objectif"]["principal"]
+    assert data["bilan"]["courses"] == 4 and data["prochaine_course"]["titre"] == "Cross départemental"

@@ -280,6 +280,13 @@ Ce que tu obtiens :
   par exemple). Celles qu'on décoche ne la reprennent plus d'elles-mêmes ; « Revenir à
   l'automatique » oublie ces choix. Les liens survivent aux relectures du calendrier, et
   le coach voit la même chose (table `calendar_links`, `calendrier.set_links`).
+- **Retirer une séance manquée** : annulée ou déplacée dans Garmin après coup, elle resterait
+  barrée. « Retirer du calendrier », dans le panneau du jour, l'enlève (calendrier Garmin
+  seulement : un autre agenda la redonnerait à la lecture suivante).
+- **Tes objectifs aussi** : chaque objectif daté (le principal et les secondaires) s'affiche
+  comme une course dans la vue « Calendrier » et « Ta semaine », sans calendrier relié s'il
+  le faut. Déjà au calendrier ce jour-là, la course n'apparaît qu'une fois
+  (`objectifs.with_goals`).
 - **Une pastille « Calendrier »** : verte quand la dernière lecture a réussi (le calendrier
   est relu avec la synchro automatique, toutes les 3 heures par défaut), rouge sinon. Si
   la publication est annulée (le lien ne répond plus), la lecture se met en pause et la

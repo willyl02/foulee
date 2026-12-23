@@ -202,6 +202,36 @@ def test_days_without_a_reading_are_filled_from_the_sessions_followed():
         assert not conn.execute("SELECT 1 FROM calendar_events WHERE title = 'S7-2 Seuil'").fetchone()
 
 
+def test_a_missed_session_can_be_removed():
+    """Annulée dans Garmin après la dernière lecture, elle resterait barrée pour toujours."""
+    def put(conn, title, offset, uid):
+        return conn.execute(calendrier.INSERT, (day(offset).isoformat(), None, None, 1, title, None, None, "seance", "course",
+                                                uid, db.now_iso())).lastrowid
+
+    with db.session() as conn:
+        db.set_meta(conn, "calendrier_info", json.dumps({"garmin": True}))
+        missed, done, later = put(conn, "S6-8", -3, "a"), put(conn, "S6-9", -2, "b"), put(conn, "S7-1", 2, "c")
+        coach = put(conn, "VMA (coach)", -4, "coach:3")
+        add_activity(conn, "garmin:1", day(-2), "course", "Nogentel - S6-9")
+        conn.commit()
+    with TestClient(web.create_app(), base_url="http://127.0.0.1:8765") as http:
+        def shown():
+            res = http.get("/api/calendrier", params={"start": day(-5).isoformat(), "end": day(5).isoformat()})
+            return {p["id"]: bool(p.get("retirable")) for p in res.json()["evenements"]}
+
+        assert shown() == {missed: True, done: False, later: False, coach: False}
+        for ident in (done, later, coach, 9999):
+            assert http.delete(f"/api/calendrier/evenements/{ident}", headers=WRITE).status_code == 400
+        assert http.delete(f"/api/calendrier/evenements/{missed}", headers=WRITE).json()["retiree"]["titre"] == "S6-8"
+        assert set(shown()) == {done, later, coach}
+        # un autre agenda publie son passé : elle y reviendrait
+        with db.session() as conn:
+            db.set_meta(conn, "calendrier_info", json.dumps({"garmin": False}))
+            again = put(conn, "S6-8", -3, "a")
+            conn.commit()
+        assert shown()[again] is False
+
+
 def test_a_calendar_read_every_day_is_never_filled():
     """Une séance de la bibliothèque lancée sans être prévue reste « hors plan »."""
     feed = calendrier.parse_feed(garmin_feed(TODAY), TODAY)
