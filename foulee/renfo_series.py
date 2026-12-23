@@ -3,8 +3,8 @@ récup de chacune.
 
 Le résumé par exercice (renfo.parse_summary) ne vient que de l'API personnelle de Garmin : l'API officielle, celle des
 membres du club, ne donne pas les exercices. Le fichier de la montre, lui, arrive chez tout le monde. Quand les deux
-sont là, le résumé de Garmin Connect garde la main (il porte les corrections faites dans l'appli) ; le fichier y retire
-seulement les récups comptées à tort comme des séries.
+sont là, le résumé de Garmin Connect garde la main (il porte les corrections faites dans l'appli), sauf quand la montre a
+compté les récups comme des séries : elle leur devine un exercice (« Fentes », « Tractions »…) jamais fait.
 """
 
 from __future__ import annotations
@@ -48,7 +48,8 @@ def _text(value: Any) -> str:
 
 
 def read(messages: dict) -> list[dict]:
-    """Les séries d'un FIT décodé, dans l'ordre : {"category", "name", "detail", "reps", "duration_s", "kg", "rest_s"}.
+    """Les séries d'un FIT décodé, dans l'ordre : {"category", "name", "detail", "reps", "duration_s", "kg", "rest_s",
+    "pauses"}.
 
     Une étape de récup d'un entraînement est une récup, même si la montre l'a comptée comme une série (« Récupérer,
     8 répétitions, 0 kg » : les séances envoyées par Foulée jusqu'en décembre 2026)."""
@@ -65,6 +66,7 @@ def read(messages: dict) -> list[dict]:
         if rest:
             if out:
                 out[-1]["rest_s"] = round(out[-1]["rest_s"] + duration, 1)
+                out[-1]["pauses"] += item.get("set_type") != "rest"
             continue
         words = [w.strip() for w in _text(step.get("notes")).split(" · ") if w.strip()]
         if exercise is None:
@@ -75,14 +77,15 @@ def read(messages: dict) -> list[dict]:
         # une étape au temps (gainage) : les répétitions que la montre croit compter n'y veulent rien dire
         reps = 0 if step.get("duration_type") == "time" else int(fitfile._num(item.get("repetitions")) or 0)
         out.append({"category": exercise[0], "name": exercise[1], "detail": next((w for w in words if w in SIDE_NAMES), None),
-                    "reps": reps, "duration_s": round(duration, 1), "kg": round(kg, 2), "rest_s": 0.0})
+                    "reps": reps, "duration_s": round(duration, 1), "kg": round(kg, 2), "rest_s": 0.0,
+                    "pauses": 0})
     return out
 
 
 # ------------------------------------------------------------------ la base
 def stored(conn: sqlite3.Connection, activity_id: str) -> list[dict]:
     return [dict(r) for r in conn.execute(
-        "SELECT category, name, detail, reps, duration_s, kg, rest_s FROM exercise_sets WHERE activity_id = ? ORDER BY idx",
+        "SELECT category, name, detail, reps, duration_s, kg, rest_s, pauses FROM exercise_sets WHERE activity_id = ? ORDER BY idx",
         (activity_id,))]
 
 
@@ -93,9 +96,10 @@ def store(conn: sqlite3.Connection, activity_id: str, sets: list[dict]) -> None:
         return
     conn.execute("DELETE FROM exercise_sets WHERE activity_id = ?", (activity_id,))
     for idx, s in enumerate(sets):
-        conn.execute("INSERT INTO exercise_sets(activity_id, idx, category, name, detail, reps, duration_s, kg, rest_s) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                     (activity_id, idx, s["category"], s["name"], s["detail"], s["reps"], s["duration_s"], s["kg"], s["rest_s"]))
+        conn.execute("INSERT INTO exercise_sets(activity_id, idx, category, name, detail, reps, duration_s, kg, rest_s, "
+                     "pauses) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     (activity_id, idx, s["category"], s["name"], s["detail"], s["reps"], s["duration_s"], s["kg"], s["rest_s"],
+                      s["pauses"]))
     summary = db.get_raw(conn, row["source"], "activity", row["source_id"])
     renfo.store_exercises(conn, activity_id, summary if isinstance(summary, dict) else {})
 
@@ -115,9 +119,12 @@ def by_exercise(sets: list[dict]) -> list[dict]:
 
 
 def reconcile(conn: sqlite3.Connection, activity_id: str, summary: list[dict]) -> list[dict]:
-    """Le résumé de Garmin Connect, dont les séries « sans exercice » sont relues dans le fichier de la montre (des
-    récups, le plus souvent) ; sans résumé, celui du fichier."""
+    """Le résumé de Garmin Connect, dont les séries « sans exercice » sont relues dans le fichier de la montre ; celui
+    du fichier s'il n'y en a pas, ou s'il compte les pauses comme des séries (corrigé dans l'appli, où on les a
+    retirées, il redevient le bon)."""
     sets = stored(conn, activity_id)
+    if any(s["pauses"] for s in sets) and sum(e["sets"] for e in summary) > len(sets):
+        return by_exercise(sets)
     if not sets or (summary and all(e["category"] != "unknown" for e in summary)):
         return summary
     read_back = by_exercise(sets)

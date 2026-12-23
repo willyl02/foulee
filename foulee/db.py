@@ -17,8 +17,9 @@ from typing import Any, Iterator
 
 from . import config
 
-SCHEMA_VERSION = 5  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
-# 4 : exercices relus, seulement pour la musculation et le cardio (0.6.0b4) ; 5 : table des séries (exercise_sets)
+SCHEMA_VERSION = 6  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
+# 4 : exercices relus, seulement pour la musculation et le cardio (0.6.0b4) ; 5 : table des séries (exercise_sets) ;
+# 6 : pauses comptées comme des séries (exercise_sets.pauses)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -136,6 +137,7 @@ CREATE TABLE IF NOT EXISTS exercise_sets (
     duration_s  REAL NOT NULL,
     kg          REAL NOT NULL,          -- 0 : poids du corps
     rest_s      REAL NOT NULL,          -- la récup qui suit
+    pauses      INTEGER NOT NULL DEFAULT 0,  -- récups qui suivent, que la montre a comptées comme des séries
     PRIMARY KEY (activity_id, idx)
 );
 
@@ -334,6 +336,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
             _migrate_v2(conn)
         if version < 4:
             _migrate_renfo(conn)  # 3 et 4 : la même relecture, une seule fois
+        if version == 5:  # la table existe sans sa dernière colonne : les fichiers se relisent (renfo_series.backfill)
+            if "pauses" not in {r["name"] for r in conn.execute("PRAGMA table_info(exercise_sets)")}:
+                conn.execute("ALTER TABLE exercise_sets ADD COLUMN pauses INTEGER NOT NULL DEFAULT 0")
+            conn.execute("DELETE FROM exercise_sets")
         conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),))
         conn.commit()
     except BaseException:

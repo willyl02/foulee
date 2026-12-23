@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 
+from fastapi.testclient import TestClient
 from garmin_fit_sdk import Encoder
 from garmin_fit_sdk.profile import Profile
 
-from foulee import analysis, appariement, db, garmin_training, renfo, renfo_catalogue, renfo_series, workout_fit
+from foulee import analysis, appariement, db, garmin_training, renfo, renfo_catalogue, renfo_series, web, workout_fit
 from foulee.garmin import officiel
 
 MESG = Profile["mesg_num"]
@@ -109,6 +110,36 @@ def test_the_summary_of_garmin_connect_keeps_the_last_word():
         # corrigé dans l'appli : le détail du fichier n'est plus vrai, le résumé passe exercice par exercice
         renfo.store_exercises(conn, "garmin:77", summary(("SQUAT", "GOBLET_SQUAT", 2, 20, 71, 24)))
         assert renfo.session(conn, "garmin:77")["resume"].endswith(f"{renfo.exercise_name('squat', 'goblet_squat')} : 2 × 10 répétitions, 24 kg")
+
+
+def test_exercises_guessed_during_the_breaks_are_not_done():
+    """La vraie séance du 23 décembre : pendant chaque pause comptée comme une série, la montre devine un exercice, et
+    le résumé de Garmin Connect le donne pour fait."""
+    def summary(*items):
+        return {"summarizedExerciseSets": [{"category": c, "subCategory": n, "sets": s, "reps": r, "duration": 60000 * s,
+                                            "maxWeight": 1000 * kg, "volume": 1000 * kg * r} for c, n, s, r, kg in items]}
+
+    polluted = summary(("LUNGE", None, 1, 8, 0), ("PULL_UP", None, 1, 7, 0), ("SQUAT", "BARBELL_BACK_SQUAT", 2, 20, 68))
+    guessed = [SETS[0], one_set(("lunge", "lunge"), 60, 1, 8), SETS[2], one_set(("pull_up", "pull_up"), 60, 1, 7)]
+    with db.session() as conn:
+        officiel.import_records(conn, "activities", [RECORD])
+        officiel.store_fit(conn, "77", fit_file(STEPS[:2], guessed))
+        db.put_raw(conn, "garmin", "activity", "77", polluted)
+        renfo.store_exercises(conn, "garmin:77", polluted)
+        got = renfo.session(conn, "garmin:77")
+        assert [(e["nom_garmin"], e["series"], e["repetitions"]) for e in got["exercices"]] == [("barbell_back_squat", 2, 20)]
+        assert got["resume"].endswith("récup 1 min\n1. 10 × 68 kg\n2. 10 × 67,5 kg")
+        # les pauses retirées à la main dans Garmin Connect, et l'exercice corrigé : le résumé reprend la main
+        renfo.store_exercises(conn, "garmin:77", summary(("SQUAT", "GOBLET_SQUAT", 2, 20, 24)))
+        assert [e["nom_garmin"] for e in renfo.session(conn, "garmin:77")["exercices"]] == ["goblet_squat"]
+        # une base de la version d'avant, avec le mauvais résumé : la séance se corrige en s'ouvrant
+        renfo.store_exercises(conn, "garmin:77", polluted)
+        conn.execute("ALTER TABLE exercise_sets DROP COLUMN pauses")
+        conn.execute("INSERT INTO exercises(activity_id, idx, category, sets) VALUES ('garmin:77', 9, 'lunge', 1)")
+        db.set_meta(conn, "schema_version", "5")
+    with TestClient(web.create_app(), base_url="http://127.0.0.1:8765") as http:
+        data = http.get("/api/activities/garmin:77").json()
+    assert [(e["nom_garmin"], e["series"]) for e in data["renfo"]["exercices"]] == [("barbell_back_squat", 2)]
 
 
 def test_what_is_sent_to_the_watch():

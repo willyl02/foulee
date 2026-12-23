@@ -1026,7 +1026,8 @@ n'a pas d'animation plutôt qu'une fausse : 10 exercices.
 - *Le nom envoyé* : « Foulée Coach - » devant le titre (`workout_fit.branded`), dans le .fit et par le relais.
   `appariement.norm` l'ignore : la séance revenue par le calendrier Garmin reste la même.
 - *Les séries faites* (`renfo_series.py`, table `exercise_sets`) : lues dans le fichier FIT de la montre, car l'API
-  officielle ne donne pas les exercices. Le résumé de Garmin Connect (clé personnelle) garde la main quand il est là.
+  officielle ne donne pas les exercices. Le résumé de Garmin Connect (clé personnelle) garde la main quand il est là, sauf s'il compte les
+  pauses comme des séries (la montre leur devine alors un exercice).
   Elles donnent le « Résumé de la séance » de la vue Séance, à copier dans la description de Strava.
 - *Récup à la touche Lap* (`recup_libre` par exercice, bouton « Lap » à côté des secondes) : l'étape de récup est
   ouverte (`OPEN`), dans le .fit et par le relais ; les secondes restent gardées pour y revenir.
