@@ -152,6 +152,73 @@ def test_history_is_kept_and_the_future_replaced():
     assert [r["date"] for r in rows if r["title"] == "10 km de la Vallée"] == [day(12).isoformat()]
 
 
+def follow(conn, ident: str, when: dt.date, title: str, sport: str = "course", source: str | None = None) -> None:
+    """Une activité faite en suivant l'entraînement ``title`` sur la montre."""
+    from foulee.garmin import seances
+
+    add_activity(conn, ident, when, sport, f"Nogentel - {title}")
+    seances.ensure_table(conn)
+    workout = {"workoutName": title, "sportType": {"sportTypeKey": "strength_training" if sport == "renfo" else "running"},
+               "workoutSegments": [], **({"_source": source} if source else {})}
+    seances._store(conn, seances.followed_key(ident), 200, workout)
+
+
+def test_days_without_a_reading_are_filled_from_the_sessions_followed():
+    """Une sauvegarde de douze jours remise en place : Garmin ne redonne pas les séances prévues entre-temps, l'activité
+    faite en les suivant garde leur nom."""
+    def plan_of(days):
+        return "\r\n".join(["BEGIN:VCALENDAR", "PRODID:-//Garmin Connect//ICalProvider 1.0//EN",
+                            *[line for i, (d, title) in enumerate(days) for line in
+                              ("BEGIN:VEVENT", f"UID:20261209T16332{i}Z-17851940{i}@172.0.0.1",
+                               f"DTSTART;VALUE=DATE:{day(d):%Y%m%d}", f"SUMMARY:{title}", "END:VEVENT")],
+                            "END:VCALENDAR"])
+
+    with db.session() as conn:
+        old = plan_of([(-12, "S6-4 Endurance"), (-11, "S6-5 Endurance"), (-10, "S6-6 Vitesse"), (-8, "S6-9 Sortie longue"),
+                       (-7, "Renforcement S7-1")])
+        calendrier.store(conn, calendrier.parse(old, day(-12)), today=day(-12))
+        conn.execute("UPDATE calendar_events SET fetched_at = ?", (f"{day(-12).isoformat()} 17:28:49",))
+        follow(conn, "garmin:1", day(-11), "S6-5 Endurance")
+        follow(conn, "garmin:2", day(-8), "S6-6 Vitesse")                       # déplacée de J-10 à J-8
+        follow(conn, "garmin:3", day(-7), "Renforcement S7-1", "renfo")
+        follow(conn, "garmin:4", day(-6), "S7-2 Seuil")                         # jamais lue
+        follow(conn, "garmin:5", day(-5), "Balade", source="intervalles")       # rien ne dit qu'elle était prévue
+        add_activity(conn, "garmin:6", day(-4), "course", "Footing libre")
+        feed = calendrier.parse_feed(plan_of([(0, "S8-2 Seuil"), (1, "S8-5 Endurance")]), TODAY)
+        for _ in range(3):  # à chaque lecture, sans rien doubler
+            calendrier.apply(conn, *feed)
+        items = {(p["date"], p["titre"]): p for p in calendrier.plan(conn, day(-12), day(-1))}
+        assert {k: p["statut"] for k, p in items.items()} == {
+            (day(-12).isoformat(), "S6-4 Endurance"): "manque",
+            (day(-11).isoformat(), "S6-5 Endurance"): "fait",
+            (day(-8).isoformat(), "S6-6 Vitesse"): "fait",
+            (day(-8).isoformat(), "S6-9 Sortie longue"): "manque",
+            (day(-7).isoformat(), "Renforcement S7-1"): "fait",
+            (day(-6).isoformat(), "S7-2 Seuil"): "fait"}
+        assert items[(day(-8).isoformat(), "S6-6 Vitesse")]["seance_id"] == "garmin:2"
+        # l'activité supprimée emporte la séance retrouvée grâce à elle
+        conn.execute("DELETE FROM activities WHERE id = 'garmin:4'")
+        calendrier.apply(conn, *feed)
+        assert not conn.execute("SELECT 1 FROM calendar_events WHERE title = 'S7-2 Seuil'").fetchone()
+
+
+def test_a_calendar_read_every_day_is_never_filled():
+    """Une séance de la bibliothèque lancée sans être prévue reste « hors plan »."""
+    feed = calendrier.parse_feed(garmin_feed(TODAY), TODAY)
+    with db.session() as conn:
+        db.set_meta(conn, "calendrier_lu_le", f"{day(-1).isoformat()} 21:00:00")
+        follow(conn, "garmin:1", day(-1), "Séance libre")
+        calendrier.apply(conn, *feed)
+        assert not conn.execute("SELECT 1 FROM calendar_events WHERE date < ?", (TODAY.isoformat(),)).fetchone()
+        # trois jours sans lecture, et l'activité n'arrive qu'après la reprise : le trou est retenu
+        db.set_meta(conn, "calendrier_lu_le", f"{day(-4).isoformat()} 21:00:00")
+        calendrier.apply(conn, *feed)
+        follow(conn, "garmin:2", day(-2), "Séance du plan")
+        calendrier.apply(conn, *feed)
+        assert {r["title"] for r in conn.execute("SELECT title FROM calendar_events WHERE date < ?", (TODAY.isoformat(),))} \
+            == {"Séance libre", "Séance du plan"}
+
+
 def test_a_session_of_today_that_leaves_the_feed_stays():
     with db.session() as conn:
         calendrier.store(conn, calendrier.parse(garmin_feed(TODAY), TODAY), today=TODAY)

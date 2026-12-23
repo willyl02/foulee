@@ -270,7 +270,10 @@ Ce que tu obtiens :
   plus : le nom que lui donne la montre (« Mézy-Moulins - 21KM-S3-2-Seuil 60 »), puis sa
   durée face à celle prévue. La séance du coach envoyée sur ta montre, qui revient par le
   calendrier Garmin, ne s'affiche qu'une fois. Le calendrier publié par Garmin ne
-  contient que l'avenir : Foulée garde lui-même ce qu'il a lu, jour après jour.
+  contient que l'avenir : Foulée garde lui-même ce qu'il a lu, jour après jour. Des jours sans
+  lecture (sauvegarde ancienne remise, machine éteinte) sont comblés d'après les séances suivies
+  sur la montre, dont l'activité garde le nom (`calendrier.fill_gaps`) ; une séance manquée ces
+  jours-là reste inconnue.
 - **Relier à la main** : quand l'automatique se trompe, le bouton calendrier à côté d'une
   séance faite (panneau du jour, vue « Calendrier ») la relie à une ou plusieurs séances
   prévues de la veille, du jour ou du lendemain (une course et la sortie prévue autour,

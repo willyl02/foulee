@@ -9,6 +9,9 @@ Le calendrier publié par Garmin Connect ne contient que ce qui vient : les séa
 au nom de l'entraînement) et les événements (courses : heure, lieu). Foulée garde donc les jours passés tels
 qu'il les a lus, pour dire ensuite « fait » ou « manqué », et remplace le reste à chaque lecture. Un agenda
 qui publie aussi son passé (Google…) est remplacé sur toute la période qu'il couvre.
+
+Quelques jours sans lecture (ordinateur éteint, sauvegarde ancienne remise en place) laissent donc un trou que Garmin
+ne rendra jamais : fill_gaps le comble avec les séances suivies sur la montre, dont l'activité garde le nom.
 """
 
 from __future__ import annotations
@@ -694,9 +697,113 @@ def resort(conn: sqlite3.Connection) -> int:
     return changed
 
 
+GAPS_KEY = "calendrier_trous"   # les périodes sans lecture du calendrier : [[premier jour, dernier jour], …]
+REBUILT = "fait:"               # uid d'une séance prévue retrouvée d'après l'activité qui l'a suivie
+MOVE_DAYS = 6                   # une séance faite à quelques jours de sa date prévue : la même, déplacée
+
+
+def _note_gap(conn: sqlite3.Connection, today: date) -> None:
+    """Retient les jours passés sans aucune lecture depuis la dernière : l'activité peut n'arriver qu'après."""
+    try:
+        last = date.fromisoformat((db.get_meta(conn, "calendrier_lu_le") or "")[:10])
+    except ValueError:  # première lecture
+        return
+    first, end = last + timedelta(days=1), today - timedelta(days=1)
+    if first > end:
+        return
+    gaps = _noted_gaps(conn)
+    gaps.append([first.isoformat(), end.isoformat()])
+    db.set_meta(conn, GAPS_KEY, json.dumps(gaps[-20:]))
+
+
+def _noted_gaps(conn: sqlite3.Connection) -> list[list[str]]:
+    try:
+        return [g for g in json.loads(db.get_meta(conn, GAPS_KEY) or "[]") if isinstance(g, list) and len(g) == 2]
+    except (TypeError, ValueError):
+        return []
+
+
+def _gap_days(conn: sqlite3.Connection, today: date) -> set[str]:
+    """Les jours passés où le calendrier n'a pas été lu : ceux qu'on a notés, et ceux que trahit une séance lue avant
+    son jour et jamais relue ce jour-là (les trous d'avant cette note)."""
+    spans = _noted_gaps(conn)
+    rows = conn.execute("SELECT date, substr(fetched_at, 1, 10) AS lu FROM calendar_events WHERE date < ? AND "
+                        "fetched_at IS NOT NULL AND COALESCE(uid, '') NOT LIKE ? AND " + NOT_COACH,
+                        (today.isoformat(), REBUILT + "%")).fetchall()
+    reads = sorted({r[0] for r in conn.execute(
+        "SELECT DISTINCT substr(fetched_at, 1, 10) FROM calendar_events WHERE fetched_at IS NOT NULL AND "
+        "COALESCE(uid, '') NOT LIKE ? AND " + NOT_COACH, (REBUILT + "%",))})
+    for read in {r["lu"] for r in rows if r["date"] > r["lu"]}:
+        following = next((x for x in reads if x > read), today.isoformat())
+        spans.append([(date.fromisoformat(read) + timedelta(days=1)).isoformat(),
+                      (date.fromisoformat(following) - timedelta(days=1)).isoformat()])
+    days: set[str] = set()
+    for first, last in spans:
+        day, end = date.fromisoformat(first), min(date.fromisoformat(last), today - timedelta(days=1))
+        while day <= end:
+            days.add(day.isoformat())
+            day += timedelta(days=1)
+    return days
+
+
+def fill_gaps(conn: sqlite3.Connection, today: date | None = None) -> int:
+    """Remet les séances prévues des jours où le calendrier n'a pas été lu, d'après l'entraînement que la montre a
+    suivi. Une séance prévue lue avant le trou et faite un autre jour y est déplacée. Une séance manquée pendant le
+    trou reste inconnue : plus rien n'en parle. Renvoie le nombre de séances remises ou déplacées."""
+    conn.execute("DELETE FROM calendar_events WHERE uid LIKE ? AND substr(uid, ?) NOT IN (SELECT id FROM activities)",
+                 (REBUILT + "%", len(REBUILT) + 1))
+    days = _gap_days(conn, today or date.today())
+    if not days or conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'garmin_workouts'"
+                                ).fetchone() is None:  # créée à la première synchro Garmin
+        return 0
+    span = (min(days), max(days))
+    done = []
+    for row in conn.execute("SELECT a.id, a.date, a.sport, w.json FROM activities a JOIN garmin_workouts w ON w.id = "
+                            "'activite:' || a.id WHERE w.status = 200 AND a.date BETWEEN ? AND ? ORDER BY a.start_local",
+                            span).fetchall():
+        try:
+            workout = json.loads(row["json"] or "null")
+        except (TypeError, ValueError):
+            continue
+        # sans le FIT, le « nom de l'entraînement » n'est que celui de l'activité : il ne prouve rien
+        if row["date"] not in days or not isinstance(workout, dict) or workout.get("_source") == "intervalles":
+            continue
+        title = " ".join(str(workout.get("workoutName") or "").split())
+        if appariement.norm(title):
+            done.append((row, title))
+    events = [r for r in conn.execute("SELECT * FROM calendar_events WHERE date BETWEEN ? AND ? AND kind <> 'autre' "
+                                      "ORDER BY date, id", span).fetchall() if r["date"] in days]
+    used: set[int] = set()
+
+    def take(title: str, fits) -> sqlite3.Row | None:
+        found = next((e for e in events if e["id"] not in used and fits(e)
+                      and appariement.norm(e["title"]) == appariement.norm(title)), None)
+        if found is not None:
+            used.add(found["id"])
+        return found
+
+    missing = [(row, title) for row, title in done if take(title, lambda e, d=row["date"]: e["date"] == d) is None]
+    for row, title in missing:
+        day = date.fromisoformat(row["date"])
+        old = take(title, lambda e, d=day: not (e["uid"] or "").startswith(("coach:", "plan:", REBUILT))
+                   and abs((date.fromisoformat(e["date"]) - d).days) <= MOVE_DAYS)
+        if old is not None:
+            conn.execute("UPDATE calendar_events SET date = ? WHERE id = ?", (row["date"], old["id"]))
+        else:
+            conn.execute(INSERT, (row["date"], None, None, 1, title[:200], None, None, "seance", row["sport"],
+                                  f"{REBUILT}{row['id']}", db.now_iso()))
+    if missing:
+        LOG.info("Calendrier : %s séance(s) prévue(s) retrouvée(s) sur des jours sans lecture", len(missing))
+    return len(missing)
+
+
 def apply(conn: sqlite3.Connection, events: list[dict], info: dict) -> dict[str, Any]:
     """Range un calendrier lu : ses événements, l'heure de lecture et ce qu'on sait de lui (nom, Garmin)."""
+    if info.get("garmin"):  # un autre agenda publie son passé : rien n'y manque
+        _note_gap(conn, date.today())
     summary = store(conn, events)
+    if info.get("garmin"):
+        fill_gaps(conn)
     db.set_meta(conn, "calendrier_lu_le", db.now_iso())
     db.set_meta(conn, "calendrier_info", json.dumps(info, ensure_ascii=False))
     conn.commit()
@@ -719,7 +826,7 @@ def forget(conn: sqlite3.Connection) -> None:
     forget_url()
     if ready(conn):
         conn.execute("DELETE FROM calendar_events WHERE " + NOT_COACH)
-    for key in ("calendrier_lu_le", "calendrier_info", "calendrier_lie_le", REFUSED):
+    for key in ("calendrier_lu_le", "calendrier_info", "calendrier_lie_le", GAPS_KEY, REFUSED):
         db.delete_meta(conn, key)
 
 
