@@ -2566,6 +2566,11 @@ a.co-pl:hover { box-shadow: inset 3px 0 0 var(--good), 0 0 0 1px var(--base); }
 .co-level-head > b { display: inline-flex; align-items: center; gap: 7px; font-size: 16px; }
 .co-level-head > b svg { width: 17px; height: 17px; color: var(--warn); fill: currentColor; }
 .co-prep { margin-bottom: 26px; }
+.co-flags .co-chip { white-space: normal; border-radius: 12px; }  /* une alerte double tient dans la carte */
+.co-flags .co-chip svg { flex: none; }
+.co-inprep { flex: 1 0 100%; display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: 14px; }
+.co-inprep svg { flex: none; width: 20px; height: 20px; color: var(--warn); fill: currentColor; }
+.co-inprep b { display: block; }
 .co-star { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: -6px -8px -6px 0; border: 0; border-radius: 10px; background: transparent;
   color: var(--muted); cursor: pointer; }
 .co-star:hover { background: var(--surface-2); color: var(--ink); }

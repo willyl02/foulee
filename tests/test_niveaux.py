@@ -87,7 +87,7 @@ def test_special_prep_is_the_coach_own_mark(relay):
 
     sophie, today = token(relay, "sophie"), club._today()
     emma, emma_token = _student(relay, sophie, "emma", "Emma", 13.1)
-    paul, _ = _student(relay, sophie, "paul", "Paul", 12.0)
+    paul, paul_token = _student(relay, sophie, "paul", "Paul", 12.0)
     monday = today - timedelta(days=today.weekday())
     past = monday - timedelta(days=7)
     relay.put("/api/v1/partage", headers=emma_token, json={
@@ -110,8 +110,9 @@ def test_special_prep_is_the_coach_own_mark(relay):
     # changer sa VMA de test garde l'étoile
     relay.put(f"/api/v1/eleves/{emma}/niveau", headers=sophie, json={"vma_test": 14.5})
     assert cards()["Emma"]["prepa"] is True
-    # l'élève n'en voit rien et n'y touche pas ; un autre coach non plus, même s'il la reçoit dans son groupe
-    assert "prepa" not in relay.get("/api/v1/moi/coach", headers=emma_token).text
+    # l'élève le lit, sans pouvoir y toucher ; un autre coach ne le voit pas, même s'il la reçoit dans son groupe
+    assert relay.get("/api/v1/moi/coach", headers=emma_token).json()["prepa"] is True
+    assert relay.get("/api/v1/moi/coach", headers=paul_token).json()["prepa"] is False
     assert relay.put(f"/api/v1/eleves/{emma}/prepa", headers=emma_token, json={"prepa": False}).status_code == 403
     assert relay.put("/api/v1/eleves/999/prepa", headers=sophie, json={"prepa": True}).status_code == 403
     with store.session() as conn:
@@ -119,3 +120,16 @@ def test_special_prep_is_the_coach_own_mark(relay):
     assert relay.put(f"/api/v1/eleves/{emma}/prepa", headers=sophie, json={"prepa": False}).json()["prepa"] is False
     assert cards()["Emma"]["prepa"] is False and cards()["Emma"]["vma_test"] == 14.5
     assert coach.PROXY_PATHS.match(f"eleves/{emma}/prepa")
+
+
+def test_the_alert_comes_sooner_in_special_prep():
+    def week(*states):
+        return [{"prevu": [{"statut": s}]} for s in states]
+
+    assert club._alert(4, week("manque", "manque"), False) is None
+    assert club._alert(5, [], False) == "5 jours sans séance"
+    assert club._alert(2, week("manque", "fait", "a_venir"), True) is None
+    assert club._alert(3, [], True) == "3 jours sans séance"
+    assert club._alert(1, week("manque", "manque"), True) == "2 séances manquées cette semaine"
+    assert club._alert(4, week("manque", "manque", "manque"), True) == "4 jours sans séance et 3 séances manquées cette semaine"
+    assert club._alert(None, [], True) is None  # rien de partagé : rien à dire

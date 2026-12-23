@@ -27,6 +27,8 @@ from .store import RelayError, local_now, now
 KEEP_DAYS = 28                 # le relais ne garde que 4 semaines de séances
 MAX_TEXT = 4000                # longueur d'un message
 ALERT_DAYS = 5                 # « N jours sans séance » à partir de 5 jours
+PREP_ALERT_DAYS = 3            # en prépa spécifique : dès 3 jours,
+PREP_ALERT_MISSED = 2          # ou dès 2 séances prévues manquées dans la semaine
 
 ACCORD_DEFAULT = {"seances": True, "objectif": True, "gps": False, "masquer": True, "sante": False, "poids": False,
                   "zones": False}
@@ -727,7 +729,7 @@ def set_student_level(conn: sqlite3.Connection, coach_id: int, student_id: int, 
 
 
 def set_prep(conn: sqlite3.Connection, coach_id: int, student_id: int, payload: dict) -> dict:
-    """« En prépa spécifique » : l'élève que son coach suit de plus près. Un repère du coach : l'élève n'en voit rien."""
+    """« En prépa spécifique » : l'élève que son coach suit de plus près. L'élève le lit dans « Mon coach » (my_page)."""
     if student_id not in students_of(conn, coach_id):
         raise PermissionError("Élève introuvable dans ton groupe.")
     on = bool(payload.get("prepa"))
@@ -1010,6 +1012,18 @@ def tally(days: list[dict]) -> dict:
             "seances": sum(len(d["fait"]) for d in days)}
 
 
+def _alert(idle: int | None, days: list[dict], prep: bool) -> str | None:
+    """Ce qui mérite un mot du coach : trop de jours sans séance ; en prépa spécifique, plus tôt, et les séances prévues
+    manquées de la semaine aussi."""
+    said = []
+    if idle is not None and idle >= (PREP_ALERT_DAYS if prep else ALERT_DAYS):
+        said.append(f"{idle} jours sans séance")
+    missed = sum(p.get("statut") == "manque" for d in days for p in d["prevu"])
+    if prep and missed >= PREP_ALERT_MISSED:
+        said.append(f"{missed} séances manquées cette semaine")
+    return " et ".join(said) or None
+
+
 def overview(conn: sqlite3.Connection, coach: sqlite3.Row) -> list[dict]:
     """La page « Mes élèves » : chaque élève avec sa dernière séance, sa semaine, son objectif, ses alertes."""
     today = _today()
@@ -1047,8 +1061,7 @@ def overview(conn: sqlite3.Connection, coach: sqlite3.Row) -> list[dict]:
             "prochain": _next_goal(goal, content["profil"], today),
             "renfo": {k: balance[k] for k in ("ratio_texte", "zone", "verdict", "seances")}
             if (balance := renfo_balance(sessions, today)) and balance["zone"] != "vide" else None,
-            "alerte": f"{idle} jours sans séance" if idle is not None and idle >= ALERT_DAYS and accord
-            and accord.get("seances") else None,
+            "alerte": _alert(idle, days, view["prepa"]) if accord and accord.get("seances") else None,
         })
     return out
 
@@ -1134,6 +1147,8 @@ def my_page(conn: sqlite3.Connection, student: sqlite3.Row) -> dict:
                          (student["coach_id"],)).fetchone()
     return {"coach": {"nom": coach["nom"], "derniere_connexion": coach["derniere_connexion"]} if coach else None,
             "accord": get_accord(conn, student["id"]), "partage_recu_le": received,
+            "prepa": bool((follow := _follow(conn, [student["id"]]).get(student["id"]))
+                          and follow["prepa_par"] == student["coach_id"]),
             "partage": {"seances": len(content["seances"]), "jours": len(content["jours"]),
                         "traces": sum("trace" in s for s in content["seances"]),
                         "zones": len(content.get("zones_fc") or [])},
