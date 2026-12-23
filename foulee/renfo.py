@@ -1228,7 +1228,7 @@ def session(conn: sqlite3.Connection, activity_id: str, settings: dict | None = 
     from . import renfo_series
 
     return {
-        "resume": renfo_series.text(conn, activity_id, rows),  # à coller dans la description de Strava
+        "resume": renfo_series.texts(conn, activity_id, rows),  # à coller dans la description de Strava
         "exercices": [describe(e) for e in rows],
         "muscles": _muscle_load(rows),
         "series": sum(e["sets"] for e in rows),

@@ -195,9 +195,21 @@ def _one(s: dict) -> str:
     return _time(s["duration_s"]) + (f" × {_number(s['kg'])} kg" if s["kg"] else "")
 
 
-def text(conn: sqlite3.Connection, activity_id: str, exercises: list[dict]) -> str | None:
-    """La séance en clair, série par série, à coller dans la description de Strava. Si l'appli Garmin Connect a été
-    corrigée depuis (le fichier ne dit plus la même chose), exercice par exercice."""
+def _runs(sets: list[dict]) -> str:
+    """« 10x(10 × 68 kg) », « 3x(10 × 68 kg), 2x(8 × 70 kg) » : les séries pareilles qui se suivent, ensemble."""
+    runs: list[list] = []
+    for s in map(_one, sets):
+        if runs and runs[-1][0] == s:
+            runs[-1][1] += 1
+        else:
+            runs.append([s, 1])
+    return ", ".join(f"{n}x({s})" for s, n in runs)
+
+
+def texts(conn: sqlite3.Connection, activity_id: str, exercises: list[dict]) -> dict[str, str] | None:
+    """La séance en clair, à coller dans la description de Strava : « detaille » (une ligne par série) et « compact »
+    (une ligne par exercice). Si l'appli Garmin Connect a été corrigée depuis (le fichier ne dit plus la même chose),
+    les séries ne sont plus connues une à une : seulement « compact »."""
     if not exercises:
         return None
     row = conn.execute("SELECT duration_s FROM activities WHERE id = ?", (activity_id,)).fetchone()
@@ -205,7 +217,8 @@ def text(conn: sqlite3.Connection, activity_id: str, exercises: list[dict]) -> s
     head = ["Renfo", _time(60 * round(row["duration_s"] / 60)) if row and row["duration_s"] else "",
             _count(sum(e["sets"] for e in exercises)), f"{reps} répétitions" if reps else "",
             f"{round(volume):,} kg soulevés".replace(",", " ") if volume else ""]
-    parts = [" · ".join(x for x in head if x)]
+    title = " · ".join(x for x in head if x)
+    full, short = [title], []
     sets = stored(conn, activity_id)
 
     def shape(items: list[dict]) -> Counter:
@@ -219,12 +232,14 @@ def text(conn: sqlite3.Connection, activity_id: str, exercises: list[dict]) -> s
             each = (f"{e['sets']} × {info['par_serie']} répétitions" if info.get("par_serie")
                     else f"{e['sets']} × {_time(info['par_serie_s'])}" if info.get("par_serie_s")
                     else f"{_count(e['sets'])}" + (f", {info['texte']}" if info.get("texte") else ""))
-            parts.append(f"{name} : {each}" + (f", {_number(e['max_kg'])} kg" if e["max_kg"] else ""))
+            short.append(f"-{name} : {each}" + (f", {_number(e['max_kg'])} kg" if e["max_kg"] else ""))
             continue
         mine = [s for s in sets if (s["category"], s["name"]) == (e["category"], e["name"])]
         rests = [s["rest_s"] for s in mine if s["rest_s"] >= 10]
         rest = f", récup {_time(5 * round(sum(rests) / len(rests) / 5))}" if rests else ""
-        parts.append("\n".join([f"{name} : {_count(len(mine))}{rest}",
-                                *(f"{n}. {_one(s)}" + (f" ({s['detail']})" if s["detail"] else "")
-                                  for n, s in enumerate(mine, 1))]))
-    return ("\n\n" if detailed else "\n").join(parts)
+        line = f"{name} : {_count(len(mine))}{rest}"
+        full.append("\n".join([line, *(f"{n}. {_one(s)}" + (f" ({s['detail']})" if s["detail"] else "")
+                                       for n, s in enumerate(mine, 1))]))
+        short.append(f"-{line} - {_runs(mine)}")
+    compact = {"compact": f"{title}\n\n" + "\n".join(short)}
+    return {"detaille": "\n\n".join(full), **compact} if detailed else compact

@@ -69,7 +69,11 @@ def test_sets_come_from_the_watch_file():
         assert (data["renfo"]["series"], data["renfo"]["repetitions"], data["renfo"]["tonnage_kg"]) == (5, 32, 1355.0)
         assert data["extra"]["sets"] == 5
         squat, bug = renfo.exercise_name(*SQUAT), renfo.exercise_name(*BIRD)
-        assert data["renfo"]["resume"] == (
+        assert data["renfo"]["resume"]["compact"] == (
+            "Renfo · 51 min · 5 séries · 32 répétitions · 1 355 kg soulevés\n\n"
+            f"-{squat} : 2 séries, récup 1 min - 1x(10 × 68 kg), 1x(10 × 67,5 kg)\n-{bug} : 2 séries - 2x(30 s)\n"
+            "-Marche du canard : 1 série, récup 45 s - 1x(12 répétitions)")
+        assert data["renfo"]["resume"]["detaille"] == (
             "Renfo · 51 min · 5 séries · 32 répétitions · 1 355 kg soulevés\n\n"
             f"{squat} : 2 séries, récup 1 min\n1. 10 × 68 kg\n2. 10 × 67,5 kg\n\n"
             f"{bug} : 2 séries\n1. 30 s (côté gauche)\n2. 30 s (côté droit)\n\n"
@@ -106,10 +110,12 @@ def test_the_summary_of_garmin_connect_keeps_the_last_word():
         renfo.store_exercises(conn, "garmin:77", summary(("SQUAT", "BARBELL_BACK_SQUAT", 2, 20, 71, 68), ("UNKNOWN", None, 2, 15, 122, 0)))
         got = renfo.session(conn, "garmin:77")
         assert [(e["nom_garmin"], e["series"]) for e in got["exercices"]] == [("barbell_back_squat", 2)]
-        assert "1. 10 × 68 kg" in got["resume"]
+        assert "1. 10 × 68 kg" in got["resume"]["detaille"]
         # corrigé dans l'appli : le détail du fichier n'est plus vrai, le résumé passe exercice par exercice
         renfo.store_exercises(conn, "garmin:77", summary(("SQUAT", "GOBLET_SQUAT", 2, 20, 71, 24)))
-        assert renfo.session(conn, "garmin:77")["resume"].endswith(f"{renfo.exercise_name('squat', 'goblet_squat')} : 2 × 10 répétitions, 24 kg")
+        fixed = renfo.session(conn, "garmin:77")["resume"]
+        assert list(fixed) == ["compact"]  # les séries une à une ne sont plus connues
+        assert fixed["compact"].endswith(f"-{renfo.exercise_name('squat', 'goblet_squat')} : 2 × 10 répétitions, 24 kg")
 
 
 def test_exercises_guessed_during_the_breaks_are_not_done():
@@ -128,7 +134,7 @@ def test_exercises_guessed_during_the_breaks_are_not_done():
         renfo.store_exercises(conn, "garmin:77", polluted)
         got = renfo.session(conn, "garmin:77")
         assert [(e["nom_garmin"], e["series"], e["repetitions"]) for e in got["exercices"]] == [("barbell_back_squat", 2, 20)]
-        assert got["resume"].endswith("récup 1 min\n1. 10 × 68 kg\n2. 10 × 67,5 kg")
+        assert got["resume"]["detaille"].endswith("récup 1 min\n1. 10 × 68 kg\n2. 10 × 67,5 kg")
         # les pauses retirées à la main dans Garmin Connect, et l'exercice corrigé : le résumé reprend la main
         renfo.store_exercises(conn, "garmin:77", summary(("SQUAT", "GOBLET_SQUAT", 2, 20, 24)))
         assert [e["nom_garmin"] for e in renfo.session(conn, "garmin:77")["exercices"]] == ["goblet_squat"]
