@@ -871,9 +871,19 @@ sauvegarde automatique (`start_ticker`, lancé avec le serveur) : tout sauf les 
 que de l'administrateur. Une seule est gardée (`…-auto.zip`), l'ancienne effacée une fois la nouvelle finie ; celles
 faites à la main et celles de sécurité ne bougent pas. Serveur éteint à cette heure-là : elle se fait à son retour.
 
-Un code
-« coureur qui choisira son coach » ouvre un compte sans coach : à la mise en route, l'étape « Ton coach » propose les
-coachs du club (sans les administrateurs) et envoie une demande, que le coach accepte ou refuse dans « Mes élèves ». Le nom du responsable et l'hébergeur affichés sur
+**Les codes d'inscription** sont de deux sortes. Le **code général** du club (`/admin` → Inscriptions, l'administrateur
+seul) sert à beaucoup de monde : un lien et son QR code, un nombre de places, une date de fin, un bouton pour l'arrêter ;
+un seul à la fois (`invitations.places`). Chacun dit « Qui est ton coach ? » à la première connexion : la demande part
+avec ce qu'il veut partager, et le coach accepte ou refuse dans « Mes élèves ». En attendant, l'accueil du coureur le lui
+rappelle (« Relancer » une fois par jour, « Annuler ») ; la réponse arrive sur l'accueil et par notification
+(`foulee/enligne_accueil.py`). Le **code d'un coach** (« Mes élèves », une seule fois) ne pose pas la question : la page
+d'inscription dit qui invite, et l'élève arrive dans son groupe.
+
+**La mise en route** (`static/js/mise-en-route.js`) s'ouvre juste après l'inscription, en cinq étapes : coach et partage,
+montre, coureur (la VMA, ou un temps sur 5 ou 10 km dont Foulée l'estime : `analysis.estimate_vma`), calendrier Garmin
+(« L'utilises-tu ? », puis le pas-à-pas en images), objectif. Elle reprend où on s'est arrêté. Ce qui manque reste sur
+l'accueil, dans « À compléter », avec l'historique et les horaires. Tant qu'il n'a rien dit, un coureur n'a ni VMA ni
+horaires : ses séances s'affichent en %, sans allure inventée. Le nom du responsable et l'hébergeur affichés sur
 le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
 
 **La bêta de Foulée en ligne, en léger** : une seule instance, et des « nouveautés en test » (page `/admin`, carte du

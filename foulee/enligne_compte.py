@@ -213,12 +213,15 @@ def space_session(account_id: int) -> str | None:
 
 def boot(account: dict, conn) -> dict:
     """Ce que /api/bootstrap remplace en ligne : rien de la machine, ni des autres comptes."""
-    from . import db
+    from . import db, enligne_accueil
 
     with store.session() as relay:
         row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
         watch = garmin.status(relay, row) if row else {}
-    settings = service_settings()
+        settings = service_settings()
+        choice = store.coach_choice(relay, account["id"]) if row else {}
+        coach_state = {"demande": choice.get("demande"), "reponse": choice.get("reponse")}
+        reminders = enligne_accueil.todo(relay, row, conn, settings) if row else []
     return {
         "machine": "en_ligne", "acces": "en_ligne", "installation": "en_ligne", "application": False,
         "dossier_donnees": "", "maj": False, "claude_possible": False, "utilisateurs": browser_cards(account),
@@ -227,6 +230,8 @@ def boot(account: dict, conn) -> dict:
         "en_ligne": {"compte": {k: account.get(k) for k in ("identifiant", "nom", "role", "admin")},
                      "garmin": watch, "appareil": device(conn), "site": site_url("").rstrip("/"),
                      "mise_en_route": db.get_meta(conn, "mise_en_route"),
+                     "mise_en_route_etape": db.get_meta(conn, "mise_en_route_etape"),  # où il s'était arrêté
+                     "coach": coach_state, "a_completer": reminders,
                      # choisis par l'administrateur pour tous (relais/service.py)
                      "fonctions": {name: service.enabled(settings, name) for name in service.FEATURES},
                      "annonce": service.active_announcement(settings),

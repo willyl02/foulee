@@ -114,6 +114,20 @@ function paintState(e) {
     ["Version", esc(e.version), `canal ${e.canal === "beta" ? "bêta" : "stable"}${e.canal_choisi ? " (choisi ici)" : ""}`],
   ].map(([t, v, h]) => `<div class="stat"><small>${t}</small><b>${v}</b><span>${h}</span></div>`).join("");
 }
+// Le code général : son lien, son QR code, où il en est. Un seul à la fois.
+function paintGeneral(g) {
+  const button = $("#gen-creer");
+  button.textContent = g ? "Remplacer par un nouveau code" : "Créer le code général";
+  if (!$("#gen-fin").value) $("#gen-fin").value = new Date(Date.now() + 30 * 864e5).toLocaleDateString("sv-SE");
+  if (!g) { $("#general").innerHTML = ""; return; }
+  const full = g.utilisations >= g.places;
+  $("#general").innerHTML = `<div class="general"><img src="/api/en-ligne/qr/${esc(g.code)}.svg" alt="QR code du lien d'inscription" width="168" height="168">
+    <div><p><code>${esc(g.code)}</code> ${g.ouvert ? '<span class="chip good">ouvert</span>' : `<span class="chip bad">${full ? "complet" : "terminé"}</span>`}</p>
+    <p><b>${g.utilisations}</b> inscrit${g.utilisations > 1 ? "s" : ""} sur ${g.places} places, jusqu'au ${esc(new Date(g.expire_le.slice(0, 10) + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }))}</p>
+    <div class="actions"><button class="small" data-copy="${esc(g.lien)}">Copier le lien</button>
+    <a class="small btn" href="/api/en-ligne/qr/${esc(g.code)}.svg" download="foulee-inscription.svg">Télécharger le QR code</a>
+    <button class="small danger" data-stop="${esc(g.code)}">Arrêter ce code</button></div></div></div>`;
+}
 async function load() {
   state = await call("GET", "/api/en-ligne/admin");
   paintService(state.service);
@@ -125,6 +139,7 @@ async function load() {
     <td>${esc(c.expire_le.slice(0, 10))}</td><td><div class="actions"><button class="small" data-copy="${esc(c.lien)}">Copier le lien</button>
     <button class="small danger" data-drop="${esc(c.code)}">Annuler</button></div></td></tr>`).join("")
     : `<tr><td colspan="4" class="hint">Aucun code en attente.</td></tr>`;
+  paintGeneral(state.code_general);
   $("#comptes").innerHTML = state.comptes.map((c) => `<tr id="compte-${c.id}"><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
     <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br><span class="hint">de ${esc(c.coach.nom)}</span>` : ""}</td>
     <td>${c.actif ? '<span class="chip good">actif</span>' : c.a_valider ? '<span class="chip warn">à valider</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}${c.a_valider && c.parent_en_attente ? '<br><span class="chip warn">accord parental attendu</span>' : ""}</td>
@@ -223,6 +238,15 @@ document.addEventListener("click", async (e) => {
       return;
     } else if (b.id === "an-retirer") { await saveService({ annonce: null }, "Annonce retirée."); return; }
     else if (b.id === "mt-message") { await saveService({ message_maintenance: $("#mt-texte").value }, "Message enregistré."); return; }
+    else if (b.id === "gen-creer") {
+      if (state.code_general?.ouvert && !confirm("Remplacer le code général ? L'ancien lien et son QR code ne marcheront plus.")) return;
+      await call("POST", "/api/en-ligne/admin/code-general", { places: Number($("#gen-places").value), jusqu_au: $("#gen-fin").value });
+      await load(); say("Le code général est prêt : copie le lien, ou télécharge le QR code.", true);
+    }
+    else if (b.dataset.stop) {
+      if (!confirm("Arrêter le code général ? Le lien et le QR code ne marcheront plus. Les comptes déjà créés restent.")) return;
+      await call("DELETE", `/api/en-ligne/admin/codes/${encodeURIComponent(b.dataset.stop)}`); await load(); say("Code général arrêté.", true);
+    }
     else if (b.id === "new-code") {
       const role = $("#kind").value;
       const res = await call("POST", "/api/en-ligne/admin/codes", { role, coach_id: role === "eleve" ? Number($("#coach").value) : null });
@@ -273,10 +297,13 @@ ADMIN_STYLE = """<style>
 .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 18px; margin-top: 6px; }
 textarea { width: 100%; margin-top: 6px; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--hair);
   background: var(--surface-2); color: var(--ink); font: inherit; resize: vertical; min-height: 70px; }
-input[type=date], input[type=url] { width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--hair);
+input[type=date], input[type=url], input[type=number] { width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--hair);
   background: var(--surface-2); color: var(--ink); font: inherit; color-scheme: dark; }
 .inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .inline button { margin-top: 12px; }
+.general { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.general img { border: 1px solid var(--hair); border-radius: 12px; background: #fff; } .general p { margin: 0 0 8px; }
+.general > div { flex: 1 1 260px; } .general code { font-size: 20px; }
 h2 .hint { font-weight: 400; font-size: 13px; margin-left: 6px; }
 .tabs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .tabs-head h2 { margin: 0; }
@@ -524,6 +551,14 @@ ses voisins. Les pastilles sont relues en direct.</span></div>
 <div class="sv" id="supervision"></div></div>
 </section>
 {_section("inscriptions", "Inscriptions", "Les codes d'inscription, et qui peut s'inscrire.")}
+<div class="card" id="carte-general"><h2>Le code général du club</h2>
+<p class="hint">Un seul lien pour inviter beaucoup de monde : à envoyer dans le groupe du club, ou à afficher avec son QR
+code. Chacun choisit son coach à la première connexion, et le coach accepte ou non. Pour un élève précis, son coach crée
+plutôt un code dans « Mes élèves » : l'élève arrive directement dans son groupe.</p>
+<div id="general"></div>
+<div class="row"><label>Nombre de places<input type="number" id="gen-places" min="2" max="300" value="50"></label>
+<label>Jusqu'au<input type="date" id="gen-fin"></label>
+<div><button class="primary" id="gen-creer" type="button">Créer le code général</button></div></div></div>
 <div class="card" id="carte-codes"><h2>Créer un code d'inscription</h2>
 <div class="row"><label>Sorte de compte<select id="kind"><option value="eleve">Élève (rejoint le groupe d'un coach)</option>
 <option value="solo">Coureur qui choisira son coach (à la première connexion)</option>

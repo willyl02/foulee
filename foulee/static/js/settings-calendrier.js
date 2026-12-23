@@ -5,16 +5,15 @@ import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { hour } from "./tiles-agenda.js";
-
-const GARMIN_CALENDAR = "https://connect.garmin.com/modern/calendar";
+import { CALENDAR_STEPS, tutorial, wireTutorials } from "./tuto.js";
 
 const fail = (text) => `<p class="computed warn">${icon("warning")}<span>${F.escape(text)}</span></p>`;
 
 function howto(open) {
-  return `<details class="howto" ${open ? "open" : ""}>
-      <summary>Où trouver ce lien ?</summary>
+  return `${tutorial(CALENDAR_STEPS, { title: "Où trouver ce lien ? Le pas-à-pas en images", open })}
+    <details class="howto">
+      <summary>Google Agenda, ou un autre agenda</summary>
       <ol class="steps">
-        <li><b>Garmin Connect</b>, sur un ordinateur : ouvre <a href="${GARMIN_CALENDAR}" target="_blank" rel="noopener">ton calendrier${icon("external")}</a>, clique sur les <b>trois points</b> en haut à droite puis sur <b>«&nbsp;Publier le calendrier&nbsp;»</b>. Copie le lien proposé : il donne tes séances prévues (plans d'entraînement, séances programmées) et tes événements (courses).</li>
         <li><b>Google Agenda</b> : paramètres de l'agenda → «&nbsp;Intégrer l'agenda&nbsp;» → <b>«&nbsp;Adresse secrète au format iCal&nbsp;»</b>.</li>
         <li><b>Autre agenda</b> (club, coach, Outlook, Apple…) : son lien d'abonnement iCal, qui finit souvent par <code>.ics</code> ou commence par <code>webcal://</code>.</li>
       </ol>
@@ -34,7 +33,7 @@ function summary(info) {
 }
 
 /** Le panneau (relié ou non), redessiné après chaque action. onChange : la colonne (vue « Calendrier ») suit. */
-export async function calendarPanel(box, boot, { toast, onChange }) {
+export async function calendarPanel(box, boot, { toast, onChange, guide = true }) {
   let info;
   try {
     info = await api.get("/api/calendrier/statut", null, { fresh: true });
@@ -50,7 +49,7 @@ export async function calendarPanel(box, boot, { toast, onChange }) {
   }
 
   const form = (replacing) => `
-    ${replacing ? "" : howto(true)}
+    ${replacing ? "" : howto(guide)}
     <div class="key-row">
       <input type="password" data-cal-input autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="https://… ou webcal://…" aria-label="Lien de publication du calendrier (iCal)">
       <button class="btn btn-ghost icon-btn" type="button" data-cal-show title="Afficher le lien" aria-label="Afficher le lien" aria-pressed="false">${icon("eye")}</button>
@@ -92,6 +91,7 @@ export async function calendarPanel(box, boot, { toast, onChange }) {
   };
 
   const wire = () => {
+    wireTutorials(box, CALENDAR_STEPS);
     const status = box.querySelector("[data-cal-status]");
     box.querySelector("[data-cal-replace]")?.addEventListener("click", () => { render(true); box.querySelector("[data-cal-input]")?.focus(); });
     box.querySelector("[data-cal-cancel]")?.addEventListener("click", () => render(false));

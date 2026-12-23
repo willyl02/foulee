@@ -27,7 +27,7 @@ def test_new_changed_and_cancelled_sessions_reach_the_student(relay, sent, monke
     emma, emma_id = join(relay, sophie, "emma", "Emma L.")
     page = relay.get("/api/v1/notifications", headers=lucas).json()
     assert page["reglages"]["ntfy"]["actif"] is False and page["reglages"]["ntfy"]["sujet"].startswith("foulee-")
-    assert [e["cle"] for e in page["evenements"]] == ["seance", "seance_modifiee", "seance_annulee", "message"]
+    assert [e["cle"] for e in page["evenements"]] == ["seance", "seance_modifiee", "seance_annulee", "message", "coach_reponse"]
     assert [e["cle"] for e in relay.get("/api/v1/notifications", headers=sophie).json()["evenements"]] == ["message", "demande"]
     topic = _on(relay, lucas)["reglages"]["ntfy"]["sujet"]
     day = (club._today() + timedelta(days=1)).isoformat()

@@ -14,14 +14,15 @@ connecté), enligne_club.py (les réglages du club diffusés), enligne_admin.py 
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
 
 from fastapi import Body, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from . import __version__, config, desktop, enligne_admin_api, web
+from . import __version__, coach, config, db, desktop, enligne_accueil, enligne_admin_api, web
 from .enligne_admin import admin_page
 from .enligne_compte import (
     COOKIE,
@@ -53,7 +54,7 @@ from .enligne_pages import (
     signup_page,
     verify_page,
 )
-from .relais import courriel, espaces, garmin, notifs, service, store
+from .relais import club, courriel, espaces, garmin, notifs, service, store
 from .relais.app import Throttle, client_ip
 
 log = logging.getLogger("foulee.enligne")
@@ -241,10 +242,21 @@ est changé. Par sécurité, tu es déconnecté partout (y compris de Claude s'i
                             headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
     @app.get("/inscription", response_class=HTMLResponse)
-    def signup_form(code: str = ""):
+    def signup_form(request: Request, code: str = ""):
+        """Avec un code dans le lien, la page dit tout de suite qui invite, ou que le code ne marche plus."""
         if not service_settings()["inscriptions"]:
             return closed_signup_page()
-        return signup_page(code)
+        if not store.clean_code(code):
+            return signup_page(code)
+        key = f"code:{client_ip(request)}"
+        if throttle.blocked(key):
+            return signup_page(code, "Trop d'essais : réessaie dans 15 minutes.", status=429)
+        with store.session() as conn:
+            try:
+                return signup_page(code, invitation=store.invitation_kind(conn, code))
+            except store.RelayError as exc:
+                throttle.failure(key)
+                return signup_page("", str(exc), status=400)
 
     def signup_mail(address: str, pin: str) -> None:
         courriel.send(address, f"Foulée : ton code {pin}",
@@ -285,7 +297,7 @@ est créé. L'administrateur de Foulée valide chaque nouveau compte : il s'ouvr
         token = store.open_session(conn, account["id"], "navigateur (en ligne)")
         conn.commit()  # le compte est enregistré avant d'ouvrir son espace (une autre connexion à la base)
         log.info("Inscription en ligne de %s", account["identifiant"])
-        response = RedirectResponse("/#/reglages?section=en-ligne", status_code=303)
+        response = RedirectResponse("/#/mise-en-route", status_code=303)
         open_in_browser(request, response, account["id"], token)
         return response
 
@@ -458,18 +470,20 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
     @app.post("/api/en-ligne/coachs/demande")
     def ask_coach(request: Request, payload: dict = Body(...)) -> dict:  # noqa: B008
-        from .relais import notifs
-
         account = _need(request)
         try:
             coach_id = int(payload.get("coach_id") or 0)
         except (TypeError, ValueError):
             coach_id = 0
+        sharing = payload.get("partage")
         with store.session() as conn:
             try:
+                store.cancel_coach_request(conn, account["id"])  # une demande à la fois
                 target = store.ask_coach(conn, account["id"], coach_id)
             except store.RelayError as exc:
                 raise HTTPException(400, str(exc)) from None
+            # Ce qu'il partagera, choisi en même temps : gardé ici, rien ne part avant que le coach ait accepté
+            accord = club.set_accord(conn, account["id"], sharing) if isinstance(sharing, dict) else None
             conn.commit()
             try:  # le coach est prévenu (ntfy, e-mail) s'il l'a choisi dans ses notifications
                 notifs.notify(conn, [target["id"]], "demande", "Foulée : une demande pour ton groupe",
@@ -478,7 +492,64 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
             except Exception:  # la demande est faite, la notification n'est qu'un plus
                 log.exception("Notification de la demande au coach %s", target["id"])
             log.info("Demande de %s pour rejoindre le coach %s", account["identifiant"], target["id"])
+            result = store.coach_choice(conn, account["id"])
+        with espaces.using(account["id"]), db.session() as space:
+            if accord is None:
+                db.delete_meta(space, coach.META_ACCORD)
+            else:
+                db.set_meta(space, coach.META_ACCORD, json.dumps(accord))
+        return result
+
+    @app.post("/api/en-ligne/coachs/relance")
+    def remind_coach(request: Request) -> dict:
+        """« Relancer » : le coach reçoit la demande une deuxième fois (une fois par jour au plus)."""
+        account = _need(request)
+        with store.session() as conn:
+            try:
+                target = store.remind_coach(conn, account["id"])
+            except store.RelayError as exc:
+                raise HTTPException(400, str(exc)) from None
+            notifs.notify(conn, [target["id"]], "demande", "Foulée : une demande attend ta réponse",
+                          f"{account['nom']} attend toujours ta réponse pour rejoindre ton groupe : « Mes élèves ».",
+                          "Une demande pour rejoindre ton groupe")
             return store.coach_choice(conn, account["id"])
+
+    @app.put("/api/en-ligne/coachs/reponse")
+    def coach_answer_seen(request: Request) -> dict:
+        """La réponse du coach est lue : elle quitte l'accueil."""
+        account = _need(request)
+        with store.session() as conn:
+            store.seen_answer(conn, account["id"])
+            return store.coach_choice(conn, account["id"])
+
+    @app.put("/api/en-ligne/a-completer")
+    def hide_reminder(request: Request, payload: dict = Body(...)) -> dict:  # noqa: B008
+        """« Ça ne me concerne pas » : un rappel de moins sur l'accueil."""
+        account = _need(request)
+        with espaces.using(account["id"]), db.session() as conn:
+            try:
+                enligne_accueil.hide(conn, str(payload.get("masquer") or ""))
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from None
+            with store.session() as relay:
+                row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
+                return {"a_completer": enligne_accueil.todo(relay, row, conn, service_settings())}
+
+    @app.get("/api/en-ligne/qr/{code}.svg")
+    def signup_qr(request: Request, code: str) -> Response:
+        """Le QR code du lien d'inscription, à montrer ou à imprimer."""
+        import io
+
+        import segno
+
+        _need(request)
+        code = store.clean_code(code)
+        if not code:
+            raise HTTPException(404, "Code inconnu.")
+        out = io.BytesIO()
+        segno.make(f"{origin(request)}/inscription?code={code}", error="m").save(out, kind="svg", scale=8, border=3,
+                                                                                 light="#ffffff", xmldecl=False)
+        return Response(out.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
     @app.delete("/api/en-ligne/coachs/demande")
     def cancel_coach_request(request: Request) -> dict:
@@ -488,13 +559,17 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
             return store.coach_choice(conn, account["id"])
 
     @app.put("/api/en-ligne/mise-en-route")
-    def onboarding_seen(request: Request) -> dict:
-        """La mise en route a été vue (terminée ou passée) : elle ne s'ouvre plus d'elle-même."""
-        from . import db
-
+    def onboarding_seen(request: Request, payload: dict | None = Body(None)) -> dict:  # noqa: B008
+        """Avec une étape : où il en est, pour reprendre là s'il ferme la page. Sans : la mise en route a été vue
+        (terminée ou passée), elle ne s'ouvre plus d'elle-même."""
         account = _need(request)
+        step = str((payload or {}).get("etape") or "")[:20]
         with espaces.using(account["id"]), db.session() as conn:
-            db.set_meta(conn, "mise_en_route", store.now())
+            if step:
+                db.set_meta(conn, "mise_en_route_etape", step)
+            else:
+                db.set_meta(conn, "mise_en_route", store.now())
+                db.delete_meta(conn, "mise_en_route_etape")
         return {"ok": True}
 
     @app.put("/api/en-ligne/beta")

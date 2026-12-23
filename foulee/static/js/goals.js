@@ -131,7 +131,7 @@ export const objectif = {
 
 // ================================================================ fiche d'un objectif
 /** Ajout ou modification d'un objectif. Résout avec le contenu à envoyer, ou null. */
-export function editGoal(goal = null, { vma = 16, canPrincipal = false, isPrincipal = false } = {}) {
+export function editGoal(goal = null, { vma = null, canPrincipal = false, isPrincipal = false } = {}) {
   const g = goal || {};
   const preset = DISTANCES.find(([v]) => v !== "autre" && Math.abs(Number(v) - Number(g.distance_km)) < 0.001);
   const presetValue = g.distance_km ? (preset ? preset[0] : "autre") : (goal ? "autre" : "10");
@@ -165,7 +165,7 @@ export function editGoal(goal = null, { vma = 16, canPrincipal = false, isPrinci
       const out = form.querySelector("[data-computed]");
       if (km && secs) {
         const speed = (km * 1000) / secs;
-        out.innerHTML = `Allure cible <b>${F.pace(speed)} /km</b>, soit <b>${F.dec1(speed * 3.6)} km/h</b> et <b>${Math.round((speed * 3.6 / (vma || 16)) * 100)} %</b> de ta VMA.`;
+        out.innerHTML = `Allure cible <b>${F.pace(speed)} /km</b>, soit <b>${F.dec1(speed * 3.6)} km/h</b>${vma ? ` et <b>${Math.round((speed * 3.6 / vma) * 100)} %</b> de ta VMA` : ""}.`;
       } else {
         out.textContent = "Avec une distance et un temps visé, Foulée calcule l'allure cible.";
       }

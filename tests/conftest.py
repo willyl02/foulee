@@ -80,6 +80,9 @@ def isolated(tmp_path, monkeypatch):
     from foulee.relais import service
 
     service.forget_cache()
+    from foulee import enligne_accueil
+
+    monkeypatch.setattr(enligne_accueil, "SYNC", True)  # la réponse d'un coach se règle sur-le-champ, pas dans un fil
     monkeypatch.setattr(sync, "disabled_sources", None)
     monkeypatch.setattr(sync, "interval_floor", None)
     yield tmp_path

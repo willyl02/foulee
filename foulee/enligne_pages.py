@@ -166,11 +166,21 @@ def reset_page(token: str, message: str = "", status: int = 200) -> HTMLResponse
 peut remettre ton mot de passe. <a href="/mot-de-passe-oublie">Redemander un code</a>.</p>""", status=status)
 
 
-def signup_page(code: str = "", message: str = "", values: dict | None = None, status: int = 200) -> HTMLResponse:
+def signup_page(code: str = "", message: str = "", values: dict | None = None, status: int = 200, *,
+                invitation: dict | None = None) -> HTMLResponse:
+    """`invitation` : ce qu'ouvre le code du lien (store.invitation_kind), pour dire qui invite."""
     v = values or {}
+    if invitation and invitation["coach"]:
+        hello = f"<b>{esc(invitation['coach'])}</b> t'invite dans son groupe sur Foulée."
+    elif invitation and invitation["role"] == "coach":
+        hello = "Le club t'invite sur Foulée, comme coach."
+    elif invitation:
+        hello = "Le club t'invite sur Foulée. Tu choisiras ton coach juste après."
+    else:
+        hello = ""
     checked = "checked" if v.get("moins15") else ""
     return page("Inscription", f"""<div class="card"><h1>Créer mon compte</h1>
-<p class="hint">Avec le code à usage unique que t'a donné ton coach ou le club.</p>
+{f'<p class="msg ok">{hello}</p>' if hello else '<p class="hint">Avec le code que t\'a donné ton coach ou le club.</p>'}
 {f'<p class="msg">{esc(message)}</p>' if message else ''}
 <form method="post" action="/inscription">
 <label>Code d'inscription<input type="text" name="code" value="{esc(code)}" autocapitalize="characters" required></label>

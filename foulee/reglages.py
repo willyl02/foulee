@@ -112,7 +112,7 @@ def clean(key: str, value: Any) -> Any:
         except partenaire.PartnerError as exc:
             raise SettingsError(str(exc)) from None
     if key == "vma_kmh":
-        return _number(value, 6, 30, "VMA")
+        return _number(value, 6, 30, "VMA", optional=True)
     if key == "fc_max":
         return _number(value, 120, 230, "FC max", optional=True)
     if key == "fc_repos":

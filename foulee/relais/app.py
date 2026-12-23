@@ -391,13 +391,25 @@ def create_relay_app() -> FastAPI:
                                               "demandes": store.coach_requests(conn, me["id"])}, role="coach")
 
     # Les coureurs qui ont choisi ce coach à leur première connexion (Foulée en ligne) : il accepte ou refuse
+    def answer(conn, me, student_id: int, accept: bool) -> dict:
+        from .. import enligne_accueil
+
+        done = store.answer_coach_request(conn, me["id"], student_id, accept)
+        title, body = ((f"{me['nom']} est maintenant ton coach", "Ses séances arriveront dans « Mon coach » et dans ton "
+                        "calendrier.") if accept else
+                       (f"{me['nom']} ne peut pas te prendre dans son groupe", "Tu peux choisir un autre coach depuis ton "
+                        "Accueil."))
+        notifs.notify(conn, [student_id], "coach_reponse", f"Foulée : {title}", body, "Ton coach a répondu à ta demande.")
+        store.after_commit(conn, lambda: enligne_accueil.answered(student_id))
+        return done
+
     @app.post("/api/v1/demandes/{student_id}")
     def accept_request(student_id: int, request: Request) -> dict:
-        return run(request, lambda conn, me: store.answer_coach_request(conn, me["id"], student_id, True), role="coach")
+        return run(request, lambda conn, me: answer(conn, me, student_id, True), role="coach")
 
     @app.delete("/api/v1/demandes/{student_id}")
     def refuse_request(student_id: int, request: Request) -> dict:
-        return run(request, lambda conn, me: store.answer_coach_request(conn, me["id"], student_id, False), role="coach")
+        return run(request, lambda conn, me: answer(conn, me, student_id, False), role="coach")
 
     @app.get("/api/v1/eleves/{student_id}/fiche")
     def student_page(student_id: int, request: Request, semaine: str | None = None) -> dict:

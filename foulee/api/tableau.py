@@ -402,6 +402,17 @@ def install(ctx: Contexte) -> None:
             raise HTTPException(400, "Temps du test illisible : de 2:00 à 59:59 (minutes:secondes).")
         return data
 
+    @app.get("/api/allures/estimation")
+    def get_vma_estimate(distance: float, temps: str) -> dict:
+        """« Je ne connais pas ma VMA » : une valeur approchée, d'après un temps récent sur 5 ou 10 km."""
+        seconds = analysis.parse_hms(f"{temps}:00" if temps.strip().isdigit() else temps)  # « 52 » : des minutes
+        vma = analysis.estimate_vma(distance, seconds) if seconds else None
+        if vma is None:
+            low, high = analysis.VMA_RACES.get(distance, (12, 120))
+            raise HTTPException(400, f"Donne ton temps en minutes et secondes, entre {low}:00 et {high}:00 "
+                                     f"(par exemple {'24:30' if distance == 5 else '51:00'}).")
+        return {"vma": vma}
+
     @app.get("/api/records")
     def get_records(start: str | None = None, end: str | None = None, sport: str | None = "pied") -> dict:
         with db.session(readonly=True) as conn:  # records : ceux que Garmin a mesurés

@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import secrets
 import shutil
+from datetime import date
 
 from fastapi import FastAPI, HTTPException, Request
 
@@ -226,9 +227,12 @@ def install(app: FastAPI) -> None:
                       "expire_le": r["expire_le"], "lien": signup_link(request, r["code"])}
                      for r in conn.execute("""SELECT i.code, i.role, i.expire_le, c.nom FROM invitations i
                                               JOIN comptes c ON c.id = i.coach_id
-                                              WHERE i.utilisee_par IS NULL AND i.expire_le >= ?
+                                              WHERE i.utilisee_par IS NULL AND i.places IS NULL AND i.expire_le >= ?
                                               ORDER BY i.cree_le DESC""", (store.now(),))]
-        return {"comptes": accounts, "codes": codes, "service": service_settings(), "etat": server_state(),
+            general = store.club_code(conn)
+        if general:
+            general["lien"] = signup_link(request, general["code"])
+        return {"comptes": accounts, "codes": codes, "code_general": general, "service": service_settings(), "etat": server_state(),
                 "bornes": {"codes_jours": service.CODE_DAYS, "synchro_min": service.SYNC_FLOOR}}
 
     @app.post("/api/en-ligne/admin/codes")
@@ -247,6 +251,22 @@ def install(app: FastAPI) -> None:
                 made = store.create_invitation(conn, owner, role if role in ("coach", "solo") else "eleve")
             except store.RelayError as exc:
                 raise HTTPException(400, str(exc)) from None
+        return {**made, "lien": signup_link(request, made["code"])}
+
+    @app.post("/api/en-ligne/admin/code-general")
+    def admin_club_code(request: Request, payload: dict) -> dict:
+        """Le code général du club : un lien pour tout le monde, avec un nombre de places et une date de fin."""
+        me_ = _admin(request)
+        try:
+            places, until = int(payload.get("places") or 0), date.fromisoformat(str(payload.get("jusqu_au") or ""))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Donne un nombre de places et une date de fin.") from None
+        with store.session() as conn:
+            try:
+                made = store.create_club_code(conn, me_["id"], places, until)
+            except store.RelayError as exc:
+                raise HTTPException(400, str(exc)) from None
+        log.info("Code général du club créé : %s places, jusqu'au %s", places, until)
         return {**made, "lien": signup_link(request, made["code"])}
 
     @app.delete("/api/en-ligne/admin/codes/{code}")

@@ -244,7 +244,8 @@ def _build_profile(days: int, seed: int, *, race_ago: int = 24, prep_ago: int = 
     start = today - timedelta(days=days)
     race_day = today - timedelta(days=race_ago)
     prep_start = today - timedelta(days=prep_ago)
-    settings_patch = {"historique_depuis": start.isoformat(),
+    settings_patch = {"historique_depuis": start.isoformat(), "vma_kmh": 16.0,
+                      "postes": {**db.DEFAULT_SETTINGS["postes"], "actif": True},  # la démo travaille en 2x8
                       # un objectif d'exemple, toujours à venir (une vraie installation n'en a pas)
                       "objectif": {"nom": "Semi-marathon (exemple)", "date": (today + timedelta(days=110)).isoformat(),
                                    "distance_km": 21.0975, "temps_cible": "1:35:00"}}

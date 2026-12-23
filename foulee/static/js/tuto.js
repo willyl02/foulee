@@ -35,6 +35,15 @@ export const WATCH_STEPS = [
     texte: `Cette page confirme la liaison : ferme-la et reviens sur l'onglet de Foulée, la suite s'affiche toute seule.` },
 ];
 
+/** Le lien de publication du calendrier Garmin Connect. */
+export const CALENDAR_PAGE = "https://connect.garmin.com/app/calendar";
+export const CALENDAR_STEPS = [
+  { img: "cal-1-menu.png", titre: "Publie ton calendrier",
+    texte: `Sur un ordinateur, ouvre <a href="${CALENDAR_PAGE}" target="_blank" rel="noopener">ton calendrier Garmin Connect</a>. Clique sur les trois points <span class="tuto-n">1</span>, puis sur « Publier le calendrier » <span class="tuto-n">2</span>.` },
+  { img: "cal-2-lien.png", titre: "Copie l'adresse",
+    texte: `Garmin affiche l'adresse de ton calendrier <span class="tuto-n">3</span>. Copie-la en entier (clic dans le cadre, Ctrl+A puis Ctrl+C), reviens ici et colle-la dans le champ juste en dessous.` },
+];
+
 /** Le tutoriel (HTML) ; ``open`` : déplié d'office (mise en route), sinon replié sous son titre. */
 export function tutorial(steps, { title, open = true } = {}) {
   return `<details class="tuto" ${open ? "open" : ""} data-tuto>

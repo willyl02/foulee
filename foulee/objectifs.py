@@ -148,9 +148,10 @@ def describe(goal: dict | None, settings: dict, today: date | None = None) -> di
     distance = float(goal.get("distance_km") or 0)
     if seconds and distance:
         speed = distance * 1000 / seconds
-        vma = float(settings.get("vma_kmh") or 16)
+        vma = analysis.vma_of(settings)
         out.update(vitesse_cible=round(speed, 3), allure_cible=metrics.fmt_pace(speed),
-                   vitesse_cible_kmh=round(speed * 3.6, 2), pct_vma=round(speed * 3.6 / vma * 100, 1))
+                   vitesse_cible_kmh=round(speed * 3.6, 2), 
+                   pct_vma=round(speed * 3.6 / vma * 100, 1) if vma else None)
     return out
 
 

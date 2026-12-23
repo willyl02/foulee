@@ -34,6 +34,8 @@ def test_session_zone_tables():
         _activity(conn, "garmin:3", hr=None, pace=None)
         conn.commit()
         settings = db.get_settings(conn)
+        assert "allure" not in analysis.activity_detail(conn, "garmin:1", settings)["temps_zones"]  # pas de VMA
+        settings["vma_kmh"] = 16.0
         detail = analysis.activity_detail(conn, "garmin:1", settings)
         fc, pace = detail["temps_zones"]["fc"], detail["temps_zones"]["allure"]
         assert fc["secondes"] == [600, 1800, 900, 300, 60] and fc["total"] == 3660 and len(fc["noms"]) == len(fc["bornes"]) == 5

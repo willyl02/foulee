@@ -1,6 +1,7 @@
 // Page « Réglages » : profil et logo, utilisateurs, mon club, application partenaire, sites externes, coureur, objectifs, horaires, zones FC et d'allure,
 // synchro, vues, sauvegarde ; puis l'installation (clé Garmin, dossier, Claude Desktop, mises à jour :
 // voir system.js).
+import { vmaHelpHTML, wireVmaHelp } from "./vma.js";
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
@@ -66,11 +67,12 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
         <h2>Profil de coureur</h2>
         <p class="intro">La VMA cale tes allures et tes fractions rapides. Laisse les fréquences cardiaques vides pour utiliser tes zones Garmin et ta FC de repos mesurée.</p>
         <div class="form-grid">
-          <label class="field"><span>VMA (km/h)</span><input type="number" step="0.1" min="8" max="30" name="vma_kmh" value="${F.escape(s.vma_kmh)}"></label>
+          <label class="field"><span>VMA (km/h)</span><input type="number" step="0.1" min="8" max="30" name="vma_kmh" value="${F.escape(s.vma_kmh ?? "")}" placeholder="pas encore donnée"></label>
           <label class="field"><span>FC max (bpm)</span><input type="number" min="120" max="230" name="fc_max" value="${F.escape(s.fc_max ?? "")}" placeholder="${F.int(hr.max)} (${F.escape(hr.source_max || "auto")})"></label>
           <label class="field"><span>FC de repos (bpm)</span><input type="number" min="30" max="100" name="fc_repos" value="${F.escape(s.fc_repos ?? "")}" placeholder="${F.int(hr.rest)} (${F.escape(hr.source_rest || "auto")})"></label>
           <label class="field"><span>Formule du TRIMP</span><select name="sexe"><option value="H" ${s.sexe !== "F" ? "selected" : ""}>Homme (coefficient 1,92)</option><option value="F" ${s.sexe === "F" ? "selected" : ""}>Femme (coefficient 1,67)</option></select></label>
         </div>
+        ${vmaHelpHTML()}
       </section>
 
       <section data-section="objectif">
@@ -163,7 +165,7 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
   const form = page.querySelector("#settings-form");
   const val = (name) => form.elements[name]?.value;
   const num = (name) => { const v = val(name); return v === "" || v === undefined ? null : Number(v); };
-  const vma = () => num("vma_kmh") || 16;
+  const vma = () => num("vma_kmh");  // null tant qu'elle n'est pas donnée : aucune allure ne s'invente
   const profile = () => ({ max: num("fc_max") || hr.max || 190, rest: num("fc_repos") || hr.rest || 50 });
 
   profilePanel(page.querySelector("[data-profile]"), boot, { toast, onProfile });
@@ -192,12 +194,13 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
   });
 
   const refresh = (event) => {
-    form.querySelector("[data-fractions]").innerHTML = `Fractions rapides : plus rapides que <b>${F.pace((vma() * (num("fractions") || 85)) / 100 / 3.6)} /km</b>.`;
+    form.querySelector("[data-fractions]").innerHTML = !vma() ? "Donne ta VMA pour repérer tes fractions rapides." : `Fractions rapides : plus rapides que <b>${F.pace((vma() * (num("fractions") || 85)) / 100 / 3.6)} /km</b>.`;
     const name = event?.target?.name;
     if (name === "fc_max" || name === "fc_repos") hrZones.refresh();
     if (name === "vma_kmh") paceZones.refresh();
   };
   form.addEventListener("input", refresh);
+  wireVmaHelp(form, form.elements.vma_kmh);
   refresh();
 
   form.querySelector("[data-reset-views]").addEventListener("click", resetViews);

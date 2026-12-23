@@ -3,6 +3,7 @@
 // Garmin sous le titre de chaque vue qui montre ses données.
 import * as api from "./api.js";
 import * as F from "./format.js";
+import { homeNews, listsWatch, wireHomeNews } from "./accueil-en-ligne.js";
 import { WATCH_STEPS, tutorial, wireTutorials } from "./tuto.js";
 import { icon } from "./icons.js";
 
@@ -31,11 +32,12 @@ function announcement(boot) {
 /** Le bandeau du haut, en ligne : l'annonce du club, la maintenance (vue par l'administrateur), puis la montre. */
 export function onlineStrip(boot, empty) {
   return (boot.en_ligne?.maintenance ? `<div class="demo-strip alert">${icon("warning")}<span>Maintenance en cours : Foulée en ligne est fermé aux autres comptes.</span><a class="btn btn-ghost" href="/admin">Administration</a></div>` : "")
-    + announcement(boot) + watchStrip(boot, empty);
+    + announcement(boot) + homeNews(boot) + watchStrip(boot, empty);
 }
 
 /** Ferme l'annonce affichée dans ce navigateur (bouton × du bandeau). */
-export function wireStrip(box) {
+export function wireStrip(box, ctx) {
+  wireHomeNews(box, ctx);
   box.querySelector("[data-annonce-off]")?.addEventListener("click", (e) => {
     try { localStorage.setItem(SEEN, e.currentTarget.dataset.annonceOff); } catch (err) { /* rien à retenir */ }
     e.currentTarget.closest(".club-news")?.remove();
@@ -45,10 +47,12 @@ export function wireStrip(box) {
 function watchStrip(boot, empty) {
   const g = boot.en_ligne?.garmin || {};
   const go = (text) => `<a class="btn btn-ghost" href="#/reglages?section=en-ligne">${text}</a>`;
-  const strip = (kind, text, action) => `<div class="demo-strip${kind ? ` ${kind}` : ""}">${icon(kind ? "warning" : "info")}<span>${text}</span>${action || ""}</div>`;
+  const strip = (kind, text, action) => `<div class="demo-strip${kind ? ` ${kind}` : ""}">${icon(kind === "alert" ? "warning" : "info")}<span>${text}</span>${action || ""}</div>`;
   if (!g.disponible) return strip("alert", "La liaison avec Garmin n'est pas encore branchée sur ce serveur.");
-  if (!g.relie) return strip("", "Relie ta montre Garmin : tes données arriveront à chaque synchro.", go("Relier ma montre"));
-  if (!g.donnees) return strip("", "Ta montre est reliée : autorise la réception de tes données pour les voir ici.", go("Autoriser"));
+  // l'accueil le dit déjà dans « À compléter » : ce bandeau-là reste pour les autres pages
+  const elsewhere = listsWatch(boot) ? "not-home" : "";
+  if (!g.relie) return strip(elsewhere, "Relie ta montre Garmin : tes données arriveront à chaque synchro.", go("Relier ma montre"));
+  if (!g.donnees) return strip(elsewhere, "Ta montre est reliée : autorise la réception de tes données pour les voir ici.", go("Autoriser"));
   if (empty) return strip("", "C'est prêt : tes données arriveront à la prochaine synchro de ta montre (appli Garmin Connect ouverte).");
   return "";
 }
@@ -130,7 +134,7 @@ export function wireOnline(root, boot, { toast, onChange }) {
       <div class="inline-actions">${me.admin ? `<a class="btn" href="/admin">${icon("settings")}Administration</a>` : ""}<a class="btn btn-ghost" href="/connexion?ajout=1">${icon("plus")}Ajouter un compte</a><a class="btn btn-ghost" href="/deconnexion" title="Les autres comptes ouverts dans ce navigateur restent dans le menu de l'Accueil">${icon("close")}Déconnexion</a></div></div>
     <h3 class="ol-sub">Ta montre Garmin</h3><div data-watch></div>
     <h3 class="ol-sub">Mise en route</h3>
-    <p class="hint">La visite guidée du début : ta montre, ton historique Garmin, ton profil de coureur, tes horaires, ton objectif.</p>
+    <p class="hint">La visite guidée du début : ton coach, ta montre, ton profil de coureur, ton calendrier, ton objectif.</p>
     <div class="inline-actions"><a class="btn" href="#/mise-en-route?depuis=debut">${icon("reset")}Relancer la mise en route</a></div>
     <p class="hint"><a href="/notice.pdf" target="_blank" rel="noopener">La notice (PDF)</a> · <a href="${F.escape(site)}/confidentialite" target="_blank" rel="noopener">Politique de confidentialité</a> · <a href="${F.escape(site)}/conditions" target="_blank" rel="noopener">Conditions d'utilisation</a></p>`;
   watchPanel(box.querySelector("[data-watch]"), { toast, onChange });

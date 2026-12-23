@@ -48,6 +48,7 @@ EVENTS = {  # clé : (pour qui, libellé dans les réglages)
     "seance_annulee": ("eleve", "Ton coach annule une séance"),
     "message": ("tous", "Un nouveau message"),
     "demande": ("coach", "Un coureur demande à rejoindre ton groupe"),
+    "coach_reponse": ("eleve", "Un coach répond à ta demande"),
 }
 TIMEOUT = 10
 CODE_MINUTES = 30
@@ -56,6 +57,7 @@ CODES_PER_HOUR = 5
 HINTS = {"seance": "Elle t'attend dans Foulée, page « Mon coach », et dans ton calendrier.",
          "seance_modifiee": "La nouvelle version est dans Foulée, page « Mon coach ».",
          "seance_annulee": "Elle a disparu de « Mon coach » et de ton calendrier.",
+         "coach_reponse": "Tout est dans Foulée, sur ton Accueil.",
          "message": "Pour répondre : Foulée, page Messages.",
          "essai": "Les e-mails de Foulée arriveront à cette adresse."}
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="notif")

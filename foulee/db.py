@@ -222,7 +222,7 @@ CREATE TABLE IF NOT EXISTS ressentis (
 
 # Réglages par défaut. Tous modifiables depuis la page « Réglages » ou par Claude.
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "vma_kmh": 16.0,
+    "vma_kmh": None,           # None = jamais donnée : des % à la place des allures, plutôt qu'une allure inventée
     "fc_max": None,            # None = valeur de tes zones Garmin, sinon FC max observée
     "fc_repos": None,          # None = médiane de ta FC de repos sur 30 jours
     "sexe": "H",               # coefficient du TRIMP de Banister (H = 1,92 ; F = 1,67)
@@ -231,7 +231,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "objectif": {"nom": "", "date": "", "distance_km": None, "temps_cible": ""},
     "objectifs_secondaires": [],  # les autres objectifs (voir objectifs.py) ; l'objectif principal reste ci-dessus
     "postes": {                # ancien réglage (0.1 à 0.4), relu si « horaires » est vide
-        "actif": True,
+        "actif": False,        # personne n'est en 2x8 avant de l'avoir dit
         "impaires": "matin",   # semaines ISO impaires
         "paires": "soir",      # semaines ISO paires
         "jours_ouvres": True,  # comparer uniquement du lundi au vendredi

@@ -239,7 +239,7 @@ export function paceZonesEditor(box, boot, getVma) {
   function speeds() {
     if (z.methode === "bornes") return (z.bornes || []).length === 4 ? z.bornes.map((s) => 1000 / s) : null;
     if (z.methode === "pct_seuil") return threshold() ? pctOf().map((p) => (threshold() * p) / 100) : null;
-    return pctOf().map((p) => (getVma() * p) / 100 / 3.6);
+    return getVma() ? pctOf().map((p) => (getVma() * p) / 100 / 3.6) : null;
   }
 
   function render() {
@@ -254,7 +254,7 @@ export function paceZonesEditor(box, boot, getVma) {
       inputs = `${z.methode === "pct_seuil" ? `<label class="field narrow"><span>Allure au seuil (min/km)</span><input type="text" inputmode="numeric" data-threshold value="${F.escape(z.seuil ? F.paceSecs(z.seuil) : "")}" placeholder="${garminSpeed ? F.pace(garminSpeed) : "4:10"}"></label>` : ""}
         <div class="zone-inputs">${pct.map((p, i) => `<label class="field"><span>Z${i + 2} dès (%)</span>
         <input type="number" min="30" max="140" step="1" data-pct="${i}" value="${p}"></label>`).join("")}</div>
-        <p class="hint">${z.methode === "pct_vma" ? `De ta VMA (${F.dec1(getVma())} km/h).` : threshold() ? `De ta vitesse au seuil (${F.pace(threshold())} /km${z.seuil ? "" : ", lue chez Garmin"}).` : "Renseigne ton allure au seuil (Garmin la donne si ta montre l'a mesurée)."}</p>`;
+        <p class="hint">${z.methode === "pct_vma" ? (getVma() ? `De ta VMA (${F.dec1(getVma())} km/h).` : "Donne d'abord ta VMA, dans « Profil de coureur ».") : threshold() ? `De ta vitesse au seuil (${F.pace(threshold())} /km${z.seuil ? "" : ", lue chez Garmin"}).` : "Renseigne ton allure au seuil (Garmin la donne si ta montre l'a mesurée)."}</p>`;
     }
     box.innerHTML = `<div class="form-grid method-row"><label class="field"><span>Méthode</span><select data-method>${PACE_METHODS.map(([k, l]) => `<option value="${k}" ${k === z.methode ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
       ${inputs}<div class="zone-bar" data-bar></div><p class="computed" data-text></p>`;

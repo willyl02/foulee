@@ -159,12 +159,36 @@ def hr_profile(conn: sqlite3.Connection, settings: dict) -> dict:
     }
 
 
+def vma_of(settings: dict) -> float | None:
+    """La VMA du coureur, None tant qu'il ne l'a pas donnée : rien ne se calcule alors sur une VMA inventée."""
+    value = settings.get("vma_kmh")
+    return float(value) if value else None
+
+
+# Part de la VMA tenue selon la durée (loi de Péronnet et Thibault) : 100 % sur 7 minutes, puis une baisse avec le
+# logarithme du temps, d'autant plus forte que l'endurance est faible ; 6,4 est une endurance ordinaire.
+VMA_HOLD_MIN, VMA_ENDURANCE = 7.0, 6.4
+VMA_RACES = {5.0: (12, 60), 10.0: (25, 120)}  # distance (km) : temps plausibles (min)
+
+
+def estimate_vma(distance_km: float, seconds: float) -> float | None:
+    """Une VMA approchée d'après un temps récent sur 5 ou 10 km (None : temps ou distance hors de propos)."""
+    minutes = float(seconds or 0) / 60
+    low, high = VMA_RACES.get(float(distance_km or 0), (0, 0))
+    if not low <= minutes <= high:
+        return None
+    share = 1 - VMA_ENDURANCE / 100 * math.log(minutes / VMA_HOLD_MIN)
+    return round(float(distance_km) / (minutes / 60) / share, 1)
+
+
 def pace_profile(settings: dict, garmin_profile_data: dict | None = None) -> dict:
-    """Zones d'allure : quatre vitesses (m/s) entre les cinq zones, selon la méthode choisie."""
-    vma = float(settings.get("vma_kmh") or 16)
+    """Zones d'allure : quatre vitesses (m/s) entre les cinq zones, selon la méthode choisie (None sans VMA)."""
+    vma = vma_of(settings)
     result = zone_methods.pace_bounds(settings.get("zones_allure"), vma, settings.get("zones_allure_pct_vma"),
                                       (garmin_profile_data or {}).get("seuil_vitesse"))
     speeds = result["vitesses"]
+    if speeds is None:
+        return {**result, "bornes": []}
     result["bornes"] = [f"plus lent que {metrics.fmt_pace(speeds[0])}"] + [
         f"{metrics.fmt_pace(speeds[i])[:-4]} à {metrics.fmt_pace(speeds[i + 1])}" for i in range(3)
     ] + [f"plus rapide que {metrics.fmt_pace(speeds[3])}"]
@@ -175,7 +199,7 @@ def trimp_coef(settings: dict) -> float:
     return 1.67 if str(settings.get("sexe", "H")).upper().startswith("F") else 1.92
 
 
-def pace_bounds(settings: dict, garmin_profile_data: dict | None = None) -> list[float]:
+def pace_bounds(settings: dict, garmin_profile_data: dict | None = None) -> list[float] | None:
     """Bornes des zones d'allure (vitesses en m/s)."""
     return pace_profile(settings, garmin_profile_data)["vitesses"]
 
@@ -370,7 +394,7 @@ def update_activity_derived(conn: sqlite3.Connection, activity_id: str, settings
     pace_zones = None
     if streams and row["sport"] in metrics.RUNNING_SPORTS:
         bounds = (hrp.get("allure") or pace_profile(settings, _meta_json(conn, "garmin_profil")))["vitesses"]
-        pz = pace_zone_seconds(streams, bounds)
+        pz = pace_zone_seconds(streams, bounds) if bounds else None
         pace_zones = json.dumps(pz) if pz else None
     # Zones FC : celles comptées par la montre si l'on suit les zones Garmin, sinon recalculées
     # depuis la courbe de FC ; sans courbe, on garde le décompte de Garmin (meilleure approximation).
@@ -908,6 +932,9 @@ def zones(conn: sqlite3.Connection, kind: str, start: date, end: date, group: st
         pace = hrp["allure"]
         speeds = pace["vitesses"]
         names = list(pace["noms"])
+        if speeds is None:
+            return {"kind": kind, "noms": names, "bornes": [], "series": [], "methode": pace["methode"], "seances": 0,
+                    "sans_vma": True}
         bounds = [f"< {metrics.fmt_pace(speeds[0])}"] + [
             f"{metrics.fmt_pace(speeds[i])[:-4]} à {metrics.fmt_pace(speeds[i + 1])}" for i in range(len(speeds) - 1)
         ] + [f"> {metrics.fmt_pace(speeds[-1])}"]
@@ -1214,7 +1241,7 @@ def zone_tables(hrp: dict, row: sqlite3.Row | dict) -> dict:
         out["fc"] = {"noms": list(hrp["noms"]), "bornes": list(hrp["bornes"]), "secondes": hr, "total": sum(hr),
                      "methode": hrp["methode"]}
     pace = seconds(row["pace_zones"]) if row["sport"] in metrics.RUNNING_SPORTS else None
-    if pace:
+    if pace and hrp["allure"]["vitesses"]:
         allure = hrp["allure"]
         out["allure"] = {"noms": list(allure["noms"]), "bornes": list(allure["bornes"]), "secondes": pace,
                          "total": sum(pace), "methode": allure["methode"]}
@@ -1245,8 +1272,8 @@ def activity_detail(conn: sqlite3.Connection, activity_id: str, settings: dict) 
 
         data["renfo"]["mesures"] = renfo_series.measures(conn, row, data["extra"], streams)
     if row["sport"] in metrics.RUNNING_SPORTS:
-        vma = float(settings.get("vma_kmh") or 16)
-        if row["avg_speed"]:
+        vma = vma_of(settings)
+        if row["avg_speed"] and vma:
             data["pct_vma"] = round(row["avg_speed"] * 3.6 / vma * 100)
     return data
 
@@ -1262,8 +1289,11 @@ FAST_LAP_LONG_S = 150  # au-delà de 2 min 30, une fraction compte comme « long
 
 
 def fast_laps(conn: sqlite3.Connection, start: date, end: date, settings: dict) -> dict:
-    vma = float(settings.get("vma_kmh") or 16)
+    vma = vma_of(settings)
     pct = float(settings.get("fractions_seuil_pct_vma") or 85)
+    if vma is None:
+        return {"seuil_pct_vma": pct, "seuil_allure": None, "duree_longue_s": FAST_LAP_LONG_S, "seances": [],
+                "sans_vma": True}
     threshold = vma * pct / 100 / 3.6
     # Course sur route/piste uniquement : en trail, une descente rapide n'est pas une fraction.
     rows = conn.execute(
@@ -1341,12 +1371,12 @@ def objective(settings: dict) -> dict:
         pass
     if target_s and distance:
         speed = distance * 1000 / target_s
-        vma = float(settings.get("vma_kmh") or 16)
+        vma = vma_of(settings)
         result.update({
             "vitesse_cible": round(speed, 3),
             "allure_cible": metrics.fmt_pace(speed),
             "vitesse_cible_kmh": round(speed * 3.6, 2),
-            "pct_vma": round(speed * 3.6 / vma * 100, 1),
+            "pct_vma": round(speed * 3.6 / vma * 100, 1) if vma else None,
         })
     return result
 
@@ -1471,8 +1501,8 @@ def vameval(test: Any) -> dict | None:
 
 def paces_table(settings: dict, compare: float | None = None, test: Any = None) -> dict:
     """Tout le classeur « Allures d'entraînement selon la VMA » : allures, vitesses, temps de passage."""
-    vma = float(settings.get("vma_kmh") or 16)
-    rows = [vma_row("Ma VMA", vma)]
+    vma = vma_of(settings)
+    rows = [vma_row("Ma VMA", vma)] if vma else []
     vam = vameval(test or settings.get("vameval")) if (test or settings.get("vameval")) else None
     if vam:
         exact = 8 + 0.5 * (vam["secondes"] / 60 - 2)  # sans arrondi, comme le classeur
@@ -1480,8 +1510,9 @@ def paces_table(settings: dict, compare: float | None = None, test: Any = None) 
         rows.append(vma_row("Palier validé", vam["vma_palier"]))
     if compare and 6 <= float(compare) <= 30:
         rows.append(vma_row("Autre VMA", float(compare)))
+    track = float(compare) if compare and 6 <= float(compare) <= 30 else vma
     return {"vma": vma, "bandes": VMA_BANDS, "pct": [p for band in VMA_BANDS for p in band["pct"]],
-            "lignes": rows, "piste": track_times(float(compare) if compare and 6 <= float(compare) <= 30 else vma),
+            "lignes": rows, "piste": track_times(track) if track else None,
             "usages": VMA_USES, "test": vam}
 
 

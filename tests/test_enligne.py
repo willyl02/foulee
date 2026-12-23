@@ -21,7 +21,7 @@ ADMIN = "admin.club"
 OPEN = {
     "DELETE /api/club/logo", "DELETE /api/logos/{logo_id}", "DELETE /api/objectifs/{goal_id}", "DELETE /api/profil/photo",
     "DELETE /api/sites/{site_id}/logo", "DELETE /api/views/{view_id}", "GET /", "GET /api/activities",
-    "GET /api/activities/{activity_id}", "GET /api/activities/{activity_id}/streams", "GET /api/allures",
+    "GET /api/activities/{activity_id}", "GET /api/activities/{activity_id}/streams", "GET /api/allures", "GET /api/allures/estimation",
     "GET /api/atelier", "GET /api/bootstrap", "GET /api/calendar", "GET /api/calendrier", "GET /api/calendrier/statut", "GET /api/calendrier/liens", "PUT /api/calendrier/liens", "DELETE /api/calendrier/liens",
     "DELETE /api/calendrier/evenements/{event_id}",
     "GET /api/club/logo", "GET /api/fast-laps", "GET /api/forme", "GET /api/horaires", "GET /api/jour",
@@ -175,6 +175,7 @@ def test_admin_codes_signup_and_accounts(server, monkeypatch):
     assert visitor.post("/inscription", data={**form, "code": student_code}).status_code == 400   # conditions
     res = visitor.post("/inscription", data={**form, "code": student_code, "conditions": "1"})
     assert res.status_code == 303 and COOKIE in res.cookies
+    assert res.headers["location"] == "/#/mise-en-route"  # la mise en route, pas les Réglages
     simon_id = account_id("simon")
     with store.session() as conn:
         lucas = store.find(conn, "lucas")

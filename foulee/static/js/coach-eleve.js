@@ -20,6 +20,27 @@ const CHOICES = [
   ["zones", "Tes zones cardio (réglages Garmin)", "La méthode (FC max, FC de réserve ou seuil lactique), tes FC max, au repos et au seuil, et les bornes de tes 5 zones, en général et pour la course : ton coach vérifie qu'elles sont bien réglées."],
 ];
 
+/** Les cases de l'accord, seules : la mise en route les montre avec le choix du coach. */
+export function choicesHTML(values) {
+  return `<div class="co-toggles">${CHOICES.map(([key, title, text, cls]) => `<label class="co-toggle ${cls || ""}">
+    <input type="checkbox" data-a="${key}" ${values[key] ? "checked" : ""}><span class="co-sw" aria-hidden="true"></span><div><b>${title}</b><span>${text}</span></div></label>`).join("")}</div>`;
+}
+
+/** Pas de tracé sans les séances, pas de masquage sans tracé. */
+export function wireChoices(root) {
+  const box = (key) => root.querySelector(`[data-a="${key}"]`);
+  const sync = () => {
+    box("gps").disabled = !box("seances").checked;
+    if (!box("seances").checked) box("gps").checked = false;
+    box("masquer").disabled = !box("gps").checked;
+    root.querySelectorAll(".co-toggle").forEach((l) => l.classList.toggle("off", l.querySelector("input").disabled));
+  };
+  root.querySelectorAll("[data-a]").forEach((b) => b.addEventListener("change", sync));
+  sync();
+}
+
+export const readChoices = (root) => Object.fromEntries(CHOICES.map(([key]) => [key, root.querySelector(`[data-a="${key}"]`).checked]));
+
 function shareList(accord) {
   if (!accord) return `<p class="co-empty">Tu n'as encore rien choisi : rien n'est parti vers le relais.</p>`;
   const yes = (v, extra = "") => (v ? `<span class="co-chip good">${icon("check")}oui${extra}</span>` : `<span class="co-chip">non</span>`);
@@ -263,8 +284,7 @@ export async function renderAccord(ctx) {
     ${ctx.tabs("partage")}
     <div class="co-grid2 even">
       <section class="coach-card"><h2>${icon("check")}Partagé avec ${F.escape(coachName.split(" ")[0])}</h2>
-        <div class="co-toggles">${CHOICES.map(([key, title, text, cls]) => `<label class="co-toggle ${cls || ""}">
-          <input type="checkbox" data-a="${key}" ${values[key] ? "checked" : ""}><span class="co-sw" aria-hidden="true"></span><div><b>${title}</b><span>${text}</span></div></label>`).join("")}</div>
+        ${choicesHTML(values)}
       </section>
       <div class="co-page">
         <section class="coach-card"><h2>${icon("lock")}Jamais partagé</h2>
@@ -279,19 +299,11 @@ export async function renderAccord(ctx) {
       </div>
     </div>`;
 
-  const box = (key) => page.querySelector(`[data-a="${key}"]`);
-  const sync = () => {
-    box("gps").disabled = !box("seances").checked;
-    if (!box("seances").checked) box("gps").checked = false;
-    box("masquer").disabled = !box("gps").checked;
-    page.querySelectorAll(".co-toggle").forEach((l) => l.classList.toggle("off", l.querySelector("input").disabled));
-  };
-  page.querySelectorAll("[data-a]").forEach((b) => b.addEventListener("change", sync));
-  sync();
+  wireChoices(page);
   page.querySelector("[data-save]").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     const status = page.querySelector("[data-status]");
-    const accord = Object.fromEntries(CHOICES.map(([key]) => [key, box(key).checked]));
+    const accord = readChoices(page);
     btn.disabled = true;
     status.textContent = "Envoi au relais…";
     try {

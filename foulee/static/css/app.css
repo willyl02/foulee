@@ -3098,6 +3098,35 @@ dialog.tuto-big p { margin: 10px 0 0; text-align: center; color: var(--ink-2); }
 .mer-recap li.ok svg { color: var(--good); }
 .mer-recap small { display: block; color: var(--muted); font-size: 13px; }
 .mer-schedule { margin-top: 8px; }
+.mer-sub { font: 600 20px/1.2 var(--font-figures); margin: 22px 0 4px; }
+.vma-help { margin: 10px 0; }
+.vma-help > summary { cursor: pointer; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; width: max-content; max-width: 100%; }
+.vma-help .inline-actions { margin: 6px 0; }
+.coach-qr { border-radius: 8px; background: #fff; border: 1px solid var(--hair); }
+
+/* En ligne, en haut du tableau de bord : la demande au coach, « À compléter » (accueil-en-ligne.js) */
+body:not(.is-home) .only-home, body.is-home .not-home { display: none; }
+.demo-strip.coach-news { border-left: 3px solid var(--coach); }
+.demo-strip.coach-news.good { border-left-color: var(--good); }
+.demo-strip.coach-news.good > svg { color: var(--good); }
+.todo { margin: 16px 0 8px; padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--hair); }
+.todo h2 { margin: 0 0 4px; font: 600 20px/1.2 var(--font-figures); }
+.todo h2 span { color: var(--muted); }
+.todo ul { list-style: none; margin: 0; padding: 0; }
+.todo li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--hair); }
+.todo > ul > li:first-child { border-top: 0; }
+.todo li > svg { width: 20px; height: 20px; flex: none; color: var(--muted); }
+.todo li > span:first-of-type { flex: 1; min-width: 0; }
+.todo b { display: block; }
+.todo small { color: var(--muted); font-size: 13.5px; }
+.todo-act { display: flex; gap: 4px; flex: none; }
+.todo details > summary { cursor: pointer; padding: 10px 0 2px; border-top: 1px solid var(--hair); color: var(--ink-2); }
+@media (max-width: 560px) {
+  .todo li { gap: 10px; }
+  .todo li.todo-ask { flex-wrap: wrap; }  /* deux boutons : sous la question */
+  .todo-ask > span:first-of-type { flex-basis: calc(100% - 32px) !important; }
+  .todo-ask .todo-act { margin-left: 30px; }
+}
 
 /* Mise en route : « As-tu un coach ? » ; « Mes élèves » : les demandes pour rejoindre le groupe */
 .mer-yesno { margin: 4px 0 12px; }

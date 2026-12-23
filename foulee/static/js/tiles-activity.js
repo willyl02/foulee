@@ -412,10 +412,10 @@ export const seance_tours = {
     }
     if (a.tours?.length === 1 && INDOOR.includes(a.sport)) return nothing(body, ctx, a.sport, "Un seul tour pour cette séance.");
     if (!a.tours?.length) return nothing(body, ctx, a.sport, "Pas de tours pour cette séance (fichier FIT absent).");
-    const vma = Number(ctx.settings.vma_kmh) || 16;
-    const fast = (vma * (Number(ctx.settings.fractions_seuil_pct_vma) || 85)) / 100 / 3.6;
+    const vma = Number(ctx.settings.vma_kmh) || null;  // sans VMA, aucun tour n'est « rapide »
+    const fast = !vma ? Infinity : (vma * (Number(ctx.settings.fractions_seuil_pct_vma) || 85)) / 100 / 3.6;
     const foot = FOOT_SPORTS.includes(a.sport);
-    ctx.sub(`${a.tours.length} tours${foot ? `, en gras ceux plus rapides que ${F.pace(fast)} /km` : ""}`);
+    ctx.sub(`${a.tours.length} tours${foot && vma ? `, en gras ceux plus rapides que ${F.pace(fast)} /km` : ""}`);
     body.innerHTML = `<table class="table"><thead><tr><th>N°</th><th>Type</th><th class="num">Durée</th><th class="num">Distance</th><th class="num">${foot ? "Allure" : "Vitesse"}</th><th class="num">FC moy.</th><th class="num">FC max</th><th class="num">Cadence</th><th class="num">D+</th></tr></thead>
       <tbody>${a.tours.map((t) => `<tr class="${foot && t.avg_speed >= fast && t.intensity !== "rest" ? "is-fast" : ""}">
         <td>${t.idx + 1}</td><td>${F.escape(INTENSITY[t.intensity] || "Tour")}</td>

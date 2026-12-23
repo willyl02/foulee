@@ -1,0 +1,74 @@
+// Foulée en ligne, en haut du tableau de bord : où en est la demande à un coach, et ce qu'il reste à compléter.
+// Chaque rappel mène à sa page de la mise en route, ou s'écarte (« Ça ne me concerne pas »).
+import * as api from "./api.js";
+import * as F from "./format.js";
+import { icon } from "./icons.js";
+
+const alone = (step) => `#/mise-en-route?seule=${step}`;
+const TODO = {
+  coach: ["club", "Choisis ton coach", "Il te propose tes séances et suit ce que tu partages.", alone("coach"), "Choisir"],
+  partage: ["lock", "Dis ce que tu partages avec ton coach", "Tant que tu n'as pas choisi, il ne voit rien.", "#/coach/partage", "Choisir"],
+  montre: ["watch", "Relie ta montre Garmin", "Tes séances et ta forme arrivent toutes seules.", alone("montre"), "Relier"],
+  vma: ["run", "Donne ta VMA", "Sans elle, tes séances s'affichent en %, sans allure.", alone("coureur"), "La donner"],
+  calendrier: ["calendar", "Relie ton calendrier Garmin", "Tes séances programmées et tes courses, dans Foulée.", alone("calendrier"), "Relier"],
+  objectif: ["flag", "Ajoute ton objectif", "Ta prochaine course, et le compte à rebours.", alone("objectif"), "Ajouter"],
+  historique: ["download", "Récupère tes anciennes séances", "Il faut un ordinateur, une seule fois.", alone("historique"), "Importer"],
+  horaires: ["clock", "Tu travailles en horaires décalés ?", "Foulée compare ta récupération d'un poste à l'autre.", alone("horaires"), "Régler"],
+};
+const FIRST = 3;  // au-delà, « Voir les autres » : la liste ne pousse pas le tableau de bord hors de l'écran
+
+/** La demande à un coach : en attente (sur l'accueil), acceptée ou refusée (partout, jusqu'à ce que ce soit lu). */
+function coachBanner(state) {
+  const { demande, reponse } = state || {};
+  if (reponse) {
+    const name = F.escape(reponse.nom);
+    return reponse.accepte
+      ? `<div class="demo-strip coach-news good">${icon("check")}<span><b>${name} est maintenant ton coach.</b> Ses séances arriveront dans « Mon coach » et dans ton calendrier.</span>
+          <a class="btn btn-ghost" href="#/coach" data-coach-seen>Voir</a><button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button></div>`
+      : `<div class="demo-strip coach-news">${icon("info")}<span><b>${name} ne peut pas te prendre dans son groupe.</b> Tu peux demander à un autre coach.</span>
+          <a class="btn btn-ghost" href="${alone("coach")}" data-coach-seen>Choisir un autre coach</a><button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button></div>`;
+  }
+  if (!demande) return "";
+  return `<div class="demo-strip coach-news only-home">${icon("clock")}<span><b>En attente de la réponse de ${F.escape(demande.nom)}.</b> Ta demande est partie ${F.escape(F.relative(demande.le))} ; en attendant, tout le reste marche.</span>
+    ${demande.relancable ? `<button class="btn btn-ghost" type="button" data-coach-remind>Relancer</button>` : ""}
+    <button class="btn btn-ghost" type="button" data-coach-cancel>Annuler</button></div>`;
+}
+
+function row(item) {
+  const [glyph, title, why, href, action] = TODO[item.id];
+  if (item.a_confirmer) {
+    return `<li class="todo-ask">${icon(glyph)}<span><b>Ta VMA est bien de ${F.dec1(item.a_confirmer).replace(/,0$/, "")} km/h ?</b><small>C'était la valeur par défaut de Foulée. Elle règle toutes tes allures.</small></span>
+      <span class="todo-act"><button class="btn btn-small" type="button" data-todo-hide="vma">Oui</button><a class="btn btn-small" href="${href}">Non, la corriger</a></span></li>`;
+  }
+  return `<li>${icon(glyph)}<span><b>${title}</b><small>${why}</small></span>
+    <span class="todo-act"><a class="btn btn-small" href="${href}">${action}</a>
+      <button class="btn btn-ghost btn-small icon-btn" type="button" data-todo-hide="${item.id}" title="Ça ne me concerne pas" aria-label="Ça ne me concerne pas : ${title}">${icon("close")}</button></span></li>`;
+}
+
+function todoCard(list) {
+  const items = (list || []).filter((item) => TODO[item.id]);
+  if (!items.length) return "";
+  const rest = items.slice(FIRST);
+  return `<section class="todo only-home" aria-label="À compléter"><h2>À compléter <span>${items.length}</span></h2>
+    <ul>${items.slice(0, FIRST).map(row).join("")}</ul>
+    ${rest.length ? `<details><summary>Voir ${rest.length > 1 ? `les ${rest.length} autres` : "l'autre"}</summary><ul>${rest.map(row).join("")}</ul></details>` : ""}</section>`;
+}
+
+/** Ce que l'accueil dit de l'inscription (HTML). */
+export function homeNews(boot) {
+  return coachBanner(boot.en_ligne?.coach) + todoCard(boot.en_ligne?.a_completer);
+}
+
+/** Le rappel « Relie ta montre » est déjà dans la liste de l'accueil ? */
+export const listsWatch = (boot) => (boot.en_ligne?.a_completer || []).some((item) => item.id === "montre");
+
+/** Branche les boutons ; ``refresh`` relit l'état du serveur et redessine. */
+export function wireHomeNews(box, { toast, refresh }) {
+  const act = (selector, run) => box.querySelectorAll(selector).forEach((el) => el.addEventListener("click", async () => {
+    try { await run(el); await refresh(); } catch (err) { toast(err.message, { error: true }); }
+  }));
+  act("[data-coach-seen]", () => api.put("/api/en-ligne/coachs/reponse", {}));
+  act("[data-coach-remind]", async () => { await api.post("/api/en-ligne/coachs/relance", {}); toast("Ton coach vient de recevoir un rappel."); });
+  act("[data-coach-cancel]", async () => { await api.del("/api/en-ligne/coachs/demande"); toast("Demande annulée."); });
+  act("[data-todo-hide]", (el) => api.put("/api/en-ligne/a-completer", { masquer: el.dataset.todoHide }));
+}

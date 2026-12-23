@@ -114,7 +114,7 @@ async function start() {
   if (!isOnline(state.boot)) startUpdateAlert($("#update-alert"), () => state.boot);  // en ligne : le serveur se met à jour seul
   // Premier lancement (ni clé, ni données) : la page d'accueil guide pas à pas
   if (needsWelcome() && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/bienvenue");
-  // Foulée en ligne, première connexion : la mise en route (montre, historique, profil, horaires, objectif)
+  // Foulée en ligne, première connexion : la mise en route (coach, montre, profil, calendrier, objectif)
   else if (isOnline(state.boot) && !state.boot.en_ligne?.mise_en_route && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/mise-en-route");
   window.addEventListener("hashchange", route);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
@@ -273,7 +273,7 @@ function endOfLife() {
 // Bandeau d'information en haut de page : démo, clé refusée ou absente, pas encore de données
 function renderStrip() {
   const b = state.boot;
-  if (isOnline(b)) { $("#demo-strip").innerHTML = onlineStrip(b, noData()); wireStrip($("#demo-strip")); return; }
+  if (isOnline(b)) { $("#demo-strip").innerHTML = onlineStrip(b, noData()); wireStrip($("#demo-strip"), { toast, refresh: refreshBoot }); return; }
   const local = b.acces === "local";
   const strip = (kind, text, action = "") => `<div class="demo-strip${kind ? ` ${kind}` : ""}">${icon(kind ? "warning" : "info")}<span>${text}</span>${action}</div>`;
   let html = "";
@@ -471,6 +471,7 @@ function route() {
   const welcome = path === "/bienvenue" || path === "/mise-en-route";   // l'accueil dit déjà tout…
   $("#demo-strip").hidden = welcome && isOnline(state.boot);
   $("#demo-strip").classList.toggle("eol-only", welcome);               // …sauf la fin du suivi de la version installée
+  document.body.classList.remove("is-home");
   markRailLinks(path);
   if (path !== "/retours") state.fromHash = location.hash;
   if (path === "/reglages") { showSettings(params.get("section")); return; }
@@ -491,6 +492,7 @@ function route() {
   const wanted = match ? decodeURIComponent(match[1]) : null;
   const view = state.views.find((v) => v.id === wanted) || state.views[0];
   state.viewId = view?.id || null;
+  document.body.classList.toggle("is-home", view === state.views[0]);  // la demande au coach et « À compléter »
   const seance = new URLSearchParams(query || "").get("seance");
   if (seance) state.activityId = seance;
   renderNav();
@@ -1025,7 +1027,7 @@ function showOnboarding(params) {
   renderNav();
   renderOnboarding($("#page"), state.boot, {
     toast, params,
-    refreshBoot: async () => { await refreshBoot(); },
+    refreshBoot: async () => { await refreshBoot(); return state.boot; },
     onDone: async (where) => { await refreshBoot(); location.hash = where || "#/"; },
   });
 }

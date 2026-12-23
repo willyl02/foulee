@@ -132,7 +132,7 @@ export async function renderGroup(ctx) {
       <section class="coach-card" data-invite-card><h2>${icon("key")}Inviter un élève</h2>
         <p>${ctx.boot?.en_ligne?.site
           ? `Crée un code et donne-le à ton élève : il crée son compte sur <b>${F.escape(ctx.boot.en_ligne.site.replace(/^https?:\/\//, "").replace(/^/, "app."))}/inscription</b> avec ce code, confirme son adresse e-mail, et il arrive directement dans ton groupe ; il choisit ensuite ce qu'il partage avec toi.`
-          : `Crée un code et donne-le à ton élève, avec l'adresse du relais (<b>${F.escape(host)}</b>). Dans Foulée, il va dans Réglages → Coach et élèves → «&nbsp;J'ai un code d'invitation&nbsp;», puis choisit ce qu'il partage avec toi.`} Un code sert une seule fois et vaut 7 jours.</p>
+          : `Crée un code et donne-le à ton élève, avec l'adresse du relais (<b>${F.escape(host)}</b>). Dans Foulée, il va dans Réglages → Coach et élèves → «&nbsp;J'ai un code d'invitation&nbsp;», puis choisit ce qu'il partage avec toi.`} Un code sert une seule fois.</p>
         <div class="inline-actions"><button class="btn btn-primary" type="button" data-invite>${icon("plus")}Créer un code d'invitation</button></div>
         <div data-codes></div></section>
       <details class="coach-card co-manage"><summary><h2>${icon("settings")}Gérer les comptes du groupe</h2></summary><div data-accounts></div></details>
@@ -219,14 +219,20 @@ export async function renderGroup(ctx) {
     }));
   };
 
+  // En ligne, l'invitation est un message prêt à envoyer, avec le lien d'inscription (code rempli) et son QR code
+  const online = Boolean(ctx.boot?.en_ligne);
+  const invitation = (c) => (online
+    ? `Je t'invite dans mon groupe sur Foulée, l'outil d'entraînement du club. Crée ton compte ici : ${window.location.origin}/inscription?code=${c.code}\nLe lien marche une seule fois, jusqu'au ${F.dateLong(c.expire_le.slice(0, 10), { weekday: false })}.`
+    : `Relais : ${host}\nCode d'invitation : ${c.code}`);
   const drawCodes = (list, fresh = null) => {
     codesBox.innerHTML = list.length ? `<ul class="coach-codes">${list.map((c) => `<li class="${c.code === fresh ? "fresh" : ""}">
+        ${online ? `<img class="coach-qr" src="/api/en-ligne/qr/${F.escape(c.code)}.svg" alt="QR code de l'invitation ${F.escape(c.code)}" width="96" height="96" loading="lazy">` : ""}
         <code class="coach-code">${F.escape(c.code)}</code><span class="muted">valable jusqu'au ${F.escape(F.dateTime(c.expire_le))}</span>
-        <button class="btn btn-ghost btn-small" type="button" data-copy="${F.escape(c.code)}">${icon("copy")}Copier</button>
+        <button class="btn btn-ghost btn-small" type="button" data-copy="${F.escape(c.code)}">${icon("copy")}${online ? "Copier l'invitation" : "Copier"}</button>
         <button class="btn btn-ghost btn-danger btn-small" type="button" data-cancel="${F.escape(c.code)}">Annuler</button></li>`).join("")}</ul>` : "";
     codesBox.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
-      const text = `Relais : ${host}\nCode d'invitation : ${b.dataset.copy}`;
-      try { await navigator.clipboard.writeText(text); toast("Adresse du relais et code copiés."); } catch (e) { toast(b.dataset.copy); }
+      const text = invitation(list.find((c) => c.code === b.dataset.copy));
+      try { await navigator.clipboard.writeText(text); toast(online ? "Invitation copiée : colle-la dans un message à ton élève." : "Adresse du relais et code copiés."); } catch (e) { toast(b.dataset.copy); }
     }));
     codesBox.querySelectorAll("[data-cancel]").forEach((b) => b.addEventListener("click", async () => {
       try { drawCodes((await api.del(`/api/coach/invitations/${encodeURIComponent(b.dataset.cancel)}`)).invitations); }
@@ -257,7 +263,7 @@ export async function renderGroup(ctx) {
       <ul>${list.map((r) => `<li><span><b>${F.escape(r.nom)}</b> <code>${F.escape(r.identifiant)}</code><small>${F.escape(F.relative(r.le))}</small></span>
         <button class="btn btn-primary btn-small" type="button" data-accept="${r.id}">${icon("check")}Accepter</button>
         <button class="btn btn-ghost btn-small" type="button" data-refuse="${r.id}" data-name="${F.escape(r.nom)}">Refuser</button></li>`).join("")}</ul>
-      <p class="hint">Accepté, il rejoint ton groupe et choisit ce qu'il partage avec toi. Refusé, il pourra demander à un autre coach.</p></section>` : "";
+      <p class="hint">Accepté, il rejoint ton groupe, avec ce qu'il a déjà choisi de partager. Refusé, il pourra demander à un autre coach. Foulée le prévient dans les deux cas.</p></section>` : "";
     requestsBox.querySelectorAll("[data-accept]").forEach((b) => b.addEventListener("click", async () => {
       try { const r = await rpost(`demandes/${b.dataset.accept}`); toast(`${r.nom} a rejoint ton groupe.`); await load(); }
       catch (err) { toast(err.message); }

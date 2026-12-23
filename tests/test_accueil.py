@@ -48,7 +48,10 @@ def test_vameval_refuses_nonsense():
     assert client.put("/api/settings", json={"vameval": "0:45"}, headers=WRITE).status_code == 400
     saved = client.put("/api/settings", json={"vameval": "12:40"}, headers=WRITE).json()["reglages"]
     assert saved["vameval"] == "12:40"
-    assert len(client.get("/api/allures").json()["lignes"]) == 3  # le test gardé s'affiche sur l'accueil
+    table = client.get("/api/allures").json()
+    assert len(table["lignes"]) == 2 and table["piste"] is None  # le test gardé s'affiche, même sans VMA donnée
+    client.put("/api/settings", json={"vma_kmh": 13}, headers=WRITE)
+    assert len(client.get("/api/allures").json()["lignes"]) == 3
 
 
 def _day(conn, day, **values):
@@ -110,7 +113,7 @@ def test_home_endpoints():
     assert client.get("/api/forme").status_code == 200
     assert len(client.get("/api/semaine").json()["jours"]) == 7
     assert client.get("/api/records").json()["records"] == []
-    assert client.get("/api/allures").json()["vma"] == 16.0
+    assert client.get("/api/allures").json()["vma"] is None  # jamais donnée : aucune allure inventée
     boot = client.get("/api/bootstrap").json()
     assert boot["vues"][0]["id"] == "accueil" and boot["planning"]["aujourdhui"]["date"] == date.today().isoformat()
     assert {t["type"] for t in boot["tuiles"]} >= {"profil", "forme", "allures", "semaine", "records", "journee",

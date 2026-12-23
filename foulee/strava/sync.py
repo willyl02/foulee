@@ -63,7 +63,8 @@ def _derived(row: dict, streams: dict | None, settings: dict, hrp: dict) -> dict
     pace_zones = hr_zones = None
     if streams:
         if row.get("sport") in metrics.RUNNING_SPORTS:
-            pz = analysis.pace_zone_seconds(streams, hrp["allure"]["vitesses"])
+            bounds = hrp["allure"]["vitesses"]  # None sans VMA
+            pz = analysis.pace_zone_seconds(streams, bounds) if bounds else None
             pace_zones = json.dumps(pz) if pz else None
         hz = analysis.hr_zone_seconds(streams, hrp["floors"])
         hr_zones = json.dumps(hz) if hz else None
