@@ -25,7 +25,7 @@ os.environ["FOULEE_DOMAINE"] = "foulee.test"
 import requests
 import uvicorn
 
-from foulee import db, demo, logotheque, objectifs
+from foulee import db, demo, enligne_accueil, logotheque, objectifs
 from foulee.enligne import create_online_app, start_server
 from foulee.relais import courriel, espaces, garmin, hotes, store
 from foulee.relais.app import create_relay_app
@@ -80,6 +80,7 @@ for ident, days, seed, vma in (("camille", 430, 7, 15.2), ("hugo", 150, 11, 16.4
             # l'application du club dans la colonne, comme chez les membres
             db.set_setting(conn, "partenaire", {"actif": True, "nom": "Club en ligne", "adresse": "https://app.clubenligne.fr/"})
             db.set_meta(conn, "mise_en_route", "vu")
+            db.set_meta(conn, enligne_accueil.META_HIDDEN, json.dumps(list(enligne_accueil.TODO)))  # un accueil installé
             db.set_meta(conn, "club_modele", store.now())
             if ident == "camille":  # des courses avant le semi, à intégrer (ou non) dans son plan
                 soon = date.today()  # noqa: DTZ011 (le jour local)

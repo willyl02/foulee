@@ -873,7 +873,7 @@ faites à la main et celles de sécurité ne bougent pas. Serveur éteint à cet
 
 **Les codes d'inscription** sont de deux sortes. Le **code général** du club (`/admin` → Inscriptions, l'administrateur
 seul) sert à beaucoup de monde : un lien et son QR code, un nombre de places, une date de fin, un bouton pour l'arrêter ;
-un seul à la fois (`invitations.places`). Chacun dit « Qui est ton coach ? » à la première connexion : la demande part
+un seul à la fois (`invitations.places`) ; un compte supprimé rend sa place. Chacun dit « Qui est ton coach ? » à la première connexion : la demande part
 avec ce qu'il veut partager, et le coach accepte ou refuse dans « Mes élèves ». En attendant, l'accueil du coureur le lui
 rappelle (« Relancer » une fois par jour, « Annuler ») ; la réponse arrive sur l'accueil et par notification
 (`foulee/enligne_accueil.py`). Le **code d'un coach** (« Mes élèves », une seule fois) ne pose pas la question : la page
@@ -1182,7 +1182,7 @@ et `/version 0.8.7b1`. Les notes personnelles vont dans `CLAUDE.local.md`, ignor
 l'appli) se reconstruit après un changement d'interface : `docs/notice/notice.html` pour le texte,
 `scripts/notice/demo_en_ligne.py` (un Foulée en ligne de démonstration, comptes et données fictifs),
 `scripts/notice/captures.py` (les captures, avec Playwright) et `scripts/notice/pdf.py` (le PDF). Voir l'en-tête de
-chaque script. **La présentation pour les membres de l'ACCT** (6 pages en paysage, servie en `/presentation.pdf`)
+chaque script. **La présentation pour les membres de l'ACCT** (10 pages en paysage, servie en `/presentation.pdf`)
 part des mêmes captures : `docs/presentation-acct/presentation.html`, puis
 `scripts/notice/pdf.py … foulee/site/presentation-foulee-acct.pdf --sans-pied --largeur=2200`.
 

@@ -121,7 +121,7 @@ const BODIES = {
         <li>${icon("watch")}<span><b>Ta montre</b> : deux clics chez Garmin, guidés en images.</span></li>
         <li>${icon("user")}<span><b>Toi</b> : ta VMA, pour tes allures. Tu ne la connais pas ? Foulée l'estime.</span></li>
         ${boot.en_ligne?.fonctions?.calendrier === false ? "" : `<li>${icon("calendar")}<span><b>Ton calendrier</b> : si tu te sers de celui de Garmin Connect.</span></li>`}
-        <li>${icon("flag")}<span><b>Ton objectif</b> : ta prochaine course.</span></li>
+        <li>${icon("flag")}<span><b>Ton objectif</b> : ta prochaine course, si tu en as une.</span></li>
       </ul>
       <p class="hint">Compte 5 minutes. Tu peux passer une étape : elle t'attendra sur ton accueil.</p>`;
   },
@@ -339,16 +339,31 @@ const BODIES = {
     };
   },
 
-  objectif(body) {
-    body.innerHTML = `<p class="mer-lead">Une course en vue ? Foulée compte les jours, suit ta préparation et te dit si tu arrives frais.</p>
-      <div class="form-grid">
+  // Tout le monde n'a pas de course en vue : « pas pour le moment » est une vraie réponse, le rappel de l'accueil s'en va
+  objectif(body, { toast }) {
+    let has = null;
+    body.innerHTML = `<p class="mer-lead">As-tu une course en vue ? Foulée compte les jours, suit ta préparation et te dit si tu arrives frais.</p>
+      <div class="segmented mer-yesno" role="group" aria-label="As-tu une course en vue ?">
+        <button type="button" data-has="1" aria-pressed="false">Oui, j'ai un objectif</button>
+        <button type="button" data-has="0" aria-pressed="false">Pas pour le moment</button></div>
+      <p class="hint" data-none hidden>Pas de souci. Le jour où tu en as un, ajoute-le dans « Objectifs », dans la colonne de gauche.</p>
+      <div class="form-grid" data-goal hidden>
         <label class="field"><span>Course</span><input type="text" data-f="nom" placeholder="Semi de Paris"></label>
         <label class="field"><span>Date</span><input type="date" data-f="date" min="${F.isoDate(new Date())}"></label>
         <label class="field"><span>Distance (km)</span><input type="number" min="1" max="400" step="0.1" data-f="distance_km"></label>
       </div>`;
     const v = (name) => body.querySelector(`[data-f="${name}"]`).value.trim();
+    body.querySelectorAll("[data-has]").forEach((b) => b.addEventListener("click", () => {
+      has = b.dataset.has === "1";
+      body.querySelectorAll("[data-has]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      body.querySelector("[data-goal]").hidden = !has;
+      body.querySelector("[data-none]").hidden = has;
+      if (has) body.querySelector('[data-f="nom"]').focus();
+    }));
     return async () => {
-      if (!v("nom")) return "rien";  // rien de rempli : on passe
+      if (has === null) { toast("Réponds « Oui » ou « Pas pour le moment », ou passe l'étape."); return false; }
+      if (!has) { await hide("objectif"); return true; }
+      if (!v("nom")) { toast("Donne au moins le nom de ta course, ou réponds « Pas pour le moment »."); return false; }
       await api.post("/api/objectifs", { nom: v("nom"), date: v("date") || null,
         distance_km: v("distance_km") ? Number(v("distance_km")) : null, principal: true });
       return true;

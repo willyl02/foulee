@@ -86,11 +86,30 @@ def test_the_club_code_serves_many_then_stops(server):  # noqa: F811
     assert state["codes"] == []                               # il a sa carte à lui, pas la liste des codes à usage unique
     assert "lea" in {c["identifiant"] for c in state["comptes"]}
 
+    admin.delete(f"/api/en-ligne/admin/comptes/{account_id('tom')}")          # un compte supprimé rend sa place
+    general = admin.get("/api/en-ligne/admin").json()["code_general"]
+    assert general["utilisations"] == 1 and general["ouvert"] is True
+    assert signup(server, made["code"], "tom2", "Tom").status_code == 303
+
     new = admin.post("/api/en-ligne/admin/code-general", json={"places": 5, "jusqu_au": until}).json()
     assert signup(server, made["code"], "zoe", "Zoé").status_code == 400   # l'ancien est remplacé
     admin.delete(f"/api/en-ligne/admin/codes/{new['code']}")
     assert signup(server, new["code"], "zoe", "Zoé").status_code == 400    # arrêté
     assert admin.get("/api/en-ligne/admin").json()["code_general"] is None
+
+
+def test_accounts_opened_before_the_count_are_found(server):  # noqa: F811
+    """La première version comptait les inscriptions sans retenir qui : à la mise à jour, on les retrouve."""
+    admin_id, simon_id = account_id(ADMIN), account_id("simon")
+    with store.session() as conn:
+        code = store.create_club_code(conn, admin_id, 10, date.today() + timedelta(days=5))["code"]
+        store.join(conn, code=code, ident="lea", name="Léa", password=PASSWORD)
+        store.join(conn, code=store.create_invitation(conn, simon_id)["code"], ident="tom", name="Tom", password=PASSWORD)
+        conn.execute("ALTER TABLE comptes DROP COLUMN code_general")
+    store._COLUMNS_READY.clear()
+    with store.session() as conn:
+        assert store.club_code(conn)["utilisations"] == 1
+        assert store.find(conn, "lea")["code_general"] == code and store.find(conn, "tom")["code_general"] is None
 
 
 def test_a_coach_code_says_who_invites(server):  # noqa: F811

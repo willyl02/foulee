@@ -8,6 +8,7 @@ capture est un JPEG (qualité 84), à 1,5 fois la taille de l'écran pour rester
 
 import json
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -55,6 +56,35 @@ def shot(page, name, *, full=False, clip=None, element=None):
     print("capture", name)
 
 
+def crop(page, name, selector, *, width=470, ratio=2.3, down=0):
+    """Le haut d'un bloc, au format des vignettes de la présentation (« Ton compte, pas à pas »)."""
+    if ONLY and name not in ONLY:
+        return
+    page.evaluate("window.scrollTo(0, 0)")
+    box = page.locator(selector).first.bounding_box()
+    width = min(width, box["width"])
+    page.screenshot(path=str(OUT / f"{name}.jpg"), type="jpeg", quality=88,
+                    clip={"x": box["x"] - 8, "y": box["y"] - 6 + down, "width": width + 16, "height": (width + 16) / ratio})
+    print("capture", name)
+
+
+def framed(page, name, selector, pad=14):
+    """Un bloc avec un peu d'air autour."""
+    if ONLY and name not in ONLY:
+        return
+    page.evaluate("document.querySelector('#toasts')?.replaceChildren(); window.scrollTo(0, 0)")  # aucun message par-dessus
+    box = page.locator(selector).first.bounding_box()
+    page.screenshot(path=str(OUT / f"{name}.jpg"), type="jpeg", quality=88, full_page=True,
+                    clip={"x": box["x"] - pad, "y": box["y"] - pad, "width": box["width"] + 2 * pad,
+                          "height": box["height"] + 2 * pad})
+    print("capture", name)
+
+
+def step(page, name):
+    """Une étape de la mise en route, sans la colonne de gauche ni message de passage."""
+    framed(page, name, ".welcome.mer", 22)
+
+
 def go(page, url, wait=2600):
     page.goto(url)
     page.wait_for_timeout(wait)
@@ -77,12 +107,14 @@ with sync_playwright() as p:
         page.fill(f'input[name="{field}"]', value)
     page.check('input[name="conditions"]')
     shot(page, "inscription", full=True)
+    crop(page, "pas-compte", "label:has([name=nom])")
     shot(page, "inscription-carte", element="main > .card")   # la notice : la carte seule, plus lisible
     if "code" in info:
         page.click("form button.primary")
         page.wait_for_timeout(1200)
         page.fill('input[name="code_email"]', "482 913")
         shot(page, "inscription-code", full=True)
+        crop(page, "pas-email", "main > .card")
         shot(page, "inscription-code-carte", element="main > .card")
     ctx.close()
 
@@ -92,20 +124,47 @@ with sync_playwright() as p:
     go(page, APP + "/#/reglages?section=calendrier", 3000)   # un calendrier pas encore relié
     shot(page, "reglages-calendrier")
     go(page, APP + "/#/mise-en-route", 3000)
-    for name in ("mer-1-bienvenue", "mer-2-montre", "mer-3-historique", "mer-3b-calendrier", "mer-4-coureur", "mer-5-coach",
-                 "mer-6-horaires", "mer-7-objectif", "mer-8-fin"):
-        if name == "mer-5-coach":
-            page.click('[data-yes="1"]')
-            page.wait_for_timeout(300)
-            page.click(".mer-coach >> nth=0")
-            page.wait_for_timeout(300)
-        shot(page, name, full=True)
-        if name != "mer-8-fin":
-            if name == "mer-5-coach":  # la capture suffit : pas de vraie demande
-                page.click('[data-yes="0"]')
-                page.wait_for_timeout(200)
-            page.click(".mer-foot [data-next]")
-            page.wait_for_timeout(2200)
+
+    def following(wait=2000):
+        page.click(".mer-foot [data-next]")
+        page.wait_for_timeout(wait)
+
+    step(page, "mer-bienvenue")
+    following()
+    page.click(".mer-coach >> nth=0")
+    page.wait_for_timeout(400)
+    step(page, "mer-coach")
+    crop(page, "pas-coach", ".mer-body")
+    following()                                     # la demande part chez Alex : son accueil et le sien la montrent
+    step(page, "mer-montre")
+    crop(page, "pas-montre", ".tuto-fig img", down=200)  # les interrupteurs à laisser activés
+    page.click("[data-skip]")
+    page.wait_for_timeout(1500)
+    page.click("[data-vma-help] summary")
+    page.fill("[data-vma-time]", "48:30")
+    page.click("[data-vma-go]")
+    page.wait_for_timeout(900)
+    page.select_option('[data-f="sexe"]', "H")
+    step(page, "mer-coureur")
+    crop(page, "pas-coureur", ".mer-body .form-grid")
+    following()
+    page.click('[data-uses="1"]')
+    page.wait_for_timeout(1200)
+    step(page, "mer-calendrier")
+    page.click("[data-skip]")
+    page.wait_for_timeout(1500)
+    page.click('[data-has="1"]')
+    page.fill('[data-f="nom"]', "10 km de la ville")
+    page.fill('[data-f="date"]', (date.today() + timedelta(days=74)).isoformat())  # noqa: DTZ011 (le jour local)
+    page.fill('[data-f="distance_km"]', "10")
+    step(page, "mer-objectif")
+    following()
+    step(page, "mer-fin")
+    following(4000)
+    shot(page, "accueil-a-completer", clip={"x": 200, "y": 0, "width": 1080, "height": 460})
+    for name in ("historique", "horaires"):         # les étapes facultatives, ouvertes depuis « À compléter »
+        go(page, APP + f"/#/mise-en-route?seule={name}", 2500)
+        step(page, f"mer-{name}")
     ctx.close()
 
     # Camille : les vues, la séance, l'Atelier, son coach, les Réglages
@@ -180,11 +239,24 @@ with sync_playwright() as p:
     # Alex, la coach : « Mes élèves »
     ctx = context(browser, "alex")
     page = page_of(ctx)
+    page.on("dialog", lambda d: d.accept())
     go(page, APP + "/#/coach", 4500)
+    shot(page, "coach-demande", element="[data-requests]")
+    page.click("[data-refuse]")                    # la capture suffit : le groupe reste celui de la démo
+    page.wait_for_timeout(2500)
+    page.evaluate("document.querySelector('#toasts')?.replaceChildren()")
     shot(page, "mes-eleves")
     shot(page, "mes-eleves-complet", full=True)
     go(page, APP + "/#/coach/messages", 3000)
     shot(page, "mes-eleves-messages")
+    # Deux élèves en prépa spécifique : la section en haut de la page
+    go(page, APP + "/#/coach", 3500)
+    for _ in range(2):
+        page.click('[data-prep][aria-pressed="false"]')
+        page.wait_for_timeout(1500)
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(400)
+    framed(page, "coach-prepa", ".co-prep")
     # Pour le guide du coach : inviter, la fiche d'un élève, proposer une séance (une ou une par groupe), les réglages
     go(page, APP + "/#/coach", 3500)
     page.click("[data-invite-top]")

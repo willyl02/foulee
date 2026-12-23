@@ -115,7 +115,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 .hstep p { margin: 0; color: var(--ink2); font-size: 9.8pt; line-height: 1.36; }
 .hstep p i { font-style: normal; color: #fff; }
 .crop { position: relative; overflow: hidden; border-radius: 2.5mm; border: 0.35mm solid #2c3838; margin-top: auto; flex: none; }
-.crop img { position: absolute; max-width: none; display: block; }
+.crop img { width: 100%; display: block; }
 .codechip { margin-top: auto; aspect-ratio: 2.3; border-radius: 2.5mm; border: 0.35mm dashed #3a4848; display: grid; place-items: center;
   align-content: center; gap: 2mm; background: rgba(255,255,255,.02); }
 .codechip code { font: 700 22pt ui-monospace, "Consolas", monospace; letter-spacing: .12em; color: #fff; }
@@ -195,6 +195,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
       <li><span class="ic">1</span><div><b>La règle des VMA</b><span>Une bande par groupe de niveau, un point par élève à sa VMA : qui est en bord de groupe saute aux yeux.</span></div></li>
       <li><span class="ic">2</span><div><b>L'organigramme</b><span>Le coach, ses groupes et leurs élèves, du plus rapide au plus lent, avec la VMA de chacun (celle du test au club, sinon celle qu'il partage).</span></div></li>
       <li><span class="ic">3</span><div><b>Un clic pour agir</b><span>Le « + » d'un groupe lui propose une séance, chacun avec ses allures ; un clic sur un élève ouvre sa fiche.</span></div></li>
+      <li><span class="ic">4</span><div><b>Les prépas spécifiques en tête</b><span>Une étoile, et l'élève qui prépare sa course passe en haut de la page, avec un suivi plus serré.</span></div></li>
     </ul>
     <div class="frame pair"><img class="shot" src="captures/coach-organigramme-regle.jpg" alt=""><img class="shot" src="captures/coach-organigramme-arbre.jpg" alt=""></div>
   </div>
@@ -218,7 +219,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 <!-- 7 -->
 <section class="slide">
   <div class="kicker">Le club, à un clic</div>
-  <h2>Club en ligne, <em>dans Foulée</em></h2>
+  <h2>Club en ligne, <em>depuis Foulée</em></h2>
   <div class="partner">
     <div>
       <ul class="points">
@@ -272,25 +273,25 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   <p class="phase">Trois minutes pour le compte, puis les premiers réglages : la mise en route te guide en images à ta première connexion.</p>
   <div class="howto-grid">
     <div class="hstep"><header><span class="n">1</span><b>Ton code</b></header>
-      <p>Ton coach te donne un <i>code d'inscription</i>, ou son lien : il sert une seule fois.</p>
+      <p>Le <i>lien</i> ou le <i>QR code</i> de ton coach, ou celui du club.</p>
       <div class="codechip"><code>3S5G-VK5H</code><span>app.foulee-coach.com/inscription</span></div></div>
     <div class="hstep"><header><span class="n">2</span><b>Ton compte</b></header>
-      <p>Le code, ton nom, <i>ton e-mail</i>, ton identifiant et ton mot de passe.</p>
-      <div class="crop" style="aspect-ratio: 610 / 265"><img src="captures/inscription.jpg" alt="" style="width: 314.75%; left: -107.38%; top: -187.92%"></div></div>
+      <p>Ton nom, <i>ton e-mail</i>, ton identifiant et ton mot de passe.</p>
+      <div class="crop"><img src="captures/pas-compte.jpg" alt=""></div></div>
     <div class="hstep"><header><span class="n">3</span><b>Ton e-mail confirmé</b></header>
       <p>Tape le <i>code à six chiffres</i> reçu par e-mail : ton compte est créé. C'est là que tu seras prévenu des séances de ton coach.</p>
-      <div class="crop" style="aspect-ratio: 720 / 313"><img src="captures/inscription-code.jpg" alt="" style="width: 266.67%; left: -83.33%; top: -93.29%"></div></div>
-    <div class="hstep"><header><span class="n">4</span><b>Ta montre Garmin</b></header>
+      <div class="crop"><img src="captures/pas-email.jpg" alt=""></div></div>
+    <div class="hstep"><header><span class="n">4</span><b>Ton coach</b></header>
+      <p>Déjà là avec son code ; sinon, <i>choisis-le</i> et il t'accepte. Tu décides de ce qu'il voit.</p>
+      <div class="crop"><img src="captures/pas-coach.jpg" alt=""></div></div>
+    <div class="hstep"><header><span class="n">5</span><b>Ta montre Garmin</b></header>
       <p><i>« Relier ma montre Garmin »</i> : chez Garmin, laisse tout coché (Training et Courses : tes séances sur la montre), « Save », puis « Recevoir mes données ».</p>
-      <div class="crop" style="aspect-ratio: 740 / 322"><img src="captures/mer-2-montre.jpg" alt="" style="width: 259.46%; left: -155.41%; top: -329.81%"></div></div>
-    <div class="hstep"><header><span class="n">5</span><b>Ton historique</b><span class="opt">facultatif</span></header>
-      <p>Ta <i>clé API personnelle</i> : connect.garmin.com → Paramètres → Clé API personnelle → Créer, Copier, puis colle-la dans Foulée.</p>
-      <div class="crop" style="aspect-ratio: 1425 / 620"><img src="captures/mer-3-historique.jpg" alt="" style="width: 134.74%; left: -30.53%; top: -95.16%"></div></div>
-    <div class="hstep"><header><span class="n">6</span><b>Ton calendrier</b><span class="opt">facultatif</span></header>
-      <p>Garmin Connect → Calendrier → ⋯ → <i>« Publier le calendrier »</i>, puis colle le lien dans la mise en route (ou Réglages → Connexions).</p>
-      <div class="crop" style="aspect-ratio: 1065 / 463"><img src="captures/reglages-calendrier.jpg" alt="" style="width: 180.28%; left: -77.46%; top: -151.19%"></div></div>
+      <div class="crop"><img src="captures/pas-montre.jpg" alt=""></div></div>
+    <div class="hstep"><header><span class="n">6</span><b>Ta VMA</b></header>
+      <p>Pour tes allures. Tu ne la connais pas ? Un temps sur <i>5 ou 10 km</i>, et Foulée l'estime.</p>
+      <div class="crop"><img src="captures/pas-coureur.jpg" alt=""></div></div>
   </div>
-  <div class="foot"><span class="brand">Foulée</span><span>Le détail, capture par capture : la notice, foulee-coach.com/notice.pdf</span></div>
+  <div class="foot"><span class="brand">Foulée</span><span>Le calendrier, l'objectif et l'historique : quand tu veux, depuis l'Accueil · Le détail : la notice, foulee-coach.com/notice.pdf</span></div>
 </section>
 
 <!-- 10 -->
@@ -300,7 +301,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   <div class="start">
     <div>
       <div class="steps">
-        <div class="step"><span class="n">1</span><div><b>Demande ton code</b><span>à ton coach, ou à l'administrateur de Foulée.</span></div></div>
+        <div class="step"><span class="n">1</span><div><b>Demande ton code</b><span>à ton coach, ou au club : un lien ou un QR code.</span></div></div>
         <div class="step"><span class="n">2</span><div><b>Crée ton compte</b><span>sur app.foulee-coach.com (ou scanne le QR code), avec ton e-mail : un code arrive pour le confirmer.</span></div></div>
         <div class="step"><span class="n">3</span><div><b>Relie ta montre Garmin</b><span>guidé en images, deux clics chez Garmin. C'est tout : tes données arrivent toutes seules.</span></div></div>
       </div>

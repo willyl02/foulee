@@ -287,7 +287,7 @@ COLUMNS = [
     ("comptes", "testeur", "INTEGER NOT NULL DEFAULT 0"),          # voit les nouveautés en test (service.py)
     ("plans", "auteur_id", "INTEGER"),                              # qui l'a fait : le coach, ou l'élève lui-même
     ("invitations", "places", "INTEGER"),                           # code général : combien de personnes (vide : une seule)
-    ("invitations", "utilisations", "INTEGER NOT NULL DEFAULT 0"),
+    ("comptes", "code_general", "TEXT"),                            # le code général qui a ouvert ce compte
     ("eleves_suivi", "prepa_par", "INTEGER"),                       # le coach qui l'a mis « en prépa spécifique »
 ]
 
@@ -373,6 +373,15 @@ def _allow_solo(conn: sqlite3.Connection) -> None:
 _COLUMNS_READY: set[str] = set()
 
 
+def _find_club_accounts(conn: sqlite3.Connection) -> None:
+    """Une fois : les comptes ouverts avec le code général avant que chacun retienne le sien. Ce sont ceux créés depuis,
+    sans qu'un code à usage unique porte leur nom."""
+    row = conn.execute("SELECT code, cree_le FROM invitations WHERE places IS NOT NULL").fetchone()
+    if row:
+        conn.execute("UPDATE comptes SET code_general = ? WHERE role IN ('solo', 'eleve') AND cree_le >= ? AND id NOT IN "
+                     "(SELECT utilisee_par FROM invitations WHERE utilisee_par IS NOT NULL)", (row["code"], row["cree_le"]))
+
+
 def _add_columns(conn: sqlite3.Connection) -> None:
     """Les colonnes venues après la création de la base (« CREATE TABLE IF NOT EXISTS » ne les ajoute pas)."""
     path = str(db_path())
@@ -382,6 +391,8 @@ def _add_columns(conn: sqlite3.Connection) -> None:
         existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
         if column not in existing:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+            if column == "code_general":
+                _find_club_accounts(conn)
     _COLUMNS_READY.add(path)
 
 
@@ -707,11 +718,17 @@ def create_club_code(conn: sqlite3.Connection, admin_id: int, places: int, until
 
 def club_code(conn: sqlite3.Connection) -> dict | None:
     """Le code général en cours, même plein ou terminé (l'administrateur voit alors pourquoi il ne marche plus)."""
-    row = conn.execute("SELECT code, cree_le, expire_le, places, utilisations FROM invitations "
+    row = conn.execute("SELECT code, cree_le, expire_le, places FROM invitations "
                        "WHERE places IS NOT NULL ORDER BY cree_le DESC LIMIT 1").fetchone()
     if row is None:
         return None
-    return {**dict(row), "ouvert": row["expire_le"] >= now() and row["utilisations"] < row["places"]}
+    used = _places_used(conn, row["code"])
+    return {**dict(row), "utilisations": used, "ouvert": row["expire_le"] >= now() and used < row["places"]}
+
+
+def _places_used(conn: sqlite3.Connection, code: str) -> int:
+    """Les places prises sont les comptes qui existent : en supprimer un rend sa place."""
+    return conn.execute("SELECT COUNT(*) FROM comptes WHERE code_general = ?", (code,)).fetchone()[0]
 
 
 def _use(conn: sqlite3.Connection, row: sqlite3.Row, account_id: int) -> None:
@@ -720,8 +737,7 @@ def _use(conn: sqlite3.Connection, row: sqlite3.Row, account_id: int) -> None:
         conn.execute("UPDATE invitations SET utilisee_par = ?, utilisee_le = ? WHERE code = ?",
                      (account_id, now(), row["code"]))
     else:
-        conn.execute("UPDATE invitations SET utilisations = utilisations + 1, utilisee_le = ? WHERE code = ?",
-                     (now(), row["code"]))
+        conn.execute("UPDATE comptes SET code_general = ? WHERE id = ?", (row["code"], account_id))
 
 
 def create_invitation(conn: sqlite3.Connection, coach_id: int, role: str = "eleve") -> dict:
@@ -789,7 +805,7 @@ def _invitation(conn: sqlite3.Connection, code: str) -> sqlite3.Row:
                           WHERE i.code = ?""", (clean_code(code),)).fetchone()
     if row is None or row["utilisee_par"] is not None or row["expire_le"] < now() or not row["actif"]:
         raise RelayError("Code d'invitation inconnu, déjà utilisé ou expiré : demande un nouveau code à ton coach.")
-    if row["places"] is not None and row["utilisations"] >= row["places"]:
+    if row["places"] is not None and _places_used(conn, row["code"]) >= row["places"]:
         raise RelayError("Toutes les places de ce code d'invitation sont prises : demande un nouveau code au club.")
     return row
 
