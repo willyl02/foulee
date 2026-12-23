@@ -657,6 +657,26 @@ function makeContext(token) {
   };
 }
 
+/** Une tuile s'est effacée : sa voisine de rangée (deux tuiles côte à côte, de même hauteur) prend toute la largeur. */
+function widenNeighbour(el) {
+  let row = [];
+  let used = 0;
+  for (const t of el.parentElement?.querySelectorAll(":scope > .tile") || []) {
+    const w = Number(t.dataset.w);
+    if (used + w > 12) { row = []; used = 0; }
+    row.push(t);
+    used += w;
+    if (used < 12) continue;
+    if (row.includes(el)) {
+      const [a, b] = row;
+      if (row.length === 2 && a.dataset.h === b.dataset.h) (a === el ? b : a).style.gridColumn = "span 12";
+      return;
+    }
+    row = [];
+    used = 0;
+  }
+}
+
 function renderTile(view, tile, index, ctx) {
   const renderer = RENDERERS[tile.type];
   const type = state.types[tile.type];
@@ -665,6 +685,7 @@ function renderTile(view, tile, index, ctx) {
   el.style.gridColumn = `span ${tile.w}`;
   el.style.gridRow = F.rowSpan(tile.h);
   el.style.setProperty("--h", tile.h);  // hauteur utilisée sur téléphone
+  Object.assign(el.dataset, { w: tile.w, h: tile.h });
   if (!renderer || !type) {
     el.innerHTML = `<div class="tile-msg">Type de tuile inconnu : ${F.escape(tile.type)}</div>`;
     return el;
@@ -704,7 +725,11 @@ function renderTile(view, tile, index, ctx) {
     noteSources,
     sub: (text) => { const s = el.querySelector(".tile-sub"); if (s) { s.textContent = text; s.title = text; } },
     /** La tuile n'a rien à montrer ici (séance sans renfo…) : elle s'efface, sauf pendant la modification de la vue. */
-    hide: () => { if (!state.editing) el.hidden = true; },
+    hide: () => {
+      if (state.editing || el.hidden) return;
+      el.hidden = true;
+      widenNeighbour(el);
+    },
   };
   D.message(body, "Chargement…");
   const keep = (disposable) => {
