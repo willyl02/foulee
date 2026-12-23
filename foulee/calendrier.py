@@ -758,7 +758,7 @@ def fill_gaps(conn: sqlite3.Connection, today: date | None = None) -> int:
         return 0
     span = (min(days), max(days))
     done = []
-    for row in conn.execute("SELECT a.id, a.date, a.sport, w.json FROM activities a JOIN garmin_workouts w ON w.id = "
+    for row in conn.execute("SELECT a.id, a.date, a.sport, a.name, w.json FROM activities a JOIN garmin_workouts w ON w.id = "
                             "'activite:' || a.id WHERE w.status = 200 AND a.date BETWEEN ? AND ? ORDER BY a.start_local",
                             span).fetchall():
         try:
@@ -769,6 +769,10 @@ def fill_gaps(conn: sqlite3.Connection, today: date | None = None) -> int:
         if row["date"] not in days or not isinstance(workout, dict) or workout.get("_source") == "intervalles":
             continue
         title = " ".join(str(workout.get("workoutName") or "").split())
+        # la montre coupe le nom à une trentaine de caractères ; celui de l'activité est entier
+        full = row["name"] or ""
+        if len(title) >= 30 and title in full:
+            title = full[full.index(title):]
         if appariement.norm(title):
             done.append((row, title))
     events = [r for r in conn.execute("SELECT * FROM calendar_events WHERE date BETWEEN ? AND ? AND kind <> 'autre' "

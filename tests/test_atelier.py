@@ -207,7 +207,7 @@ def test_my_run_goes_to_my_watch_with_my_paces(relay, fake):
     sent = client.post("/api/atelier/seance/montre", headers=HEADERS, json={"seance": RUN, "date": day}).json()
     assert sent["envoi"]["date"] == day
     (workout,) = fake.workouts.values()
-    assert workout["sport"] == "RUNNING" and workout["workoutName"] == "Seuil 3 × 10 min"
+    assert workout["sport"] == "RUNNING" and workout["workoutName"] == "Foulée Coach - Seuil 3 × 10 min"
     loop = workout["segments"][0]["steps"][1]
     effort = loop["steps"][0]
     # 88 % de 16 km/h = 3,91 m/s, ± 3 % : la montre a une vraie fourchette d'allure

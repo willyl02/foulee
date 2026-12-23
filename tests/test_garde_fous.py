@@ -126,7 +126,7 @@ def test_sending_again_replaces_the_session_of_the_day(relay, fake):  # noqa: F8
         return relay.post("/api/v1/garmin/perso", headers=lucas, json={**item, "cle": key}).json()["envoi"]
 
     def planned():
-        return sorted((fake.workouts[s["workoutId"]]["workoutName"], s["date"]) for s in fake.schedules.values())
+        return sorted((fake.workouts[s["workoutId"]]["workoutName"].removeprefix("Foulée Coach - "), s["date"]) for s in fake.schedules.values())
 
     assert send("Ma routine", today)["remplace"] is False
     assert send("Ma routine", today, series=5)["remplace"] is True and len(fake.workouts) == 1
@@ -156,7 +156,7 @@ def test_per_side_exercises_make_one_step_per_side():
     left, right, rest = bird["steps"]
     assert bird["repeatValue"] == 3 and (left["durationType"], left["durationValue"]) == ("REPS", 10)
     assert "côté gauche" in left["description"] and "côté droit" in right["description"]
-    assert rest["intensity"] == "RECOVERY" and [s["durationValue"] for s in plank["steps"]] == [30, 30, 30]
+    assert rest["intensity"] == "REST" and [s["durationValue"] for s in plank["steps"]] == [30, 30, 30]
     orders = [bird["stepOrder"], *[s["stepOrder"] for s in bird["steps"]], plank["stepOrder"]]
     assert orders == [1, 2, 3, 4, 5]
     steps = workout_fit.decode(workout_fit.build(item, None))["workout_step_mesgs"]
@@ -165,7 +165,7 @@ def test_per_side_exercises_make_one_step_per_side():
     # en circuit : les deux côtés, puis la transition
     loop = garmin_training.build({**renfo_seances.to_item({**session, "circuit": {"tours": 2, "repos_s": 60}})}, None)
     assert [s["intensity"] for s in loop["segments"][0]["steps"][0]["steps"]] == [
-        "INTERVAL", "INTERVAL", "RECOVERY", "INTERVAL", "INTERVAL", "RECOVERY"]
+        "INTERVAL", "INTERVAL", "REST", "INTERVAL", "INTERVAL", "REST"]
     # la montre a compté 6 séries (3 par côté) : c'est bien 3 × 10
     done = [{"date": "2026-12-08", "series": 6, "reps": 10, "duree_s": None, "charge_kg": 8.0}]
     advice = renfo_suivi.advise({"nom": "Fente arrière", "series": 3, "reps": "10 par jambe"}, done)

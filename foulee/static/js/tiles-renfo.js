@@ -3,6 +3,7 @@
 // de chaque séance.
 import * as api from "./api.js";
 import { bodyMap, legend } from "./bodymap.js";
+import { copyText } from "./feedback.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { openInAtelier, presetFrom } from "./renfo-seance.js";
@@ -399,9 +400,17 @@ export const seance_renfo = {
           ${balanceBlock(r.equilibre, r.cible)}
           <table class="table rf-table rf-cards"><thead><tr><th>Exercice</th><th class="num">Séries</th><th class="num">Charge</th>
             <th class="num">Tonnage</th><th class="num">Effort</th></tr></thead><tbody>${rows}</tbody></table>
+          ${r.resume ? `<section class="rf-resume"><div class="rf-resume-head"><h4>Résumé de la séance</h4>
+            <button class="btn small" type="button" data-copy-resume>${icon("copy")}Copier pour Strava</button></div>
+            <textarea rows="${Math.min(18, r.resume.split("\n").length + 1)}" spellcheck="false" aria-label="Résumé de la séance, à coller dans la description de Strava">${F.escape(r.resume)}</textarea></section>` : ""}
         </div>
         <div class="rf-map">${bodyMap(r.muscles, r.noms_muscles)}${legend()}</div>
       </div>`;
+    // Ce qui est copié, c'est ce qui est affiché : on peut le retoucher avant
+    body.querySelector("[data-copy-resume]")?.addEventListener("click", async () => {
+      const ok = await copyText(body.querySelector(".rf-resume textarea").value);
+      ctx.toast(ok ? "Résumé copié : colle-le dans la description de ta séance sur Strava." : "Copie impossible : sélectionne le texte à la main.", { error: !ok });
+    });
   },
 };
 

@@ -151,7 +151,7 @@ def test_the_followed_workout_comes_from_the_fit_file():
         {"genre": "calme", "duree_min": 10, "zone_fc": 1}]}
     messages, _ = Decoder(Stream.from_byte_array(bytearray(workout_fit.build(item, 16)))).read()
     workout = seances.workout_from_fit(messages)
-    assert workout["workoutName"] == "Avis de tempête"
+    assert workout["workoutName"] == "Foulée Coach - Avis de tempête"
     assert seances.blocks_of(workout, 16) == [
         {"genre": "echauffement", "duree_min": 20.0, "pct_vma": 68},
         {"genre": "corps", "duree_min": 0.5, "pct_vma": 112, "repetitions": 7, "recup_min": 3.0},

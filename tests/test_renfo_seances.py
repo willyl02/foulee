@@ -75,13 +75,13 @@ def test_my_session_goes_to_my_watch_through_the_relay(relay, fake):
         sent = coach.garmin_personal(conn, item)
     assert sent["envoi"]["date"] == day and sent["envoi"]["confirme"] is True  # relue chez Garmin
     (workout,) = fake.workouts.values()
-    assert workout["sport"] == "STRENGTH_TRAINING" and workout["workoutName"] == "Renfo arrière"
+    assert workout["sport"] == "STRENGTH_TRAINING" and workout["workoutName"] == "Foulée Coach - Renfo arrière"
     loop = workout["segments"][0]["steps"][1]
     # l'exercice de la base de Garmin : la montre l'affiche et compte les 15 répétitions
     assert loop["repeatValue"] == 3 and loop["steps"][0]["durationType"] == "REPS"
     assert loop["steps"][0]["durationValue"] == 15 and loop["steps"][0]["exerciseName"] == "HIP_RAISE"
     assert loop["steps"][0]["description"] == "Pont fessier · 15 répétitions"
-    assert loop["steps"][1]["intensity"] == "RECOVERY" and loop["steps"][1]["durationValue"] == 45
+    assert loop["steps"][1]["intensity"] == "REST" and loop["steps"][1]["durationValue"] == 45
     (schedule,) = fake.schedules.values()
     assert schedule["date"] == day
     # le relais garde seulement l'envoi chez Garmin, pas la séance ; un coach s'en sert pour lui-même : sa montre
@@ -156,9 +156,9 @@ def test_rest_until_the_lap_button():
     item = {**renfo_seances.to_item(session)}
     item["blocs"] = club.clean_blocks(item["blocs"])  # comme au relais
     rest = garmin_training.build(item, None)["segments"][0]["steps"][1]["steps"][1]
-    assert rest["intensity"] == "RECOVERY" and rest["durationType"] == "OPEN" and rest["durationValue"] is None
+    assert rest["intensity"] == "REST" and rest["durationType"] == "OPEN" and rest["durationValue"] is None
     steps = workout_fit.decode(workout_fit.build(item, None))["workout_step_mesgs"]
-    assert next(s for s in steps if s["intensity"] == "recovery")["duration_type"] == "open"
+    assert next(s for s in steps if s["intensity"] == "rest")["duration_type"] == "open"
     # en circuit : la transition attend la touche Lap aussi
     item = renfo_seances.to_item({**session, "circuit": {"tours": 3, "repos_s": 60}})
     loop = garmin_training.build(item, None)["segments"][0]["steps"][1]["steps"]

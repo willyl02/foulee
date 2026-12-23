@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .workout_fit import GENRE_NAMES, PACE_SPORTS, TOLERANCE, WorkoutError, sides
+from .workout_fit import GENRE_NAMES, PACE_SPORTS, TOLERANCE, WorkoutError, branded, rest_intensity, sides
 
 PROVIDER = "Foulée"   # workoutProvider et workoutSourceId : 20 caractères au plus
 MAX_STEPS = 100       # Garmin : 100 étapes au plus par séance
@@ -92,6 +92,7 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
     """
     family = item.get("sport") or "course"
     sport = SPORTS.get(family, "GENERIC")
+    pause = rest_intensity(family).upper()
     circuit = item.get("circuit")
     steps: list[dict] = []
     order = 0
@@ -119,7 +120,7 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
             lap = not last and not rest and block.get("recup_libre")
             if rest or lap:
                 order += 1
-                loop["steps"].append(_step(order, "RECOVERY", "Repos du tour" if last else
+                loop["steps"].append(_step(order, pause, "Repos du tour" if last else
                                            "Transition · touche Lap" if lap else "Transition",
                                            {"duree_min": rest} if rest else {}, {}))
             if last:
@@ -140,7 +141,7 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
         rest = float(block.get("recup_min") or 0)
         if rest or block.get("recup_texte") or block.get("recup_libre"):
             order += 1
-            repeat["steps"].append(_step(order, "RECOVERY", " · ".join(x for x in ("Récup", block.get("recup_texte"),
+            repeat["steps"].append(_step(order, pause, " · ".join(x for x in ("Récup", block.get("recup_texte"),
                                                                                    "touche Lap" if not rest else None)
                                                                         if x),
                                          {"duree_min": rest} if rest else {}, {}))
@@ -149,7 +150,7 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
         raise WorkoutError("Cette séance n'a aucun bloc.")
     if order > MAX_STEPS:
         raise WorkoutError(f"Cette séance compte {order} étapes : Garmin en accepte {MAX_STEPS} au plus.")
-    workout = {"workoutName": (item.get("titre") or "Séance du coach")[:50],
+    workout = {"workoutName": branded(item.get("titre"), 50),
                "description": (item.get("consigne") or None) and item["consigne"][:1024],
                "sport": sport, "workoutProvider": PROVIDER, "workoutSourceId": PROVIDER,
                "isSessionTransitionEnabled": False,

@@ -17,8 +17,8 @@ from typing import Any, Iterator
 
 from . import config
 
-SCHEMA_VERSION = 4  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
-# 4 : exercices relus, seulement pour la musculation et le cardio (0.6.0b4)
+SCHEMA_VERSION = 5  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
+# 4 : exercices relus, seulement pour la musculation et le cardio (0.6.0b4) ; 5 : table des séries (exercise_sets)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -124,6 +124,20 @@ CREATE TABLE IF NOT EXISTS exercises (
     PRIMARY KEY (activity_id, idx)
 );
 CREATE INDEX IF NOT EXISTS exercises_name ON exercises(category, name);
+
+-- Renfo : les séries une à une, lues dans le fichier de la montre (renfo_series.py)
+CREATE TABLE IF NOT EXISTS exercise_sets (
+    activity_id TEXT NOT NULL,
+    idx         INTEGER NOT NULL,
+    category    TEXT NOT NULL,          -- comme « exercises » ; « texte » : nom écrit dans la séance
+    name        TEXT,
+    detail      TEXT,                   -- « jambe gauche », « côté droit »…
+    reps        INTEGER NOT NULL,       -- 0 : une série au temps
+    duration_s  REAL NOT NULL,
+    kg          REAL NOT NULL,          -- 0 : poids du corps
+    rest_s      REAL NOT NULL,          -- la récup qui suit
+    PRIMARY KEY (activity_id, idx)
+);
 
 -- Courbes d'une séance (FC, vitesse, altitude, GPS…) en JSON compressé
 CREATE TABLE IF NOT EXISTS streams (
@@ -292,6 +306,9 @@ def _needs_init(path: Path) -> bool:
         probe = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
         try:
             row = probe.execute("SELECT value FROM meta WHERE key = 'init_version'").fetchone()
+            # en ligne, le schéma change sans que le numéro de version bouge
+            if _schema_version(probe) < SCHEMA_VERSION:
+                return True
         finally:
             probe.close()
     except sqlite3.Error:

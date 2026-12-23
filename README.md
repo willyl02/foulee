@@ -1021,6 +1021,13 @@ n'a pas d'animation plutôt qu'une fausse : 10 exercices.
   tour, la récup devient la transition) : dans le .fit (`exercise_weight`, une seule boucle) et par le relais
   (`weightValue`, `WorkoutRepeatStep`). Par le relais, les étapes portent aussi `exerciseCategory` / `exerciseName` et
   `durationType = REPS` ; si Garmin refuse la séance (400), elle repart sans ces champs (`has_exercises`).
+- *Récup de renfo* : l'étape est un repos (`REST`), jamais une récupération (`RECOVERY`) que la montre compterait
+  comme une série, avec des répétitions à 0 kg. En course, c'est l'inverse : on récupère en trottant.
+- *Le nom envoyé* : « Foulée Coach - » devant le titre (`workout_fit.branded`), dans le .fit et par le relais.
+  `appariement.norm` l'ignore : la séance revenue par le calendrier Garmin reste la même.
+- *Les séries faites* (`renfo_series.py`, table `exercise_sets`) : lues dans le fichier FIT de la montre, car l'API
+  officielle ne donne pas les exercices. Le résumé de Garmin Connect (clé personnelle) garde la main quand il est là.
+  Elles donnent le « Résumé de la séance » de la vue Séance, à copier dans la description de Strava.
 - *Récup à la touche Lap* (`recup_libre` par exercice, bouton « Lap » à côté des secondes) : l'étape de récup est
   ouverte (`OPEN`), dans le .fit et par le relais ; les secondes restent gardées pour y revenir.
 - *Envoi vérifié* : après avoir planifié une séance de l'Atelier, le relais relit la planification chez Garmin

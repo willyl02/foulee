@@ -348,6 +348,10 @@ def store_activity_streams(conn: sqlite3.Connection, activity_id: str, decoded: 
         "updated_at = ? WHERE id = ?",
         (fit_path, decoded.get("vo2max"), db.now_iso(), activity_id),
     )
+    if decoded.get("sets"):
+        from . import renfo_series
+
+        renfo_series.store(conn, activity_id, decoded["sets"])
     update_activity_derived(conn, activity_id, settings, hrp, streams=decoded["streams"])
 
 
@@ -1099,7 +1103,8 @@ def activity_public(row: sqlite3.Row) -> dict:
     for key in ("hr_zones", "pace_zones", "hr_zones_garmin"):
         data[key] = json.loads(data[key]) if data.get(key) else None
     data["extra"] = _extra(row)
-    data["appareil"] = data["extra"].get("appareil")  # séances Strava : la montre ou le compteur d'origine
+    device = data["extra"].get("appareil")
+    data["appareil"] = device if str(device or "").lower() != "unknown" else None  # séances Strava : la montre ou le compteur d'origine
     speed = row["avg_speed"]
     data["allure"] = metrics.fmt_pace(speed) if row["sport"] in metrics.RUNNING_SPORTS + ("marche", "rando") else None
     data["vitesse_kmh"] = round(speed * 3.6, 1) if speed else None

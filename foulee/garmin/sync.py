@@ -20,7 +20,7 @@ from pathlib import Path
 from datetime import date, timedelta
 from typing import Callable
 
-from .. import analysis, config, db, fitfile, renfo, views
+from .. import analysis, config, db, fitfile, renfo, renfo_series, views
 from . import parse, seances
 from .client import GarminError, GarminSession
 
@@ -361,6 +361,7 @@ def run(conn: sqlite3.Connection, *, since: date | None = None, fit_days: int | 
             raise GarminError(f"Aucune donnée n'a pu être lue chez Garmin. {summary['erreurs'][0]}")
         if with_fit:
             summary["vo2max"] = backfill_vo2max(conn)
+            renfo_series.backfill(conn)
         progress("Calcul de la charge d'entraînement…", 0.98)
         analysis.recompute_daily_calc(conn)
         views.sync_renfo_view(conn)  # la vue « Renfo » arrive avec les premiers exercices

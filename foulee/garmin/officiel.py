@@ -20,7 +20,7 @@ import statistics
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from .. import analysis, config, db, fitfile
+from .. import analysis, config, db, fitfile, renfo_series
 from .parse import _battery_events, clock_hours, non_negative, normalize_sport, num, positive
 
 SOURCE = "garmin"
@@ -281,6 +281,25 @@ def activity_row(item: dict) -> dict | None:
     }
 
 
+def _keep_extra(conn: sqlite3.Connection, row: dict) -> str | None:
+    """Les valeurs déjà connues de la séance, complétées par celles du nouvel envoi. Renommer une séance dans Garmin
+    Connect la renvoie presque vide (montre « unknown », « saisie à la main ») : le reste ne doit pas s'effacer."""
+    known = conn.execute("SELECT extra, fit_path FROM activities WHERE id = ?", (row["id"],)).fetchone()
+    try:
+        old = json.loads(known["extra"] or "{}") if known else {}
+    except ValueError:
+        old = {}
+    new = json.loads(row["extra"] or "{}")
+    if str(new.get("appareil") or "").lower() == "unknown":
+        new.pop("appareil")
+    merged = {**old, **new}
+    if str(merged.get("appareil") or "").lower() == "unknown":
+        merged.pop("appareil")
+    if known and known["fit_path"]:  # la montre l'a enregistrée : elle n'est pas saisie à la main
+        merged.pop("manuelle", None)
+    return json.dumps(merged, ensure_ascii=False) if merged else None
+
+
 # --------------------------------------------------------------- l'import
 def import_records(conn: sqlite3.Connection, kind: str, records: list[dict]) -> set[str]:
     """Range des résumés d'un même type dans la base du profil courant. Renvoie les jours touchés."""
@@ -311,6 +330,7 @@ def import_records(conn: sqlite3.Connection, kind: str, records: list[dict]) -> 
             if row is None:
                 continue
             db.put_raw(conn, SOURCE, RAW + "activities", row["source_id"], record)
+            row["extra"] = _keep_extra(conn, row)
             upsert_activity(conn, row)
             settings = db.get_settings(conn)
             hrp = analysis.hr_profile(conn, settings)
@@ -361,6 +381,7 @@ def store_fit(conn: sqlite3.Connection, activity_id: str, content: bytes) -> str
 def finish(conn: sqlite3.Connection, received: dict | None = None) -> None:
     """Après un envoi de Garmin : charge, forme et fatigue recalculées, et la « dernière synchro » de l'interface
     (c'est l'heure de l'envoi de Garmin : la montre vient d'être synchronisée)."""
+    renfo_series.backfill(conn, limit=3)  # les séances d'avant, quelques fichiers à chaque envoi
     analysis.recompute_daily_calc(conn)
     stamp = db.now_iso()
     conn.execute("INSERT INTO sync_log(started_at, finished_at, source, status, summary) VALUES (?, ?, ?, 'ok', ?)",

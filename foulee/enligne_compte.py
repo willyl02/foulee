@@ -133,12 +133,13 @@ def _space_id(profile_id: str) -> int | None:
 def device(conn) -> str:
     """« Garmin Forerunner 970 » : la montre de la dernière séance (mention de la source exigée par Garmin)."""
     row = conn.execute("SELECT extra FROM activities WHERE source = 'garmin' AND extra LIKE '%appareil%' "
+                       "AND extra NOT LIKE '%\"appareil\": \"unknown\"%' "
                        "ORDER BY start_local DESC LIMIT 1").fetchone()
     try:
         name = json.loads(row["extra"]).get("appareil") if row else None
     except ValueError:
         name = None
-    if not name:
+    if not name or str(name).lower() == "unknown":  # une séance modifiée dans Garmin Connect
         return "Garmin"
     return name if str(name).lower().startswith("garmin") else f"Garmin {name}"
 

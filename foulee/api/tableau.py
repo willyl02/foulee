@@ -5,6 +5,7 @@ objectifs, l'Accueil, « Ma séance du jour », les séances faites et les vues.
 from __future__ import annotations
 
 import logging
+import sqlite3
 import sys
 from datetime import date, timedelta
 from typing import Any
@@ -26,6 +27,7 @@ from .. import (
     partenaire,
     profile,
     reglages,
+    renfo_series,
     renfo,
     retours,
     schedule,
@@ -453,6 +455,10 @@ def install(ctx: Contexte) -> None:
                         status = ensure_streams(conn, activity_id)
                     except GarminError as exc:
                         status = f"téléchargement impossible : {exc}"
+                try:  # séries de renfo d'un fichier reçu avant qu'on sache les lire
+                    renfo_series.backfill(conn, activity_id)
+                except sqlite3.OperationalError:  # base occupée : la prochaine synchro s'en charge
+                    conn.rollback()
         with db.session(readonly=True, strava=True) as conn:
             detail = analysis.activity_detail(conn, activity_id, db.get_settings(conn))
             if detail is None:

@@ -219,7 +219,7 @@ def test_first_send_links_then_sends_directly(relay, fake):
     assert page.status_code == 200 and "Seuil 3 × 10" in page.text and "calendrier" in page.text
     assert page.headers["content-security-policy"].startswith("default-src 'none'")
     (workout,) = fake.workouts.values()
-    assert workout["workoutName"] == "Seuil 3 × 10" and workout["description"] == "Régulier sur les 3 blocs"
+    assert workout["workoutName"] == "Foulée Coach - Seuil 3 × 10" and workout["description"] == "Régulier sur les 3 blocs"
     (schedule,) = fake.schedules.values()
     assert schedule["date"] == (date.today() + timedelta(days=2)).isoformat()
     pace = workout["segments"][0]["steps"][0]
@@ -319,7 +319,7 @@ def test_coach_sends_edits_and_deletes(relay, fake):
         "date": (date.today() + timedelta(days=3)).isoformat(), "titre": "Seuil 2 × 15", "sport": "course",
         "blocs": BLOCKS})
     (new,) = fake.workouts
-    assert new != old and fake.workouts[new]["workoutName"] == "Seuil 2 × 15"
+    assert new != old and fake.workouts[new]["workoutName"] == "Foulée Coach - Seuil 2 × 15"
     assert list(fake.schedules.values())[0]["date"] == (date.today() + timedelta(days=3)).isoformat()
     # supprimée : elle quitte le calendrier Garmin
     relay.delete(f"/api/v1/propositions/{p_lucas}", headers=sophie)

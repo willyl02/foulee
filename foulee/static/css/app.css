@@ -1587,6 +1587,9 @@ a.chip:hover { box-shadow: inset 0 0 0 1px var(--base); }
 .rf-side { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .rf-map { position: sticky; top: 0; display: flex; flex-direction: column; gap: 6px; padding-top: 2px; }
 .rf .rf-figures { margin-top: 0; }
+.rf-resume-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.rf-resume-head h4 { margin: 0; font-size: 15px; font-weight: 600; }
+.rf-resume textarea { font-size: 13px; line-height: 1.5; }
 .rf-h { margin: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .rf-muscles { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
 .rf-muscles li { display: grid; grid-template-columns: 118px minmax(0, 1fr) 76px; align-items: center; gap: 10px; font-size: 14px; }
