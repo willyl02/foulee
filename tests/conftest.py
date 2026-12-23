@@ -1,10 +1,17 @@
 import os
 import sys
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
 import requests
+
+# À l'heure du club, comme le serveur (scripts/configurer-serveur.sh) : les machines de GitHub sont en UTC, encore la
+# veille entre minuit et 1 h ou 2 h à Paris.
+os.environ["TZ"] = "Europe/Paris"
+if hasattr(time, "tzset"):  # absent de Windows
+    time.tzset()
 
 sys.path.insert(0, str(Path(__file__).parent))
 
