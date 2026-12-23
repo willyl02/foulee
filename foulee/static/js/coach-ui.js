@@ -19,6 +19,13 @@ export const myCoachHome = () => (doubleHat ? "#/moncoach" : "#/coach");
 export const rget = (path, params) => api.get(R + path, params, { fresh: true });
 export const rpost = (path, body) => api.post(R + path, body);
 export const rput = (path, body) => api.put(R + path, body);
+
+/** L'étoile « En prépa spécifique » d'un élève : la même sur sa carte et sur sa fiche. */
+export function prepButton(s, { label = false } = {}) {
+  const hint = s.prepa ? "En prépa spécifique : clique pour le remettre avec les autres" : "Mettre en prépa spécifique : le suivre de plus près, en haut de « Mes élèves »";
+  return `<button type="button" class="${label ? "btn" : "co-star"}${s.prepa ? " is-on" : ""}" data-prep="${s.id}" aria-pressed="${Boolean(s.prepa)}"
+      title="${hint}" ${label ? "" : `aria-label="${F.escape(`${s.nom} : en prépa spécifique`)}"`}>${icon("star")}${label ? "Prépa spécifique" : ""}</button>`;
+}
 export const rdel = (path) => api.del(R + path);
 
 export const fail = (text) => `<p class="computed warn">${icon("warning")}<span>${F.escape(text)}</span></p>`;

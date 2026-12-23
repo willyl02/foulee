@@ -8,7 +8,7 @@ import { pickPlan } from "./coach-groupe.js";
 import { icon } from "./icons.js";
 import {
   avatar, blocksHtml, renfoHtml, dayLabel, dur, km, loading, mountThread, rdel, rget, sessionFigures, sportIcon, statusChip, traceSvg,
-  watchLine, watchSummary, zoneProfilesHTML, myCoachHome,
+  watchLine, watchSummary, zoneProfilesHTML, myCoachHome, prepButton, rput,
 } from "./coach-ui.js";
 import { beam, headline, pairs } from "./tiles-renfo.js";
 
@@ -131,7 +131,7 @@ export async function renderStudent(ctx, sid) {
 
   page.innerHTML = `${ctx.head(`<div class="co-crumb"><a href="#/coach">Mes élèves</a> ›</div><h1 class="co-title">${avatar(e.nom, { size: "lg" })}${F.escape(e.nom)}${levelChip(data.suivi?.niveau)}</h1>`,
     `<span>Partage : ${F.escape(shareSummary(data.accord))}${data.partage_recu_le ? ` · données reçues ${F.escape(F.relative(data.partage_recu_le))}` : ""}</span>`,
-    `${plan ? `<a class="btn" href="#/coach/plans?id=${plan.id}" title="${F.escape(plan.titre)}">${icon("chart")}Son plan</a>` : ""}<a class="btn" href="#/coach/messages?fil=eleve-${sid}">${icon("chat")}Message</a><a class="btn btn-primary" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a>`)}
+    `${prepButton({ id: sid, nom: e.nom, prepa: data.suivi?.prepa }, { label: true })}${plan ? `<a class="btn" href="#/coach/plans?id=${plan.id}" title="${F.escape(plan.titre)}">${icon("chart")}Son plan</a>` : ""}<a class="btn" href="#/coach/messages?fil=eleve-${sid}">${icon("chat")}Message</a><a class="btn btn-primary" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a>`)}
     ${ctx.tabs("eleves")}
     ${data.mois ? calendarCard("Son calendrier", "", data.mois, {
       vma, goals: [goal, ...(data.objectifs || [])].filter(Boolean), coachSide: true,
@@ -187,6 +187,18 @@ export async function renderStudent(ctx, sid) {
     </div>`;
 
   wireCalendar(page);
+  page.querySelector("[data-prep]").addEventListener("click", async (ev) => {
+    const b = ev.currentTarget;
+    const on = b.getAttribute("aria-pressed") !== "true";
+    b.disabled = true;
+    try {
+      await rput(`eleves/${sid}/prepa`, { prepa: on });
+      b.setAttribute("aria-pressed", String(on));
+      b.classList.toggle("is-on", on);
+      toast(on ? `${e.nom} est en prépa spécifique, en haut de « Mes élèves ».` : `${e.nom} est de retour avec les autres.`);
+    } catch (err) { toast(err.message, { error: true }); }
+    b.disabled = false;
+  });
   page.querySelectorAll("[data-watch]").forEach((btn) => btn.addEventListener("click", async () => {
     btn.disabled = true;
     try {

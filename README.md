@@ -780,6 +780,9 @@ notée dans `DONNEES/maj/refusee` pour que la nuit suivante ne la reprenne pas.
   blocs (durée ou distance, ou **« libre (Lap) »** : jusqu'à la touche Lap, sur piste de ligne à ligne ;
   répétitions, % de VMA ou zone de FC, récupération), des exemples et ses séances types ; chacun la reçoit avec
   **ses** allures ;
+- **en prépa spécifique** : l'étoile d'une carte (ou de la fiche) range l'élève dans une section épinglée en haut de
+  « Mes élèves », la course la plus proche d'abord, avec les séances prévues faites et la charge sur 4 semaines. Un
+  repère du coach (`eleves_suivi.prepa_par`) : l'élève n'en voit rien, et il ne suit pas l'élève chez un autre coach ;
 - **groupes de niveau et bibliothèque** (page « Groupes et séances types ») : des groupes bornés par la VMA (nom,
   VMA mini et maxi, couleur ; ou trois groupes proposés d'après les VMA du groupe), la VMA du **test au club** de
   chaque élève (elle passe avant celle qu'il partage pour le classer), un élève placé à la main s'il le faut ;

@@ -78,3 +78,44 @@ def test_the_app_lets_the_new_coach_pages_through():
     assert coach.PROXY_PATHS.match("niveaux") and coach.PROXY_PATHS.match("eleves/12/niveau")
     assert not coach.PROXY_PATHS.match("niveaux/../comptes")
     assert db and club.COLORS
+
+
+def test_special_prep_is_the_coach_own_mark(relay):
+    from datetime import timedelta
+
+    from test_relais_club import session
+
+    sophie, today = token(relay, "sophie"), club._today()
+    emma, emma_token = _student(relay, sophie, "emma", "Emma", 13.1)
+    paul, _ = _student(relay, sophie, "paul", "Paul", 12.0)
+    monday = today - timedelta(days=today.weekday())
+    past = monday - timedelta(days=7)
+    relay.put("/api/v1/partage", headers=emma_token, json={
+        "profil": {"vma_kmh": 13.1}, "jours": [], "seances": [session("garmin:1", past, charge=80), session("garmin:2", past, charge=40)],
+        "plan": [{"date": past.isoformat(), "titre": "Seuil", "type": "seance", "sport": "course", "statut": "fait"},
+                 {"date": (past + timedelta(days=1)).isoformat(), "titre": "Footing", "type": "seance", "sport": "course", "statut": "manque"}]})
+
+    def cards():
+        return {s["nom"]: s for s in relay.get("/api/v1/groupe", headers=sophie).json()["eleves"]}
+
+    assert cards()["Emma"]["prepa"] is False and cards()["Emma"]["prepa_suivi"] is None
+    relay.put(f"/api/v1/eleves/{emma}/niveau", headers=sophie, json={"vma_test": 14})
+    assert relay.put(f"/api/v1/eleves/{emma}/prepa", headers=sophie, json={"prepa": True}).json() == {"id": emma, "prepa": True}
+    card = cards()["Emma"]
+    assert card["prepa"] and card["vma_test"] == 14 and not cards()["Paul"]["prepa"]  # sa VMA de test ne bouge pas
+    follow = card["prepa_suivi"]
+    assert (follow["faites"], follow["prevues"]) == (1, 2)
+    assert [w["charge"] for w in follow["semaines"]] == [0, 0, 120, 0] and follow["semaines"][2]["seances"] == 2
+    assert relay.get(f"/api/v1/eleves/{emma}/fiche", headers=sophie).json()["suivi"]["prepa"] is True
+    # changer sa VMA de test garde l'étoile
+    relay.put(f"/api/v1/eleves/{emma}/niveau", headers=sophie, json={"vma_test": 14.5})
+    assert cards()["Emma"]["prepa"] is True
+    # l'élève n'en voit rien et n'y touche pas ; un autre coach non plus, même s'il la reçoit dans son groupe
+    assert "prepa" not in relay.get("/api/v1/moi/coach", headers=emma_token).text
+    assert relay.put(f"/api/v1/eleves/{emma}/prepa", headers=emma_token, json={"prepa": False}).status_code == 403
+    assert relay.put("/api/v1/eleves/999/prepa", headers=sophie, json={"prepa": True}).status_code == 403
+    with store.session() as conn:
+        assert club.coach_view(conn, paul, emma, None)["prepa"] is False
+    assert relay.put(f"/api/v1/eleves/{emma}/prepa", headers=sophie, json={"prepa": False}).json()["prepa"] is False
+    assert cards()["Emma"]["prepa"] is False and cards()["Emma"]["vma_test"] == 14.5
+    assert coach.PROXY_PATHS.match(f"eleves/{emma}/prepa")

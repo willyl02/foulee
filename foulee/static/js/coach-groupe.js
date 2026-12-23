@@ -2,7 +2,7 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
-import { avatar, dayLabel, fail, rdel, rget, rpost, sessionFigures, sportIcon } from "./coach-ui.js";
+import { avatar, dayLabel, fail, prepButton, rdel, rget, rpost, rput, sessionFigures, sportIcon } from "./coach-ui.js";
 import { levelChip, levelRange } from "./coach-reglages.js";
 
 const DOW = ["L", "M", "M", "J", "V", "S", "D"];
@@ -42,6 +42,20 @@ function planChip(plan, s) {
   return "";
 }
 
+/** En prépa spécifique : ses séances prévues faites et sa charge, sur 4 semaines. */
+function prepFollow(f) {
+  if (!f) return "";
+  const pct = f.prevues ? Math.round((100 * f.faites) / f.prevues) : null;
+  const top = Math.max(1, ...f.semaines.map((w) => w.charge));
+  const current = f.semaines.length - 1;
+  return `<div class="co-prep-follow">
+    <div><small>Prévues faites, 4 semaines</small><b>${f.prevues ? `${f.faites}/${f.prevues}` : "–"}</b>
+      ${pct === null ? `<span class="muted">rien de prévu</span>` : `<span class="co-meter" role="img" aria-label="${pct} %"><i style="width:${pct}%"></i></span>`}</div>
+    <div><small>Charge par semaine</small><span class="co-bars">${f.semaines.map((w, i) => `<span class="${i === current ? "now" : ""}"
+      title="${F.escape(`Semaine du ${F.dateLong(w.lundi, { weekday: false })}${i === current ? " (en cours)" : ""} : ${w.charge ? `charge ${F.int(w.charge)}` : "pas de charge"}, ${w.seances} séance${w.seances > 1 ? "s" : ""}`)}"><i style="height:${Math.round((100 * w.charge) / top)}%"></i><em>${w.charge ? F.int(w.charge) : "–"}</em></span>`).join("")}</span></div>
+  </div>`;
+}
+
 function card(s, plans) {
   const plan = pickPlan(plans, s.id);
   const last = s.derniere_seance;
@@ -53,10 +67,10 @@ function card(s, plans) {
     waiting ? `<span class="co-chip">${icon("lock")}En attente de son accord de partage</span>` : "",
     !s.actif ? `<span class="co-chip red">désactivé</span>` : "",
   ].join("");
-  return `<article class="co-student" data-student="${s.id}">
+  return `<article class="co-student" data-student="${s.id}" style="view-transition-name:co-eleve-${s.id}">
     <header>${avatar(s.nom)}<div class="co-student-name"><a href="#/coach/eleve/${s.id}"><b>${F.escape(s.nom)}</b></a>${levelChip(s.niveau, { small: true })}
       <small>${s.partage_recu_le ? `données reçues ${F.escape(F.relative(s.partage_recu_le))}` : waiting ? "pas encore de partage" : "rien reçu pour l'instant"}</small></div>
-      ${s.non_lus ? `<a class="co-badge" href="#/coach/messages?fil=eleve-${s.id}" title="${s.non_lus} message${s.non_lus > 1 ? "s" : ""} non lu${s.non_lus > 1 ? "s" : ""}">${s.non_lus}</a>` : ""}</header>
+      ${s.non_lus ? `<a class="co-badge" href="#/coach/messages?fil=eleve-${s.id}" title="${s.non_lus} message${s.non_lus > 1 ? "s" : ""} non lu${s.non_lus > 1 ? "s" : ""}">${s.non_lus}</a>` : ""}${prepButton(s)}</header>
     ${flags ? `<div class="co-flags">${flags}</div>` : ""}
     <div class="co-last">${last ? `<span class="co-ico">${sportIcon(last.sport)}</span><div><b>${F.escape(last.nom || last.sport_label || "Séance")}</b>
         <span>${F.escape([dayLabel(last.date), sessionFigures(last, { te: false })].filter(Boolean).join(" · "))}</span></div>`
@@ -70,6 +84,7 @@ function card(s, plans) {
     </dl>
     <p class="co-goal">${icon("flag")}${goal ? `<span><b>${F.escape(goal.nom)}</b>${goal.temps_cible ? ` · ${F.escape(goal.temps_cible)}` : ""}</span>${goal.dans_jours != null ? `<span class="co-chip blue">${countdown(goal.dans_jours)}</span>` : ""}`
       : `<span class="muted">pas d'objectif partagé</span>`}${planChip(plan, s)}</p>
+    ${prepFollow(s.prepa_suivi)}
     ${s.renfo ? `<p class="co-goal co-renfo" title="Renfo des 4 dernières semaines : séries devant : derrière (cible du coureur 1:1 à 1:2)">${icon("balance")}<span>Renfo <b>${F.escape(s.renfo.ratio_texte)}</b></span><span class="eq-pill z-${F.escape(s.renfo.zone)}">${F.escape(s.renfo.verdict)}</span></p>` : ""}
     <div class="co-actions">
       <a class="btn btn-small" href="#/coach/eleve/${s.id}">${icon("user")}Fiche</a>
@@ -93,6 +108,12 @@ function kpis(students) {
     <div class="co-kpi"><small>Prochaine course</small><b>${races.length ? countdown(next(races[0]).dans_jours) : "–"}</b><span>${races.length ? F.escape(`${races[0].nom.split(" ")[0]} · ${next(races[0]).nom}`) : "aucun objectif daté"}</span></div>
     <div class="co-kpi${watch.length ? " warn" : ""}"><small>À surveiller</small><b>${watch.length}</b><span>${watch.length ? F.escape(watch.map((s) => `${s.nom.split(" ")[0]} : ${s.alerte}`).join(", ")) : "personne"}</span></div>
   </div>`;
+}
+
+/** Redessine en faisant glisser les cartes vers leur nouvelle place, quand le navigateur sait le faire. */
+function slide(draw) {
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) draw();
+  else document.startViewTransition(draw);
 }
 
 export async function renderGroup(ctx) {
@@ -137,9 +158,17 @@ export async function renderGroup(ctx) {
     const perGroup = page.querySelector("[data-per-group]");
     if (perGroup) perGroup.hidden = new Set(list.filter((s) => s.niveau).map((s) => s.niveau.id)).size < 2;
     const byVma = (a, b) => (b.vma_kmh || 0) - (a.vma_kmh || 0) || a.nom.localeCompare(b.nom, "fr");
-    const sorted = [...list].sort(order === "nom" ? (a, b) => a.nom.localeCompare(b.nom, "fr") : byVma);
+    // En prépa spécifique : à part, tout en haut, la course la plus proche d'abord ; ils ne sont pas répétés plus bas
+    const raceIn = (s) => ((s.prochain || s.objectif)?.dans_jours >= 0 ? (s.prochain || s.objectif).dans_jours : Infinity);
+    const prep = list.filter((s) => s.prepa).sort((a, b) => (raceIn(a) === raceIn(b) ? 0 : raceIn(a) - raceIn(b)) || a.nom.localeCompare(b.nom, "fr"));
+    const others = list.filter((s) => !s.prepa);
+    const sorted = [...others].sort(order === "nom" ? (a, b) => a.nom.localeCompare(b.nom, "fr") : byVma);
+    const prepHtml = prep.length ? `<section class="co-prep"><header class="co-level-head"><b>${icon("star")}En prépa spécifique</b>
+        <span>${prep.length} élève${prep.length > 1 ? "s" : ""} que tu suis de plus près</span>
+        ${prep.length > 1 ? `<a class="btn btn-small btn-ghost" href="#/coach/proposer?eleves=${prep.map((s) => s.id).join(",")}">${icon("plus")}Proposer à tous</a>` : ""}</header>
+      <div class="co-students">${prep.map((m) => card(m, lastPlans)).join("")}</div></section>` : "";
     let html = "";
-    if (order === "groupe" && list.some((s) => s.niveau)) {
+    if (order === "groupe" && others.some((s) => s.niveau)) {
       const sections = new Map();
       sorted.forEach((s) => {
         const key = s.niveau ? `g${s.niveau.id}` : "aucun";
@@ -155,12 +184,27 @@ export async function renderGroup(ctx) {
             ${level ? `<a class="btn btn-small btn-ghost" href="#/coach/proposer?groupe=${level.id}">${icon("plus")}Proposer au groupe</a>` : ""}</header>
           <div class="co-students">${members.map((m) => card(m, lastPlans)).join("")}</div></section>`;
       }).join("");
-    } else html = `<div class="co-students">${sorted.map((m) => card(m, lastPlans)).join("")}</div>`;
-    studentsBox.innerHTML = list.length ? html
+    } else if (others.length) {
+      html = `<section>${prep.length ? `<header class="co-level-head"><b>Les autres élèves</b><span>${others.length} élève${others.length > 1 ? "s" : ""}</span></header>` : ""}
+        <div class="co-students">${sorted.map((m) => card(m, lastPlans)).join("")}</div></section>`;
+    }
+    studentsBox.innerHTML = list.length ? prepHtml + html
       : `<div class="co-empty-big">${icon("club")}<b>Personne pour l'instant</b><span>Invite ton premier élève : il te suffit de lui donner un code.</span></div>`;
     studentsBox.querySelectorAll("[data-student]").forEach((el) => el.addEventListener("click", (e) => {
       if (e.target.closest("a, button")) return;
       location.hash = `#/coach/eleve/${el.dataset.student}`;
+    }));
+    studentsBox.querySelectorAll("[data-prep]").forEach((b) => b.addEventListener("click", async () => {
+      const student = list.find((s) => s.id === Number(b.dataset.prep));
+      const on = !student.prepa;
+      b.disabled = true;
+      try {
+        await rput(`eleves/${student.id}/prepa`, { prepa: on });
+        const group = await rget("groupe");
+        slide(() => drawStudents(group.eleves));
+        studentsBox.querySelector(`[data-prep="${student.id}"]`)?.focus({ preventScroll: true });
+        toast(on ? `${student.nom} est en prépa spécifique, en haut de la page.` : `${student.nom} est de retour avec les autres.`);
+      } catch (err) { b.disabled = false; toast(err.message, { error: true }); }
     }));
     accountsBox.innerHTML = list.length ? `<table class="coach-table"><thead><tr><th>Élève</th><th>Identifiant</th><th>Inscrit</th><th>Dernière connexion</th><th></th></tr></thead><tbody>
       ${list.map((s) => `<tr><td><b>${F.escape(s.nom)}</b>${s.actif ? "" : ' <span class="muted">(désactivé)</span>'}</td><td><code>${F.escape(s.identifiant)}</code></td>

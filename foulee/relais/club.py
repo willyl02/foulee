@@ -678,7 +678,9 @@ def coach_view(conn: sqlite3.Connection, coach_id: int, student_id: int, shared_
     return {"vma_kmh": vma, "vma_partagee": shared_vma, "vma_test": test,
             "vma_test_le": follow["vma_test_le"] if follow else None,
             "vma_source": "test" if test else "partagee" if shared_vma else None,
-            "niveau": level, "niveau_force": bool(follow and follow["niveau_force"] and level)}
+            "niveau": level, "niveau_force": bool(follow and follow["niveau_force"] and level),
+            # avec l'identifiant du coach : un élève qui change de coach n'arrive pas étoilé chez le suivant
+            "prepa": bool(follow and follow["prepa_par"] == coach_id)}
 
 
 def level_page(conn: sqlite3.Connection, coach_id: int) -> dict:
@@ -722,6 +724,35 @@ def set_student_level(conn: sqlite3.Connection, coach_id: int, student_id: int, 
                  "vma_test_le = excluded.vma_test_le, niveau_force = excluded.niveau_force, "
                  "modifie_le = excluded.modifie_le", (student_id, test, tested_on, forced, now()))
     return level_page(conn, coach_id)
+
+
+def set_prep(conn: sqlite3.Connection, coach_id: int, student_id: int, payload: dict) -> dict:
+    """« En prépa spécifique » : l'élève que son coach suit de plus près. Un repère du coach : l'élève n'en voit rien."""
+    if student_id not in students_of(conn, coach_id):
+        raise PermissionError("Élève introuvable dans ton groupe.")
+    on = bool(payload.get("prepa"))
+    conn.execute("INSERT INTO eleves_suivi(eleve_id, prepa_par, modifie_le) VALUES (?,?,?) ON CONFLICT(eleve_id) DO UPDATE "
+                 "SET prepa_par = excluded.prepa_par, modifie_le = excluded.modifie_le",
+                 (student_id, coach_id if on else None, now()))
+    return {"id": student_id, "prepa": on}
+
+
+PREP_WEEKS = 4
+
+
+def prep_follow(conn: sqlite3.Connection, student_id: int, content: dict, today: date) -> dict:
+    """Le suivi d'une prépa sur 4 semaines (celle en cours comprise) : les séances prévues déjà passées qu'il a faites, et
+    sa charge semaine par semaine."""
+    start = _monday(today) - timedelta(days=7 * (PREP_WEEKS - 1))
+    days = calendar(conn, student_id, content, start, today)["jours"]
+    planned = [p for d in days for p in d["prevu"] if d["date"] < today.isoformat() or p.get("statut") == "fait"]
+    weeks = []
+    for k in range(PREP_WEEKS):
+        first, last = start + timedelta(days=7 * k), start + timedelta(days=7 * k + 6)
+        mine = [s for s in content["seances"] if first.isoformat() <= s["date"] <= last.isoformat()]
+        weeks.append({"lundi": first.isoformat(), "charge": round(sum(s.get("charge") or 0 for s in mine)),
+                      "seances": len(mine)})
+    return {"prevues": len(planned), "faites": sum(p.get("statut") == "fait" for p in planned), "semaines": weeks}
 
 
 # ------------------------------------------------------------------ messages
@@ -1004,12 +1035,13 @@ def overview(conn: sqlite3.Connection, coach: sqlite3.Row) -> list[dict]:
         idle = (today - date.fromisoformat(last["date"])).days if last else None
         unread = reads.get(f"eleve-{row['id']}", 0) + sum(n for fil, n in reads.items()
                                                           if fil.startswith(f"seance-{row['id']}-"))
+        view = coach_view(conn, coach["id"], row["id"], content["profil"].get("vma_kmh"), groups, follow.get(row["id"]))
         out.append({
             "id": row["id"], "nom": row["nom"], "identifiant": row["identifiant"], "actif": bool(row["actif"]),
             "inscrit_le": row["cree_le"], "derniere_connexion": row["derniere_connexion"],
             "accord": accord, "partage_recu_le": received, "derniere_seance": _session_brief(last),
             "semaine": tally(days), "bande": strip(days, today), "charge_7j": round(load7) if sessions else None,
-            **coach_view(conn, coach["id"], row["id"], content["profil"].get("vma_kmh"), groups, follow.get(row["id"])),
+            **view, "prepa_suivi": prep_follow(conn, row["id"], content, today) if view["prepa"] else None,
             "seances_28j": len(sessions), "objectif": goal, "non_lus": unread,
             "montre": garmin.student_flags(conn, row["id"]),
             "prochain": _next_goal(goal, content["profil"], today),

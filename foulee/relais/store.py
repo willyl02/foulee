@@ -284,6 +284,7 @@ COLUMNS = [
     ("comptes", "coach_demande_le", "TEXT"),
     ("comptes", "testeur", "INTEGER NOT NULL DEFAULT 0"),          # voit les nouveautés en test (service.py)
     ("plans", "auteur_id", "INTEGER"),                              # qui l'a fait : le coach, ou l'élève lui-même
+    ("eleves_suivi", "prepa_par", "INTEGER"),                       # le coach qui l'a mis « en prépa spécifique »
 ]
 
 SCHEMA_VERSION = 1

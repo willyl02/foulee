@@ -477,6 +477,10 @@ def create_relay_app() -> FastAPI:
     def put_student_level(student_id: int, request: Request, payload: dict = Body(...)) -> dict:
         return run(request, lambda conn, me: club.set_student_level(conn, me["id"], student_id, payload), role="coach")
 
+    @app.put("/api/v1/eleves/{student_id}/prepa")
+    def put_student_prep(student_id: int, request: Request, payload: dict = Body(...)) -> dict:
+        return run(request, lambda conn, me: club.set_prep(conn, me["id"], student_id, payload), role="coach")
+
     @app.delete("/api/v1/modeles/{template_id}")
     def drop_template(template_id: int, request: Request) -> dict:
         return run(request, lambda conn, me: {"modeles": club.delete_template(conn, me["id"], template_id)},
