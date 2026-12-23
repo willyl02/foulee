@@ -1,12 +1,28 @@
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
+import requests
 
 sys.path.insert(0, str(Path(__file__).parent))
 
 from foulee import sync as _sync  # noqa: E402
+
+# Aucun test ne sort sur Internet. Posé une fois pour toute la suite, et pas par test : une synchro lancée en fond peut
+# finir après le sien, quand les faux services et leurs adresses ne sont déjà plus en place.
+_real_send = requests.adapters.HTTPAdapter.send
+
+
+def _local_only(self, request, **kwargs):
+    host = urlsplit(request.url).hostname or ""
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise requests.ConnectionError(f"Appel à {host} refusé pendant les tests")
+    return _real_send(self, request, **kwargs)
+
+
+requests.adapters.HTTPAdapter.send = _local_only
 
 REAL_NEW_ACTIVITIES = _sync.new_garmin_activities  # la vraie veille, pour test_veille_vo2_periodes
 

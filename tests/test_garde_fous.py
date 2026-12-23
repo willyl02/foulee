@@ -234,3 +234,11 @@ def test_interface_files_are_kept_until_they_change(tmp_path, monkeypatch):
     (copy / "js" / "format.js").write_text((copy / "js" / "format.js").read_text() + "\n// changé\n")
     statique._CACHE["at"] = None
     assert app not in client.get("/").text and client.get(app).headers["cache-control"] == "no-cache"
+
+
+def test_the_tests_never_reach_the_internet():
+    import requests
+
+    for url in ("https://wbsapi.withings.net/v2/measure", "https://apis.garmin.com/"):
+        with pytest.raises(requests.ConnectionError, match="refusé pendant les tests"):
+            requests.get(url, timeout=2)
