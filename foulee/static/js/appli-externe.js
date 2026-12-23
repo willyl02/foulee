@@ -15,7 +15,9 @@ function host(url) {
 // Des sites refusent d'être ouverts dans le cadre d'une autre page, ou n'y gardent pas la connexion : le navigateur
 // ne leur rend pas leurs cookies quand ils sont dans le cadre d'un autre site (app.foulee-coach.com), et Google
 // refuse d'afficher sa page de connexion dans un cadre. Ceux-là s'ouvrent toujours dans un nouvel onglet.
-const FRAME_REFUSED = ["garmin.com", "google.com", "strava.com", "facebook.com", "instagram.com", "apple.com", "live.com", "microsoft.com"];
+// Club en ligne l'interdit aussi (constaté en décembre 2026 : frame-ancestors 'none') : à retirer d'ici s'ils
+// autorisent Foulée.
+const FRAME_REFUSED = ["clubenligne.fr", "garmin.com", "google.com", "strava.com", "facebook.com", "instagram.com", "apple.com", "live.com", "microsoft.com"];
 export function refusesFrame(url) {
   let h = "";
   try { h = new URL(url).hostname.toLowerCase(); } catch (e) { return false; }
@@ -86,7 +88,7 @@ export function partnerPanel(box, boot, { toast, onChange, logos = logoLibrary(b
   const app = { ...(boot.partenaire || {}) };
   box.innerHTML = `
     <label class="check club-toggle"><input type="checkbox" data-on ${app.actif ? "checked" : ""}>
-      <span><b>Afficher l'application dans la colonne de gauche</b><span class="hint">Elle s'ajoute sous « Nouvelle vue » et s'ouvre dans Foulée, avec précédent, suivant et recharger.</span></span></label>
+      <span><b>Afficher l'application dans la colonne de gauche</b><span class="hint">Elle s'ajoute sous « Nouvelle vue ». Si le site l'accepte, elle s'ouvre dans Foulée, avec précédent, suivant et recharger ; sinon dans un nouvel onglet.</span></span></label>
     <div class="form-grid xa-form">
       <label class="field"><span>Nom dans le menu</span><input type="text" data-k="nom" maxlength="30" value="${F.escape(app.nom || "")}" placeholder="Club en ligne"></label>
       <label class="field xa-url"><span>Adresse</span><input type="text" inputmode="url" data-k="adresse" maxlength="500" value="${F.escape(app.adresse || "")}" placeholder="https://app.clubenligne.fr/"
@@ -102,7 +104,7 @@ export function partnerPanel(box, boot, { toast, onChange, logos = logoLibrary(b
       <a class="btn" data-try href="${F.escape(app.adresse || "")}" target="_blank" rel="noopener">${icon("external")}Essayer l'adresse</a>
       <button class="btn btn-ghost" type="button" data-default>${icon("reset")}Remettre Club en ligne</button>
     </div>
-    <label class="check"><input type="checkbox" data-k="onglet" ${app.onglet ? "checked" : ""}><span>S'ouvre dans un nouvel onglet<span class="hint">À cocher si la connexion ne tient pas dans Foulée : le navigateur ne garde pas toujours la connexion d'un site ouvert à l'intérieur d'un autre. Garmin, Google et Strava s'ouvrent toujours à part.</span></span></label>`;
+    <label class="check"><input type="checkbox" data-k="onglet" ${app.onglet ? "checked" : ""}><span>S'ouvre dans un nouvel onglet<span class="hint">À cocher si la connexion ne tient pas dans Foulée : le navigateur ne garde pas toujours la connexion d'un site ouvert à l'intérieur d'un autre. Club en ligne, Garmin, Google et Strava s'ouvrent toujours à part.</span></span></label>`;
   const input = (k) => box.querySelector(`[data-k=${k}]`);
   const save = async (message) => {
     const body = { actif: box.querySelector("[data-on]").checked, nom: input("nom").value.trim(), adresse: input("adresse").value.trim(), onglet: input("onglet").checked };
@@ -174,7 +176,7 @@ export function sitesPanel(box, boot, { toast, onChange, logos = logoLibrary(boo
         <label class="field xa-url"><span>Adresse</span><input type="text" inputmode="url" data-new="adresse" maxlength="500" placeholder="https://www.athle.fr/" spellcheck="false" autocomplete="off"></label>
       </div>
       <div class="inline-actions" ${sites.length >= 8 ? "hidden" : ""}><button class="btn btn-primary" type="button" data-add>${icon("plus")}Ajouter le site</button></div>
-      <p class="hint">« Nouvel onglet » : pour un site où la connexion ne tient pas dans Foulée (le navigateur ne garde pas toujours la connexion d'un site ouvert à l'intérieur d'un autre). Garmin, Google et Strava s'ouvrent toujours à part. Le logo de chaque site se choisit dans la même liste que celui du club et de l'application partenaire ; « Importer un logo… » en ajoute un. Sans logo, le petit globe. Huit sites au plus.</p>`;
+      <p class="hint">« Nouvel onglet » : pour un site où la connexion ne tient pas dans Foulée (le navigateur ne garde pas toujours la connexion d'un site ouvert à l'intérieur d'un autre). Club en ligne, Garmin, Google et Strava s'ouvrent toujours à part. Le logo de chaque site se choisit dans la même liste que celui du club et de l'application partenaire ; « Importer un logo… » en ajoute un. Sans logo, le petit globe. Huit sites au plus.</p>`;
     const add = box.querySelector("[data-add]");
     if (add) add.addEventListener("click", () => {
       const nom = box.querySelector("[data-new=nom]").value.trim();
