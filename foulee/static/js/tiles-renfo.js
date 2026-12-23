@@ -443,3 +443,20 @@ export const seance_renfo = {
   },
 };
 
+// ------------------------------------------------------------- séance : effort et récup
+export const seance_renfo_mesures = {
+  title: () => "Effort et récup",
+  async render(body, p, ctx) {
+    const a = await ctx.activityDetail();
+    if (!a) return message(body, "Choisis une séance en haut de la vue.");
+    const groups = a.renfo?.mesures || [];
+    if (!groups.length) {
+      ctx.hide?.();
+      return message(body, "Pas de mesures de renfo pour cette séance.");
+    }
+    body.classList.add("scroll");
+    body.innerHTML = `<div class="rf-measures">${groups.map((g) => `<section><h4>${F.escape(g.titre)}</h4>
+      <dl>${g.lignes.map((x) => `<div><dt>${F.escape(x.label)}</dt><dd>${F.escape(x.affiche)}</dd></div>`).join("")}</dl>
+      ${g.aide ? `<p>${F.escape(g.aide)}</p>` : ""}</section>`).join("")}</div>`;
+  },
+};

@@ -409,6 +409,7 @@ def _renfo_session(data: dict) -> dict[str, Any]:
         "totaux": {"series": data["series"], "repetitions": data["repetitions"], "tonnage_kg": data["tonnage_kg"],
                    "temps_effort": metrics.fmt_duration(data["effort_s"]) if data["effort_s"] else None},
         "equilibre_avant_arriere": _balance(data["equilibre"], data["exercices"]),
+        "mesures": {g["titre"]: {x["label"]: x["affiche"] for x in g["lignes"]} for g in data.get("mesures") or []},
     }
 
 

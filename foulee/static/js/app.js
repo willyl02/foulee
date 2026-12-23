@@ -41,6 +41,7 @@ const RENDERERS = {
   seance_carte: A.seance_carte, seance_courbes: A.seance_courbes, seance_tours: A.seance_tours, seance_analyse: A.seance_analyse,
   seance_mesures: A.seance_mesures, seance_zones: A.seance_zones,
   renfo: R.renfo, renfo_exercices: R.renfo_exercices, seance_renfo: R.seance_renfo, renfo_equilibre: R.renfo_equilibre, renfo_conseils: R.renfo_conseils,
+  seance_renfo_mesures: R.seance_renfo_mesures,
   seance_effet: T.seance_effet,
   profil: H.profil, forme: H.forme, allures: H.allures, semaine: H.semaine, records: H.records, journee: H.journee,
   club: H.club, withings: W.withings, agenda: G.agenda, a_venir: G.a_venir, jour: J.jour,
@@ -613,6 +614,8 @@ function makeContext(token) {
         toast(err.message, { error: true });
       }
     },
+    /** La vue affichée a-t-elle une tuile de ce type ? */
+    viewHas: (type) => !!currentView()?.spec.tuiles.some((t) => t.type === type),
     /** La vue qui contient une tuile de ce type (pour un lien « Gérer »), ou undefined. */
     viewWith: (type) => state.views.find((v) => v.spec.tuiles.some((t) => t.type === type))?.id,
     /** Les objectifs ont changé (centre de gestion) : l'objectif principal sert à d'autres tuiles. */

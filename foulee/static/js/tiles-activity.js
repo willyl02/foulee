@@ -252,6 +252,8 @@ export const seance_mesures = {
   async render(body, p, ctx) {
     const a = await ctx.activityDetail();
     if (!a) return message(body, "Choisis une séance en haut de la vue.");
+    // en renfo, « effort et récup » dit déjà tout ça, et plus
+    if (a.renfo?.mesures?.length && ctx.viewHas("seance_renfo_mesures")) ctx.hide?.();
     if (!a.mesures?.length) return nothing(body, ctx, a.sport, "Pas d'autres mesures pour cette séance (dynamique de course, puissance, respiration… selon la montre et les capteurs).");
     body.classList.add("scroll");
     body.innerHTML = `<dl class="measures">${a.mesures.map((m) => `<div><dt>${F.escape(m.label)}</dt><dd>${F.escape(m.affiche)}</dd></div>`).join("")}</dl>`;

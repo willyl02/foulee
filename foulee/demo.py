@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import sqlite3
 from datetime import date, datetime, timedelta
 
 from . import analysis, config, db, renfo, utilisateurs, views
@@ -314,6 +315,7 @@ def _build_profile(days: int, seed: int, *, race_ago: int = 24, prep_ago: int = 
                 if exercises:
                     payload["summarizedExerciseSets"] = exercises
                     renfo.store_exercises(conn, activity_id, payload)
+                    demo_sets(conn, activity_id, row["duration_s"])
                 db.put_raw(conn, "garmin", "activity", row["source_id"], payload)
                 day_load += row["garmin_load"]
                 if sim["streams"]:
@@ -820,6 +822,19 @@ def renfo_session(rng: random.Random, progress: float) -> tuple[str, list[dict]]
             "duration": sets * (seconds if timed else reps * rng.uniform(2.4, 3.2)) * 1000,
         })
     return name, out
+
+
+def demo_sets(conn: sqlite3.Connection, activity_id: str, duration: float) -> None:
+    """Les séries une à une d'une séance simulée, d'après ses exercices ; les récups remplissent le reste."""
+    from . import renfo_series
+
+    rows = [dict(r) for r in conn.execute("SELECT * FROM exercises WHERE activity_id = ? ORDER BY idx", (activity_id,))]
+    total = sum(e["sets"] for e in rows)
+    rest = max(0.0, (duration - sum(e["duration_s"] for e in rows)) / total) if total else 0.0
+    renfo_series.store(conn, activity_id, [
+        {"category": e["category"], "name": e["name"], "detail": None, "reps": (e["reps"] or 0) // e["sets"],
+         "duration_s": round(e["duration_s"] / e["sets"], 1), "kg": e["max_kg"], "rest_s": round(rest, 1), "pauses": 0}
+        for e in rows for _ in range(e["sets"])])
 
 
 def garmin_payload(row: dict, extra: dict) -> dict:

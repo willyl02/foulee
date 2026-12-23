@@ -1088,6 +1088,9 @@ def activity_measures(row: sqlite3.Row | dict, extra: dict) -> list[dict]:
         ("bb_impact", "Effet sur la Body Battery", num(extra.get("bb_impact"), "") if extra.get("bb_impact") is not None
          else None),
         ("steps", "Pas", f"{round(extra['steps']):,}".replace(",", " ") if extra.get("steps") else None),
+        ("calories", "Calories", num(row["calories"], "kcal")),
+        ("intensite", "Minutes d'intensité",  # Garmin compte double les minutes vigoureuses
+         num((extra.get("im_mod") or 0) + 2 * (extra.get("im_vig") or 0) or None, "min")),
         ("te_label", "Bénéfice principal", te_benefit_text(extra.get("te_label"))),
         ("lieu", "Lieu", extra.get("lieu")),
     ]
@@ -1237,6 +1240,10 @@ def activity_detail(conn: sqlite3.Connection, activity_id: str, settings: dict) 
     data["mesures"] = activity_measures(row, data["extra"])
     data["effet"] = training_effect(conn, row, data["extra"])  # effet aérobie et anaérobie de Garmin (ou None)
     data["renfo"] = renfo.session(conn, activity_id, settings)  # exercices de renfo, muscles (ou None)
+    if data["renfo"]:
+        from . import renfo_series
+
+        data["renfo"]["mesures"] = renfo_series.measures(conn, row, data["extra"], streams)
     if row["sport"] in metrics.RUNNING_SPORTS:
         vma = float(settings.get("vma_kmh") or 16)
         if row["avg_speed"]:

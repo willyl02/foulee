@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import statistics
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -243,3 +244,88 @@ def texts(conn: sqlite3.Connection, activity_id: str, exercises: list[dict]) -> 
         short.append(f"-{line} - {_runs(mine)}")
     compact = {"compact": f"{title}\n\n" + "\n".join(short)}
     return {"detaille": "\n\n".join(full), **compact} if detailed else compact
+
+
+# ------------------------------------------------------------------ effort et récupération
+BEST_REPS = 12   # au-delà, la formule d'Epley ne dit plus rien de la force
+
+
+def _heart(sets: list[dict], streams: dict, duration: float) -> tuple[int, int] | None:
+    """(FC en fin de série, baisse pendant la récup), valeurs du milieu ; None sans assez de séries suivies d'une récup.
+
+    Les séries n'ont pas d'heure en base, mais elles se suivent : leur somme fait la séance, sinon on ne dit rien."""
+    if not streams.get("hr") or abs(sum(s["duration_s"] + s["rest_s"] for s in sets) - duration) > 0.05 * duration:
+        return None
+    beats = [(t, hr) for t, hr in zip(streams["t"], streams["hr"]) if hr]
+    ends, drops, clock = [], [], 0.0
+    for s in sets:
+        end = clock + s["duration_s"]
+        clock = end + s["rest_s"]
+        if s["rest_s"] < 30:
+            continue
+        # le cœur monte encore quelques secondes après la dernière répétition
+        top = [hr for t, hr in beats if end - 5 <= t <= end + 15]
+        low = [hr for t, hr in beats if clock - 10 <= t <= clock]
+        if top and low:
+            ends.append(max(top))
+            drops.append(max(top) - min(low))
+    return (round(statistics.median(ends)), round(statistics.median(drops))) if len(ends) >= 3 else None
+
+
+def measures(conn: sqlite3.Connection, row: Any, extra: dict, streams: dict | None) -> list[dict]:
+    """Tout ce qu'on sait d'autre d'une séance de renfo, par thème : [{"titre", "aide", "lignes": [{"cle", "label",
+    "affiche"}]}]. Les séries viennent du fichier de la montre, le reste de Garmin."""
+    sets = stored(conn, row["id"])
+    exercises = conn.execute("SELECT * FROM exercises WHERE activity_id = ? ORDER BY idx", (row["id"],)).fetchall()
+    duration = row["duration_s"] or 0
+    effort = sum(s["duration_s"] for s in sets) or sum(e["duration_s"] or 0 for e in exercises)
+    rests = [s["rest_s"] for s in sets if s["rest_s"] >= 10]
+    volume = sum(e["volume_kg"] or 0 for e in exercises)
+    loaded = [s for s in sets if s["kg"] and s["reps"]]
+    heart = _heart(sets, streams or {}, duration) if sets and duration else None
+
+    def minutes(seconds: float) -> str:
+        return _time(60 * round(seconds / 60)) if seconds >= 60 else _time(seconds)
+
+    work = [("effort", "Temps en série", minutes(effort) + (f" ({round(100 * effort / duration)} %)" if duration else "")
+             if effort else None),
+            ("repos", "Temps de récup", minutes(sum(rests)) if rests else None),
+            ("serie", "Une série dure", _time(statistics.median(s["duration_s"] for s in sets)) if sets else None),
+            ("recup", "Une récup dure", _time(statistics.median(rests)) if rests else None),
+            ("densite", "Tonnage par minute", f"{round(volume / duration * 60)} kg" if volume and duration else None)]
+    if loaded:
+        top = max(loaded, key=lambda s: s["reps"] * s["kg"])
+        mean = sum(s["reps"] * s["kg"] for s in loaded) / sum(s["reps"] for s in loaded)
+        work += [("charge", "Charge moyenne", f"{_number(round(mean, 1))} kg"),
+                 ("lourde", "Plus grosse série", _one(top))]
+    strength: dict[tuple, float] = {}
+    for s in loaded:
+        if s["reps"] <= BEST_REPS:
+            key = (s["category"], s["name"])
+            strength[key] = max(strength.get(key, 0), s["kg"] * (1 + s["reps"] / 30) if s["reps"] > 1 else s["kg"])
+    intense = (extra.get("im_mod") or 0) + 2 * (extra.get("im_vig") or 0)
+    temp = (extra.get("temp_min"), extra.get("temp_max"))
+    groups = [
+        ("Travail et récup", None, work),
+        ("Cœur", "FC à la fin de tes séries, et ce qu'elle perd pendant la récup : plus elle baisse, mieux tu récupères.", [
+            ("fc_serie", "FC en fin de série", f"{heart[0]} bpm" if heart else None),
+            ("fc_recup", "Baisse pendant la récup", f"{'−' if heart[1] > 0 else ''}{abs(heart[1])} bpm" if heart else None),
+            ("resp", "Respiration", f"{_number(round(extra['resp'], 1))} resp/min" if extra.get("resp") else None)]),
+        ("Ce que ça t'a coûté", None, [
+            ("bb_impact", "Body Battery", f"{extra['bb_impact']:+.0f}".replace("-", "−")
+             if extra.get("bb_impact") is not None else None),
+            ("calories", "Calories", f"{round(row['calories'])} kcal" if row["calories"] else None),
+            ("sweat", "Eau perdue (estimation)", f"{_number(round(extra['sweat'] / 1000, 2))} l" if extra.get("sweat") else None),
+            ("intensite", "Minutes d'intensité", f"{round(intense)} min" if intense else None),
+            ("steps", "Pas", f"{round(extra['steps']):,}".replace(",", "\u202f") if extra.get("steps") else None),
+            ("temp", "Température au poignet", f"{temp[0]:.0f} à {temp[1]:.0f} °C" if None not in temp else None)]),
+        ("Force estimée", "La charge que tu soulèverais une seule fois, d'après ta meilleure série (formule d'Epley). C'est un "
+                          "minimum si tu gardais des répétitions en réserve.",
+         [(f"force:{c}/{n}", renfo.exercise_name(c, n), f"≈ {round(kg)} kg") for (c, n), kg in strength.items()]),
+    ]
+    out = []
+    for title, hint, lines in groups:
+        lines = [{"cle": k, "label": label, "affiche": value} for k, label, value in lines if value]
+        if lines:
+            out.append({"titre": title, "aide": hint, "lignes": lines})
+    return out

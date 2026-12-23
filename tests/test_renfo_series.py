@@ -78,12 +78,34 @@ def test_sets_come_from_the_watch_file():
             f"{squat} : 2 séries, récup 1 min\n1. 10 × 68 kg\n2. 10 × 67,5 kg\n\n"
             f"{bug} : 2 séries\n1. 30 s (côté gauche)\n2. 30 s (côté droit)\n\n"
             "Marche du canard : 1 série, récup 45 s\n1. 12 répétitions")
+        shown = {x["cle"]: x["affiche"] for g in data["renfo"]["mesures"] for x in g["lignes"]}
+        assert shown["effort"] == "3 min (5 %)" and shown["serie"] == "30 s" and shown["recup"] == "1 min"
+        assert shown["densite"] == "26 kg" and shown["charge"] == "67,8 kg" and shown["lourde"] == "10 × 68 kg"
+        assert shown["force:squat/barbell_back_squat"] == "≈ 91 kg"
+        assert "fc_serie" not in shown  # les séries ne couvrent pas la séance : on ne devine pas leur heure
         # renommée dans Garmin Connect : le nouvel envoi, presque vide, n'efface rien
         officiel.import_records(conn, "manuallyUpdatedActivities",
                                 [{**RECORD, "activityName": "Renfo du soir", "deviceName": "unknown", "manual": True}])
         data = analysis.activity_detail(conn, "garmin:77", db.get_settings(conn))
         assert data["name"] == "Renfo du soir" and data["appareil"] == "forerunner970"
         assert "manuelle" not in data["extra"] and data["extra"]["sets"] == 5 and data["renfo"]["series"] == 5
+
+
+def test_heart_rate_and_body_measures():
+    sets = [{"category": "squat", "name": "squat", "detail": None, "reps": 10, "duration_s": 30.0, "kg": 0.0, "rest_s": 60.0,
+             "pauses": 0} for _ in range(4)]
+    beats = [110 - max(0, t % 90 - 30) // 2 if t % 90 >= 30 else 95 + t % 90 // 2 for t in range(361)]
+    extra = {"bb_impact": -2.0, "sweat": 442.0, "im_mod": 19.0, "im_vig": 1.0, "steps": 1174.0, "temp_min": 28.0, "temp_max": 30.0}
+    with db.session() as conn:
+        officiel.import_records(conn, "activities", [{**RECORD, "durationInSeconds": 360, "activeKilocalories": 185}])
+        renfo_series.store(conn, "garmin:77", sets)
+        row = conn.execute("SELECT * FROM activities WHERE id = 'garmin:77'").fetchone()
+        shown = {x["cle"]: x["affiche"] for g in renfo_series.measures(conn, row, extra, {"t": list(range(361)), "hr": beats})
+                 for x in g["lignes"]}
+    assert shown["fc_serie"] == "110 bpm" and shown["fc_recup"] == "−29 bpm"
+    assert (shown["bb_impact"], shown["calories"], shown["sweat"], shown["intensite"], shown["steps"], shown["temp"]) == (
+        "−2", "185 kcal", "0,44 l", "21 min", "1\u202f174", "28 à 30 °C")
+    assert "charge" not in shown and not any(k.startswith("force") for k in shown)  # poids du corps
 
 
 def test_a_file_already_there_is_read_once():

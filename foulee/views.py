@@ -251,6 +251,13 @@ TILE_TYPES: list[dict[str, Any]] = [
         ],
     },
     {
+        "type": "seance_renfo_mesures", "label": "Séance : renfo, effort et récup", "icone": "gauge", "categorie": "Séances",
+        "description": "Pour une séance de renfo : temps en série et de récup, tonnage par minute, FC en fin de série et "
+                       "ce qu'elle perd à la récup, force estimée par exercice, Body Battery, calories, eau perdue… La "
+                       "tuile s'efface pour les autres séances.",
+        "taille": {"w": 12, "h": 2.4}, "params": [],
+    },
+    {
         "type": "seance_resume", "label": "Séance : résumé", "icone": "info", "categorie": "Séances",
         "description": "Chiffres clés de la séance choisie en haut de la vue.",
         "taille": {"w": 12, "h": 1}, "params": [],
@@ -428,6 +435,7 @@ def default_views() -> list[dict]:
                 _tile("seance_renfo", 12, 3),
                 _tile("seance_effet", 12, 2),
                 _tile("seance_zones", 12, 2),
+                _tile("seance_renfo_mesures", 12, 2.4),
                 _tile("seance_analyse", 12, 3),
                 _tile("seance_carte", 6, 3),
                 _tile("seance_courbes", 6, 3),
@@ -529,7 +537,7 @@ def slugify(text: str) -> str:
 
 
 # ------------------------------------------------------------------- stockage
-def _insert_tile(conn: sqlite3.Connection, view_id: str, kind: str, w: int, h: int, after: tuple[str, ...]) -> None:
+def _insert_tile(conn: sqlite3.Connection, view_id: str, kind: str, w: int, h: float, after: tuple[str, ...]) -> None:
     """Ajoute une tuile à une vue déjà en place (mise à niveau), juste après la première tuile trouvée parmi
     ``after`` (en tête sinon) ; rien si la vue n'existe plus ou a déjà la tuile."""
     row = conn.execute("SELECT spec FROM views WHERE id = ?", (view_id,)).fetchone()
@@ -565,6 +573,7 @@ def ensure_default_views(conn: sqlite3.Connection) -> None:
         db.set_meta(conn, "vue_agenda_grand", "1")
         db.set_meta(conn, "vue_seance_jour", "1")
         db.set_meta(conn, "vue_seance_zones", "1")
+        db.set_meta(conn, "vue_renfo_mesures", "1")
         conn.commit()
         return
     if db.get_meta(conn, "vue_seance_renfo") is None:
@@ -663,6 +672,12 @@ def ensure_default_views(conn: sqlite3.Connection) -> None:
         _insert_tile(conn, "seance", "seance_zones", 12, 2,
                      after=("seance_effet", "seance_renfo", "seance_resume"))
         db.set_meta(conn, "vue_seance_zones", "1")
+        conn.commit()
+    if db.get_meta(conn, "vue_renfo_mesures") is None:
+        # 0.8.6 en ligne : effort et récup d'une séance de renfo, une seule fois
+        _insert_tile(conn, "seance", "seance_renfo_mesures", 12, 2.4,
+                     after=("seance_zones", "seance_effet", "seance_renfo", "seance_resume"))
+        db.set_meta(conn, "vue_renfo_mesures", "1")
         conn.commit()
     if db.get_meta(conn, "renfo_vue") is None and sync_renfo_view(conn):
         # 0.6 : exercices retrouvés par la mise à niveau de la base, la vue « Renfo » sans attendre une synchro
