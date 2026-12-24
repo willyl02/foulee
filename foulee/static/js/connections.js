@@ -29,10 +29,12 @@ export function connPills(list = [], busy = false) {
 function detail(c, { busy, demo, local }) {
   const lines = [];
   if (busy) lines.push(`<p class="conn-busy">${icon("sync")}Synchro en cours…</p>`);
-  if (c.etat === "ko" || demo) lines.push(`<p>${F.escape(c.texte)}</p>`);
+  if (c.etat === "ko" || demo || c.pousse) lines.push(`<p>${F.escape(c.texte)}</p>`);
   if (c.erreur) lines.push(`<p class="conn-err">${F.escape(c.erreur)}<small>${F.escape(F.relative(c.derniere))}</small></p>`);
   if (c.depuis) lines.push(`<p class="conn-note">Depuis le ${F.escape(F.dateTime(c.depuis))}.</p>`);
-  if (!demo && c.etat !== "attente" && !(c.bloque && !c.derniere_reussie)) {
+  if (c.pousse) {  // en ligne, Garmin envoie de lui-même : son dernier envoi, si on le connaît
+    if (c.derniere_reussie) lines.push(`<p class="conn-note">Dernières données reçues ${F.escape(F.relative(c.derniere_reussie))}.</p>`);
+  } else if (!demo && c.etat !== "attente" && !(c.bloque && !c.derniere_reussie)) {
     lines.push(`<p class="conn-note">${c.derniere_reussie ? `Dernière synchro réussie : ${F.escape(F.relative(c.derniere_reussie))}.` : "Aucune synchro réussie pour l'instant."}</p>`);
   }
   if (c.alertes) lines.push(`<p class="conn-note">${c.alertes} alerte${c.alertes > 1 ? "s" : ""} dans le journal de la dernière synchro (le reste est à jour).</p>`);

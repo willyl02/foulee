@@ -144,6 +144,16 @@ def test_few_loops_say_how_to_get_more():
     assert alone["leviers"] == [] and "Agrandis-la" in alone["texte"]
 
 
+def test_only_double_passages_the_message_says_so_and_never_more_kilometres():
+    """« Pas 10 km de plus » se lisait « 10 km en plus » : la première fois, c'est la demande elle-même qui n'aboutit pas."""
+    demand = Demande(depart=CENTRE, zone=ZONE, distance_m=10_000)
+    traces = [object()]                              # des boucles de la bonne longueur, mais toutes repassent trop
+    first = _verdict(demand, traces, traces, [], [])
+    assert first["quoi"] == "doubles" and first["texte"].startswith("Je ne trouve pas 10 km sans repasser au même endroit")
+    again = _verdict(demand, traces, traces, [], [], again=True)
+    assert again["texte"].startswith("Je ne trouve pas d'autre boucle de 10 km sans repasser au même endroit")
+
+
 def test_stops_as_soon_as_six_good_loops_are_there():
     easy, hard = FauxMoteur(), Bourg()
     assert len(ask(engine=easy).propositions) == 6

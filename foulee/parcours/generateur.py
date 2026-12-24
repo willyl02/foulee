@@ -447,8 +447,9 @@ def _verdict(d: Demande, traces: list[Trace], near: list[Trace], fair: list[Prop
         return {"quoi": "distance", "valeur": round(best),
                 "texte": f"Dans cette zone, je ne trouve pas de {kind} de {_km(d.distance_m)}. {word} que je trouve : {_km(best)}."}
     if not chosen:
+        other = ("d'autre boucle de " if kind == "boucle" else "d'autre parcours de ") if again else ""
         return {"quoi": "doubles", "valeur": None,
-                "texte": f"Je ne trouve pas {_km(d.distance_m)} de plus sans repasser au même endroit : accepte les passages en "
+                "texte": f"Je ne trouve pas {other}{_km(d.distance_m)} sans repasser au même endroit : accepte les passages en "
                          "double, ou agrandis la zone."}
     share = min((p.mesures["chemin"] for p in fair), key=lambda x: abs(x - d.part_chemin))
     gap = abs(share - d.part_chemin)

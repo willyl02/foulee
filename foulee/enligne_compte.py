@@ -250,6 +250,7 @@ def pills(account: dict, items: list[dict]) -> list[dict]:
     with store.session() as relay:
         row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
         watch = garmin.status(relay, row) if row else {}
+        sent = relay.execute("SELECT MAX(recu_le) FROM garmin_recus WHERE compte_id = ?", (account["id"],)).fetchone()[0]
     out = [item for item in items if item.get("cle") != "strava"]
     garmin_item = next((item for item in out if item.get("cle") == "garmin"), None)
     if garmin_item is None:
@@ -259,7 +260,9 @@ def pills(account: dict, items: list[dict]) -> list[dict]:
     keyed = garmin_item.get("etat") == "ok" or (garmin_item.get("etat") == "attente" and not garmin_item.get("bloque"))
     garmin_item["reglages"] = "en-ligne"
     if watch.get("relie") and watch.get("donnees"):
-        garmin_item.update(etat="ok", bloque=False, erreur=None,
+        # « pousse » : c'est Garmin qui envoie ; sa dernière synchro est donc son dernier envoi (gardé sept jours)
+        garmin_item.update(etat="ok", bloque=False, erreur=None, pousse=True,
+                           derniere_reussie=max(filter(None, (sent, garmin_item["derniere_reussie"])), default=None),
                            texte="Montre reliée : Garmin envoie tes données à chaque synchro de ta montre."
                                  + (" Clé personnelle enregistrée : synchro manuelle complète possible." if keyed else ""))
     elif watch.get("relie"):

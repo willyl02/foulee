@@ -447,6 +447,14 @@ def test_online_pills(server):
                      (simon_id, "u-1", "scelle", store.now()))
     (pill,) = simon.get("/api/bootstrap").json()["connexions"]
     assert pill["etat"] == "ok" and "envoie tes données" in pill["texte"]
+    # verte, elle ne dit pas « aucune synchro réussie » : c'est Garmin qui envoie, et on sait quand il l'a fait
+    assert pill["pousse"] is True and pill["derniere_reussie"] is None
+    with store.session() as conn:
+        for key, stamp in (("a", "2026-12-23 08:00:00"), ("b", "2026-12-24 07:30:00")):
+            conn.execute("INSERT INTO garmin_recus(compte_id, type, cle, jour, contenu, recu_le) VALUES (?,?,?,?,?,?)",
+                         (simon_id, "activities", key, stamp[:10], "scelle", stamp))
+    (pill,) = simon.get("/api/bootstrap").json()["connexions"]
+    assert pill["derniere_reussie"] == "2026-12-24 07:30:00"
 
 
 def test_withings_relay_page_accepts_the_online_app(server):
