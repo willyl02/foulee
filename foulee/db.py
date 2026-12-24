@@ -17,9 +17,9 @@ from typing import Any, Iterator
 
 from . import config
 
-SCHEMA_VERSION = 6  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
+SCHEMA_VERSION = 7  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
 # 4 : exercices relus, seulement pour la musculation et le cardio (0.6.0b4) ; 5 : table des séries (exercise_sets) ;
-# 6 : pauses comptées comme des séries (exercise_sets.pauses)
+# 6 : pauses comptées comme des séries (exercise_sets.pauses) ; 7 : tables du générateur de parcours
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -217,6 +217,46 @@ CREATE TABLE IF NOT EXISTS ressentis (
     note        TEXT,
     modifie_le  TEXT NOT NULL,
     envoye_le   TEXT
+);
+
+-- Le générateur de parcours (dossier parcours/). Rien de tout ça ne part au coach ni au relais.
+CREATE TABLE IF NOT EXISTS parcours_zones (
+    id         TEXT PRIMARY KEY,
+    nom        TEXT NOT NULL,
+    contour    TEXT NOT NULL,             -- JSON : [[latitude, longitude], …]
+    depart     TEXT,                      -- JSON : [latitude, longitude], le départ habituel de cette zone
+    interdits  TEXT NOT NULL DEFAULT '[]',-- JSON : les secteurs à éviter, un contour chacun
+    cree_le    TEXT NOT NULL,
+    modifie_le TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS parcours (
+    id          TEXT PRIMARY KEY,
+    nom         TEXT NOT NULL,
+    note        TEXT,
+    favori      INTEGER NOT NULL DEFAULT 0,
+    points      TEXT NOT NULL,            -- JSON : [[latitude, longitude, altitude], …]
+    sol         TEXT NOT NULL,            -- une lettre par segment (parcours/moteur.py)
+    mesures     TEXT NOT NULL,            -- JSON : distance, D+, parts de chemin et de route
+    date_prevue TEXT,                     -- jour prévu, AAAA-MM-JJ
+    seance      TEXT,                     -- la séance du calendrier à laquelle il est attaché (calendrier.event_key)
+    envoi       TEXT,                     -- JSON : son envoi sur la montre
+    cree_le     TEXT NOT NULL,
+    modifie_le  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS parcours_evites (
+    id      TEXT PRIMARY KEY,
+    lat     REAL NOT NULL,
+    lon     REAL NOT NULL,
+    cree_le TEXT NOT NULL
+);
+-- Où le coureur est passé, par cases de 30 m, un an en arrière ; et les séances déjà rangées dedans
+CREATE TABLE IF NOT EXISTS parcours_cases (
+    cellule INTEGER NOT NULL,
+    jour    TEXT NOT NULL,
+    PRIMARY KEY (cellule, jour)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS parcours_cases_vues (
+    activity_id TEXT PRIMARY KEY
 );
 """
 
