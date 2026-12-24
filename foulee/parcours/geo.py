@@ -21,6 +21,11 @@ def metres(a: Point, b: Point) -> float:
     return math.hypot((a[0] - b[0]) * M_LAT, (a[1] - b[1]) * kx)
 
 
+def between(a: Point, b: Point, t: float) -> tuple[float, float]:
+    """Le point à la part ``t`` du segment ab."""
+    return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+
+
 def length(points: Sequence[Point]) -> float:
     return sum(metres(a, b) for a, b in zip(points, points[1:]))
 

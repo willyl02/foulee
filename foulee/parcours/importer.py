@@ -182,25 +182,6 @@ def _join(parts: list[Trace]) -> Trace:
                  "".join(x for k, x in enumerate(traits) if k + 1 not in gone))
 
 
-def _without_spurs(trace: Trace) -> Trace:
-    """Sans les petits crochets (une voie voisine accrochée au passage) ; un vrai aller-retour, lui, reste."""
-    points, sol, traits = trace.points, trace.sol, trace.traits
-    key = [(round(p[0], 5), round(p[1], 5)) for p in points]
-    keep, i = [True] * len(points), 1
-    while i < len(points) - 1:
-        reach, size = 0, 0.0
-        while i - reach - 1 >= 0 and i + reach + 1 < len(points) and key[i - reach - 1] == key[i + reach + 1]:
-            size += geo.metres(points[i - reach - 1], points[i - reach])
-            reach += 1
-        if reach and size <= SPUR_M:
-            for k in range(i - reach + 1, i + reach + 1):
-                keep[k] = False
-            i += reach
-        i += 1
-    kept = [k for k, yes in enumerate(keep) if yes]
-    return Trace([points[k] for k in kept], "".join(sol[k - 1] for k in kept[1:]), "".join(traits[k - 1] for k in kept[1:]))
-
-
 def reconnaitre(points: Points, engine, limite_s: float = LIMIT_S) -> Trace:
     """Le tracé, posé sur les voies de la carte partout où elles le suivent."""
     points = _tidy(points)
@@ -213,5 +194,6 @@ def reconnaitre(points: Points, engine, limite_s: float = LIMIT_S) -> Trace:
             found = [x for legs in pool.map(lambda part: _follow(part, engine, until), parts) for x in legs]
     except MoteurArrete:                             # le sol attendra : le tracé, lui, est bon à prendre
         found = [Trace(points, "i" * (len(points) - 1), voies.LETTERS[0] * (len(points) - 1))]
-    trace = _without_spurs(_join(found))
+    # sans les petits crochets (une voie voisine accrochée au passage) ; un vrai aller-retour, ou dix fois la même ligne droite, reste
+    trace = _join(found).sans_culs_de_sac(courts=SPUR_M, zigzags=False)
     return trace if len(trace.points) > 1 else Trace(points, "i" * (len(points) - 1), voies.LETTERS[0] * (len(points) - 1))

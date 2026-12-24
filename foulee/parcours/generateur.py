@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from . import alentours, allure, calage, geo
 from .demande import BALANCED, NEW, USUAL, Demande
 from .jugement import DOUBLE, DOUBLE_OK, SIX, Proposition, fideles, score, verdict
-from .moteur import HOME_M, TAKEN_M, Couts, PasDeChemin, Trace
+from .moteur import HOME_M, SPUR_M, TAKEN_M, Couts, PasDeChemin, Trace
 
 NEAR = 0.05                  # la distance voulue, à 5 % près
 SHARED = 0.5                 # deux propositions ont moins de la moitié de leur tracé en commun…
@@ -299,8 +299,8 @@ class _Recherche:
                 if exc.raison == "arrivee":
                     raise
                 break
-            if not d.accepter_doubles or d.arrivee is not None:
-                trace = trace.sans_culs_de_sac(garder=d.passages)
+            # accepter de repasser au même endroit, ce n'est pas demander de petits crochets
+            trace = trace.sans_culs_de_sac(garder=d.passages, courts=SPUR_M if d.accepter_doubles and d.arrivee is None else math.inf)
             if len(trace.points) < 4:
                 break
             size = self.size(trace)

@@ -11,6 +11,7 @@ from .demande import NEW, USUAL, Demande
 from .moteur import Trace
 
 SIX = 6
+TURN = 0.4                   # un demi-tour : accepté quand il le faut, jamais recherché
 DOUBLE = 0.15                # au-delà, on repasse trop au même endroit
 DOUBLE_OK = 0.6              # … quand le coureur accepte les passages en double
 OFF_SHARE = 0.10             # la part de chemin s'écarte plus que ça de la demande : on le dit
@@ -129,7 +130,7 @@ def score(good: list[Proposition], d: Demande) -> None:
     climb, wishes = climb_gap(good, d), envies(d)
     for p in good:
         m = p.mesures
-        p.note = (4 * max(0.0, ground_gap(m, d) - 0.03) + 1.5 * climb(p) + 3 * m["double"] + 0.4 * m["inconnu"]
+        p.note = (4 * max(0.0, ground_gap(m, d) - 0.03) + 1.5 * climb(p) + 3 * m["double"] + TURN * m["demi_tours"] + 0.4 * m["inconnu"]
                   + (4 * m["grand_axe"] if d.eviter_grands_axes else 0) + 0.25 * min(12.0, steep_gap(p, d))
                   + sum(w.poids * w.ecart(m) for w in wishes) + newness(p.fraicheur, d.nouveaute) + 3 * block_gap(p, d))
 

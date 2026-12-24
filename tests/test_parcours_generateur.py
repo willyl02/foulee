@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from foulee.parcours import geo
+from foulee.parcours import geo, moteur
 from foulee.parcours.demande import Demande, DemandeImpossible
 from foulee.parcours.generateur import chercher, commun
 from foulee.parcours.jugement import Proposition, fideles, score, verdict
@@ -67,9 +67,9 @@ def test_climb_follows_the_request():
     assert up(hilly) > up(flat) * 1.3
 
 
-def loop(km, share, climb, fresh=None, main=0.0, double=0.0):
+def loop(km, share, climb, fresh=None, main=0.0, double=0.0, turns=0):
     return Proposition(None, {"distance_m": km * 1000, "chemin": share, "dplus": climb, "grand_axe": main, "double": double,
-                              "inconnu": 0.0}, fresh)
+                              "demi_tours": turns, "inconnu": 0.0}, fresh)
 
 
 def ranked(found, **wanted):
@@ -97,6 +97,23 @@ def test_flatter_is_never_worse_when_asked_for_flat():
     flat = [p.mesures["dplus"] for p in ranked([loop(8.5, .5, up) for up in slopes], cran_dplus=2)]
     assert 300 not in flat and 200 not in flat                        # trop loin de « plutôt plat » : pas montrées
     assert len(ranked([loop(8.5, .5, up) for up in slopes], cran_dplus=3)) == 6        # peu importe : toutes
+
+
+def test_accepted_doubles_are_not_wished_for():
+    """Passages en double acceptés, une boucle pouvait faire demi-tour en pleine rue, reculer de quelques dizaines de mètres et
+    repartir. Accepter de repasser quelque part, ce n'est pas demander des demi-tours."""
+    fewer = ranked([loop(8.5, .0, 60, double=.3, turns=2), loop(8.5, .0, 60, double=.3), loop(8.5, .0, 60, double=.3, turns=1)],
+                   part_chemin=0.0, accepter_doubles=True)
+    assert [p.mesures["demi_tours"] for p in fewer] == [0, 1, 2]
+    for engine, seed in ((FauxMoteur(), 1), (Bourg(), 2)):
+        found = chercher(Demande(depart=CENTRE, zone=ZONE, distance_m=8000, part_chemin=0.05, accepter_doubles=True, eviter_grands_axes=False),
+                         engine, rng=random.Random(seed)).propositions
+        assert len(found) == 6
+        for p in found:
+            points = p.trace.points
+            tips = [back for k in range(1, len(points) - 1) if (back := moteur._way_back(points, k, set()))]
+            assert all(t.size >= moteur.SPUR_M and not t.zigzag for t in tips)
+            assert abs(p.trace.mesures()["distance_m"] / 8000 - 1) <= .05
 
 
 def test_main_roads_are_left_out_when_there_is_a_choice():

@@ -3,11 +3,12 @@ bout de carte inventé)."""
 from __future__ import annotations
 
 import json
+import math
 import urllib.parse
 
 import pytest
 
-from foulee.parcours import geo, moteur
+from foulee.parcours import geo, moteur, voies
 from foulee.parcours.moteur import Couts, Moteur, MoteurArrete, PasDeChemin, Trace, ground
 
 
@@ -67,6 +68,50 @@ def test_dead_ends_are_cut():
     assert clean.points == [a, b, c] and clean.sol == "cr"
     # … sauf celle où le coureur a demandé à passer
     assert trace.sans_culs_de_sac(garder=[(49.0011, 3.0021)]).points == trace.points
+
+
+def road(*metres: float) -> list[tuple]:
+    """Des points le long d'une même rue, à tant de mètres de son début."""
+    return [(49.0 + m / geo.M_LAT, 3.0, 100.0) for m in metres]
+
+
+def turns(trace: Trace) -> int:
+    """Les demi-tours d'un tracé."""
+    caps = [geo.bearing(a, b) for a, b in zip(trace.points, trace.points[1:]) if geo.metres(a, b) > 0.5]
+    return sum(abs((b - a + 180) % 360 - 180) > 170 for a, b in zip(caps, caps[1:]))
+
+
+def test_a_zigzag_is_never_wanted():
+    """Deux points de passage sur la même rue, le second un peu derrière le premier : la boucle avance, recule de quelques
+    dizaines de mètres, puis repart. Même quand on accepte de repasser au même endroit, personne ne demande ça."""
+    trace = Trace(road(0, 400, 404, 400, 342, 400, 700, 1500), "rrrrrrr", "BBBBBBB")
+    clean = trace.sans_culs_de_sac(courts=500)
+    assert turns(clean) == 0 and geo.length(clean.points) == pytest.approx(1500, abs=1)
+    assert len(clean.sol) == len(clean.traits) == len(clean.points) - 1
+    # les deux points tombent entre deux carrefours : aucun point du tracé ne se répète
+    between = Trace(road(0, 210, 160, 400, 1500), "rrcr").sans_culs_de_sac(courts=500)
+    assert turns(between) == 0 and geo.length(between.points) == pytest.approx(1500, abs=1) and len(between.sol) == len(between.points) - 1
+    # un kilomètre refait trois fois n'est pas plus voulu
+    assert geo.length(Trace(road(0, 1000, 2000, 1000, 2000, 3000), "rrrrr").sans_culs_de_sac(courts=500).points) == pytest.approx(3000, abs=1)
+
+
+def test_a_real_there_and_back_stays_when_it_is_accepted():
+    there = Trace(road(0, 1000, 2000, 1000, 0), "rrrr")
+    assert there.sans_culs_de_sac(courts=500).points == there.points
+    # … mais pas un crochet de 100 m au bout d'une rue, ni les points en double
+    side = [(49.0 + 500 / geo.M_LAT, 3.0 + 100 / (geo.M_LAT * math.cos(math.radians(49))), 100.0)]
+    hook = Trace(road(0, 0, 500) + side + road(500, 1000, 2000, 1000, 0), "r" * 8, "B" * 8)
+    clean = hook.sans_culs_de_sac(courts=500)
+    assert clean.points == road(0, 500, 1000, 2000, 1000, 0) and clean.traits == "B" * 5
+    # sauf s'il mène à une fontaine où l'on a demandé à passer
+    assert side[0] in hook.sans_culs_de_sac(garder=[side[0][:2]], courts=500).points
+
+
+def test_a_crossing_left_behind_is_not_counted():
+    """Le tracé raccourci ne va plus jusqu'au carrefour qui finissait ce bout de rue."""
+    cross = voies.LETTERS[voies.CARREFOUR]
+    clean = Trace(road(0, 400, 340, 900), "rrr", cross + "A" + "A").sans_culs_de_sac(courts=500)
+    assert clean.mesures()["carrefours"] == 0
 
 
 def test_the_way_out_of_home_does_not_count_twice():

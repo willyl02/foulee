@@ -6,6 +6,7 @@ ne franchit) ; un secteur interdit, comme une surface ; un chemin à éviter, co
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 import urllib.error
@@ -26,6 +27,8 @@ AVOID_M = 15                 # « Ne plus passer ici » : un rond assez petit po
 TAKEN_M = 25                 # « déjà pris » : un rond posé de loin en loin sur le tracé, où passer coûte plus cher
 RUN_M = 150                  # l'écart entre deux ronds « déjà couru »
 HOME_M = 1000                # l'impasse d'où l'on part se refait forcément : pas un passage en double
+SPUR_M = 500                 # un aller-retour plus court n'est jamais voulu, même par qui accepte de repasser au même endroit
+SAME_M = 1.5                 # au même endroit : l'arrondi des points de la carte
 KEPT = 256                   # réponses gardées (retoucher un tracé redemande souvent les mêmes bouts)
 NO_ALTITUDE = -8000          # BRouter écrit -8192 là où il n'a pas l'altitude
 
@@ -95,6 +98,60 @@ def _key(point: Sequence[float]) -> tuple[int, int]:
     return round(point[0] * 1e6), round(point[1] * 1e6)
 
 
+def _turns(points: Sequence, at: int) -> bool:
+    """Le tracé fait-il demi-tour à ce point ? (à 15° près : une rue qui part en épi n'en est pas un)"""
+    if not 0 < at < len(points) - 1:
+        return False
+    a, b, c = points[at - 1], points[at], points[at + 1]
+    kx = math.cos(math.radians(b[0]))
+    ux, uy, vx, vy = (b[1] - a[1]) * kx, b[0] - a[0], (c[1] - b[1]) * kx, c[0] - b[0]
+    return ux * vx + uy * vy < -0.966 * math.hypot(ux, uy) * math.hypot(vx, vy)
+
+
+@dataclass
+class _Retour:
+    """Un demi-tour : sur quelle longueur le retour suit l'aller, le dernier point à garder de l'un, le premier de l'autre, et le
+    bout de voie qui les relie (None : ils sont au même endroit). ``zigzag`` : il y a un autre demi-tour au bout."""
+    size: float
+    left: int
+    right: int
+    part: int | None
+    zigzag: bool
+
+
+def _way_back(points: Sequence, tip: int, kept: set) -> _Retour | None:
+    """Suit l'aller et le retour à partir d'un demi-tour, du même pas, tant qu'ils se superposent ; None : ce n'en est pas un.
+    Les points de l'un ne sont pas toujours ceux de l'autre : un point de passage peut tomber entre deux carrefours."""
+    if not _turns(points, tip) or _key(points[tip]) in kept:
+        return None
+    left = right = tip
+    out = back = size = 0.0                          # ce qu'on a suivi de l'aller, du retour ; jusqu'où ils se superposent
+    while left > 0 and right < len(points) - 1:
+        a, b, c, d = points[left], points[left - 1], points[right], points[right + 1]
+        one, two = geo.metres(a, b), geo.metres(c, d)
+        step = min(out + one, back + two)
+        far_out, far_back = out + one - step < SAME_M, back + two - step < SAME_M      # lequel arrive à son point suivant
+        p = b if far_out else geo.between(a, b, (step - out) / one)
+        q = d if far_back else geo.between(c, d, (step - back) / two)
+        if geo.metres(p, q) > SAME_M:
+            break
+        size = step
+        if far_out:
+            left, out = left - 1, out + one
+        if far_back:
+            right, back = right + 1, back + two
+        if _key(points[left]) in kept or _key(points[right]) in kept:
+            break
+    if not size:
+        return None
+    zigzag = _turns(points, left) or _turns(points, right)
+    if abs(out - back) < SAME_M:
+        return _Retour(size, left, right, None, zigzag)
+    if back > out:                                   # le retour s'arrête entre deux points de l'aller
+        return _Retour(size, left - 1, right, left - 1, zigzag)
+    return _Retour(size, left, right + 1, right, zigzag)
+
+
 @dataclass(eq=True)
 class Trace:
     """Un tracé : ses points (latitude, longitude, altitude ou None), le sol de chaque segment (une lettre), et ses traits
@@ -103,20 +160,32 @@ class Trace:
     sol: str
     traits: str = ""
 
-    def sans_culs_de_sac(self, garder: Sequence[Sequence[float]] = ()) -> Trace:
-        """Sans les allers-retours : un point de passage tombé au bout d'une impasse y envoie, et en ramène. Les lieux à
-        ``garder`` sont ceux que le coureur a demandés : on y va, même au bout d'une impasse."""
+    def sans_culs_de_sac(self, garder: Sequence[Sequence[float]] = (), courts: float = math.inf, zigzags: bool = True) -> Trace:
+        """Sans les allers-retours : un point de passage tombé au bout d'une impasse, ou un peu derrière le précédent, y envoie
+        et en ramène. Les lieux à ``garder`` sont ceux que le coureur a demandés : on y va, même au bout d'une impasse.
+        ``courts`` : seulement ceux de moins de tant de mètres (l'aller) ; et les ``zigzags``, où la même rue se prend trois
+        fois, quelle que soit leur longueur."""
         kept = {_key(min(self.points, key=lambda p, place=place: geo.metres(p, place))) for place in garder}
         points, parts = [self.points[0]], []
         for point, letter, trait in zip(self.points[1:], self.sol, self.traits or " " * len(self.sol)):
-            if _key(point) == _key(points[-1]):
-                continue
-            if len(points) > 1 and _key(points[-2]) == _key(point) and _key(points[-1]) not in kept:
-                points.pop()
-                parts.pop()
-            else:
+            if _key(point) != _key(points[-1]):
                 points.append(point)
                 parts.append((letter, trait))
+        tip = 1
+        while tip < len(points) - 1:
+            back = _way_back(points, tip, kept)
+            if back is None or (back.size >= courts and not (zigzags and back.zigzag)):
+                tip += 1
+                continue
+            left, right = back.left, back.right
+            if back.part is None:                    # l'aller et le retour se séparent au même point : un seul reste
+                del points[left + 1:right + 1], parts[left:right]
+            else:
+                letter, trait = parts[back.part]
+                if back.part == left and trait != " ":   # ce bout de l'aller ne va plus jusqu'au carrefour qui le finissait
+                    trait = voies.LETTERS[voies.FLAGS[trait] & ~voies.CARREFOUR]
+                points[left + 1:right], parts[left:right] = [], [(letter, trait)]
+            tip = max(1, left - 1)                   # ce qui se touche maintenant peut former un autre demi-tour
         return Trace(points, "".join(a for a, _ in parts), "".join(b for _, b in parts) if self.traits else "")
 
     def inverse(self) -> Trace:
@@ -154,7 +223,8 @@ class Trace:
         up, down = geo.climb(altitudes) if altitudes else (None, None)
         out = {"distance_m": sum(sizes), "dplus": up, "dmoins": down, "chemin": (by["c"] + by["s"]) / total,
                "sentier": by["s"] / total, "route": (by["r"] + by["g"]) / total, "inconnu": by["i"] / total,
-               "grand_axe": by["g"] / total, "double": again / total}
+               "grand_axe": by["g"] / total, "double": again / total,
+               "demi_tours": sum(_turns(self.points, k) for k in range(1, len(self.points) - 1))}
         if self.traits:
             seen: dict[str, float] = {}
             for size, trait in zip(sizes, self.traits):
