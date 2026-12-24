@@ -1,6 +1,6 @@
 # Le générateur de parcours — conception
 
-État : écrit le 24 décembre 2026, **en attente de l'accord de William**. Rien n'est construit avant.
+État : écrit et **validé par William** le 24 décembre 2026. Plan : `docs/superpowers/plans/2026-12-24-parcours.md`.
 
 ## Pourquoi
 
@@ -69,14 +69,15 @@ On ne se sert donc de BRouter que pour relier des points ; Foulée compose, vér
 
 ## Étapes
 
-0. **Essai sur le serveur**, jetable : installer le moteur, sortir dix boucles dans la zone de William, les regarder
-   avec lui. Mesurer temps, mémoire, disque, et l'écart de D+ avec la montre. Pas bon : on s'arrête ou on change de piste.
+0. **Essai** : fait le 24 décembre dans l'environnement de développement, avec le vrai moteur et une vraie carte de
+   campagne (résultats en tête du plan). Le reste se juge dans la page, ouverte à l'administrateur seul : les boucles dans
+   la zone de William, la mémoire et la place prises par la VM, l'écart de D+ avec la montre.
 1. **Générateur** : zones, réglages, propositions, Mes parcours, favoris, GPX.
 2. **Tracé à la main** et retouches.
 3. **Calendrier et montre**.
 4. **Notice, aide en ligne, page de confidentialité**.
 
-Ouverture par `PREVIEWS` (`relais/service.py`) : l'administrateur, puis les testeurs, puis tous.
+Ouverture par `PREVIEWS` (`relais/service.py`) : l'administrateur seul (niveau ajouté), puis les testeurs, puis tous.
 
 ## Pour construire (choix de Claude, pas de William)
 
@@ -91,10 +92,10 @@ Les commandes ajoutées au rappel SSH vont aussi dans `relais/commandes.py`.
 reçoit le moteur en paramètre : les tests lui donnent un faux moteur sur un petit réseau de chemins inventé.
 
 **Fabriquer les boucles.** Tirer deux à quatre points de passage dans la zone, dans des directions variées ; relier ;
-rapprocher ou éloigner les points jusqu'à la bonne distance ; couper les culs-de-sac. Une soixantaine d'essais par
-recherche, à ajuster après l'étape 0.
+rapprocher ou éloigner les points jusqu'à la bonne distance ; couper les culs-de-sac. Une centaine de boucles essayées par
+recherche (150 à 270 appels au moteur, 3 s à l'essai).
 
-**Filtres** (dans l'ordre) : zone (50 m de tolérance, pour un chemin qui longe le bord), secteurs interdits et « ne plus
+**Filtres** (dans l'ordre) : zone (stricte : son contour est donné au moteur comme un mur), secteurs interdits et « ne plus
 passer ici », accès privé, distance à 5 % près. **Note** : écart à la part de chemin, écart au D+, fraîcheur, passages en
 double, grands axes, demi-tours. **Variété** : on choisit une à une les mieux notées qui partagent moins de la moitié de
 leur tracé avec les précédentes, hors du premier kilomètre autour du départ.
@@ -105,11 +106,12 @@ Un départ ou une arrivée hors de la zone : on demande avant de chercher.
 **Fraîcheur.** Les tracés (table `streams`) sont rangés en petites cases avec la date du dernier passage, mises à jour à
 chaque nouvelle séance. Seules les séances à tracé détaillé comptent : l'écran le dit s'il y en a peu.
 
-**Sol.** Lu dans OpenStreetMap (type de voie, revêtement, état de la piste) : chemin, route ou inconnu, jamais deviné.
+**Sol.** Lu dans OpenStreetMap : le revêtement s'il est écrit, sinon le type de voie (piste, sentier → chemin ; rue,
+départementale → route) ; le reste est dit inconnu.
 **D+** : altitudes du moteur ; si l'étape 0 montre plus de 15 % d'écart avec la montre, altimétrie de l'IGN pour les six
 propositions affichées, et la page de confidentialité le mentionne.
 
-**Recherche.** Lancée par une requête, suivie par une autre (les propositions arrivent au fil de l'eau) ; une à la fois
+**Recherche.** Lancée par une requête, suivie par une autre (une barre avance, les six arrivent ensemble) ; une à la fois
 par compte, deux sur tout le serveur, abandonnée après 30 s avec ce qui a été trouvé.
 
 **Données du membre** (`db.py`, version de schéma suivante) : `parcours_zones`, `parcours` (points, mesures, favori, note,
@@ -129,10 +131,8 @@ zone en deux morceaux, départ au bord), propositions assez différentes, « Enc
 impossible, date prévue gardée après une relecture du calendrier, zones absentes de ce que reçoit le coach. Nouvelles
 adresses classées dans `tests/test_enligne.py`.
 
-## À vérifier à l'étape 0
+## Reste à vérifier sur le serveur
 
-- La taille des cartes, la mémoire et la version de Java sur le serveur : pas mesurées, les sites des cartes ne
-  s'ouvrent pas depuis l'environnement de développement.
-- Si BRouter accepte l'extérieur de la zone comme secteur interdit ; sinon, on écarte après coup.
-- Si l'API « Courses » est active sur l'appli Garmin du club (à voir par William dans le portail).
-- Si les boucles plaisent à William.
+- La taille des cartes, la mémoire et la version de Java sur la VM.
+- L'API « Courses » de l'appli Garmin du club (William pense l'avoir cochée).
+- Si les boucles plaisent à William dans sa zone.
