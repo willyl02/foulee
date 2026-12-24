@@ -135,8 +135,10 @@ with sync_playwright() as p:
     page.click("[data-edit]")
     go(page, APP + "/#/coach", 4000)
     shot(page, "mon-coach")
-    cal = page.locator("details.co-cal").first
+    cal = page.locator("#co-vu .co-cal").first
     if cal.count() and (not ONLY or "calendrier-coach" in ONLY):
+        page.click("[data-coach-view]")
+        page.wait_for_timeout(600)
         cal.screenshot(path=str(OUT / "calendrier-coach.jpg"), type="jpeg", quality=88)
         print("capture calendrier-coach")
     for route, name in (("#/coach/messages", "mon-coach-messages"), ("#/coach/partage", "mon-coach-partage")):

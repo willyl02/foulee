@@ -7,8 +7,8 @@ import { levelChip } from "./coach-reglages.js";
 import { pickPlan } from "./coach-groupe.js";
 import { icon, retour } from "./icons.js";
 import {
-  avatar, blocksHtml, renfoHtml, dayLabel, dur, km, loading, mountThread, rdel, rget, sessionFigures, sportIcon, statusChip, traceSvg,
-  watchLine, watchSummary, zoneProfilesHTML, myCoachHome, prepButton, rput,
+  avatar, blocksHtml, card, renfoHtml, dayLabel, dur, km, loading, mountThread, oneColumn, rdel, rget, sessionFigures, splitProposals,
+  sportIcon, statusChip, traceSvg, watchLine, watchSummary, zoneProfilesHTML, myCoachHome, prepButton, rput,
 } from "./coach-ui.js";
 import { beam, headline, pairs } from "./tiles-renfo.js";
 import { ask } from "./fenetres.js";
@@ -22,13 +22,13 @@ function shareSummary(accord) {
   return items.length ? items.join(", ") : "rien";
 }
 
-function zonesCard(list, profil, accord, name) {
+function zonesCard(list, profil, accord, name, folded) {
   if (!accord?.zones) return "";
+  const title = `${icon("heart")}Zones cardio`;
   if (!list?.length) {
-    return `<section class="coach-card"><h2>${icon("heart")}Zones cardio</h2><p class="co-empty">${F.escape(name)} partage ses zones, mais Garmin ne les a pas données : il faut pour ça sa clé d'API Garmin (chez ${F.escape(name.split(" ")[0])} : Réglages → Connexions).</p></section>`;
+    return card(title, `<p class="co-empty">${F.escape(name)} partage ses zones, mais Garmin ne les a pas données : il faut pour ça sa clé d'API Garmin (chez ${F.escape(name.split(" ")[0])} : Réglages → Connexions).</p>`, { folded });
   }
-  return `<section class="coach-card co-zones"><h2>${icon("heart")}Zones cardio <span class="co-sub">réglages Garmin Connect</span></h2>
-    ${zoneProfilesHTML(list, { fcMax: profil?.fc_max })}</section>`;
+  return card(`${title} <span class="co-sub">réglages Garmin Connect</span>`, zoneProfilesHTML(list, { fcMax: profil?.fc_max }), { cls: "co-zones", folded });
 }
 
 function goalPace(goal) {
@@ -74,11 +74,12 @@ function sessionRow(s, href) {
 }
 
 /** Le renfo de l'élève : l'équilibre avant / arrière de ses 4 semaines, ce que tu peux lui dire, et sa tendance. */
-function renfoCard(r, sid, accord) {
+function renfoCard(r, sid, accord, folded) {
   if (accord?.seances === false) return "";
-  if (!r) return `<section class="coach-card"><h2>${icon("balance")}Renfo : avant / arrière</h2><p class="co-empty">Pas de renfo sur les 4 dernières semaines.</p></section>`;
+  const title = `${icon("balance")}Renfo : avant / arrière`;
+  if (!r) return card(title, `<p class="co-empty">Pas de renfo sur les 4 dernières semaines.</p>`, { folded });
   if (r.zone === "vide") {
-    return `<section class="coach-card"><h2>${icon("balance")}Renfo : avant / arrière</h2><p class="co-empty">${r.seances} séance${r.seances > 1 ? "s" : ""} de renfo, mais aucune série rangée devant ou derrière (échauffement, cardio, latéral ou exercice non précisé).</p></section>`;
+    return card(title, `<p class="co-empty">${r.seances} séance${r.seances > 1 ? "s" : ""} de renfo, mais aucune série rangée devant ou derrière (échauffement, cardio, latéral ou exercice non précisé).</p>`, { folded });
   }
   const hint = r.conseil;
   const weeks = (r.semaines || []).map((w) => {
@@ -87,15 +88,48 @@ function renfoCard(r, sid, accord) {
         <small>${label}</small><b>${F.escape(w.ratio_texte ? w.ratio_texte.replace("1 : ", "1:") : "–")}</b></li>`;
   }).join("");
   const draft = hint?.brouillon ? `#/coach/messages?fil=eleve-${sid}&brouillon=${encodeURIComponent(hint.brouillon)}` : null;
-  return `<section class="coach-card co-renfo-card"><h2>${icon("balance")}Renfo : avant / arrière <span class="co-count">${r.seances} séance${r.seances > 1 ? "s" : ""}</span></h2>
-      ${headline(r, { compact: true })}${beam(r, { compact: true })}
+  return card(`${title} <span class="co-count">${r.seances} séance${r.seances > 1 ? "s" : ""}</span>`, `${headline(r, { compact: true })}${beam(r, { compact: true })}
       ${hint ? `<p class="co-renfo-hint z-${F.escape(r.zone)}">${F.escape(hint.texte)}</p>` : ""}
       ${weeks ? `<ol class="co-rweeks" aria-label="Semaine par semaine">${weeks}</ol>` : ""}
       ${r.paires?.length ? `<details class="co-rpairs"><summary>Paire par paire</summary>${pairs(r)}</details>` : ""}
       <div class="inline-actions" style="margin:10px 0 0">${draft ? `<a class="btn btn-small" href="${draft}">${icon("chat")}Lui en parler</a>` : ""}
-        <span class="hint">Cible du coureur : 1:1 à 1:2 (séries devant : derrière).</span></div>
-    </section>`;
+        <span class="hint">Cible du coureur : 1:1 à 1:2 (séries devant : derrière).</span></div>`, { cls: "co-renfo-card", folded });
 }
+
+/** Son objectif en trois lignes (la course, sa date, ce qu'il vise), sa VMA, et le plan qui y mène. */
+function goalCard(data, plan, sid) {
+  const goal = data.objectif;
+  const vma = data.profil?.vma_kmh;
+  const suivi = data.suivi || {};
+  const test = suivi.vma_test ? `${F.dec1(suivi.vma_test)} km/h${suivi.vma_test_le ? ` (${F.escape(F.dateLong(suivi.vma_test_le, { weekday: false }))})` : ""}` : "";
+  const pace = goalPace(goal);
+  const facts = goal ? [goal.distance_km ? `${F.dec1(goal.distance_km)} km` : "", goal.d_plus_m ? `${F.int(goal.d_plus_m)} m D+` : "",
+    goal.temps_cible ? `visé ${goal.temps_cible}` : "", pace ? `${pace.pace}${vma ? ` (${Math.round((pace.kmh / vma) * 100)} % VMA)` : ""}` : ""].filter(Boolean) : [];
+  const speeds = [vma ? `VMA <b>${F.dec1(vma)} km/h</b>` : "", test ? `test du club <b>${test}</b>` : ""].filter(Boolean).join(" · ");
+  const level = suivi.niveau ? `Groupe de niveau : <b>${F.escape(suivi.niveau.nom)}</b>${suivi.niveau_force ? " (placé à la main)" : ""}. ` : data.niveaux?.length ? "Dans aucun de tes groupes. " : "";
+  return card(`${icon("flag")}Objectif`, `${goal ? `<div class="co-goalhead">${goal.dans_jours != null ? `<div class="co-big">${goal.dans_jours >= 0 ? `J-${goal.dans_jours}` : "passé"}</div>` : ""}
+      <div><b>${F.escape(goal.nom)}</b>${goal.date ? `<span>${F.escape(F.dateLong(goal.date, { year: true }))}</span>` : ""}${facts.length ? `<span>${F.escape(facts.join(" · "))}</span>` : ""}</div></div>`
+      : `<p class="co-empty">${data.accord?.objectif === false ? "Il ne partage pas son objectif." : "Pas d'objectif partagé."}</p>`}
+    ${speeds ? `<p class="co-speeds">${speeds}</p>` : ""}
+    ${plan ? `<a class="co-plan-row" href="#/coach/plans?id=${plan.id}">${icon("chart")}<span><b>${F.escape(plan.titre)}</b><small>Son plan · ${plan.envoyees} semaine${plan.envoyees > 1 ? "s" : ""} envoyée${plan.envoyees > 1 ? "s" : ""} sur ${plan.total}${plan.par_eleve ? " · fait par l'élève" : ""}</small></span>${icon("right")}</a>`
+      : goal ? `<a class="btn btn-small btn-ghost" style="margin-top:10px" href="#/coach/plans?eleve=${sid}">${icon("plus")}Lui faire un plan vers cet objectif</a>` : ""}
+    <p class="hint" style="margin:8px 0 0">${level}<a href="#/coach/reglages">${data.niveaux?.length ? "Groupes et test VMA" : "Créer des groupes de niveau"}</a></p>
+    ${otherGoals(data.objectifs)}`);
+}
+
+/** Une séance proposée, avec ce qu'on peut en faire. */
+function proposalRow(p, sid, canWatch) {
+  const open = p.statut !== "fait" && p.statut !== "manque";
+  return `<div class="co-prop"><div><b>${F.escape(p.titre)}</b><span>${F.escape(dayLabel(p.date))}${p.sport_label ? ` · ${F.escape(p.sport_label)}` : ""}</span></div>
+    ${statusChip(p.statut)}<span class="co-prop-tools">${p.montre ? `<i class="co-watchmark${p.montre.a_jour ? "" : " warn"}" title="${p.montre.a_jour ? `Sur sa montre (${p.montre.par === "coach" ? "envoyée par toi" : "envoyée par lui"}, ${F.escape(F.relative(p.montre.envoye_le))})` : F.escape(p.montre.erreur || "À renvoyer")}">${icon("watch")}</i>` : ""}
+    ${p.seance ? `<a class="co-mini" href="#/coach/eleve/${sid}/seance/${encodeURIComponent(p.seance.cle)}" title="Voir la séance faite">${icon("right")}</a>` : ""}
+    ${canWatch && open ? `<button type="button" class="co-mini" data-watch="${p.id}" title="${p.montre ? "La renvoyer sur sa montre" : "L'envoyer sur sa montre (calendrier Garmin Connect)"}">${icon("watch")}</button>` : ""}
+    <a class="co-mini" href="/api/coach/eleves/${sid}/seances/${p.id}.fit" download title="Le fichier pour sa montre (.fit), avec ses allures">${icon("download")}</a>
+    <a class="co-mini" href="#/coach/proposer?id=${p.id}&eleve=${sid}" title="Modifier">${icon("edit")}</a>
+    <button type="button" class="co-mini" data-drop="${p.id}" title="Supprimer">${icon("trash")}</button></span></div>`;
+}
+
+const RECENT = 6;  // séances reçues montrées d'emblée : quatre semaines entières faisaient deux écrans à faire défiler
 
 function otherGoals(list) {
   if (!list?.length) return "";
@@ -112,9 +146,7 @@ export async function renderStudent(ctx, sid) {
   const plan = pickPlan(plans.plans, sid);
   const e = data.eleve;
   const goal = data.objectif;
-  const gp = goalPace(goal);
   const vma = data.profil?.vma_kmh;
-  const testLine = data.suivi?.vma_test ? `${F.dec1(data.suivi.vma_test)} km/h${data.suivi.vma_test_le ? ` (${F.escape(F.dateLong(data.suivi.vma_test_le, { weekday: false }))})` : ""}` : "";
   const canWatch = Boolean(data.montre?.disponible && data.montre.relie && data.montre.coach_peut_envoyer);
   const week = data.semaine;
   const monday = F.parseDate(week.lundi);
@@ -129,65 +161,57 @@ export async function renderStudent(ctx, sid) {
     .filter(([key]) => days.some((d) => F.isNum(d[key])));
   const t = data.total_28j;
   const b = week.bilan;
+  const narrow = oneColumn();
+  const { ahead, behind } = splitProposals(data.propositions, F.isoDate(new Date()));
+  const received = data.seances.map((s) => sessionRow(s, `#/coach/eleve/${sid}/seance/${encodeURIComponent(s.cle)}`));
+  const hidden = received.length - RECENT;
+
+  const calendrier = data.mois ? calendarCard("Son calendrier", "", data.mois, {
+    vma, goals: [goal, ...(data.objectifs || [])].filter(Boolean), coachSide: true,
+    sessionHref: (s) => `#/coach/eleve/${sid}/seance/${encodeURIComponent(s.cle)}`,
+    fetchRange: (debut, fin) => api.get(`/api/coach/r/eleves/${sid}/calendrier`, { debut, fin }) }) : "";
+  const semaineCard = `<section class="coach-card"><div class="co-card-head"><h2>${icon("calendar")}${semaine && week.lundi !== thisMonday ? `Semaine du ${F.escape(F.dateLong(week.lundi, { weekday: false }))}` : "Sa semaine"}${b.prevues ? ` : ${b.faites} faite${b.faites > 1 ? "s" : ""} sur ${b.prevues} prévue${b.prevues > 1 ? "s" : ""}` : b.seances ? ` : ${b.seances} séance${b.seances > 1 ? "s" : ""}` : ""}</h2>
+      <div class="co-weeknav"><a class="btn btn-ghost btn-small" href="#/coach/eleve/${sid}?semaine=${prev}" title="Semaine précédente">${icon("left")}</a>
+        ${week.lundi !== thisMonday ? `<a class="btn btn-ghost btn-small" href="#/coach/eleve/${sid}">Cette semaine</a>` : ""}
+        <a class="btn btn-ghost btn-small" href="#/coach/eleve/${sid}?semaine=${next}" title="Semaine suivante">${icon("right")}</a></div></div>
+      <div class="co-week">${week.jours.map((d) => dayCell(d, sid)).join("")}</div>
+      <div class="co-legend"><span class="co-pl done">fait</span><span class="co-pl coach next">proposée par toi</span><span class="co-pl next">son plan</span><span class="co-pl miss">manquée</span></div></section>`;
+  const recues = card(`${icon("activity")}Séances reçues <span class="co-count">${received.length}</span>`, received.length
+    ? `${received.slice(0, RECENT).join("")}${hidden > 0 ? `<div data-rest hidden>${received.slice(RECENT).join("")}</div>
+      <button type="button" class="btn btn-small" style="margin-top:12px" data-more>${hidden > 1 ? `Voir les ${hidden} autres` : "Voir l'autre"}</button>` : ""}`
+    : `<p class="co-empty">${data.accord?.seances === false ? `${F.escape(e.nom)} ne partage pas ses séances.` : data.accord ? "Rien de reçu sur les 4 dernières semaines." : `${F.escape(e.nom)} n'a pas encore choisi ce qu'il partage : rien n'est envoyé avant son accord.`}</p>`);
+  const forme = health.length ? card(`${icon("heart")}Forme <span class="co-sub">4 dernières semaines</span>`, `<div class="co-health">${health.map(([key, label, fmt, color]) => `<div>
+      <small>${label}</small><b>${fmt(lastOf(key))}</b>${spark(metric(key), { color })}</div>`).join("")}</div>`) : "";
+  const prochaines = card(`${icon("layers")}Ses prochaines séances`, `<div data-props>${ahead.length ? ahead.map((p) => proposalRow(p, sid, canWatch)).join("") : `<p class="co-empty">Tu ne lui as rien proposé pour la suite.</p>`}</div>
+      ${behind.length ? `<details class="co-past"><summary>Proposées avant, ou déjà faites (${behind.length})</summary>${behind.map((p) => proposalRow(p, sid, canWatch)).join("")}</details>` : ""}
+      ${watchLine(data.montre, e.nom)}
+      <div class="inline-actions" style="margin:10px 0 0"><a class="btn btn-small" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a><a class="btn btn-small" href="#/coach/proposer?type=renfo&eleves=${sid}">${icon("dumbbell")}Proposer du renfo</a></div>`);
+  const bilan = card(`${icon("gauge")}4 dernières semaines`, `<dl class="co-dl"><dt>Séances</dt><dd>${t.seances}${t.renfo ? ` (dont ${t.renfo} renfo)` : ""}</dd><dt>Distance</dt><dd>${t.distance_m ? km(t.distance_m) : "–"}</dd>
+      <dt>Durée</dt><dd>${t.duree_s ? dur(t.duree_s) : "–"}</dd><dt>Charge</dt><dd>${t.charge ? F.int(t.charge) : "–"}</dd></dl>`, { folded: narrow });
+  const objectif = goalCard(data, plan, sid);
+  const renfo = renfoCard(data.renfo, sid, data.accord, narrow);
+  const zones = zonesCard(data.zones_fc, data.profil, data.accord, e.nom, narrow);
+  // Ce qu'un coach regarde d'abord, puis ce qu'il ouvre au besoin. Sur téléphone, la fiche faisait huit écrans : les
+  // séances d'il y a un mois avant l'objectif, et la forme tout en bas.
+  const layout = narrow
+    ? `<div class="co-page wide">${objectif}${forme}${semaineCard}${prochaines}${recues}${calendrier}${bilan}${renfo}${zones}</div>`
+    : `<div class="co-grid2"><div class="co-page">${semaineCard}${recues}${bilan}${renfo}</div>
+        <div class="co-page">${objectif}${forme}${prochaines}${zones}</div></div>${calendrier}`;
 
   page.innerHTML = `${ctx.head(`${retour("#/coach", "Mes élèves")}<h1 class="co-title">${avatar(e.nom, { size: "lg" })}${F.escape(e.nom)}${levelChip(data.suivi?.niveau)}</h1>`,
     `<span>Partage : ${F.escape(shareSummary(data.accord))}${data.partage_recu_le ? ` · données reçues ${F.escape(F.relative(data.partage_recu_le))}` : ""}</span>`,
     `${prepButton({ id: sid, nom: e.nom, prepa: data.suivi?.prepa }, { label: true })}${plan ? `<a class="btn" href="#/coach/plans?id=${plan.id}" title="${F.escape(plan.titre)}">${icon("chart")}Son plan</a>` : ""}<a class="btn" href="#/coach/messages?fil=eleve-${sid}">${icon("chat")}Message</a><a class="btn btn-primary" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a>`)}
     ${ctx.tabs("eleves")}
-    ${data.mois ? calendarCard("Son calendrier", "", data.mois, {
-      vma, goals: [goal, ...(data.objectifs || [])].filter(Boolean), coachSide: true,
-      sessionHref: (s) => `#/coach/eleve/${sid}/seance/${encodeURIComponent(s.cle)}`,
-      fetchRange: (debut, fin) => api.get(`/api/coach/r/eleves/${sid}/calendrier`, { debut, fin }) }) : ""}
-    <div class="co-grid2">
-      <div class="co-page">
-        <section class="coach-card"><div class="co-card-head"><h2>${icon("calendar")}${semaine && week.lundi !== thisMonday ? `Semaine du ${F.escape(F.dateLong(week.lundi, { weekday: false }))}` : "Sa semaine"}${b.prevues ? ` : ${b.faites} faite${b.faites > 1 ? "s" : ""} sur ${b.prevues} prévue${b.prevues > 1 ? "s" : ""}` : b.seances ? ` : ${b.seances} séance${b.seances > 1 ? "s" : ""}` : ""}</h2>
-          <div class="co-weeknav"><a class="btn btn-ghost btn-small" href="#/coach/eleve/${sid}?semaine=${prev}" title="Semaine précédente">${icon("left")}</a>
-            ${week.lundi !== thisMonday ? `<a class="btn btn-ghost btn-small" href="#/coach/eleve/${sid}">Cette semaine</a>` : ""}
-            <a class="btn btn-ghost btn-small" href="#/coach/eleve/${sid}?semaine=${next}" title="Semaine suivante">${icon("right")}</a></div></div>
-          <div class="co-week">${week.jours.map((d) => dayCell(d, sid)).join("")}</div>
-          <div class="co-legend"><span class="co-pl done">fait</span><span class="co-pl coach next">proposée par toi</span><span class="co-pl next">son plan</span><span class="co-pl miss">manquée</span></div></section>
-        <section class="coach-card"><h2>${icon("activity")}Séances reçues <span class="co-count">${data.seances.length}</span></h2>
-          ${data.seances.length ? data.seances.map((s) => sessionRow(s, `#/coach/eleve/${sid}/seance/${encodeURIComponent(s.cle)}`)).join("")
-            : `<p class="co-empty">${data.accord?.seances === false ? `${F.escape(e.nom)} ne partage pas ses séances.` : data.accord ? "Rien de reçu sur les 4 dernières semaines." : `${F.escape(e.nom)} n'a pas encore choisi ce qu'il partage : rien n'est envoyé avant son accord.`}</p>`}
-        </section>
-      </div>
-      <div class="co-page">
-        <section class="coach-card"><h2>${icon("flag")}Objectif</h2>
-          ${goal ? `<div class="co-big">${goal.dans_jours != null ? (goal.dans_jours >= 0 ? `J-${goal.dans_jours}` : "passé") : F.escape(goal.nom)}</div>
-            <dl class="co-dl"><dt>Course</dt><dd>${F.escape(goal.nom)}</dd>${goal.date ? `<dt>Date</dt><dd>${F.escape(F.dateLong(goal.date, { year: true }))}</dd>` : ""}
-            ${goal.distance_km ? `<dt>Distance</dt><dd>${F.escape(F.dec1(goal.distance_km))} km</dd>` : ""}${goal.temps_cible ? `<dt>Temps visé</dt><dd>${F.escape(goal.temps_cible)}</dd>` : ""}
-            ${gp ? `<dt>Allure</dt><dd>${F.escape(gp.pace)}${vma ? ` · ${Math.round(gp.kmh / vma * 100)} % VMA` : ""}</dd>` : ""}
-            ${goal.d_plus_m ? `<dt>Dénivelé</dt><dd>${F.int(goal.d_plus_m)} m D+</dd>` : ""}
-            <dt>VMA</dt><dd>${vma ? `${F.dec1(vma)} km/h` : "–"}</dd>${testLine ? `<dt>Test club</dt><dd>${testLine}</dd>` : ""}</dl>`
-            : `<p class="co-empty">${data.accord?.objectif === false ? "Il ne partage pas son objectif." : "Pas d'objectif partagé."}${vma ? ` VMA : <b>${F.dec1(vma)} km/h</b>.` : ""}${testLine ? ` Test du club : <b>${testLine}</b>.` : ""}</p>`}
-          ${plan ? `<a class="co-plan-row" href="#/coach/plans?id=${plan.id}">${icon("chart")}<span><b>${F.escape(plan.titre)}</b><small>Son plan · ${plan.envoyees} semaine${plan.envoyees > 1 ? "s" : ""} envoyée${plan.envoyees > 1 ? "s" : ""} sur ${plan.total}${plan.par_eleve ? " · fait par l'élève" : ""}</small></span>${icon("right")}</a>`
-            : goal ? `<a class="btn btn-small btn-ghost" style="margin-top:10px" href="#/coach/plans?eleve=${sid}">${icon("plus")}Lui faire un plan vers cet objectif</a>` : ""}
-          <p class="hint" style="margin:8px 0 0">${data.suivi?.niveau ? `Groupe de niveau : <b>${F.escape(data.suivi.niveau.nom)}</b>${data.suivi.niveau_force ? " (placé à la main)" : ""}. ` : data.niveaux?.length ? "Dans aucun de tes groupes. " : ""}<a href="#/coach/reglages">${data.niveaux?.length ? "Groupes et test VMA" : "Créer des groupes de niveau"}</a></p>
-          ${otherGoals(data.objectifs)}
-        </section>
-        ${zonesCard(data.zones_fc, data.profil, data.accord, e.nom)}
-        <section class="coach-card"><h2>${icon("gauge")}4 dernières semaines</h2>
-          <dl class="co-dl"><dt>Séances</dt><dd>${t.seances}${t.renfo ? ` (dont ${t.renfo} renfo)` : ""}</dd><dt>Distance</dt><dd>${t.distance_m ? km(t.distance_m) : "–"}</dd>
-            <dt>Durée</dt><dd>${t.duree_s ? dur(t.duree_s) : "–"}</dd><dt>Charge</dt><dd>${t.charge ? F.int(t.charge) : "–"}</dd></dl></section>
-        ${renfoCard(data.renfo, sid, data.accord)}
-        <section class="coach-card"><h2>${icon("layers")}Séances proposées</h2><div data-props>
-          ${data.propositions.length ? data.propositions.map((p) => `<div class="co-prop"><div><b>${F.escape(p.titre)}</b><span>${F.escape(dayLabel(p.date))}${p.sport_label ? ` · ${F.escape(p.sport_label)}` : ""}</span></div>
-            ${statusChip(p.statut)}<span class="co-prop-tools">${p.montre ? `<i class="co-watchmark${p.montre.a_jour ? "" : " warn"}" title="${p.montre.a_jour ? `Sur sa montre (${p.montre.par === "coach" ? "envoyée par toi" : "envoyée par lui"}, ${F.escape(F.relative(p.montre.envoye_le))})` : F.escape(p.montre.erreur || "À renvoyer")}">${icon("watch")}</i>` : ""}
-            ${p.seance ? `<a class="co-mini" href="#/coach/eleve/${sid}/seance/${encodeURIComponent(p.seance.cle)}" title="Voir la séance faite">${icon("right")}</a>` : ""}
-            ${canWatch && p.statut !== "fait" && p.statut !== "manque" ? `<button type="button" class="co-mini" data-watch="${p.id}" title="${p.montre ? "La renvoyer sur sa montre" : "L'envoyer sur sa montre (calendrier Garmin Connect)"}">${icon("watch")}</button>` : ""}
-            <a class="co-mini" href="/api/coach/eleves/${sid}/seances/${p.id}.fit" download title="Le fichier pour sa montre (.fit), avec ses allures">${icon("download")}</a>
-            <a class="co-mini" href="#/coach/proposer?id=${p.id}&eleve=${sid}" title="Modifier">${icon("edit")}</a>
-            <button type="button" class="co-mini" data-drop="${p.id}" title="Supprimer">${icon("trash")}</button></span></div>`).join("")
-            : `<p class="co-empty">Aucune séance proposée.</p>`}</div>
-          ${watchLine(data.montre, e.nom)}
-          <div class="inline-actions" style="margin:10px 0 0"><a class="btn btn-small" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a><a class="btn btn-small" href="#/coach/proposer?type=renfo&eleves=${sid}">${icon("dumbbell")}Proposer du renfo</a></div></section>
-        ${health.length ? `<section class="coach-card"><h2>${icon("heart")}Forme</h2><div class="co-health">${health.map(([key, label, fmt, color]) => `<div>
-            <small>${label}</small><b>${fmt(lastOf(key))}</b>${spark(metric(key), { color })}</div>`).join("")}</div>
-          <p class="hint" style="margin:8px 0 0">Les 4 dernières semaines.</p></section>` : ""}
-      </div>
-    </div>`;
+    ${layout}`;
 
   wireCalendar(page);
+  page.querySelector("[data-more]")?.addEventListener("click", (ev) => {
+    page.querySelector("[data-rest]").hidden = false;
+    ev.currentTarget.remove();
+  });
+  const strip = page.querySelector(".co-week");  // sur téléphone, la bande défile : aujourd'hui, pas lundi
+  const now = strip?.querySelector(".today");
+  if (now && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = now.offsetLeft - strip.offsetLeft - now.offsetWidth;
   page.querySelector("[data-prep]").addEventListener("click", async (ev) => {
     const b = ev.currentTarget;
     const on = b.getAttribute("aria-pressed") !== "true";

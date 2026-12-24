@@ -2309,6 +2309,7 @@ a.nav-item { text-decoration: none; }
 .co-g2-name small { color: var(--ink-2); font-size: 12.5px; }
 .co-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; border-top: 1px solid var(--hair); }
 .co-student .co-actions { padding-top: 10px; margin-top: auto; }
+.co-sendbar { justify-content: flex-end; }
 .co-page .btn-small, .co-actions .btn-small, .co-grid2 .btn-small { padding: 4px 10px; font-size: 13.5px; }
 .co-manage summary { list-style: none; cursor: pointer; }
 .co-manage summary::-webkit-details-marker { display: none; }
@@ -2345,6 +2346,13 @@ a.co-pl:hover { box-shadow: inset 3px 0 0 var(--good), 0 0 0 1px var(--base); }
 .co-sess-tail { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .co-sess-tail > svg { width: 16px; height: 16px; }
 .co-big { font: 600 38px/1 var(--font-figures); color: var(--ink); margin: 2px 0 10px; }
+.co-goalhead { display: flex; align-items: center; gap: 6px 16px; }
+.co-goalhead .co-big { margin: 0; white-space: nowrap; }
+.co-goalhead > div:last-child { min-width: 0; }
+.co-goalhead b { display: block; font-size: 15.5px; color: var(--ink); overflow-wrap: anywhere; }
+.co-goalhead span { display: block; font-size: 14px; color: var(--ink-2); }
+.co-speeds { margin: 10px 0 0; font-size: 14.5px; color: var(--ink-2); }
+.co-speeds b { color: var(--ink); }
 .co-dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; font-size: 14.5px; margin: 0; }
 .co-dl dt { color: var(--muted); }
 .co-dl dd { margin: 0; color: var(--ink); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
@@ -2462,7 +2470,7 @@ a.co-pl:hover { box-shadow: inset 3px 0 0 var(--good), 0 0 0 1px var(--base); }
 .co-zone-notes { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
 .co-zone-notes li { display: flex; gap: 6px; font-size: 13px; color: var(--ink-2); }
 .co-zone-notes svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--muted); }
-.co-health { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.co-health { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 12px; }
 .co-health small { display: block; color: var(--muted); font-size: 12.5px; }
 .co-health b { font: 600 20px var(--font-figures); color: var(--ink); }
 .co-spark { display: block; width: 100%; height: 30px; }
@@ -2957,16 +2965,17 @@ a.lv-who:hover b { text-decoration: underline; }
 
 /* ---- Calendrier des pages coach et élève : à la semaine, au mois ou à l'année ---- */
 .co-cal h2 .co-sub, .co-sub { margin-left: 6px; font-size: 13px; font-weight: 400; color: var(--muted); }
-details.co-cal { margin: 0 0 16px; }  /* posée directement dans la page, au-dessus des cartes : pas de « gap » pour l'écarter */
-details.co-cal > summary { display: flex; align-items: center; gap: 10px; list-style: none; cursor: pointer; }
-details.co-cal > summary::-webkit-details-marker { display: none; }
-details.co-cal > summary h2 { margin: 0; flex: 1; min-width: 0; }
-details.co-cal[open] > summary { margin-bottom: 12px; }
+.co-grid2 + .co-cal { margin-top: 16px; }
+/* une carte qui se replie : son titre l'ouvre (le calendrier d'un élève ; sur téléphone, ce qu'on regarde de temps en temps) */
+details.co-foldcard > summary { display: flex; align-items: center; gap: 10px; list-style: none; cursor: pointer; }
+details.co-foldcard > summary::-webkit-details-marker { display: none; }
+details.co-foldcard > summary h2 { margin: 0; flex: 1; min-width: 0; }
+details.co-foldcard[open] > summary { margin-bottom: 12px; }
 .co-fold { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--ink-2); flex: none; transition: transform .15s; }
-details.co-cal > summary:hover .co-fold { background: var(--surface-2); color: var(--ink); }
-details.co-cal[open] .co-fold { transform: rotate(180deg); }
+details.co-foldcard > summary:hover .co-fold { background: var(--surface-2); color: var(--ink); }
+details.co-foldcard[open] > summary .co-fold { transform: rotate(180deg); }
 .co-fold svg { width: 18px; height: 18px; }
-details.co-cal > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 6px; }
+details.co-foldcard > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 6px; }
 .cc-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 0 0 12px; }
 .cc-nav { display: flex; align-items: center; gap: 2px; }
 .cc-period { min-width: 190px; margin: 0; text-align: center; font: 600 16px/1.2 var(--font); color: var(--ink); }
@@ -3057,7 +3066,7 @@ details.co-cal > summary:focus-visible { outline: 2px solid var(--focus); outlin
   .cc-grid.is-week .cc-pl-t svg { display: inline; }
   .cc-grid.is-week .cc-done, .cc-grid.is-week .cc-race { font-size: 12.5px; }
   .cy { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-  details.co-cal .co-sub { display: none; }
+  .co-cal .co-sub { display: none; }
   /* le mois, au téléphone : des couleurs et des esquisses, pas des mots coupés au milieu ; toucher un jour ouvre sa
      semaine, en toutes lettres */
   .cc-grid:not(.is-week) .cc-day { min-height: 54px; }

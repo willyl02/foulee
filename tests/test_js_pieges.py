@@ -112,3 +112,38 @@ console.log(JSON.stringify([a.n, b.n, once, later, calls]));
 """, encoding="utf-8")
     out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=30, check=True)
     assert out.stdout.strip() == "[1,1,2,3,5]", out.stdout + out.stderr
+
+
+def _module(tmp_path, code: str) -> str:
+    """Exécute un bout de code qui importe les modules de l'interface (« ./js/… ») ; ce qu'il affiche."""
+    shutil.copytree(JS, tmp_path / "js")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    (tmp_path / "essai.js").write_text("""globalThis.document = { addEventListener() {}, documentElement: { dataset: {} }, querySelector: () => null };
+globalThis.matchMedia = () => ({ matches: globalThis.telephone || false, addEventListener() {} });
+globalThis.location = { hash: "" };
+""" + code, encoding="utf-8")
+    out = subprocess.run(["node", str(tmp_path / "essai.js")], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    return out.stdout.strip()
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js absent")
+def test_a_coach_sees_the_next_sessions_first(tmp_path):
+    """La fiche d'un élève commençait par les séances proposées il y a deux semaines ; la prochaine était en bas."""
+    assert _module(tmp_path, """
+const { splitProposals, card } = await import("./js/coach-ui.js");
+const list = [["2026-12-20", "manque"], ["2026-12-24", "fait"], ["2026-12-24", "prevu"], ["2026-12-27", "prevu"]]
+  .map(([date, statut]) => ({ date, statut }));
+const { ahead, behind } = splitProposals(list, "2026-12-24");
+console.log(ahead.map((p) => p.date).join(), behind.map((p) => p.date + p.statut).join(), splitProposals(null, "x").ahead.length,
+  card("Titre", "corps", { folded: true }).startsWith("<details"), card("Titre", "corps").startsWith("<section"));
+""") == "2026-12-24,2026-12-27 2026-12-24fait,2026-12-20manque 0 true true"
+
+
+def test_my_coach_starts_with_the_sessions_not_a_second_calendar():
+    page = (JS / "coach-eleve.js").read_text(encoding="utf-8")
+    page = page[page.index("export async function renderMyCoach"):]
+    assert page.index("data-coach-view") < page.index('id="co-vu" hidden') < page.index("Séances proposées par")
+    # « Envoyer » est aussi sous la séance, pour la course comme pour le renfo
+    assert "co-sendbar" in (JS / "coach-proposer.js").read_text(encoding="utf-8")
+    assert (JS / "atelier.js").read_text(encoding="utf-8").count("data-pour-send>") == 1

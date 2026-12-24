@@ -102,6 +102,21 @@ export function watchLine(montre, name) {
   return `<p class="hint" style="margin:8px 0 0">${icon("watch")} Montre Garmin reliée : le bouton montre envoie la séance dans son calendrier Garmin, avec ses allures.</p>`;
 }
 
+/** Les séances proposées : celles à venir d'abord, la plus proche en tête ; les passées, ou déjà faites, à part. */
+export function splitProposals(list, today) {
+  const ahead = (p) => p.date >= today && p.statut !== "fait";
+  return { ahead: (list || []).filter(ahead), behind: (list || []).filter((p) => !ahead(p)).reverse() };
+}
+
+/** Une seule colonne (même seuil que .co-grid2) : l'ordre des cartes compte, et les longues se replient. */
+export const oneColumn = () => matchMedia("(max-width: 1100px)").matches;
+
+/** Une carte. Repliée, son titre l'ouvre. */
+export function card(title, body, { cls = "", folded = false } = {}) {
+  if (!folded) return `<section class="coach-card ${cls}"><h2>${title}</h2>${body}</section>`;
+  return `<details class="coach-card co-foldcard ${cls}"><summary><h2>${title}</h2><span class="co-fold" aria-hidden="true">${icon("chevron")}</span></summary>${body}</details>`;
+}
+
 /** Une séance proposée à un jour passé arrive « manquée » chez l'élève : on prévient avant. Vrai si on peut envoyer. */
 export async function dayStillAhead(iso) {
   if (!iso || iso >= F.isoDate(new Date())) return true;

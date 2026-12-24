@@ -110,9 +110,10 @@ export async function renderEditor(ctx) {
   if (!editId && !tplMode && students.length === 1) state.eleves.add(students[0].id);
 
   const pageTitle = tplTitle || (editId ? "Modifier une séance" : multi ? "Une séance par groupe" : "Proposer une séance");
-  const headActions = tplMode
+  const sendButton = tplMode
     ? `<button class="btn btn-primary" type="button" data-save-model>${icon("check")}Enregistrer la séance type</button>`
-    : `<button class="btn" type="button" data-save-tpl>${icon("layers")}Enregistrer comme modèle</button><button class="btn btn-primary" type="button" data-send>${icon("check")}<span data-send-label>Envoyer</span></button>`;
+    : `<button class="btn btn-primary" type="button" data-send>${icon("check")}<span data-send-label>Envoyer</span></button>`;
+  const headActions = `${tplMode ? "" : `<button class="btn" type="button" data-save-tpl>${icon("layers")}Enregistrer comme modèle</button>`}${sendButton}`;
   const back = tplMode ? retour("#/coach/reglages", "Bibliothèque") : editId && editStudent ? retour(`#/coach/eleve/${editStudent}`, F.escape(students.find((s) => s.id === editStudent)?.nom || "Sa fiche")) : "";
   page.innerHTML = `${ctx.head(`${back}<h1>${pageTitle}</h1>`,
     `<span>${tplMode ? "Elle reste dans ta bibliothèque : tu la proposeras quand tu voudras, à un élève ou à tout un groupe." : editId ? "L'élève voit la nouvelle version dans son calendrier à sa prochaine synchro." : multi ? "Une séance par onglet, le même jour : chaque élève reçoit celle de son groupe, avec ses allures à lui." : "Elle arrive dans le calendrier de chaque élève choisi, avec ses allures à lui."}</span>`,
@@ -148,6 +149,7 @@ export async function renderEditor(ctx) {
           <div class="inline-actions" style="margin:10px 0 4px"><button type="button" class="btn btn-ghost" data-add>${icon("plus")}Ajouter un bloc</button><span class="muted" data-total></span></div>
           <label class="field"><span>Consigne (facultatif)</span><textarea data-f="consigne" rows="3" maxlength="1500" placeholder="Ce qui compte dans cette séance, en une ou deux phrases."></textarea></label>
         </section>
+        <div class="inline-actions co-sendbar">${sendButton}</div>
       </div>
       <div class="co-page">
         <section class="coach-card"><h2>${icon("gauge")}${tplMode ? "Les allures, pour exemple" : "Les allures de chacun"}</h2><div data-paces></div></section>
@@ -217,10 +219,10 @@ export async function renderEditor(ctx) {
       const members = students.filter((s) => s.niveau?.id === Number(btn.dataset.levelPick));
       btn.setAttribute("aria-pressed", String(members.length > 0 && members.every((s) => state.eleves.has(s.id))));
     });
-    const label = $("[data-send-label]") || {};
     const sending = tabs.filter((t) => t.eleves.size);
     const total = sending.reduce((n, t) => n + t.eleves.size, 0);
-    label.textContent = editId ? "Enregistrer" : multi ? (sending.length ? `Envoyer ${sending.length} séance${sending.length > 1 ? "s" : ""} (${total} élève${total > 1 ? "s" : ""})` : "Envoyer") : list.length > 1 ? `Envoyer à ${list.length} élèves` : list.length ? `Envoyer à ${list[0].nom.split(" ")[0]}` : "Envoyer";
+    const label = editId ? "Enregistrer" : multi ? (sending.length ? `Envoyer ${sending.length} séance${sending.length > 1 ? "s" : ""} (${total} élève${total > 1 ? "s" : ""})` : "Envoyer") : list.length > 1 ? `Envoyer à ${list.length} élèves` : list.length ? `Envoyer à ${list[0].nom.split(" ")[0]}` : "Envoyer";
+    page.querySelectorAll("[data-send-label]").forEach((el) => { el.textContent = label; });
     const paced = state.blocs.map((b, i) => [b, i]).filter(([b]) => b.pct_vma);
     $("[data-paces]").innerHTML = !list.length ? `<p class="co-empty">Choisis au moins un élève.</p>`
       : !paced.length ? `<p class="co-empty">Aucun bloc en % de VMA : rien à calculer.</p>`
@@ -325,7 +327,7 @@ export async function renderEditor(ctx) {
     drawBlocks();
   });
 
-  $("[data-save-model]")?.addEventListener("click", async () => {
+  page.querySelectorAll("[data-save-model]").forEach((btn) => btn.addEventListener("click", async () => {
     collect();
     if (!state.titre) { toast("Donne un titre à la séance type."); field("titre").focus(); return; }
     const body = { titre: state.titre, sport: state.sport, blocs: state.blocs, consigne: state.consigne };
@@ -339,7 +341,7 @@ export async function renderEditor(ctx) {
       release();
       location.hash = "#/coach/reglages";
     } catch (err) { toast(err.message, { error: true }); }
-  });
+  }));
 
   $("[data-save-tpl]")?.addEventListener("click", async () => {
     collect();
@@ -352,6 +354,7 @@ export async function renderEditor(ctx) {
     } catch (err) { toast(err.message, { error: true }); }
   });
 
+  const busy = (on) => page.querySelectorAll("[data-send]").forEach((btn) => { btn.disabled = on; });
   const sendGroups = async () => {
     collect();
     const sending = tabs.filter((t) => t.eleves.size);
@@ -359,8 +362,7 @@ export async function renderEditor(ctx) {
     const untitled = sending.find((t) => !t.titre);
     if (untitled) { showTab(tabs.indexOf(untitled)); toast(`Donne un titre à la séance de « ${untitled.level.nom} ».`); field("titre").focus(); return; }
     if (!(await dayStillAhead(state.date))) return;
-    const button = $("[data-send]");
-    button.disabled = true;
+    busy(true);
     const ids = [];
     const done = [];
     try {
@@ -371,7 +373,7 @@ export async function renderEditor(ctx) {
       }
     } catch (err) {
       toast(done.length ? `Envoyées : ${done.join(", ")}. Puis : ${err.message}` : err.message, { error: true });
-      button.disabled = false;
+      busy(false);
       return;
     }
     let watched = "";
@@ -384,15 +386,14 @@ export async function renderEditor(ctx) {
     location.hash = "#/coach";
   };
 
-  $("[data-send]")?.addEventListener("click", async () => {
+  const send = async () => {
     if (multi) { await sendGroups(); return; }
     collect();
     const list = chosen();
     if (!list.length) { toast("Choisis au moins un élève."); return; }
     if (!state.titre) { toast("Donne un titre à la séance."); field("titre").focus(); return; }
     if (!editId && !(await dayStillAhead(state.date))) return;
-    const button = $("[data-send]");
-    button.disabled = true;
+    busy(true);
     const body = { eleves: list.map((s) => s.id), date: state.date, titre: state.titre, sport: state.sport, blocs: state.blocs, consigne: state.consigne };
     try {
       let ids = [];
@@ -409,9 +410,10 @@ export async function renderEditor(ctx) {
       location.hash = list.length === 1 ? `#/coach/eleve/${list[0].id}` : "#/coach";
     } catch (err) {
       toast(err.message, { error: true });
-      button.disabled = false;
+      busy(false);
     }
-  });
+  };
+  page.querySelectorAll("[data-send]").forEach((btn) => btn.addEventListener("click", send));
 
   fill();
   mark();

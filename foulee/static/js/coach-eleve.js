@@ -114,16 +114,17 @@ export async function renderMyCoach(ctx) {
     ${ctx.tabs("coach")}
     ${!accord ? `<section class="co-callout">${icon("lock")}<div><b>Dernière étape : choisis ce que tu partages avec ${F.escape(first)}</b>
         <span>Rien n'est partagé avant ton accord. Tu pourras changer d'avis à tout moment.</span></div><a class="btn btn-primary" href="#/coach/partage">${icon("check")}Choisir</a></section>` : ""}
-    ${data.mois ? calendarCard("Ton calendrier", `ce ${F.que(first)}${first} voit`, data.mois, {
-      vma: data.vma_kmh, goals: data.objectifs || [], sessionHref: (s) => `#/coach/seance/${encodeURIComponent(s.cle)}`,
-      fetchRange: (debut, fin) => api.get("/api/coach/r/moi/calendrier", { debut, fin }) }) : ""}
     <div class="co-grid2">
       <div class="co-page">
         <section class="coach-card co-coachcard">${avatar(coachName, { size: "lg" })}<div><h2>${F.escape(coachName)}</h2>
             <span class="muted">${data.coach?.derniere_connexion ? `dernier passage ${F.escape(F.relative(data.coach.derniere_connexion))}` : "ton coach"}${clubName ? ` · ${F.escape(clubName)}` : ""}</span></div>
           ${clubLogo ? `<img class="co-club-logo" src="${clubLogo}" alt="Logo du club${clubName ? ` ${F.escape(clubName)}` : ""}" title="${F.escape(first)} fait partie de ton club${clubName ? ` : ${F.escape(clubName)}` : ""}">` : ""}
           ${data.prepa ? `<p class="co-inprep">${icon("star")}<span><b>Tu es en prépa spécifique</b>${F.escape(first)} te suit de plus près${race ? `, cap sur ${F.escape(race.nom)}${raceDays ? ` (J-${raceDays})` : ", c'est aujourd'hui"}` : ""}.</span></p>` : ""}
-          <div class="co-actions"><a class="btn btn-small" href="#/coach/messages?fil=groupe">${icon("club")}Fil du groupe</a></div></section>
+          <div class="co-actions"><a class="btn btn-small" href="#/coach/messages?fil=groupe">${icon("club")}Fil du groupe</a>
+            ${data.mois ? `<button type="button" class="btn btn-small btn-ghost" data-coach-view aria-expanded="false" aria-controls="co-vu">${icon("eye")}<span>Voir ce ${F.que(first)}${F.escape(first)} voit</span></button>` : ""}</div></section>
+        ${data.mois ? `<div id="co-vu" hidden>${calendarCard("Ton calendrier", `ce ${F.que(first)}${first} voit`, data.mois, {
+          fixe: true, vma: data.vma_kmh, goals: data.objectifs || [], sessionHref: (s) => `#/coach/seance/${encodeURIComponent(s.cle)}`,
+          fetchRange: (debut, fin) => api.get("/api/coach/r/moi/calendrier", { debut, fin }) })}</div>` : ""}
         <section class="coach-card"><h2>${icon("calendar")}Séances proposées par ${F.escape(first)} ${upcoming.length ? `<span class="co-count">${upcoming.length}</span>` : ""}</h2>
           ${upcoming.length ? upcoming.map((p) => proposal(p, data.vma_kmh, data.montre)).join("") : `<p class="co-empty">Rien de prévu pour l'instant.</p>`}
           ${upcoming.length ? `<p class="hint" style="margin:10px 0 0">Elles sont aussi dans ta vue « Calendrier », en pointillé bleu.${data.vma_kmh ? ` Allures calculées avec ta VMA (${F.dec1(data.vma_kmh)} km/h).` : " Indique ta VMA dans Réglages → Profil pour voir tes allures."}</p>` : ""}
@@ -138,17 +139,25 @@ export async function renderMyCoach(ctx) {
       </div>
       <div class="co-page">
         <div data-watch-wait hidden></div>
-        ${watchCard(data.montre, first)}
+        ${data.montre?.relie ? "" : watchCard(data.montre, first)}
         <section class="coach-card co-minichat"><h2>${icon("chat")}Conversation avec ${F.escape(first)}</h2><div data-thread></div>
           <a class="hint" href="#/coach/messages?fil=eleve-${me.id}">Ouvrir dans Messages ›</a></section>
         <section class="coach-card"><h2>${icon("lock")}Ce que tu partages</h2>${shareList(accord)}
           ${accord ? `<p class="hint" style="margin:10px 0 0">${data.partage ? `${data.partage.seances} séance${data.partage.seances > 1 ? "s" : ""}${data.partage.traces ? ` dont ${data.partage.traces} avec tracé` : ""} partagée${data.partage.seances > 1 ? "s" : ""} · ` : ""}${data.envoye_le ? `dernier envoi ${F.escape(F.relative(data.envoye_le))}` : "rien envoyé encore"}. Foulée envoie après chaque synchro.</p>` : ""}
           <div class="inline-actions" style="margin:12px 0 0">${accord ? `<button class="btn btn-small" type="button" data-push>${icon("sync")}Envoyer maintenant</button>` : ""}
             <a class="btn btn-small btn-ghost" href="#/coach/partage">${icon("edit")}${accord ? "Changer mes choix" : "Choisir"}</a></div></section>
+        ${data.montre?.relie ? watchCard(data.montre, first) : ""}
       </div>
     </div>`;
 
-  wireCalendar(page);
+  // Le calendrier vu par le coach : presque celui du menu. Il sert à vérifier son partage, pas tous les jours.
+  page.querySelector("[data-coach-view]")?.addEventListener("click", (e) => {
+    const box = page.querySelector("#co-vu");
+    box.hidden = !box.hidden;
+    if (!box.hidden) wireCalendar(box);
+    e.currentTarget.setAttribute("aria-expanded", String(!box.hidden));
+    e.currentTarget.querySelector("span").textContent = box.hidden ? `Voir ce ${F.que(first)}${first} voit` : "Masquer ce calendrier";
+  });
   bindWatch(ctx, page, data, first);
   page.querySelectorAll("[data-fit-help]").forEach((b) => b.addEventListener("click", () => {
     const box = page.querySelector("[data-fit-box]");

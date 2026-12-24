@@ -174,12 +174,13 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const current = course ? S.course : S.renfo;
     const mine = (course ? data.seances : data.renfo).some((s) => s.id === current.id);
     const shared = !pour && boot.en_ligne && (boot.utilisateurs || []).length > 1;
-    const send = pour ? `<p class="hint at-send-hint">« ${mine ? "Enregistrer" : "Garder dans mes séances"} » la range dans ta bibliothèque, la même que pour tes séances à toi (Atelier). L'envoi aux élèves : en haut de la page.</p>` : "";
     if (pour) return `<div class="at-actions"><div class="at-save">
         <button type="button" class="btn" data-save>${icon("check")}${mine ? "Enregistrer" : "Garder dans mes séances"}</button>
         ${mine ? `<button type="button" class="btn" data-save-as>${icon("copy")}Enregistrer sous…</button>` : ""}
         <button type="button" class="btn btn-ghost" data-print title="La fiche de la séance, avec les dessins : à imprimer, ou « Enregistrer au format PDF » dans la fenêtre d'impression">${icon("print")}Fiche à imprimer</button>
-      </div>${send}</div>`;
+      </div>
+      <p class="hint at-send-hint">« ${mine ? "Enregistrer" : "Garder dans mes séances"} » la range dans ta bibliothèque, la même que pour tes séances à toi (Atelier).</p>
+      <div class="at-send co-sendbar"><button type="button" class="btn btn-primary" data-pour-send>${icon("check")}<span data-send-label>${F.escape(sendLabel())}</span></button></div></div>`;
     return `<div class="at-actions">
       ${shared ? `<label class="check at-share"><input type="checkbox" data-f="partage" ${current.partage ? "checked" : ""}> Visible depuis mes autres comptes de ce navigateur
         <small>(${F.escape((boot.utilisateurs || []).filter((u) => !u.courant).map((u) => u.prenom).join(", "))}) : à reprendre, ou à envoyer sur leur montre. Enregistre pour partager.</small></label>` : ""}
@@ -668,9 +669,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         const members = students.filter((x) => x.niveau?.id === Number(btn.dataset.levelPick));
         btn.setAttribute("aria-pressed", String(members.length > 0 && members.every((x) => who.eleves.has(x.id))));
       });
-      const label = page.querySelector("[data-send-label]");
-      const chosen = students.filter((x) => who.eleves.has(x.id));
-      if (label) label.textContent = edit ? "Enregistrer" : chosen.length > 1 ? `Envoyer à ${chosen.length} élèves` : chosen.length ? `Envoyer à ${chosen[0].nom.split(" ")[0]}` : "Envoyer";
+      page.querySelectorAll("[data-send-label]").forEach((el) => { el.textContent = sendLabel(); });
       drawSide();
     };
     box.addEventListener("change", (e) => {
@@ -690,10 +689,16 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       else return;
       sync();
     });
-    page.querySelector("[data-pour-send]")?.addEventListener("click", (e) => sendToStudents(e.currentTarget));
+    // « Envoyer » est en haut, et sous la séance, qui se redessine : on écoute la page
+    page.querySelector(".at-pour").addEventListener("click", (e) => { if (e.target.closest("[data-pour-send]")) sendToStudents(); });
     sync();
   }
-  async function sendToStudents(button) {
+  function sendLabel() {
+    const chosen = pour.students.filter((x) => who.eleves.has(x.id));
+    return pour.edit ? "Enregistrer" : chosen.length > 1 ? `Envoyer à ${chosen.length} élèves` : chosen.length ? `Envoyer à ${chosen[0].nom.split(" ")[0]}` : "Envoyer";
+  }
+  async function sendToStudents() {
+    const busy = (on) => page.querySelectorAll("[data-pour-send]").forEach((btn) => { btn.disabled = on; });
     readRenfo();
     const s = S.renfo;
     const ids = pour.students.filter((x) => who.eleves.has(x.id)).map((x) => x.id);
@@ -704,7 +709,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     if (!pour.edit && !(await dayStillAhead(who.date))) return;
     const body = { eleves: ids, date: who.date, titre: s.titre, sport: "renfo",
       renfo: { exercices: s.exercices, echauffement: s.echauffement !== false, etirements: s.etirements !== false, circuit: s.circuit || null, consigne: s.consigne || "" } };
-    button.disabled = true;
+    busy(true);
     try {
       let sent = [];
       if (pour.edit) { await rput(`propositions/${pour.edit.id}`, body); sent = [pour.edit.id]; }
@@ -720,7 +725,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       location.hash = ids.length === 1 ? `#/coach/eleve/${ids[0]}` : "#/coach";
     } catch (err) {
       toast(err.message, { error: true });
-      button.disabled = false;
+      busy(false);
     }
   }
 
