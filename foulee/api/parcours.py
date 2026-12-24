@@ -9,10 +9,10 @@ import requests
 from fastapi import Body, HTTPException, Request
 from fastapi.responses import Response
 
-from .. import config, db, utilisateurs
-from ..parcours import adresse, fraicheur, mes_parcours, moteur, page, recherches, zones
+from .. import coach, config, db, utilisateurs
+from ..parcours import adresse, fraicheur, mes_parcours, moteur, page, recherches, tracer, zones
 from ..parcours.moteur import MoteurArrete, ParcoursError
-from .commun import BUSY_DB, Contexte
+from .commun import BUSY_DB, Contexte, coach_call
 
 
 def run(action, readonly: bool = False):
@@ -71,6 +71,17 @@ def install(ctx: Contexte) -> None:
         except (OSError, ValueError, requests.RequestException):
             raise HTTPException(502, "La recherche d'adresse ne répond pas : touche plutôt la carte.") from None
 
+    @app.post("/api/parcours/troncons")
+    def parcours_legs(payload: dict = Body(...)) -> dict:
+        """Des bouts de tracé à la main : la page n'envoie que ceux qu'un geste a changés."""
+        engine = moteur.actuel()
+        try:
+            return {"troncons": tracer.legs(payload.get("troncons"), engine)}
+        except MoteurArrete as exc:
+            raise HTTPException(503, str(exc)) from None
+        except ParcoursError as exc:
+            raise HTTPException(400, str(exc)) from None
+
     # ---------------------------------------------------------------- zones et endroits à éviter
     @app.put("/api/parcours/zones")
     def parcours_zone_save(payload: dict = Body(...)) -> dict:
@@ -114,8 +125,48 @@ def install(ctx: Contexte) -> None:
 
     @app.delete("/api/parcours/mes/{route_id}")
     def parcours_forget(route_id: str) -> dict:
-        run(lambda conn: mes_parcours.delete(conn, route_id))
+        def action(conn):
+            item = kept(conn, route_id)
+            if item["envoi"]:                        # il quitte aussi la montre ; Garmin muet n'empêche pas de l'effacer ici
+                try:
+                    coach.garmin_course_remove(conn, route_id)
+                except coach.CoachError:
+                    pass
+            mes_parcours.delete(conn, route_id)
+        run(action)
         return {"ok": True}
+
+    # à une date : attaché à la séance de course de ce jour-là, ou en sortie à part dans le calendrier
+    @app.get("/api/parcours/seances")
+    def parcours_sessions(jour: str) -> list[dict]:
+        return run(lambda conn: mes_parcours.sessions(conn, jour), readonly=True)
+
+    @app.put("/api/parcours/mes/{route_id}/date")
+    def parcours_plan(route_id: str, payload: dict = Body(...)) -> dict:
+        if payload.get("date"):
+            return run(lambda conn: mes_parcours.plan(conn, route_id, payload["date"], payload.get("seance") or None))
+        return run(lambda conn: mes_parcours.unplan(conn, route_id))
+
+    # sur la montre, par le relais du club (Courses API de Garmin)
+    @app.post("/api/parcours/mes/{route_id}/montre")
+    def parcours_watch(route_id: str) -> dict:
+        def action(conn):
+            item = kept(conn, route_id)
+            sent = coach.garmin_course(conn, {
+                "cle": item["id"], "nom": item["nom"], "sport": mes_parcours.sport_of(item["mesures"]),
+                "points": item["points"], "dplus": item["mesures"]["dplus"], "dmoins": item["mesures"]["dmoins"]})
+            if sent.get("envoi"):
+                mes_parcours.sent(conn, route_id, sent["envoi"])
+            return sent
+        return coach_call(action)
+
+    @app.delete("/api/parcours/mes/{route_id}/montre")
+    def parcours_unwatch(route_id: str) -> dict:
+        def action(conn):
+            out = coach.garmin_course_remove(conn, route_id)
+            mes_parcours.sent(conn, route_id, None)
+            return out
+        return coach_call(action)
 
     @app.get("/api/parcours/mes/{route_id}/gpx")
     def parcours_kept_gpx(route_id: str) -> Response:

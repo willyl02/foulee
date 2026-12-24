@@ -104,6 +104,35 @@ def resample(points: Sequence[Point], step_m: float) -> list[tuple[float, float]
     return out
 
 
+def dense(points: Sequence[Point], step_m: float) -> list[tuple[float, float, float | None]]:
+    """Le même tracé, sans deux points à plus de ``step_m`` l'un de l'autre (l'altitude suit la pente)."""
+    out = [(points[0][0], points[0][1], points[0][2])] if points else []
+    for a, b in zip(points, points[1:]):
+        parts = max(1, math.ceil(metres(a, b) / step_m))
+        for k in range(1, parts + 1):
+            t = k / parts
+            alt = b[2] if t == 1 or a[2] is None or b[2] is None else round(a[2] + (b[2] - a[2]) * t, 1)
+            out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, alt))
+    return out
+
+
+def filled(altitudes: Sequence[float | None]) -> list[float] | None:
+    """Les altitudes, les trous comblés entre leurs voisines (un bout tracé tout droit n'en a pas) ; None : aucune."""
+    known = [i for i, z in enumerate(altitudes) if z is not None]
+    if not known:
+        return None
+    out = list(altitudes)
+    for i in range(len(out)):
+        if out[i] is None:
+            before = max((k for k in known if k < i), default=None)
+            after = min((k for k in known if k > i), default=None)
+            if before is None or after is None:
+                out[i] = altitudes[after if before is None else before]
+            else:
+                out[i] = altitudes[before] + (altitudes[after] - altitudes[before]) * (i - before) / (after - before)
+    return out
+
+
 def climb(altitudes: Sequence[float]) -> tuple[float, float]:
     """(D+, D-) en mètres : la pente ne change de sens qu'après 3 m, sinon le bruit de la carte ferait des côtes."""
     if not altitudes:

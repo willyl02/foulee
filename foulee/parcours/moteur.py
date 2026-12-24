@@ -132,8 +132,8 @@ class Trace:
         total = sum(sizes) or 1.0
         by = {letter: sum(s for s, x in zip(sizes, self.sol) if x == letter) for letter in "crgi"}
         again = max(0.0, sum(sizes) - sum(self.segments.values()) - min(self._home(), HOME_M))
-        altitudes = [p[2] for p in self.points]
-        up, down = (None, None) if any(z is None for z in altitudes) else geo.climb(altitudes)
+        altitudes = geo.filled([p[2] for p in self.points])
+        up, down = geo.climb(altitudes) if altitudes else (None, None)
         return {"distance_m": sum(sizes), "dplus": up, "dmoins": down, "chemin": by["c"] / total,
                 "route": (by["r"] + by["g"]) / total, "inconnu": by["i"] / total, "grand_axe": by["g"] / total,
                 "double": again / total}

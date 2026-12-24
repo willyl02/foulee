@@ -530,7 +530,7 @@ def snapshot(conn: sqlite3.Connection, accord: dict, today: date | None = None) 
                         **({"blocs": p["blocs"], "esquisse_approchee": p.get("esquisse_approchee", False)}
                            if p.get("blocs") else {}),
                         **({"seance": p["seance_id"], "lien": "manuel"} if p.get("lien") == "manuel" else {})}
-                       for p in planned if not p.get("coach")]
+                       for p in planned if not p.get("coach") and not p.get("sortie")]   # ses parcours : à lui seul
         # Les séances du coach que l'élève a reliées (ou détachées) à la main dans son calendrier
         out["liens_coach"] = _coach_links(conn, planned)
     if accord.get("objectif"):
@@ -682,6 +682,17 @@ def garmin_personal(conn: sqlite3.Connection, item: dict) -> dict:
         raise CoachError("L'envoi sur la montre passe par le relais : relie ce profil (Réglages → Coach et élèves, avec "
                          "ou sans coach), ou télécharge plutôt le fichier .fit.", 409)
     return _garmin(conn, "POST", "/perso", item)
+
+
+def garmin_course(conn: sqlite3.Connection, item: dict) -> dict:
+    """Un parcours, dans Garmin Connect et sur ma montre."""
+    if (status(conn).get("compte") or {}).get("role") not in ("eleve", "solo", "coach"):
+        raise CoachError("L'envoi sur la montre passe par le relais du club : télécharge plutôt le fichier GPX.", 409)
+    return _garmin(conn, "POST", "/parcours", item)
+
+
+def garmin_course_remove(conn: sqlite3.Connection, key: str) -> dict:
+    return _garmin(conn, "DELETE", f"/parcours/{key}")
 
 
 def garmin_link(conn: sqlite3.Connection) -> dict:

@@ -567,9 +567,10 @@ def _end(event: dict) -> str | None:
     return _iso(end)
 
 
-# les séances venues du coach (coach:ID) et celles de mon plan d'entraînement (plan:…) : pas celles du calendrier
-# relié, qu'une relecture remplace
-NOT_COACH = "COALESCE(uid, '') NOT LIKE 'coach:%' AND COALESCE(uid, '') NOT LIKE 'plan:%'"
+# les séances venues du coach (coach:ID), celles de mon plan d'entraînement (plan:…) et mes parcours prévus
+# (parcours:ID) : pas celles du calendrier relié, qu'une relecture remplace
+OURS = ("coach:", "plan:", "parcours:")
+NOT_COACH = " AND ".join(f"COALESCE(uid, '') NOT LIKE '{prefix}%'" for prefix in OURS)
 INSERT = ("INSERT INTO calendar_events(date, start_local, end_local, all_day, title, description, location, kind, "
           "sport, uid, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 
@@ -789,7 +790,7 @@ def fill_gaps(conn: sqlite3.Connection, today: date | None = None) -> int:
     missing = [(row, title) for row, title in done if take(title, lambda e, d=row["date"]: e["date"] == d) is None]
     for row, title in missing:
         day = date.fromisoformat(row["date"])
-        old = take(title, lambda e, d=day: not (e["uid"] or "").startswith(("coach:", "plan:", REBUILT))
+        old = take(title, lambda e, d=day: not (e["uid"] or "").startswith((*OURS, REBUILT))
                    and abs((date.fromisoformat(e["date"]) - d).days) <= MOVE_DAYS)
         if old is not None:
             conn.execute("UPDATE calendar_events SET date = ? WHERE id = ?", (row["date"], old["id"]))
@@ -1058,8 +1059,8 @@ def reset_links(conn: sqlite3.Connection, activity_id: str) -> int:
 
 def _removable(row: Any, garmin: bool) -> bool:
     """Une séance passée du calendrier Garmin : lui ne la publie plus, Foulée seul la garde, elle ne reviendra pas. Un
-    autre agenda la redonnerait à la lecture suivante ; celles du coach et de mon plan se retirent là où elles vivent."""
-    return garmin and row["kind"] != "autre" and not (row["uid"] or "").startswith(("coach:", "plan:"))
+    autre agenda la redonnerait à la lecture suivante ; celles du coach, de mon plan et mes parcours se retirent là où ils vivent."""
+    return garmin and row["kind"] != "autre" and not (row["uid"] or "").startswith(OURS)
 
 
 def remove_missed(conn: sqlite3.Connection, event_id: int, today: date | None = None) -> dict:
@@ -1170,6 +1171,7 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
             if real:
                 sketches[row["id"]] = (real, False)
     out = []
+    routes = _routes(conn, start, end)
     from_garmin = bool(feed_info(conn).get("garmin"))
     for row in events:
         day = date.fromisoformat(row["date"])
@@ -1193,11 +1195,25 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
         item = out[-1]
         if state == "manque" and _removable(row, from_garmin):
             item["retirable"] = True
+        if (row["uid"] or "").startswith("parcours:"):
+            item["sortie"] = True                    # créée par un parcours : à moi seul (coach.snapshot)
+        if route := routes.get((event_key(row), row["date"])):
+            item["parcours"] = route
         blocks, approx = sketches.get(row["id"], ([], False))
         if blocks:
             item["blocs"] = blocks
             item["esquisse_approchee"] = approx
     return out
+
+
+def _routes(conn: sqlite3.Connection, start: date, end: date) -> dict[tuple[str, str], dict]:
+    """Les parcours prévus sur la période, par séance (celle qu'ils ont créée, ou celle à laquelle ils sont attachés)."""
+    try:
+        rows = conn.execute("SELECT id, nom, seance, date_prevue FROM parcours WHERE date_prevue BETWEEN ? AND ?",
+                            (start.isoformat(), end.isoformat())).fetchall()
+    except sqlite3.OperationalError:                 # l'espace d'un autre profil, pas encore mis à niveau
+        return {}
+    return {(r["seance"] or f"parcours:{r['id']}", r["date_prevue"]): {"id": r["id"], "nom": r["nom"]} for r in rows}
 
 
 def tally(items: list[dict]) -> dict:

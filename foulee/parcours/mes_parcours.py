@@ -5,13 +5,16 @@ import json
 import re
 import secrets
 import sqlite3
+from datetime import date, timedelta
 from typing import Any
 from xml.sax.saxutils import escape
 
-from .. import db
+from .. import calendrier, db
 from .moteur import ParcoursError, Trace
 
 MAX_ROUTES, MAX_POINTS = 300, 20_000
+AHEAD_DAYS = 730
+TRAIL = 0.5                  # plus de la moitié en chemin : du trail
 
 
 def read_trace(raw: Any) -> Trace:
@@ -71,12 +74,14 @@ def save(conn: sqlite3.Connection, raw: Any) -> dict:
     if old and "points" not in raw:
         conn.execute("UPDATE parcours SET nom = ?, note = ?, favori = ?, modifie_le = ? WHERE id = ?",
                      (name, note, star, now, old["id"]))
+        _refresh_event(conn, old["id"])
         return get(conn, old["id"])
     trace = read_trace(raw)
     values = (name, note, star, json.dumps(trace.points), trace.sol, json.dumps(trace.mesures()), now)
     if old:
         conn.execute("UPDATE parcours SET nom = ?, note = ?, favori = ?, points = ?, sol = ?, mesures = ?, modifie_le = ? "
                      "WHERE id = ?", (*values, old["id"]))
+        _refresh_event(conn, old["id"])
         return get(conn, old["id"])
     if conn.execute("SELECT COUNT(*) FROM parcours").fetchone()[0] >= MAX_ROUTES:
         raise ParcoursError(f"{MAX_ROUTES} parcours au plus : supprime ceux qui ne servent plus.")
@@ -87,7 +92,71 @@ def save(conn: sqlite3.Connection, raw: Any) -> dict:
 
 
 def delete(conn: sqlite3.Connection, ident: str) -> None:
+    conn.execute("DELETE FROM calendar_events WHERE uid = ?", (f"parcours:{ident}",))
     conn.execute("DELETE FROM parcours WHERE id = ?", (ident,))
+
+
+# ------------------------------------------------------------------ à une date
+def sport_of(measures: dict) -> str:
+    return "trail" if (measures.get("chemin") or 0) > TRAIL else "course"
+
+
+def summary(measures: dict) -> str:
+    """« 12,1 km, 118 m de D+, 54 % de chemin »"""
+    out = f"{measures['distance_m'] / 1000:.1f} km".replace(".", ",")
+    if measures.get("dplus") is not None:
+        out += f", {round(measures['dplus'])} m de D+"
+    return f"{out}, {round((measures.get('chemin') or 0) * 100)} % de chemin"
+
+
+def sessions(conn: sqlite3.Connection, day: str) -> list[dict]:
+    """Les séances de course déjà prévues ce jour-là, auxquelles un parcours peut s'attacher."""
+    when = _day(day)
+    keys = {r["id"]: calendrier.event_key(r) for r in conn.execute("SELECT * FROM calendar_events WHERE date = ?",
+                                                                   (when.isoformat(),))}
+    return [{"cle": keys[p["id"]], "titre": p["titre"]} for p in calendrier.plan(conn, when, when)
+            if p["type"] == "seance" and p["sport"] in ("course", "trail") and not p.get("sortie") and p["id"] in keys]
+
+
+def _day(raw: Any) -> date:
+    try:
+        return date.fromisoformat(str(raw))
+    except ValueError:
+        raise ParcoursError("Cette date est illisible.") from None
+
+
+def _refresh_event(conn: sqlite3.Connection, ident: str) -> None:
+    """La sortie du calendrier suit le parcours : sa date, son nom, son contenu. Attaché à une séance, il n'en crée pas."""
+    conn.execute("DELETE FROM calendar_events WHERE uid = ?", (f"parcours:{ident}",))
+    item = get(conn, ident)
+    if item["date_prevue"] and not item["seance"]:
+        conn.execute(calendrier.INSERT, (item["date_prevue"], None, None, 1, item["nom"], "Parcours de " + summary(item["mesures"]),
+                                         None, "seance", sport_of(item["mesures"]), f"parcours:{ident}", db.now_iso()))
+
+
+def plan(conn: sqlite3.Connection, ident: str, day: Any, session: str | None = None, today: date | None = None) -> dict:
+    """Prévoit le parcours ce jour-là : attaché à ``session`` (sa clé, calendrier.event_key), ou en sortie à part."""
+    get(conn, ident)
+    when, today = _day(day), today or date.today()
+    if not today <= when <= today + timedelta(days=AHEAD_DAYS):
+        raise ParcoursError("Choisis une date à partir d'aujourd'hui.")
+    if session and session not in {s["cle"] for s in sessions(conn, when.isoformat())}:
+        raise ParcoursError("Cette séance n'est plus dans ton calendrier ce jour-là : recharge la page.")
+    conn.execute("UPDATE parcours SET date_prevue = ?, seance = ? WHERE id = ?", (when.isoformat(), session or None, ident))
+    _refresh_event(conn, ident)
+    return get(conn, ident)
+
+
+def unplan(conn: sqlite3.Connection, ident: str) -> dict:
+    get(conn, ident)
+    conn.execute("UPDATE parcours SET date_prevue = NULL, seance = NULL WHERE id = ?", (ident,))
+    _refresh_event(conn, ident)
+    return get(conn, ident)
+
+
+def sent(conn: sqlite3.Connection, ident: str, info: dict | None) -> None:
+    """Son envoi sur la montre ({"envoye_le"}), ou None : il n'y est plus."""
+    conn.execute("UPDATE parcours SET envoi = ? WHERE id = ?", (json.dumps(info) if info else None, ident))
 
 
 def gpx(trace: Trace, name: str) -> str:

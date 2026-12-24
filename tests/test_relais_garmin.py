@@ -40,6 +40,8 @@ class FakeGarmin:
         self.registered = True
         self.user = "garmin-user-1"    # le compte Garmin ouvert dans le navigateur
         self.tokens = 0
+        self.courses = {}              # les parcours (Courses API, une autre API du même programme)
+        self.courses_closed = False    # l'appli n'y est pas inscrite
 
     def authorize(self, url):
         """L'élève accepte chez Garmin : renvoie (state, code) comme le ferait la redirection."""
@@ -107,6 +109,21 @@ class FakeGarmin:
             return (204, None) if self.schedules.pop(int(path.rsplit("/", 1)[1]), None) else (404, None)
         if path.startswith("/training-api/workout/v2/") and method == "DELETE":
             return (204, None) if self.workouts.pop(int(path.rsplit("/", 1)[1]), None) else (404, None)
+        if path.startswith("/training-api/courses/v1/course"):
+            if self.courses_closed or "COURSE_IMPORT" not in self.permissions:
+                return 403, None
+            if method == "POST":
+                self.next_id += 1
+                self.courses[self.next_id] = body
+                return 200, {"courseId": self.next_id, **body}
+            ident = int(path.rsplit("/", 1)[1])
+            if ident not in self.courses:
+                return 404, None
+            if method == "PUT":
+                self.courses[ident] = body
+                return 200, None
+            del self.courses[ident]
+            return 204, None
         return 404, None
 
 

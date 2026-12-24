@@ -169,3 +169,43 @@ def test_levels():
     assert [service.open_to({"parcours": "admin"}, "parcours", a) for a in (boss, tester, member)] == [True, False, False]
     assert [service.open_to({"parcours": "testeurs"}, "parcours", a) for a in (boss, tester, member)] == [True, True, False]
     assert service.DEFAULTS["parcours"] == "admin"
+
+
+# ------------------------------------------------------------------ tracer à la main
+def test_drawing_by_hand(admin):
+    a, b, c = list(spot(4, 4)), list(spot(8, 4)), list(spot(8, 9))
+    res = admin.post("/api/parcours/troncons", json={"troncons": [{"de": a, "vers": b}, {"de": b, "vers": c}]}).json()
+    one, two = res["troncons"]
+    assert one["points"][-1] == two["points"][0] and len(one["sol"]) == len(one["points"]) - 1     # d'un seul tenant
+    # un bout tout droit, là où la carte ne connaît pas de chemin : sans le moteur, et le sol reste inconnu
+    straight = admin.post("/api/parcours/troncons", json={"troncons": [{"de": a, "vers": b, "droit": True}]}).json()["troncons"][0]
+    assert straight["sol"] == "i" and [p[:2] for p in straight["points"]] == [[round(x, 5) for x in p] for p in (a, b)]
+    # un point perdu loin des chemins : le tronçon dit pourquoi, les autres se tracent
+    lost = admin.post("/api/parcours/troncons", json={"troncons": [{"de": a, "vers": list(spot(-8, 4))}, {"de": b, "vers": c}]}).json()
+    assert "trop loin" in lost["troncons"][0]["erreur"] and lost["troncons"][1]["points"]
+    many = [{"de": a, "vers": b}] * 60
+    assert admin.post("/api/parcours/troncons", json={"troncons": many}).status_code == 400
+    assert admin.post("/api/parcours/troncons", json={"troncons": [{"de": a}]}).status_code == 400
+
+
+def test_a_date_and_the_watch_from_the_page(admin, monkeypatch):
+    from datetime import date, timedelta
+
+    from foulee import coach as coach_module
+
+    p = search(admin)["propositions"][0]
+    kept = admin.post("/api/parcours/mes", json={"nom": "Le grand tour", "points": p["points"], "sol": p["sol"]}).json()
+    day = (date.today() + timedelta(days=4)).isoformat()
+    assert admin.get("/api/parcours/seances", params={"jour": day}).json() == []
+    assert admin.put(f"/api/parcours/mes/{kept['id']}/date", json={"date": day}).json()["date_prevue"] == day
+    calendar = admin.get("/api/calendrier", params={"start": day, "end": day}).json()
+    assert "Le grand tour" in str(calendar)
+    assert admin.put(f"/api/parcours/mes/{kept['id']}/date", json={"date": None}).json()["date_prevue"] is None
+    calls = []
+    monkeypatch.setattr(coach_module, "_garmin", lambda conn, method, path, payload=None: calls.append((method, path, payload)) or
+                        ({"envoi": {"envoye_le": "2026-12-24 10:00:00"}} if method == "POST" else {"ok": True}))
+    assert admin.post(f"/api/parcours/mes/{kept['id']}/montre").json()["envoi"]
+    assert calls[0][:2] == ("POST", "/parcours") and calls[0][2]["cle"] == kept["id"] and calls[0][2]["nom"] == "Le grand tour"
+    assert admin.get("/api/parcours").json()["parcours"][0]["envoi"]["envoye_le"]
+    admin.delete(f"/api/parcours/mes/{kept['id']}")              # il quitte aussi la montre
+    assert calls[-1][:2] == ("DELETE", f"/parcours/{kept['id']}")

@@ -16,7 +16,7 @@ from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import __version__
-from . import API_VERSION, club, garmin, garmin_recus, notifs, plans, service, store
+from . import API_VERSION, club, garmin, garmin_parcours, garmin_recus, notifs, plans, service, store
 
 log = logging.getLogger("foulee.relais")
 
@@ -601,6 +601,15 @@ def create_relay_app() -> FastAPI:
         """Une séance que je me suis composée (renfo, semaine de mon plan…), sur ma montre : élève, compte sans coach
         ou coach pour lui-même."""
         return garmin_run(request, lambda conn, me: garmin.personal_send(conn, me, payload), solo=True)
+
+    @app.post("/api/v1/garmin/parcours")
+    def garmin_course(request: Request, payload: dict = Body(...)) -> dict:
+        """Un parcours du générateur, dans Garmin Connect et sur la montre."""
+        return garmin_run(request, lambda conn, me: garmin_parcours.send(conn, me["id"], payload), solo=True)
+
+    @app.delete("/api/v1/garmin/parcours/{key}")
+    def garmin_course_remove(request: Request, key: str) -> dict:
+        return garmin_run(request, lambda conn, me: garmin_parcours.remove(conn, me["id"], key), solo=True)
 
     @app.put("/api/v1/garmin")
     def garmin_settings(request: Request, payload: dict = Body(...)) -> dict:
