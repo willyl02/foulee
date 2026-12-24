@@ -14,6 +14,7 @@ from .moteur import ParcoursError, Trace
 
 AT_ONCE = 2
 KEPT_S = 3600
+SHOWN = 90                   # ce qu'« Encore » se rappelle avoir montré : quinze fois six
 LOG = logging.getLogger("foulee.parcours")
 
 _LOCK = threading.Lock()
@@ -69,6 +70,7 @@ def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False) -> N
             with _TURN:
                 found = chercher(demande, moteur, frais=frais, deja=list(shown), suivi=lambda part: tell(progression=round(part, 2)))
             shown.extend(p.trace for p in found.propositions)
+            del shown[:-SHOWN]
             batch = secrets.token_hex(3)
             tell(constat=found.constat, propositions=[
                 montrer(p.trace, id=f"{batch}-{n}", fraicheur=p.fraicheur) for n, p in enumerate(found.propositions)])

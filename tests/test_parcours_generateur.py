@@ -108,7 +108,8 @@ def test_from_a_to_b():
 
 
 @pytest.mark.parametrize("wanted", [{"depart": spot(0.2, 0.2)}, {"arrivee": spot(20, 20)}, {"passages": [spot(20, 20)]},
-                                    {"distance_m": 200}, {"distance_m": 200_000}, {"zone": ZONE[:2]}])
+                                    {"distance_m": 200}, {"distance_m": 200_000}, {"zone": ZONE[:2]},
+                                    {"evites": [CENTRE]}, {"interdits": [ZONE]}])
 def test_impossible_requests_are_explained(wanted):
     with pytest.raises(DemandeImpossible) as caught:
         ask(**wanted)

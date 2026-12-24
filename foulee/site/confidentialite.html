@@ -36,6 +36,7 @@
       <tr><td>Ton adresse e-mail, confirmée par un code à l'inscription</td><td>Te prévenir des séances et des messages de ton coach (tu coupes ces e-mails dans les réglages)</td><td>Le service que tu demandes (contrat)</td></tr>
       <tr><td>Tes données Garmin : activités (séances, fichiers de la montre avec le tracé GPS), journée (pas, calories, stress, Body Battery), sommeil, fréquence cardiaque et VFC, SpO2, respiration, VO2max, poids et composition corporelle, hydratation</td><td>Les afficher et calculer ta forme, ta charge, tes allures</td><td>Ton <strong>consentement explicite</strong> : ce sont des données de santé ; rien n'arrive tant que tu n'as pas activé « Recevoir mes données Garmin »</td></tr>
       <tr><td>Ce que tu partages avec ton coach, case par case</td><td>Le suivi par ton coach</td><td>Ton consentement, retirable à tout moment</td></tr>
+      <tr><td>Si tu utilises « Parcours » : tes zones, tes parcours et les endroits où tu ne veux plus passer</td><td>Te proposer des parcours, et éviter ceux que tu connais trop</td><td>Le service que tu demandes (contrat)</td></tr>
       <tr><td>Moins de 15 ans : l'e-mail d'un parent</td><td>Recueillir son accord</td><td>Obligation légale</td></tr>
       <tr><td>Journaux techniques (sans contenu de santé)</td><td>Sécurité, panne</td><td>Intérêt légitime</td></tr>
     </table>
@@ -49,7 +50,11 @@
       <li>Nos prestataires techniques, qui n'utilisent rien pour eux-mêmes : <strong>Oracle Cloud Infrastructure</strong> (le serveur),
         <strong>Cloudflare</strong> (connexion sécurisée HTTPS), <strong>Brevo</strong> (envoi des e-mails).</li>
     </ul>
-    <p>Garmin est la source de tes données Garmin ; Foulée ne lui transmet que les séances que tu envoies sur ta montre. Certaines
+    <p>Les parcours se calculent sur le serveur de Foulée : ton départ et ta zone n'en sortent pas, et ton coach ne les voit pas.
+      Une adresse que tu y cherches est demandée par le serveur au service de l'<strong>IGN</strong>, sans dire qui la cherche. Le
+      fond de carte se charge depuis <strong>OpenStreetMap</strong> ou l'IGN, comme sur tout site avec une carte (Réglages : tu
+      choisis lequel, ou aucun).</p>
+    <p>Garmin est la source de tes données Garmin ; Foulée ne lui transmet que les séances et les parcours que tu envoies sur ta montre. Certaines
       données arrivent de Garmin, aux États-Unis, sous les clauses contractuelles types de la Commission européenne.</p>
 
     <h2>Intelligence artificielle</h2>
@@ -59,7 +64,7 @@
     <ul>
       <li>Rien ne se fait sans toi : tu ajoutes le connecteur dans ton propre compte Claude, puis tu l'autorises sur une page de
         Foulée.</li>
-      <li>Claude ne voit que ton compte : tes séances, ta forme, ton sommeil, tes objectifs et tes réglages. Jamais les autres
+      <li>Claude ne voit que ton compte : tes séances, ta forme, ton sommeil, tes objectifs, tes parcours et tes réglages. Jamais les autres
         membres, ni ton mot de passe, ni ta clé Garmin. Il peut créer une vue ou changer un réglage quand tu le lui demandes.</li>
       <li>Ce que Claude lit passe par ton compte Claude : Anthropic le traite selon ses propres conditions et sa politique de
         confidentialité, y compris ton réglage sur l'usage de tes conversations pour améliorer ses modèles. Foulée ne transmet

@@ -28,6 +28,7 @@ des versions. Lis la partie du README qui touche à ce que tu modifies.
 | `foulee/api/` | L'API de l'interface (`/api/...`), par sujet : `tableau`, `profils`, `machine`, `services`, `coachs` ; `commun.py` pour ce qu'elles partagent. Une nouvelle adresse va dans la partie de son sujet, et se classe dans `tests/test_enligne.py` |
 | `foulee/statique.py`, `foulee/reseau.py` | Le cache des fichiers de l'interface ; les adresses données par les membres (Internet seulement) |
 | `foulee/relais/` | Le relais : `store.py` (base `relais.db`, schéma et migrations), `service.py` (réglages du service), `espaces.py` (un espace par compte), `garmin.py` / `garmin_recus.py` (appli Garmin du club, données reçues), `notifs.py`, `courriel.py`, `hotes.py` (aiguillage relais./app./www.), `supervision.py`, `sauvegarde.py`, `commandes.py` |
+| `foulee/parcours/`, `foulee/api/parcours.py`, `static/js/parcours*.js` | Le générateur de parcours : `moteur.py` (BRouter, un programme à part, sur le serveur), `generateur.py` (composer et choisir les boucles), `zones.py`, `fraicheur.py`, `mes_parcours.py` |
 | `foulee/garmin/`, `foulee/withings/`, `foulee/strava/` | Les clients des services (le vrai Garmin : 0,4 s de politesse entre deux appels) |
 | `foulee/db.py`, `foulee/sync.py`, `foulee/metrics.py` | La base de chaque membre, la synchro, le catalogue des métriques |
 | `foulee/mcp_server.py`, `foulee/claude_en_ligne.py` | Le connecteur Claude (outils MCP) |

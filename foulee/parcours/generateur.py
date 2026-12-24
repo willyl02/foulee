@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from . import geo
-from .moteur import HOME_M, Couts, MoteurArrete, ParcoursError, PasDeChemin, Trace
+from .moteur import AVOID_M, HOME_M, Couts, MoteurArrete, ParcoursError, PasDeChemin, Trace
 
 SIX = 6
 NEAR = 0.05                  # la distance voulue, à 5 % près
@@ -66,6 +66,9 @@ class Demande:
                 raise DemandeImpossible(text)
             if point is not None and any(geo.inside(point, area) for area in self.interdits):
                 raise DemandeImpossible("Ton départ, ton arrivée ou un lieu où passer est dans un secteur à éviter.")
+            if point is not None and any(geo.metres(point, e) < 2 * AVOID_M for e in self.evites):
+                raise DemandeImpossible("Ton départ, ton arrivée ou un lieu où passer touche un endroit où tu ne veux plus "
+                                        "passer : enlève-le de la liste, ou déplace-toi un peu.")
 
     @property
     def bouts(self) -> list:
@@ -292,9 +295,10 @@ def _verdict(d: Demande, traces: list[Trace], near: list[Trace], chosen: list[Pr
                          "double, ou agrandis la zone."}
     share = min((p.mesures["chemin"] for p in chosen), key=lambda x: abs(x - d.part_chemin))
     if abs(share - d.part_chemin) > OFF_SHARE:
+        few, best = ("seulement ", "Le moins") if share > d.part_chemin else ("", "Le mieux")
         return {"quoi": "chemin", "valeur": round(share, 2),
-                "texte": f"Dans cette zone, je ne trouve pas {_km(d.distance_m)} avec {round(d.part_chemin * 100)} % de chemin. "
-                         f"Le mieux : {round(share * 100)} %."}
+                "texte": f"Dans cette zone, je ne trouve pas {_km(d.distance_m)} avec {few}{round(d.part_chemin * 100)} % de "
+                         f"chemin. {best} : {round(share * 100)} %."}
     if d.dplus_m is not None:
         up = min((p.mesures["dplus"] or 0 for p in chosen), key=lambda x: abs(x - d.dplus_m))
         if abs(up - d.dplus_m) > max(20.0, 0.25 * d.dplus_m):

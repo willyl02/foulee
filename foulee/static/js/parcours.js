@@ -143,14 +143,17 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     const zones = data.zones;
     const guess = S.zone && !S.zone.id;
     const planned = data.seances.filter((s) => s.minutes);
-    panel.innerHTML = `
-      <header class="pc-titre"><h1>Parcours</h1><a href="#/parcours/mes">Mes parcours${data.parcours.length ? ` (${data.parcours.length})` : ""}</a></header>
-      <div class="pc-lieu"><span class="pc-lab">Zone</span>
+    // sans zone encore, on commence par dire d'où l'on part : la zone se dessinera autour
+    const zoneHTML = `<div class="pc-lieu"><span class="pc-lab">Zone</span>
         ${S.zone ? `<div class="pc-champ pc-zone">${zones.length > 1 ? `<select data-zone aria-label="Ma zone">${zones.map((z) => `<option value="${z.id}" ${z.id === S.zone.id ? "selected" : ""}>${F.escape(z.nom)}</option>`).join("")}</select>` : `<span>${F.escape(S.zone.nom)}</span>`}
           <span class="pc-ligne"><button type="button" class="pc-lien" data-zone-edit>Modifier</button>${S.zone.id ? `<button type="button" class="pc-lien" data-zone-new>Autre zone</button>` : ""}</span></div>
         ${guess ? `<p class="hint">Dessinée d'après tes sorties : corrige-la si tu veux, tes parcours n'en sortiront jamais.</p>` : ""}`
-    : `<button type="button" class="btn btn-primary btn-block" data-zone-new>${icon("edit")}Dessiner ma zone</button><p class="hint">Tes parcours resteront dedans : dessine le secteur où tu aimes courir.</p>`}</div>
+    : `<button type="button" class="btn btn-primary btn-block" data-zone-new>${icon("edit")}Dessiner ma zone</button><p class="hint">Tes parcours resteront dedans : dessine le secteur où tu aimes courir.</p>`}</div>`;
+    panel.innerHTML = `
+      <header class="pc-titre"><h1>Parcours</h1><a href="#/parcours/mes">Mes parcours${data.parcours.length ? ` (${data.parcours.length})` : ""}</a></header>
+      ${S.zone ? zoneHTML : ""}
       ${place("depart", "Départ")}
+      ${S.zone ? "" : zoneHTML}
       ${seg("forme", f.ab ? "ab" : "boucle", [["boucle", "Boucle"], ["ab", "De A à B"]])}
       ${f.ab ? place("arrivee", "Arrivée") : ""}
       <div class="pc-bloc">${seg("mode", f.temps ? "temps" : "distance", [["distance", "Distance"], ["temps", "Temps"]])}
@@ -320,7 +323,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   async function search(again = false) {
     if (S.search) return;
     S.cancel?.(); stopTrace();
-    if (!S.zone) { toast("Dessine d'abord ta zone : tes parcours resteront dedans.", { error: true }); editZone(null); return; }
+    if (!S.zone) { if (f.depart) { toast("D'abord ta zone : tes parcours resteront dedans."); editZone(null); } else toast("Dis d'abord d'où tu pars : la zone se dessinera autour.", { error: true }); return; }
     if (!f.depart) { toast("Choisis d'abord ton point de départ.", { error: true }); return; }
     if (f.ab && !f.arrivee) { toast("Choisis ton arrivée, ou reviens à une boucle.", { error: true }); return; }
     try {
@@ -407,7 +410,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       <div class="pc-profil"></div>
       <p class="pc-sols">${ground(m)}</p>
       ${item.fraicheur != null ? `<div class="pc-frais"><em>Fraîcheur ${pct(item.fraicheur)}</em><small>pas pris depuis 3 mois</small><i><u style="width:${Math.round(item.fraicheur * 100)}%"></u></i></div>` : ""}
-      ${k?.date_prevue ? `<p class="pc-date">${icon("calendar")}Prévu ${F.escape(F.dateLong(k.date_prevue).toLowerCase())}</p>` : ""}
+      ${k?.date_prevue && k.date_prevue >= F.isoDate(new Date()) ? `<p class="pc-date">${icon("calendar")}Prévu ${F.escape(F.dateLong(k.date_prevue).toLowerCase())}</p>` : ""}
       <div class="pc-actions">
         <button type="button" class="btn ${k && !item.change ? "" : "btn-primary"}" data-garder>${k && !item.change ? `${icon("check")}Enregistré` : k ? "Enregistrer les changements" : "Enregistrer"}</button>
         <button type="button" class="btn" data-montre>${icon("watch")}Vers la montre</button>

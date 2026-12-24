@@ -1057,6 +1057,32 @@ n'a pas d'animation plutôt qu'une fausse : 10 exercices.
   catégorie et le nom) et exercices écartés un par un (`exclus`) : retirés des propositions, de « Remplacer » et du
   catalogue (une case les remontre).
 
+**Les parcours** (`foulee/parcours/`, page « Parcours », Foulée en ligne) : des boucles variées qui ne sortent jamais de la
+zone du coureur. La conception et le plan sont dans `docs/superpowers/`. En test : l'administrateur choisit à qui la page est
+ouverte (`/admin`, « Bêta et version »).
+
+- *Le moteur* : [BRouter](https://github.com/abrensch/brouter), un programme Java à part, avec les cartes d'OpenStreetMap. Il
+  s'installe une fois sur le serveur, et ses cartes se rafraîchissent chaque mois :
+
+  ```bash
+  sudo bash /opt/foulee/scripts/installer-parcours.sh
+  ```
+
+  Il tourne sous son propre utilisateur (`foulee-parcours`), n'écoute que `127.0.0.1:17777` et ne voit pas les données de
+  Foulée. Sans lui, la page n'existe pas pour les membres. Son réglage pour courir est `foulee/parcours/foulee.brf`, recopié à
+  chaque mise à jour.
+- *Composer* (`generateur.py`) : BRouter ne fait que relier des points ; Foulée tire des points dans la zone, ajuste la
+  distance, coupe les culs-de-sac, note (part de chemin, D+, fraîcheur, passages en double, grands axes) et choisit six boucles
+  assez différentes. Le contour de la zone est donné au moteur comme un mur. Ce que la zone ne permet pas se dit, avec le mieux
+  trouvé.
+- *Fraîcheur* (`fraicheur.py`) : les traces des séances sont rangées en cases de 30 m, un an en arrière ; la fraîcheur d'un
+  parcours est la part prise nulle part depuis 90 jours. La zone habituelle vient des mêmes cases.
+- *Le sol* : le revêtement écrit dans OpenStreetMap, sinon le type de voie ; « sol inconnu » quand ni l'un ni l'autre ne le dit.
+- *Calendrier* : un parcours prévu y est un événement `parcours:ID` (gardé quand le calendrier Garmin est relu), ou s'attache à
+  la séance de course du jour. Il ne part pas au coach.
+- *Montre* (`relais/garmin_parcours.py`) : par la Courses API de Garmin, à activer sur l'appli du portail développeur ; chaque
+  membre donne son accord (« Courses ») sur la page de Garmin. Un parcours renvoyé remplace le précédent.
+
 **Avec un câble** : chaque séance se télécharge aussi en **fichier .fit** (« Fichier .fit »). Montre branchée en
 USB, il se copie dans le dossier `GARMIN\NewFiles` ; débranchée, la montre la range dans Entraînement →
 Entraînements. Le coach peut télécharger le même fichier, avec les allures de l'élève, depuis sa fiche.

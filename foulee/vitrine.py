@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Res
 from . import __version__, config, retours
 
 SITE_DIR = Path(__file__).with_name("site")
-UPDATED = "29 novembre 2026"
+UPDATED = "24 décembre 2026"
 PAGES = {"/": "index.html", "/confidentialite": "confidentialite.html", "/conditions": "conditions.html"}
 LOGO = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#182020"/>'
         '<rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" '

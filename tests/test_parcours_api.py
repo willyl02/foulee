@@ -110,6 +110,7 @@ def test_wrong_requests_are_explained(admin, engine):
     for wanted in ({"depart": list(spot(0, 0))}, {"distance_m": 100}, {"distance_m": "loin"}, {"zone": {}}, {"depart": None}):
         res = admin.post("/api/parcours/recherche", json={**WANTED, **wanted})
         assert res.status_code == 400 and len(res.json()["detail"]) > 15, wanted
+    assert "60 km" in admin.post("/api/parcours/recherche", json={**WANTED, "distance_m": 90_000}).json()["detail"]
     engine.arrete = True
     state = search(admin)
     assert "arrêté" in state["erreur"] and state["propositions"] == []

@@ -82,7 +82,7 @@ def read_request(conn: sqlite3.Connection, raw: dict) -> Demande:
         depart=one(raw["depart"]), arrivee=one(raw["arrivee"]) if raw.get("arrivee") else None,
         zone=[tuple(p) for p in zone["contour"]], interdits=[[tuple(p) for p in a] for a in zone["interdits"]],
         evites=[(e["lat"], e["lon"]) for e in zones.avoided(conn)],
-        distance_m=_number(raw.get("distance_m"), 1000, 60_000, "Distance en mètres"),
+        distance_m=_number(raw.get("distance_m"), 0, 1e6, "Distance"),
         part_chemin=_number(raw.get("part_chemin", 0.5), 0, 1, "Part de chemin"),
         cran_dplus=int(_number(raw.get("cran_dplus", 3), 1, 5, "Dénivelé")),
         dplus_m=_number(raw["dplus_m"], 0, 5000, "D+ en mètres") if raw.get("dplus_m") is not None else None,

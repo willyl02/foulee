@@ -161,7 +161,7 @@ def test_each_token_reads_only_its_own_account(server):
 def test_open_to_all_and_the_admin_can_withdraw_it(server):
     simon = login(server, "simon")
     boot = simon.get("/api/bootstrap").json()["en_ligne"]
-    assert boot["fonctions"]["claude"] is True and boot["nouveautes"] == {}   # proposé à tous, plus « en test »
+    assert boot["fonctions"]["claude"] is True and "claude" not in boot["nouveautes"]   # proposé à tous, plus « en test »
     client, _, tokens = connect(server, "simon")
     assert tool(client, tokens["access_token"], "statut")["utilisateur"] == "Simon"
     # retiré par l'administrateur : plus aucun jeton n'est accepté, la page « Autoriser » le dit
@@ -262,6 +262,6 @@ def test_the_consent_form_refuses_other_sites(server):
 def test_admin_page_and_settings_offer_it(server):
     admin = login(server, "admin.club")
     page = admin.get("/admin").text
-    assert 'data-svc="claude"' in page and "Aucune nouveauté en test" in page
+    assert 'data-svc="claude"' in page and 'data-svc="parcours"' in page   # une fonction, et la nouveauté en test
     assert "data-tester" in page
     assert claude_en_ligne.online_instructions().count("Foulée en ligne") >= 1
