@@ -1079,7 +1079,8 @@ ouverte (`/admin`, « Bêta et version »).
 - *Composer* (`generateur.py`) : BRouter ne fait que relier des points ; Foulée tire des points dans la zone, les relie étape
   par étape en évitant ce qui est déjà pris, ajuste la distance, coupe les culs-de-sac et recommence, lot après lot, jusqu'à six
   bonnes boucles assez différentes (3 à 5 secondes ; 14 au plus pour une demande tranchée). Le contour de la zone est donné au
-  moteur comme un mur.
+  moteur comme un mur. Même quand on accepte de repasser au même endroit, les allers-retours de moins de 500 m et les zigzags
+  (deux points de passage tombés l'un derrière l'autre sur la même rue) sont coupés : `moteur.sans_culs_de_sac`.
 - *Choisir* : la demande d'abord (part de chemin, relief, grands axes), la fraîcheur ensuite. Une boucle loin de la demande ne
   se montre pas quand il y a mieux, quitte à n'en proposer que deux. Ce que la zone ne permet pas se dit, avec le mieux trouvé et
   ce qui en donnerait d'autres (accepter les grands axes, repasser au même endroit). Pour « Plutôt plat », plus plat n'est
@@ -1097,8 +1098,9 @@ ouverte (`/admin`, « Bêta et version »).
 - *Déjà prêts* (`prets.py`) : une tâche de fond d'`enligne.py`, toutes les dix minutes de 19 h à minuit pour le lendemain (et de 4 h à
   8 h pour le jour même), un compte après l'autre. Elle ne fait rien pour qui n'a pas de zone, ou pas de séance.
 - *Autour d'un parcours* : `variantes.py` (« Celui-là, mais… » : une recherche qui part d'un tracé), `importer.py` (un GPX ou une
-  sortie, posé sur la carte par bouts de 250 m) et `passages.py` (les sorties qui ont suivi un parcours gardé, cherchées par petits
-  bouts pour que la page n'attende pas).
+  sortie, posé sur la carte par bouts de 250 m) et `passages.py` (les sorties qui ont suivi un parcours gardé). Une sortie se compare
+  aux parcours gardés dès que sa trace arrive ; `enligne.find_runs` rattrape le reste toutes les dix minutes, par petits bouts. La
+  semaine, le calendrier, la journée et la séance disent ainsi quel parcours a été suivi (`passages.suivis`).
 - *Les alentours* (`alentours.py`, `explorer.py`) : l'eau, les points de vue, les chemins et les vignes, demandés à un serveur
   Overpass par carreaux de 0,05°, gardés 90 jours dans `/var/lib/foulee/alentours` et communs à tous les comptes. D'abord
   Private.coffee, puis dresel.systems : overpass-api.de est réservé à la communauté OpenStreetMap. Une autre adresse se met dans

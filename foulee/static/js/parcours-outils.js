@@ -105,6 +105,15 @@ export function parseMinutes(text) {
 }
 export const minutes = (n) => (n >= 60 ? `${Math.floor(n / 60)}\u00a0h\u00a0${String(Math.round(n % 60)).padStart(2, "0")}` : `${Math.round(n)}\u00a0min`);
 
+/** « hier », « aujourd'hui », « demain », « dimanche » (d'ici six jours), « le 12 novembre », « le 12 novembre 2025 ». */
+export function leJour(iso) {
+  const today = new Date(); const away = [-1, 0, 1, 2, 3, 4, 5, 6].find((n) => iso === F.isoDate(F.addDays(today, n)));
+  if (away == null) return `le ${F.dateLong(iso, { weekday: false, year: !iso.startsWith(String(today.getFullYear())) })}`;
+  return ["hier", "aujourd'hui", "demain"][away + 1] || F.dateLong(iso).split(" ")[0].toLowerCase();
+}
+/** Le parcours qu'une sortie a suivi (passages.suivis) : « Tour des étangs, en 51:30 ». */
+export const suivi = (r) => `${r.nom}, ${r.tours > 1 ? `${r.tours} tours` : `en ${F.chrono(r.secondes)}`}`;
+
 /** Le tracé en petit, pour reconnaître un parcours d'un coup d'œil. */
 export function shape(points, size = 56) {
   const kx = Math.cos((points[0][0] * Math.PI) / 180);

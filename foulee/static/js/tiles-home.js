@@ -5,7 +5,7 @@ import * as C from "./charts.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { brandMark } from "./logos.js";
-import { SPORT_ICON, weekPlanChip } from "./tiles-agenda.js";
+import { routeOf, SPORT_ICON, weekPlanChip } from "./tiles-agenda.js";
 import { message } from "./tiles-data.js";
 
 const STATE_ICON = { bon: "check", moyen: "flat", alerte: "warning" };
@@ -286,6 +286,9 @@ function actChip(s, plan = null) {
     ${plan ? `<i class="wday-arrow" aria-hidden="true"></i>` : ""}${icon(SPORT_ICON[s.sport] || "activity")}<span>${s.distance_km ? `${F.dec1(s.distance_km)} km` : F.escape(s.duree)}</span></button>`;
 }
 
+/** Le parcours de la séance, juste dessous : celui qu'on a suivi, ou celui qui attend. */
+const routeChip = (r) => (r ? `<a class="wday-act wday-route is-linked" href="#/parcours?id=${F.escape(r.id)}" title="${F.escape(r.title)}"><i class="wday-arrow" aria-hidden="true"></i>${icon("map")}<span>${F.escape(r.nom)}</span></a>` : "");
+
 export const semaine = {
   title: () => "Ta semaine",
   async render(body, p, ctx) {
@@ -306,8 +309,8 @@ export const semaine = {
         return `<div class="wday${day.date === today ? " today" : ""}${day.passe ? "" : " future"}${planned.some((x) => x.type === "course") ? " race" : ""}">
           <div class="wday-head"><b>${F.escape(day.jour.slice(0, 3))}.</b><span>${F.parseDate(day.date).getDate()}</span></div>
           ${label ? `<div class="wday-shift" style="--c:${color}">${F.escape(label)}</div>` : ""}
-          ${planned.map((x) => weekPlanChip(x) + day.seances.filter((s) => s.id === x.seance_id).map((s) => actChip(s, x)).join("")).join("")}
-          ${day.seances.filter((s) => !planned.some((x) => x.seance_id === s.id)).map((s) => actChip(s)).join("")}
+          ${planned.map((x) => { const run = day.seances.find((s) => s.id === x.seance_id); return weekPlanChip(x) + (run ? actChip(run, x) : "") + routeChip(routeOf(x, run)); }).join("")}
+          ${day.seances.filter((s) => !planned.some((x) => x.seance_id === s.id)).map((s) => actChip(s) + routeChip(routeOf(null, s))).join("")}
         </div>`;
       }).join("")}</div>
       <div class="week-totals">

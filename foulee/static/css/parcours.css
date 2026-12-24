@@ -10,8 +10,19 @@
 /* ---------------------------------------------------------------- réglages */
 .pc-panneau { grid-row: 1 / 3; padding: 24px 20px 28px; overflow-y: auto; border-right: 1px solid var(--hair); display: flex; flex-direction: column; gap: 14px; }
 .pc-panneau .hint { margin: 5px 0 0; font-size: 13px; color: var(--muted); }
-.pc-titre { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-.pc-titre a { font-size: 14px; color: var(--ink-2); text-underline-offset: 3px; }
+/* « Mes parcours » : une vraie porte, tout en haut, avec la forme du prochain prévu ou du dernier couru */
+.pc-mes { display: flex; align-items: center; gap: 12px; padding: 9px 12px 9px 9px; border-radius: 13px; background: color-mix(in srgb, var(--gr-red) 9%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gr-red) 38%, transparent);
+  color: var(--ink); text-decoration: none; transition: box-shadow .15s ease; }
+.pc-mes:hover, .pc-mes:focus-visible { box-shadow: inset 0 0 0 1.5px var(--gr-red); }
+.pc-mes .pc-forme { flex: none; border-radius: 9px; background: var(--surface); }
+.pc-mes .pc-forme path { stroke: var(--gr-red); }
+.pc-mes > span { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.pc-mes b { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; }
+.pc-mes b i { min-width: 21px; padding: 0 6px; border-radius: 999px; background: var(--gr-red); color: #fff; font: 600 13px/21px var(--font-figures); text-align: center; }
+.pc-mes em { overflow: hidden; font-size: 14px; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.pc-mes small { font-size: 13px; color: var(--ink-2); }
+.pc-mes > svg:not(.pc-forme) { flex: none; width: 18px; height: 18px; color: var(--ink-2); }
+.pc-mes > svg:first-child:not(.pc-forme) { width: 24px; height: 24px; margin: 6px; color: var(--gr-red); }
 .pc-lab { font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
 .pc-lieu { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
 .pc-lieu select { width: 100%; }
@@ -212,9 +223,9 @@ button.pc-champ:hover { border-color: var(--base); }
 /* ------------------------------------------------------------ mes parcours */
 .pm { padding: 30px 0; max-width: 980px; }
 .pm-tete { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 14px; margin-bottom: 18px; }
-.pm-tete a { display: inline-flex; align-items: center; gap: 4px; margin-top: 7px; font-size: 14px; color: var(--ink-2); text-decoration: none; }
-.pm-tete a svg { width: 16px; height: 16px; }
-.pm-tete [data-favoris][aria-pressed="true"] { background: var(--btn-ink); color: var(--btn-text); }
+.pm-tete p { margin: 6px 0 0; color: var(--ink-2); }
+.pm-tri { flex-wrap: wrap; justify-content: space-between; margin-bottom: 14px; }
+.pm-tri .pc-puce small { font-variant-numeric: tabular-nums; opacity: .7; }
 .pm-outils { flex-wrap: wrap; justify-content: flex-start; }
 .act-parcours { justify-self: start; margin-top: 8px; }
 .pm-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; }
@@ -225,7 +236,11 @@ button.pc-champ:hover { border-color: var(--base); }
 .pm-ouvre b { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .pm-ouvre span span { font-size: 13.5px; color: var(--ink-2); }
 .pm-ouvre small { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ink-2); }
-.pm-ouvre small svg { width: 14px; height: 14px; }
+.pm-ouvre small svg { flex: none; width: 14px; height: 14px; }
+.pm-ouvre small.pm-fait { color: var(--ink); font-weight: 500; }
+.pm-fait svg { padding: 1.5px; border-radius: 50%; background: var(--good); color: #fff; stroke-width: 3; }
+.pm-ouvre small.pm-neuf { color: var(--muted); }
+.pm-prevu svg { color: var(--gr-red); }
 .pm-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; }
 .pm-actions { display: grid; grid-template-columns: 32px 32px; flex: none; }
 .pm-rien { color: var(--ink-2); }
@@ -272,3 +287,11 @@ button.pc-champ:hover { border-color: var(--base); }
 .sj-prets a span { display: grid; min-width: 0; }
 .sj-prets a b { font-size: 14px; font-variant-numeric: tabular-nums; }
 .sj-prets small { color: var(--ink-2); font-size: 12px; }
+
+/* le parcours d'une séance, dans « Ta semaine » et dans le calendrier : suivi, ou qui attend encore */
+.wday-route { text-decoration: none; }
+.wday-route svg, .wday-route.is-linked svg, .aitem.is-route svg, .aplan-coach.is-route svg, .sj-vs.is-route svg { color: var(--gr-red); }
+.wday.future > .wday-act.wday-route { opacity: 1; }
+.aitem.is-route { margin-left: 9px; border-color: transparent; color: var(--ink-2); }
+.aplan-coach.is-route { color: var(--ink-2); }
+.toast a { margin-left: 6px; color: inherit; font-weight: 600; text-underline-offset: 3px; }

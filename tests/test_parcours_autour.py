@@ -10,7 +10,7 @@ from faux_moteur import ZONE, FauxMoteur, spot
 from test_enligne import login, server  # noqa: F401 — server : le serveur de test
 from test_parcours_api import WANTED, admin, engine, search, wait  # noqa: F401 — l'administrateur et le faux moteur
 
-from foulee import db, fitfile, reglages
+from foulee import analysis, db, enligne, fitfile, reglages
 from foulee.parcours import geo, importer, mes_parcours, moteur, page, passages, variantes
 from foulee.parcours.demande import Demande
 from foulee.parcours.generateur import chercher, commun
@@ -237,6 +237,75 @@ def test_every_time_it_was_run(conn):
     assert conn.execute("SELECT COUNT(*) FROM parcours_passages").fetchone()[0] == 0
 
 
+def test_there_and_back_on_the_same_road_is_run_once(conn):
+    """Au bout de la route et retour : chaque repère se voit deux fois, dans les deux sens, et ce n'est qu'une sortie."""
+    road = FAUX.relier([spot(4, 10), spot(16, 10)]).points
+    kept = mes_parcours.save(conn, {"nom": "Au bout et retour", "points": [*road, *road[::-1][1:]], "sol": "r" * (2 * len(road) - 2)})
+    outing(conn, "midi", "2026-11-19", [*road, *road[::-1][1:]], pace=330)
+    outing(conn, "aller", "2026-11-18", road)
+    passages.update(conn)
+    (run,) = passages.liste(conn, kept["id"])
+    assert run["activite"] == "midi" and run["secondes"] == pytest.approx(2 * geo.length(road) * .33, rel=.02)
+
+
+def test_a_detour_on_the_way_is_part_of_the_run(conn):
+    """Presque rentré, on refait souvent un pâté de maisons pour arrondir : le temps est celui de toute la sortie, pas celui des neuf
+    dixièmes d'avant."""
+    loop = BASE.points
+    kept = mes_parcours.save(conn, {"nom": "Mon tour", "points": loop, "sol": BASE.sol})
+    size = geo.length(loop)
+
+    def with_detour(share, metres):
+        at = next(k for k in range(len(loop)) if geo.length(loop[:k + 1]) >= share * size)
+        lat, lon = loop[at][:2]
+        away = [(lat + k * 20 / 111_195, lon + k * 20 / 73_000) for k in range(1, round(metres / 2 / 28.3) + 1)]    # en biais : hors des rues
+        return [p[:2] for p in loop[:at + 1]] + away + away[::-1][1:] + [p[:2] for p in loop[at:]]
+
+    for ident, day, share, metres in (("fin", "2026-11-19", .95, 420), ("milieu", "2026-11-18", .6, 600), ("trop", "2026-11-17", .5, .2 * size)):
+        outing(conn, ident, day, with_detour(share, metres), pace=330)
+    passages.update(conn)
+    runs = {r["activite"]: r for r in passages.liste(conn, kept["id"])}
+    assert set(runs) == {"fin", "milieu"}                                       # un cinquième de plus, c'est une autre sortie
+    assert runs["fin"]["distance_m"] == pytest.approx(size + 420, rel=.01) and runs["fin"]["secondes"] == pytest.approx((size + 420) * .33, rel=.01)
+    assert runs["milieu"]["secondes"] == pytest.approx((size + 600) * .33, rel=.01)
+
+
+def test_a_run_knows_the_route_it_followed(conn):
+    kept = mes_parcours.save(conn, {"nom": "Mon tour", "points": BASE.points, "sol": BASE.sol})
+    outing(conn, "midi", "2026-11-19", BASE.points)
+    outing(conn, "deux", "2026-11-17", [*BASE.points, *BASE.points[1:]])
+    outing(conn, "autre", "2026-11-18", FAUX.relier([spot(4, 10), spot(16, 10)]).points)
+    week = date(2026, 11, 16), date(2026, 11, 22)
+    assert passages.suivis(conn, *week) == {}                                  # pas encore cherché
+    passages.update(conn)
+    found = passages.suivis(conn, *week)
+    assert set(found) == {"midi", "deux"} and found["midi"]["tours"] == 1 and found["deux"]["tours"] == 2
+    assert found["midi"] == {"id": kept["id"], "nom": "Mon tour", "tours": 1, "secondes": passages.liste(conn, kept["id"])[0]["secondes"]}
+    assert passages.suivis(conn, date(2026, 10, 1), date(2026, 10, 31)) == {}
+    # deux parcours presque pareils : celui qui était prévu ce jour-là
+    twin = mes_parcours.save(conn, {"nom": "Le même, à midi", "points": BASE.points, "sol": BASE.sol})
+    mes_parcours.plan(conn, twin["id"], "2026-11-19", None, today=date(2026, 11, 15))
+    passages.update(conn)
+    assert passages.suivis(conn, *week)["midi"]["nom"] == "Le même, à midi"
+    # et un espace d'avant les parcours n'en sait rien, sans erreur
+    conn.execute("DROP TABLE parcours_passages")
+    assert passages.suivis(conn, *week) == {}
+
+
+def test_a_new_run_is_looked_at_as_it_comes(conn):
+    """La montre envoie la sortie : le calendrier peut dire aussitôt quel parcours c'était."""
+    kept = mes_parcours.save(conn, {"nom": "Mon tour", "points": BASE.points, "sol": BASE.sol})
+    outing(conn, "midi", "2026-11-19", BASE.points)
+    streams = fitfile.unpack_streams(conn.execute("SELECT payload FROM streams").fetchone()[0])
+    analysis.store_activity_streams(conn, "midi", {"streams": streams}, None, db.get_settings(conn), analysis.hr_profile(conn, db.get_settings(conn)))
+    assert [r["activite"] for r in passages.liste(conn, kept["id"])] == ["midi"]
+    # relue avec un autre tracé, elle n'y est plus passée
+    elsewhere = FAUX.relier([spot(4, 10), spot(16, 10)]).points
+    streams.update(lat=[p[0] for p in elsewhere], lon=[p[1] for p in elsewhere], t=list(range(len(elsewhere))), hr=[], dist=[])
+    analysis.store_activity_streams(conn, "midi", {"streams": streams}, None, db.get_settings(conn), analysis.hr_profile(conn, db.get_settings(conn)))
+    assert passages.liste(conn, kept["id"]) == []
+
+
 def test_a_long_history_waits_for_the_next_turn(conn):
     kept = mes_parcours.save(conn, {"nom": "Mon tour", "points": BASE.points, "sol": BASE.sol})
     for k in range(4):
@@ -299,5 +368,18 @@ def test_through_the_page(admin, monkeypatch):  # noqa: F811
     assert runs["complet"] and [r["activite"] for r in runs["passages"]] == ["garmin:1"]
     assert admin.get("/api/parcours/passages").json()["parcours"][kept["id"]]["nombre"] == 1
     assert admin.get("/api/parcours/mes/absent/passages").status_code == 404
+    # le calendrier, la semaine, la journée et la séance disent quel parcours c'était
+    today = date.today()
+    with espaces.using(1), db.session() as c:
+        outing(c, "garmin:2", today.isoformat(), [tuple(p) for p in kept["points"]])
+    assert enligne.find_runs() >= 1 and enligne.find_runs() == 0
+    followed = {"id": kept["id"], "nom": kept["nom"], "tours": 1}
+    seen = lambda x: {k: (x["parcours"] or {}).get(k) for k in followed}  # noqa: E731
+    week = admin.get("/api/semaine").json()
+    assert [seen(s) for d in week["jours"] for s in d["seances"]] == [followed]
+    assert [seen(s) for s in admin.get("/api/calendrier", params={"start": today.isoformat(), "end": today.isoformat()}).json()["seances"]] == [followed]
+    assert [seen(s) for s in admin.get("/api/jour").json()["faites"]] == [followed]
+    assert seen(admin.get("/api/activities/garmin:2").json()) == followed
+    assert admin.get("/api/parcours").json()["parcours"][0]["passages"] == {"nombre": 2, "dernier": today.isoformat(), "meilleur_s": runs["passages"][0]["secondes"]}
     again = admin.post("/api/parcours/importer", json={"activite": "garmin:1"}).json()
     assert again["source"] == "sortie" and again["nom"] == "Footing du 1/12" and again["mesures"]["chemin"] == pytest.approx(kept["mesures"]["chemin"], abs=.05)

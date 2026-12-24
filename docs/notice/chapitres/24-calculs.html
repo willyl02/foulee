@@ -43,10 +43,10 @@
   </ul>
   <h2 id="calculs-parcours" data-ix="parcours (calcul);temps d'un parcours (calcul);Mes passages (calcul);Explorer (calcul);fraîcheur d'un parcours;D+ (calcul);part de chemin (calcul);sol inconnu">Les parcours</h2>
   <ul>
-    <li><b>Composer</b> : Foulée tire des points de passage au hasard dans ta zone, les relie par les chemins de la carte sans refaire ce qu'il vient de prendre, puis corrige la boucle jusqu'à tomber sur ta distance, à 5 % près. À chaque recherche, il en
-      essaie plusieurs dizaines (avec BRouter, installé sur le serveur de Foulée).</li>
+    <li><b>Composer</b> : Foulée tire des points de passage au hasard dans ta zone, les relie par les chemins de la carte sans refaire ce qu'il vient de prendre, puis corrige la boucle jusqu'à tomber sur ta distance, à 5 % près. Un point tombé au bout d'une impasse, ou un peu derrière le précédent, y ferait un crochet : il le
+      coupe. À chaque recherche, il en essaie plusieurs dizaines (avec BRouter, installé sur le serveur de Foulée).</li>
     <li><b>Choisir</b> : il écarte celles qui refont plus de 15 % de leur longueur et, quand il y a mieux, celles qui s'éloignent de ta demande (plus de 15 points sur la part de chemin, plus de 10 % de grands axes, une envie ou des efforts mal tenus). Il note les autres sur le sol, le
-      relief et les passages en double, et la fraîcheur les départage. Il en garde six assez différentes : moins de la moitié en commun le plus souvent, sans compter le premier kilomètre autour du départ.</li>
+      relief, les passages en double et les demi-tours, et la fraîcheur les départage. Il en garde six assez différentes : moins de la moitié en commun le plus souvent, sans compter le premier kilomètre autour du départ.</li>
     <li><b>Le sol</b> : le revêtement écrit dans OpenStreetMap. S'il manque, le type de voie : une piste ou un sentier, c'est du chemin ; une rue ou une départementale, de la route. Une allée dont rien n'est dit reste « sol inconnu ».</li>
     <li><b>Le D+</b> : la somme des montées, sans les bosses de moins de 3 m. L'altitude est celle de la carte, pas celle de ta montre : les deux chiffres diffèrent souvent un peu.</li>
     <li><b>La fraîcheur d'un parcours</b> : les traces GPS de tes sorties à pied, rangées dans des carrés de 30 m. C'est la part du parcours hors des carrés où tu es passé ces 90 derniers jours. Rien à voir avec ta fraîcheur à toi

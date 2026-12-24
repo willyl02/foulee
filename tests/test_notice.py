@@ -3,10 +3,11 @@ ajouté, retiré ou changé dans Foulée l'est aussi dans ses tableaux de régla
 
 import dataclasses
 import importlib.util
+import inspect
 import re
 from pathlib import Path
 
-from foulee import db, objectifs, partenaire, renfo
+from foulee import db, enligne, objectifs, partenaire, renfo
 from foulee.parcours import (
     allure,
     calage,
@@ -18,6 +19,7 @@ from foulee.parcours import (
     importer,
     jugement,
     mes_parcours,
+    moteur,
     page,
     passages,
     prets,
@@ -119,8 +121,10 @@ def test_the_figures_of_parcours_explained_in_the_notice_are_those_of_the_code()
         assert text in sums, text
     assert fraicheur.CELL_M == 30 and round(slow[7] * 100 - 100) == 30
     for text in (f"en suivre au moins {explorer.CROSSED_M} m", f"entre {calage.HILL[0]:.0f} et {calage.HILL[1]:.0f} %, l'idéal autour de {calage.HILL[2]:.0f}",
-                 f"à partir de {prets.EVENING.start} h", "en courir 85 % au moins", "30 % de temps en plus à 7 %", "20 de chaque au plus", "jusqu'à cinq variantes"):
+                 f"à partir de {prets.EVENING.start} h", "en courir 85 % au moins", "30 % de temps en plus à 7 %", "20 de chaque au plus", "jusqu'à cinq variantes",
+                 f"un aller-retour fait {moteur.SPUR_M} m au moins dans chaque sens", "en dix minutes au plus"):
         assert text in chapter, text
+    assert inspect.signature(enligne._routes_loop).parameters["every"].default == 600
     assert calage.LOOSE == .25 and "d'un quart au plus" in chapter                  # l'échauffement s'ajuste
 
 

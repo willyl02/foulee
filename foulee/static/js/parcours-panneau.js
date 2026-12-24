@@ -6,7 +6,7 @@ import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { inside } from "./parcours-carte.js";
 import { CAPS, CHEMINS, CRANS, ENVIES, extras, formOf, NOUVEAU, request, TERRAINS, toggle, wants } from "./parcours-demande.js";
-import { km, LIEUX, metres, minutes, parseMinutes, pct } from "./parcours-outils.js";
+import { km, leJour, LIEUX, metres, minutes, parseMinutes, pct, shape } from "./parcours-outils.js";
 
 const seg = (name, value, options) => `<div class="segmented pc-seg" role="group">${options.map(([k, label]) =>
   `<button type="button" data-${name}="${k}" aria-pressed="${k === value}">${label}</button>`).join("")}</div>`;
@@ -57,6 +57,17 @@ export function panneau(ctx, panel) {
         : "Ton calendrier ne donne pas sa durée : écris-la plus bas, dans « Temps ».";
     return `<div class="pc-lieu"><label class="pc-lieu"><span class="pc-lab">Pour</span><select data-seance><option value="">Une sortie libre</option>${data.seances.map((x, i) => `<option value="${i}" ${i === S.seance ? "selected" : ""}>${F.escape(`${F.dateLong(x.date)} : ${x.titre}${size(x) ? ` (${size(x)})` : ""}`)}</option>`).join("")}</select></label>
       ${s?.efforts ? efforts(s.efforts) : like && !(f.temps && f.minutes === like.minutes) ? `<p class="hint">${F.escape(text)}</p><button type="button" class="btn btn-small" data-repere>Prendre ${minutes(like.minutes)}</button>` : s ? `<p class="hint">${F.escape(like ? `Durée reprise de la précédente du même nom, ${F.dateLong(like.date).toLowerCase()}.` : text)}</p>` : ""}</div>`;
+  }
+
+  /** La porte de « Mes parcours », avec le plus utile de ce qu'il y a dedans : le prochain prévu, sinon le dernier couru. */
+  function mine() {
+    const all = data.parcours; const today = F.isoDate(new Date());
+    const next = all.filter((p) => p.date_prevue >= today && !(p.passages?.dernier >= p.date_prevue)).sort((a, b) => (a.date_prevue < b.date_prevue ? -1 : 1))[0];
+    const last = all.filter((p) => p.passages).sort((a, b) => (a.passages.dernier < b.passages.dernier ? 1 : -1))[0];
+    const p = next || last || all[0];
+    const said = next ? `Prévu ${leJour(next.date_prevue)}` : last ? `Couru ${leJour(last.passages.dernier)}` : p ? "Le dernier enregistré" : "";
+    return `<a class="pc-mes" href="#/parcours/mes">${p ? shape(p.forme || p.points, 58) : icon("star")}<span><b>Mes parcours${all.length ? ` <i>${all.length}</i>` : ""}</b>
+      ${p ? `<em>${F.escape(p.nom)}</em><small>${said}</small>` : "<small>Ceux que tu enregistres t'attendront ici.</small>"}</span>${icon("right")}</a>`;
   }
 
   /** Les efforts de la séance : où ils iront, et l'échauffement quand le calendrier ne le dit pas (à lui de le corriger). */
@@ -139,7 +150,8 @@ export function panneau(ctx, panel) {
 
   function draw() {
     panel.innerHTML = `
-      <header class="pc-titre"><h1>Parcours</h1><a href="#/parcours/mes">Mes parcours${data.parcours.length ? ` (${data.parcours.length})` : ""}</a></header>
+      <header class="pc-titre"><h1>Parcours</h1></header>
+      ${mine()}
       ${ready()}
       ${recipes()}
       ${S.zone ? zone() : ""}

@@ -5,6 +5,7 @@ import * as api from "./api.js";
 import * as F from "./format.js";
 import { sketchSVG } from "./sketch.js";
 import { icon } from "./icons.js";
+import { suivi } from "./parcours-outils.js";
 
 export const SPORT_ICON = {
   course: "run", trail: "run", velo: "activity", natation: "wave", marche: "map", rando: "map", renfo: "dumbbell",
@@ -61,6 +62,12 @@ export function weekPlanChip(p) {
   const mark = p.type === "course" ? icon("flag") : p.statut === "fait" ? icon("check") : p.statut === "manque" ? icon("close") : planIcon(p);
   return `<button type="button" class="wday-plan is-${F.escape(p.statut)} is-${F.escape(p.type)}${p.coach ? " is-coach" : ""}" data-plan-day="${F.escape(p.date)}" title="${F.escape(planTitle(p))}">
     ${mark}<span>${F.escape(p.titre)}${p.type === "course" && p.heure ? ` · ${F.escape(hour(p.heure))}` : ""}</span></button>`;
+}
+
+/** Le parcours d'une séance : celui que la sortie a suivi, ou celui qui l'attend (``run`` : la séance faite, s'il y en a une). */
+export function routeOf(p, run) {
+  if (run?.parcours) return { ...run.parcours, title: `Parcours suivi : ${suivi(run.parcours)}` };
+  return p?.parcours && !p.sortie && p.statut !== "fait" && p.statut !== "manque" ? { ...p.parcours, title: `Ton parcours : ${p.parcours.nom}` } : null;
 }
 
 /** « 3 faites · 1 manquée » : bilan d'une liste de séances prévues. */
@@ -192,17 +199,20 @@ function activityLine(a) {
   return `${icon(SPORT_ICON[a.sport] || "activity")}<span>${F.escape(amount)}</span>`;
 }
 
+const routeLine = (r) => (r ? `<span class="aitem is-route" title="${F.escape(r.title)}">${icon("map")}<span>${F.escape(r.nom)}</span></span>` : "");
+
 // Un calendrier à qui relier une séance faite : les objectifs seuls (identifiant en texte) n'en sont pas un
 const hasPlan = (d) => d.lie || d.evenements.some((e) => typeof e.id === "number");
 
 // Une séance faite, et (calendrier relié) le bouton pour la relier à la main aux séances prévues
 function actRow(a, d, p) {
   const open = `<button type="button" class="aplan-done" data-act="${F.escape(a.id)}">${activityLine(a)}<b>${F.escape(a.nom || a.sport_label)}</b><small>${F.escape(a.duree)}</small>${icon("right")}</button>`;
-  if (!hasPlan(d)) return open;
+  const route = a.parcours ? `<a class="aplan-coach is-route" href="#/parcours?id=${F.escape(a.parcours.id)}">${icon("map")}Parcours suivi : ${F.escape(suivi(a.parcours))}</a>` : "";
+  if (!hasPlan(d)) return open + route;
   const hand = p?.lien === "manuel";
   return `<div class="aact${p ? " in-plan" : ""}">${open}<button type="button" class="aact-link${hand ? " is-manual" : ""}" data-link="${F.escape(a.id)}"
       title="${hand ? "Reliée à la main : changer" : "Relier à une séance prévue du calendrier"}" aria-label="Relier au calendrier">${icon("calendar")}</button></div>
-    ${hand ? `<p class="aact-hand">${icon("check")}Reliée à la main</p>` : ""}`;
+    ${hand ? `<p class="aact-hand">${icon("check")}Reliée à la main</p>` : ""}${route}`;
 }
 
 // Le choix des événements prévus (veille, jour, lendemain) auxquels répond la séance faite
@@ -244,7 +254,7 @@ function dayPanel(iso, d, today) {
         ${p.description ? `<p class="aplan-desc">${F.escape(p.description)}</p>` : ""}
         ${p.coach ? `<a class="aplan-coach" href="#/coach">${icon("user")}Le détail et tes allures dans « Mon coach »</a>` : ""}
         ${p.coach && p.coach_id ? `<a class="aplan-coach" href="/api/coach/seances/${p.coach_id}.fit" download>${icon("download")}Le fichier pour ta montre (.fit)</a>` : ""}
-        ${p.parcours ? `<a class="aplan-coach" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : ""}
+        ${p.parcours && !done?.parcours ? `<a class="aplan-coach is-route" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : ""}
         ${done ? actRow(done, d, p) : ""}
         ${p.retirable ? `<div class="aplan-remove" data-remove="${p.id}"><button type="button" class="btn btn-ghost small" data-remove-ask>${icon("close")}Retirer du calendrier</button></div>` : ""}
       </article>`;
@@ -288,8 +298,8 @@ export const agenda = {
       const acts = data.seances.filter((a) => a.date === iso);
       const extra = acts.filter((a) => !linked.has(a.id));
       const items = [
-        ...plans.map((e) => `<span class="aitem is-${F.escape(e.statut)} is-${F.escape(e.type)}${e.coach ? " is-coach" : ""}">${e.type === "course" ? icon("flag") : e.statut === "fait" ? icon("check") : e.statut === "manque" ? icon("close") : planIcon(e)}<span>${F.escape(e.titre)}</span></span>${e.blocs?.length && e.statut !== "manque" ? `<span class="aday-sk">${sketchSVG(e.blocs, { vma, height: 16, approx: e.esquisse_approchee })}</span>` : ""}`),
-        ...extra.map((a) => `<span class="aitem is-extra">${activityLine(a)}</span>`),
+        ...plans.map((e) => `<span class="aitem is-${F.escape(e.statut)} is-${F.escape(e.type)}${e.coach ? " is-coach" : ""}">${e.type === "course" ? icon("flag") : e.statut === "fait" ? icon("check") : e.statut === "manque" ? icon("close") : planIcon(e)}<span>${F.escape(e.titre)}</span></span>${e.blocs?.length && e.statut !== "manque" ? `<span class="aday-sk">${sketchSVG(e.blocs, { vma, height: 16, approx: e.esquisse_approchee })}</span>` : ""}${routeLine(routeOf(e, acts.find((a) => a.id === e.seance_id)))}`),
+        ...extra.map((a) => `<span class="aitem is-extra">${activityLine(a)}</span>${routeLine(routeOf(null, a))}`),
       ];
       const dots = [...plans.map((e) => `<i class="adot is-${F.escape(e.statut)} is-${F.escape(e.type)}${e.coach ? " is-coach" : ""}"></i>`), ...extra.map(() => `<i class="adot is-extra"></i>`)].slice(0, 4).join("");
       const out = view === "mois" && day.getMonth() !== F.parseDate(selected).getMonth();

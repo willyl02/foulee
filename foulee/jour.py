@@ -68,7 +68,9 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
     vma = settings.get("vma_kmh") or None
     form = analysis.day_form(conn, day, settings)
     hrp = analysis.hr_profile(conn, settings) if rows else None
-    done = []
+    from .parcours import passages                   # ici : la page « Parcours » se sert déjà de ce module
+
+    done, routes = [], passages.suivis(conn, day, day)
     for r in rows:
         done.append({"id": r["id"], "nom": r["name"], "sport": r["sport"], "sport_label": metrics.SPORTS.get(r["sport"], r["sport"]),
                      "heure": (r["start_local"] or "")[11:16] or None,
@@ -79,7 +81,7 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
                      "allure": metrics.fmt_pace(r["avg_speed"]) if r["avg_speed"] and r["sport"] in FOOT else None,
                      "prevue": next((p["id"] for p in planned if p.get("seance_id") == r["id"]), None),
                      "zones_fc": analysis.zone_tables(hrp, r).get("fc"),  # temps par zone FC (ou None)
-                     "ressenti": _feel(conn, r["id"])})
+                     "parcours": routes.get(r["id"]), "ressenti": _feel(conn, r["id"])})
     ready = _ready(conn, day)
     for p in planned:
         if p["statut"] != "fait" and not p.get("parcours"):

@@ -48,7 +48,8 @@ function weatherHTML(w, slot, poste) {
 const readyHTML = (day, found) => (found ? `<div class="sj-prets"><b>${found.parcours.length > 1 ? `${found.parcours.length} parcours prêts` : "Un parcours prêt"}</b><div>${found.parcours.map((r, i) =>
   `<a href="#/parcours?${F.escape(new URLSearchParams({ pret: day, seance: found.cle, n: i }).toString())}">${shape(r.forme, 46)}<span><b>${km(r.distance_m)}</b>${F.isNum(r.dplus) ? `<small>${F.int(r.dplus)} m D+</small>` : ""}<small>${pct(r.chemin)} chemin</small></span></a>`).join("")}</div></div>` : "");
 
-function plannedCard(p, vma, day) {
+/** ``run`` : la séance faite qui y répond, s'il y en a une. */
+function plannedCard(p, vma, day, run) {
   const sent = p.coach;
   return `<article class="sj-plan${p.statut === "fait" ? " done" : ""}">
     <header><span class="co-ico">${sportIcon(p.sport)}</span><div><b>${F.escape(p.titre)}</b>
@@ -56,7 +57,7 @@ function plannedCard(p, vma, day) {
       ${p.statut === "fait" ? `<span class="sj-chip ok">${icon("check")}Faite</span>` : ""}</header>
     ${p.blocs?.length ? `<div class="sj-sk">${sketchSVG(p.blocs, { vma, height: 30, approx: p.esquisse_approchee })}</div>${p.esquisse_approchee ? `<p class="sj-desc">Profil deviné du nom de la séance : ton calendrier ne donne ni sa durée ni son contenu.</p>` : blocksHtml(p.blocs, vma)}`
       : p.description ? `<p class="sj-desc">${F.escape(p.description.slice(0, 400))}</p>` : ""}
-    ${p.parcours ? `<a class="btn btn-small sj-parcours" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : readyHTML(day, p.prets)}
+    ${p.parcours && !run?.parcours ? `<a class="btn btn-small sj-parcours" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : readyHTML(day, p.prets)}
     ${p.statut !== "fait" && !p.sortie ? `<div class="inline-actions">${sent && p.coach_id
       ? `<button class="btn btn-small btn-primary" type="button" data-watch="${p.coach_id}">${icon("watch")}Envoyer sur ma montre</button>
          <a class="btn btn-small btn-ghost" href="/api/coach/seances/${p.coach_id}.fit" download>${icon("download")}Fichier .fit</a>`
@@ -73,6 +74,7 @@ function doneCard(a, planned, linked) {
     <header><span class="co-ico">${sportIcon(a.sport)}</span><div><b>${F.escape(a.nom || a.sport_label || "Séance")}</b>
       <span>${F.escape([a.heure ? `à ${a.heure}` : "", ...figures].filter(Boolean).join(" · "))}</span></div>
       <button class="btn btn-small btn-ghost" type="button" data-open="${F.escape(a.id)}">${icon("activity")}Détail</button></header>
+    ${a.parcours ? `<p class="sj-vs is-route">${icon("map")}<span>Sur ton parcours <a href="#/parcours?id=${F.escape(a.parcours.id)}">${F.escape(a.parcours.nom)}</a>, ${a.parcours.tours > 1 ? `${a.parcours.tours} tours` : `en ${F.chrono(a.parcours.secondes)}`}</span></p>` : ""}
     ${plan ? `<p class="sj-vs">${icon("check")}<span>Pour <b>${F.escape(plan.titre)}</b>${versus ? ` : ${F.escape(versus)}` : ""}</span></p>` : ""}
     <div class="sj-feel">
       <span class="sj-label">Ton ressenti</span>
@@ -100,7 +102,7 @@ export const jour = {
       <p class="sj-verdict ${c.niveau || ""}">${icon(LEVEL_ICON[c.niveau] || "info")}<span><b>${F.escape(c.titre)}</b> ${F.escape(c.texte)}${d.forme?.resume && c.niveau ? `<small>${F.escape(d.forme.resume)}</small>` : ""}</span></p>
       <div class="sj-cols">
         <section class="sj-col"><h3>${todo.length ? "Prévu aujourd'hui" : d.faites.length ? "Prévu aujourd'hui" : "Rien de prévu aujourd'hui"}</h3>
-          ${d.prevues.length ? d.prevues.map((x) => plannedCard(x, d.vma, d.date)).join("")
+          ${d.prevues.length ? d.prevues.map((x) => plannedCard(x, d.vma, d.date, d.faites.find((a) => a.prevue === x.id))).join("")
             : `<p class="hint">${c.niveau === "repos" ? "Profite d'une journée de repos." : "Envie de bouger ? Un footing facile de 40 min en endurance, ou une séance de renfo : compose-la dans l'Atelier (colonne de gauche)."}</p>`}
         </section>
         ${p.meteo !== false || zoned.length ? `<div class="sj-col sj-side">

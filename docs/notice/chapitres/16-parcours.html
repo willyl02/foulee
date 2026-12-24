@@ -20,6 +20,7 @@
     <tr><td>Ne plus jamais passer à un endroit</td><td><a href="#parcours-eviter" data-r="p"></a></td></tr>
     <tr><td>Refaire une de tes sorties, ou celle d'un ami</td><td><a href="#parcours-importer" data-r="p"></a></td></tr>
     <tr><td>Ton allure de course, kilomètre par kilomètre</td><td><a href="#parcours-course" data-r="p"></a></td></tr>
+    <tr><td>Retrouver tes parcours, et ceux que tu as déjà courus</td><td><a href="#mes-parcours" data-r="p"></a></td></tr>
     <tr><td>Voir tes progrès sur un parcours</td><td><a href="#parcours-passages" data-r="p"></a></td></tr>
   </table>
 
@@ -99,7 +100,7 @@
     <tr data-p="eviter_grands_axes"><td>Éviter les grands axes</td><td>Les routes en orange et en jaune sur la carte : traversées, mais pas longées (10 % du parcours au plus, si ta zone le permet). Autoroutes et voies express, elles, ne sont jamais
       prises.</td><td><b>Coché</b> ou non</td></tr>
     <tr data-p="accepter_doubles"><td>Accepter de repasser au même endroit</td><td>Décoché, un parcours refait 15 % de sa longueur au plus. Coché, il peut aller jusqu'à 60 %, allers-retours compris : utile pour une longue sortie dans une
-      petite zone.</td><td>Coché ou <b>non</b></td></tr>
+      petite zone. Jamais un petit crochet pour rien : un aller-retour fait 500 m au moins dans chaque sens.</td><td>Coché ou <b>non</b></td></tr>
     <tr data-p="evites"><td>Endroits où ne plus passer</td><td>La liste de tes « Ne plus passer ici » (<a href="#parcours-eviter" data-r></a>) : « Voir » en montre un, « Y repasser » le retire. La ligne n'apparaît que s'il y en a.</td>
       <td>200 au plus ; <b>aucun</b></td></tr>
     <tr data-p="parcours_prets"><td>Préparer trois parcours la veille de chaque séance</td><td>Le soir, pour la séance de course du lendemain, avec tes derniers réglages (<a href="#parcours-prets" data-r></a>).</td><td><b>Coché</b> ou non</td></tr>
@@ -243,20 +244,32 @@
     </div>
   </div>
 
-  <h2 id="mes-parcours" data-ix="Mes parcours;favoris (parcours);GPX">Mes parcours</h2>
-  {{FIG:parcours-mes|Ceux que tu gardes : leur forme, leurs chiffres, ta note, et s'ils sont prévus ou déjà sur ta montre.|150}}
-  <p>« Enregistrer » demande un nom, une note si tu veux (« boueux l'hiver, fontaine au km 6 ») et s'il va dans tes favoris. La liste s'ouvre en haut de la page Parcours ; un clic rouvre le parcours sur la carte. Range-la par date, longueur,
-    dénivelé, nom, ou par nombre de fois courus. Les quatre boutons : favori, retoucher, fichier GPX, supprimer. Un parcours supprimé quitte aussi ton calendrier et ta montre.</p>
+  <h2 id="mes-parcours" data-ix="Mes parcours;favoris (parcours);GPX;déjà courus (parcours);Couru le… (parcours)">Mes parcours</h2>
+  {{FIG:parcours-mes|Ceux que tu gardes : leur forme, leurs chiffres, et quand tu les as courus.|150}}
+  <p>La grande case rouge, en haut de la page Parcours, ouvre tout ce que tu gardes. Elle montre le prochain que tu as prévu, sinon le dernier que tu as couru. Un clic sur un parcours le rouvre sur la carte.</p>
+  <p>« Enregistrer » demande un nom, une note si tu veux (« boueux l'hiver, fontaine au km 6 ») et s'il va dans tes favoris. Les quatre boutons de chaque parcours : favori, retoucher, fichier GPX, supprimer. Un parcours supprimé quitte aussi ton
+    calendrier et ta montre.</p>
+  <table class="ref wrap">
+    <tr><td>« Couru le 12 novembre, en 51:30 »</td><td>Foulée l'a reconnu tout seul dans ta sortie. Dès la deuxième fois : combien de fois, la dernière, et ton meilleur temps.</td></tr>
+    <tr><td>« Pas encore couru »</td><td>Aucune de tes sorties ne l'a suivi.</td></tr>
+    <tr><td>« Prévu dimanche 27 décembre »</td><td>Tu l'as mis à une date (<a href="#parcours-date" data-r></a>).</td></tr>
+    <tr><td>« Sur ta montre »</td><td>Tu l'as envoyé à Garmin (<a href="#parcours-montre" data-r></a>).</td></tr>
+    <tr><td>Tous, Favoris, Déjà courus, Pas encore courus</td><td>Un clic ne garde que ceux-là. À droite, l'ordre : date, longueur, dénivelé, nombre de fois courus, nom.</td></tr>
+  </table>
 
   <h2 id="parcours-passages" data-ix="Mes passages;progrès sur un parcours;segment">Mes passages</h2>
   <div class="side rev">
-    {{FIG:parcours-passages|« Couru 8 fois » : l'allure monte, le cœur descend.}}
+    {{FIG:parcours-passages|« Couru 9 fois » : l'allure monte, le cœur descend.}}
     <div>
-      <p>Foulée retrouve dans tes sorties <b>chaque fois que tu as couru</b> un parcours enregistré : ton temps, ton allure, ton cœur. « Couru 8 fois », sur sa fiche, ouvre la liste. Le meilleur temps est en gras.</p>
+      <p>Foulée retrouve dans tes sorties <b>chaque fois que tu as couru</b> un parcours enregistré : ton temps, ton allure, ton cœur. « Couru 9 fois », sur sa fiche, ouvre la liste. Le meilleur temps est en gras.</p>
       <p>La même boucle, plus vite, avec moins de battements ? C'est là que tes progrès se voient le mieux : le terrain, lui, n'a pas changé.</p>
-      <p>Ça compte dans les deux sens, d'où que tu partes, et tour par tour. Il faut en courir 85 % au moins ; ce que tu cours avant et après n'entre pas dans le temps, ni les pauses de ta montre.</p>
+      <p>Ça compte dans les deux sens, d'où que tu partes, et tour par tour. Il faut en courir 85 % au moins. Ce que tu cours avant et après n'entre pas dans le temps, ni les pauses de ta montre ; un petit détour en route, si.</p>
     </div>
   </div>
+  <h3 id="parcours-suivi" data-ix="parcours suivi (calendrier);calendrier (parcours suivi)">Ton calendrier s'en souvient</h3>
+  {{FIG:parcours-semaine|« Ta semaine » : mercredi, sous le footing fait, le parcours suivi. Dimanche, celui qui t'attend.|158}}
+  <p>Rien à faire : quand une sortie arrive de ta montre, Foulée la compare à tes parcours gardés. Le nom de celui que tu as suivi s'affiche alors dans <b>« Ta semaine »</b>, dans le <b>calendrier</b>, sur <b>Aujourd'hui</b> et en haut de la page
+    <b>Séance</b> ; un clic l'ouvre sur la carte. Un parcours enregistré <b>après</b> ta sortie compte aussi : Foulée le cherche dans tout ton historique, en dix minutes au plus.</p>
 
   <h2 id="parcours-date" data-ix="parcours (prévoir une date);séance (attacher un parcours)">À une date, avec ta séance</h2>
   <div class="duo">

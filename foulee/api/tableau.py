@@ -39,6 +39,7 @@ from .. import (
 from .. import sync as sync_module
 from ..garmin import intraday
 from ..garmin.client import GarminError
+from ..parcours import passages
 from ..strava import cache as strava_cache
 from ..strava import client as strava_client
 from ..strava import sync as strava_sync
@@ -266,6 +267,10 @@ def install(ctx: Contexte) -> None:
         with db.session(readonly=True, strava=True) as conn:
             data = analysis.week_summary(conn, when, db.get_settings(conn))
             monday = when - timedelta(days=when.weekday())
+            routes = passages.suivis(conn, monday, monday + timedelta(days=6))
+            for one in data["jours"]:
+                for run in one["seances"]:
+                    run["parcours"] = routes.get(run["id"])
             data["sources"] = analysis.sources_for(conn, [], monday - timedelta(days=7), monday + timedelta(days=6),
                                                    activities=True)
             if data.get("plan"):
@@ -280,7 +285,7 @@ def install(ctx: Contexte) -> None:
         if (b - a).days > 400:
             raise HTTPException(400, "Période trop longue pour le calendrier (400 jours au plus).")
         with db.session(readonly=True, strava=True) as conn:
-            rows = analysis.fetch_activities(conn, a, b)
+            rows, routes = analysis.fetch_activities(conn, a, b), passages.suivis(conn, a, b)
             settings = db.get_settings(conn)
             planned = objectifs.with_goals(conn, settings, calendrier.plan(conn, a, b, activities=rows), a, b)
             data = {
@@ -290,7 +295,7 @@ def install(ctx: Contexte) -> None:
                              "sport": r["sport"], "sport_label": metrics.SPORTS.get(r["sport"], r["sport"]),
                              "nom": r["name"], "distance_km": round((r["distance_m"] or 0) / 1000, 1),
                              "duree": metrics.fmt_duration(r["duration_s"]), "d_plus": round(r["elev_gain_m"] or 0),
-                             "source": r["source"]} for r in rows],
+                             "source": r["source"], "parcours": routes.get(r["id"])} for r in rows],
                 "sources": analysis.sources_for(conn, [], a, b, activities=True),
             }
             # la prochaine course : du calendrier, ou un objectif qui n'y est pas (à date égale, le calendrier a l'heure)
@@ -477,6 +482,7 @@ def install(ctx: Contexte) -> None:
                                          "sa dernière synchro)." if activity_id.startswith("strava:") else
                                     "Séance introuvable")
             strava_vue.annotate(conn, detail)
+            detail["parcours"] = passages.suivis(conn, date.min, date.max, activity_id).get(activity_id)
             detail["sources"] = [{"cle": detail["source"], "nom": analysis.SOURCE_NAMES.get(detail["source"], ""),
                                   "appareils": [detail["appareil"]] if detail.get("appareil") else []}]
         detail["telechargement"] = status

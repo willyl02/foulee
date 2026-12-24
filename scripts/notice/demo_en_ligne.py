@@ -187,7 +187,7 @@ def seed_routes(account_id: int) -> None:
     """« Parcours » : une année de sorties sur les chemins de la carte d'exemple, une séance prévue sans durée, et des
     parcours gardés."""
     from foulee import calendrier, fitfile
-    from foulee.parcours import allure, geo, mes_parcours, page, prets, recettes, zones
+    from foulee.parcours import allure, geo, mes_parcours, page, passages, prets, recettes, zones
     from foulee.parcours.generateur import Demande, chercher
     from foulee.parcours.moteur import actuel
     from foulee.relais import service
@@ -237,6 +237,11 @@ def seed_routes(account_id: int) -> None:
             outing(f"p{n}", today - timedelta(days=4 + 9 * n), "Footing", route.trace, size, size * (0.318 + 0.0009 * n + 0.004 * (n % 3)),
                    heart=143 + n // 4 + n % 3)
         outing("ef", today - timedelta(days=7), "Endurance fondamentale", small.trace, 45 * 60 / 0.325, 45 * 60)
+        # le dernier footing prévu, lui, a suivi un parcours gardé : « Ta semaine » et le calendrier le disent
+        footing = conn.execute("SELECT source_id, date FROM activities WHERE name = 'Footing' AND source_id NOT LIKE 'p%' AND date <= ? "
+                               "ORDER BY date DESC LIMIT 1", (today.isoformat(),)).fetchone()
+        outing(footing["source_id"], date.fromisoformat(footing["date"]), "Footing", usual.trace, usual.mesures["distance_m"],
+               usual.mesures["distance_m"] * 0.317, heart=142)
         conn.execute("DELETE FROM calendar_events WHERE date BETWEEN ? AND ? AND uid NOT LIKE 'coach:%'",
                      ((today + timedelta(days=2)).isoformat(), (today + timedelta(days=4)).isoformat()))
         conn.execute(calendrier.INSERT, ((today + timedelta(days=2)).isoformat(), None, None, 1, "Endurance fondamentale", None, None,
@@ -255,6 +260,7 @@ def seed_routes(account_id: int) -> None:
         goal = page.courses(conn, today)[0]
         mes_parcours.save(conn, {"nom": "Le semi d'avril", "points": race.points, "sol": race.sol, "traits": race.traits,
                                  "infos": {"source": "gpx", "course": goal}})
+        passages.update(conn, budget_s=120)                # comme le serveur : quel parcours chaque sortie a-t-elle suivi ?
         for name, (lat, lon) in (("Maison", HOME), ("Le stade", (50.0216, 11.5007))):
             recettes.garder_lieu(conn, {"nom": name, "lat": lat, "lon": lon})
         for name, wanted in (("Footing du mardi", {"distance_m": 8000, "terrain": "mixte", "part_chemin": 0.5}),

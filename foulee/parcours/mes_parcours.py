@@ -56,7 +56,9 @@ def _row(row: sqlite3.Row, points: bool = False) -> dict:
 
 
 def liste(conn: sqlite3.Connection) -> list[dict]:
-    return [_row(r) for r in conn.execute("SELECT * FROM parcours ORDER BY cree_le DESC, id")]
+    """Du plus récent au plus ancien, avec ce qu'on sait déjà de ses passages (« Couru le… »)."""
+    done = passages.resume(conn)
+    return [{**_row(r), "passages": done.get(r["id"])} for r in conn.execute("SELECT * FROM parcours ORDER BY cree_le DESC, id")]
 
 
 def get(conn: sqlite3.Connection, ident: str) -> dict:

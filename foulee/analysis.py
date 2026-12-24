@@ -377,6 +377,9 @@ def store_activity_streams(conn: sqlite3.Connection, activity_id: str, decoded: 
 
         renfo_series.store(conn, activity_id, decoded["sets"])
     update_activity_derived(conn, activity_id, settings, hrp, streams=decoded["streams"])
+    from .parcours import passages                   # ici : les parcours se servent déjà de ce module
+
+    passages.arrivee(conn, activity_id)
 
 
 def update_activity_derived(conn: sqlite3.Connection, activity_id: str, settings: dict, hrp: dict,

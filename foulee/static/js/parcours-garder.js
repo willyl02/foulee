@@ -39,7 +39,7 @@ export function garder(ctx) {
         const values = { nom: form.get("nom"), note: form.get("note"), favori: form.get("favori") === "on" };
         try {
           kept = k ? await api.put(`/api/parcours/mes/${k.id}`, values) : await api.post("/api/parcours/mes", { ...values, ...body(item) });
-          wasKept(item, kept); dlg.close(); toast("Enregistré dans tes parcours.");
+          wasKept(item, kept); dlg.close(); toast("Enregistré dans tes parcours.", { lien: ["#/parcours/mes", "Voir"] });
         } catch (err) { say(err); }
       });
       dlg.addEventListener("close", () => ok(kept));

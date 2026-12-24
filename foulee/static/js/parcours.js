@@ -10,7 +10,7 @@ import { allures, fichier, passages } from "./parcours-course.js";
 import { formOf, kept as keptWishes, request } from "./parcours-demande.js";
 import { garder } from "./parcours-garder.js";
 import { renderMesParcours } from "./parcours-mes.js";
-import { along, dplus, drawProfile, effort, ground, km, LIEUX, mesurer, minutes, pct, shape } from "./parcours-outils.js";
+import { along, dplus, drawProfile, effort, ground, km, leJour, LIEUX, mesurer, minutes, pct, shape } from "./parcours-outils.js";
 import { panneau } from "./parcours-panneau.js";
 import { Tracer } from "./parcours-tracer.js";
 import { zoneEditor } from "./parcours-zones.js";
@@ -470,7 +470,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
         <button type="button" class="btn" data-retoucher>${icon("edit")}Retoucher</button>
         <button type="button" class="btn" data-date>${icon("calendar")}${k?.date_prevue ? "Changer la date" : "Prévoir une date"}</button>
       </div>
-      <p class="pc-liens"><button type="button" class="pc-lien" data-puces aria-expanded="${S.puces}">Celui-là, mais…</button><button type="button" class="pc-lien" data-allures>Plan d'allure</button>${item.passages?.length ? `<button type="button" class="pc-lien" data-passages>${item.passages.length > 1 ? `Couru ${item.passages.length} fois` : "Couru une fois"}</button>` : ""}</p>
+      <p class="pc-liens"><button type="button" class="pc-lien" data-puces aria-expanded="${S.puces}">Celui-là, mais…</button><button type="button" class="pc-lien" data-allures>Plan d'allure</button>${item.passages?.length ? `<button type="button" class="pc-lien" data-passages>${item.passages.length > 1 ? `Couru ${item.passages.length} fois` : `Couru ${leJour(item.passages[0].date)}`}</button>` : ""}</p>
       ${S.puces ? `<div class="pc-puces" role="group" aria-label="Celui-là, mais…">${MAIS.map(([key, label]) => `<button type="button" class="pc-puce" data-mais="${key}" ${S.search ? "disabled" : ""}>${label}</button>`).join("")}</div>` : ""}`;
     if (k && item.passages === undefined) runs(item);
     drawProfile(sheet.querySelector(".pc-profil"), item.points, item.sol, (p) => carte.follow(p), item.calage?.blocs);

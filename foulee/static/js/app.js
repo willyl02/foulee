@@ -84,10 +84,17 @@ function store(key, value) {
   return null;
 }
 
-export function toast(text, { error = false } = {}) {
+/** ``lien`` : [adresse, texte], pour aller voir ce qui vient de se faire. */
+export function toast(text, { error = false, lien = null } = {}) {
   const box = document.createElement("div");
   box.className = `toast${error ? " error" : ""}`;
   box.textContent = text;
+  if (lien) {
+    const link = document.createElement("a");
+    [link.href, link.textContent] = lien;
+    link.onclick = () => box.remove();
+    box.append(" ", link);
+  }
   $("#toasts").appendChild(box);
   setTimeout(() => box.remove(), error ? 7000 : 4500);
 }

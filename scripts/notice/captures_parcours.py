@@ -285,10 +285,14 @@ def ready(browser):
 
 
 def elsewhere(browser):
-    """Le calendrier, quand un parcours est attaché à la séance."""
-    if not want("parcours-calendrier"):
+    """« Ta semaine » et le calendrier, quand un parcours est suivi, ou attaché à la séance."""
+    if not want("parcours-calendrier", "parcours-semaine"):
         return
     page = opened(browser, **WIDE)
+    if want("parcours-semaine"):
+        go(page, APP + "/#/vue/accueil", 4000)
+        page.locator(".week-days").scroll_into_view_if_needed()
+        block(page, "parcours-semaine", ".week-days", pad=4)
     day = page.evaluate("() => { const d = new Date(); d.setDate(d.getDate() + 3); return d.toLocaleDateString('sv'); }")
     go(page, APP + f"/#/vue/calendrier?jour={day}", 4500)
     box, last = page.locator(".agenda-day").bounding_box(), page.locator(".agenda-day > :last-child").bounding_box()

@@ -756,6 +756,14 @@ def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> Non
     threading.Thread(target=_routes_loop, name="parcours-prets", daemon=True).start()
 
 
+def _with_routes() -> list[int]:
+    """Les comptes à qui la page « Parcours » est ouverte."""
+    settings = service_settings()
+    with store.session() as conn:
+        accounts = [dict(row) for row in conn.execute("SELECT * FROM comptes WHERE actif = 1 ORDER BY id")]
+    return [a["id"] for a in accounts if service.open_to(settings, "parcours", a) and espaces.exists(a["id"])]
+
+
 def prepare_routes(now: datetime | None = None) -> int:
     """« Parcours déjà prêts » : le soir, trois boucles pour la séance du lendemain de chaque membre qui a une zone. Un
     compte après l'autre, et jamais plus d'une recherche à la fois : ceux qui cherchent en ce moment passent avant."""
@@ -764,22 +772,43 @@ def prepare_routes(now: datetime | None = None) -> int:
     day, engine = prets.day_to_prepare(now or datetime.now()), moteur.actuel()
     if day is None or engine is None or not engine.repond():
         return 0
-    settings, done = service_settings(), 0
-    with store.session() as conn:
-        accounts = [dict(row) for row in conn.execute("SELECT * FROM comptes WHERE actif = 1 ORDER BY id")]
-    for account in accounts:
-        if not (service.open_to(settings, "parcours", account) and espaces.exists(account["id"])):
-            continue
+    done = 0
+    for ident in _with_routes():
         try:                                         # un espace en défaut ne prive pas les autres de leurs parcours
-            with recherches.a_son_tour(), espaces.using(account["id"]), db.session() as conn:
+            with recherches.a_son_tour(), espaces.using(ident), db.session() as conn:
                 done += prets.preparer(conn, engine, day)
         except Exception:
-            log.exception("Parcours de la veille impossibles pour le compte %s", account["id"])
+            log.exception("Parcours de la veille impossibles pour le compte %s", ident)
     return done
 
 
-def _routes_loop(every: int = 600) -> None:
+def find_runs() -> int:
+    """« Couru le… » : cherche les parcours gardés dans les sorties où personne n'a encore regardé (un parcours tout juste gardé,
+    un historique importé). Les nouvelles sorties, elles, se regardent en arrivant. Rend le nombre de comptes servis."""
+    from .parcours import passages
+
+    done = 0
+    for ident in _with_routes():
+        try:
+            with espaces.using(ident):
+                for turn in range(100):              # par petits bouts : l'espace ne reste jamais longtemps verrouillé
+                    with db.session() as conn:
+                        if not passages.reste(conn):
+                            break
+                        passages.update(conn, budget_s=2)
+                    done += turn == 0
+        except Exception:
+            log.exception("Passages introuvables pour le compte %s", ident)
+    return done
+
+
+def _routes_loop(every: int = 600, start: int = 20) -> None:
+    time.sleep(start)                                # le serveur s'ouvre d'abord : ce rattrapage attend bien un peu
     while True:
+        try:
+            find_runs()
+        except Exception:
+            log.exception("Passages sur les parcours")
         time.sleep(every)
         try:
             prepare_routes()
