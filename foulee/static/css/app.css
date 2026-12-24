@@ -615,9 +615,16 @@ details.token .key-row { margin-top: 6px; }
 
 /* ------------------------------------------------------------------ toasts */
 .toasts { position: fixed; right: 18px; bottom: 18px; display: grid; gap: 8px; z-index: 50; }
-/* « Ma séance du jour » (vue Aujourd'hui) */
-.sj { display: grid; gap: 16px; }
+/* « Ma séance du jour », en haut de l'Accueil */
+.sj { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .sj h3 { margin: 0 0 10px; font: 600 16px var(--font-figures); color: var(--ink); }
+.sj-quiet a, .sj-verdict small a { color: var(--ink); font-weight: 600; text-decoration-color: var(--base); text-underline-offset: 3px; }
+.sj-quiet a:hover, .sj-verdict small a:hover { text-decoration-color: currentColor; }
+/* rien de prévu : une ligne */
+.sj-quiet { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.sj-quiet p { display: flex; gap: 10px; align-items: flex-start; margin: 0; flex: 1 1 300px; min-width: 0; font-size: 15px; line-height: 1.45; color: var(--ink-2); }
+.sj-quiet p > svg { width: 20px; height: 20px; flex: none; color: var(--muted); }
+.sj-quiet b { color: var(--ink); }
 .sj-verdict { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 12px 14px; border-radius: 12px;
   background: var(--surface-2); font-size: 15px; line-height: 1.4; }
 .sj-verdict > svg { width: 24px; height: 24px; flex: none; }
@@ -630,16 +637,27 @@ details.token .key-row { margin-top: 6px; }
 .sj-verdict.repos { background: color-mix(in srgb, var(--bad) 12%, var(--surface)); }
 .sj-verdict.repos > svg { color: var(--bad); }
 .sj-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-.sj-side { display: grid; gap: 18px; min-width: 0; }
-.sj-zones { display: grid; gap: 10px; }
-.sj-zones h3 { margin-bottom: 0; }
+.sj-col { min-width: 0; }
 .sj-plan, .sj-done { display: grid; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--hair); }
+/* une séance faite : ce qu'elle a donné, le ressenti, le temps par zone, côte à côte tant qu'il y a la place */
+.sj-done { grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 14px 24px; align-items: start; }
+.sj-what { display: grid; gap: 10px; min-width: 0; }
+.sj-face { width: 100%; border-collapse: collapse; font-size: 14px; }
+.sj-face th { font-weight: 400; color: var(--ink-2); text-align: left; padding: 5px 10px 5px 0; }
+.sj-face thead th { font-size: 12.5px; color: var(--muted); padding-top: 0; }
+.sj-face td { padding: 5px 10px 5px 0; font-variant-numeric: tabular-nums; }
+.sj-face td:last-child { font-weight: 600; padding-right: 0; }
+.sj-face tbody tr { border-top: 1px solid var(--hair); }
+.sj-laps { grid-column: 1 / -1; min-width: 0; }
+.sj-zones .zt-head { display: none; }  /* son titre est déjà la ligne qu'on touche */
+@media (min-width: 481px) { .sj-zones .zt-row { grid-template-columns: 30px minmax(92px, 1.2fr) minmax(24px, 1fr) auto 38px; gap: 8px; } }
 .sj-plan + .sj-plan, .sj-done + .sj-done { margin-top: 10px; }
 .sj-plan.done { opacity: 0.9; }
 .sj-plan header, .sj-done header { display: flex; align-items: center; gap: 10px; }
 .sj-plan header > div, .sj-done header > div { display: grid; gap: 1px; flex: 1; min-width: 0; }
 .sj-plan header span, .sj-done header span { color: var(--ink-2); font-size: 13px; }
 .sj-sk .sketch { height: 30px; width: 100%; }
+.sj-plan .inline-actions { margin: 2px 0 0; }
 .sj-note { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13.5px; }
 .sj-note svg { width: 16px; height: 16px; flex: none; }
 .sj-desc { margin: 0; color: var(--ink-2); font-size: 14px; white-space: pre-line; }
@@ -669,8 +687,14 @@ details.token .key-row { margin-top: 6px; }
 .sj-more summary svg { width: 16px; height: 16px; }
 .sj-more[open] summary { margin-bottom: 8px; }
 .grid > .tile--jour .tile-body { overflow: visible; }
-.sj-feel { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--hair); }
-.sj-label { font-weight: 600; font-size: 14px; }
+.grid.editing > .tile--jour .tile-body { overflow: auto; }  /* là, chaque tuile garde la hauteur réglée */
+.sj-feel { min-width: 0; }
+.sj-feel > summary { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; cursor: pointer; font-size: 14px; color: var(--ink-2); }
+.sj-feel > summary::-webkit-details-marker { display: none; }
+.sj-feel > *:not(summary) { margin-top: 8px; }
+.sj-feel[open] [data-sum], .sj-feel[open] .sj-edit { display: none; }
+.sj-edit { text-decoration: underline; text-decoration-color: var(--base); text-underline-offset: 3px; }
+.sj-label { font-weight: 600; font-size: 14px; color: var(--ink); }
 .sj-rpe { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; max-width: 460px; }
 .sj-rpe button { height: 34px; border: 0; border-radius: 8px; font: 600 14px var(--font-figures); cursor: pointer; color: var(--ink);
   background: color-mix(in srgb, var(--s3) calc((10 - var(--i, 5)) * 4%), color-mix(in srgb, var(--bad) calc(var(--i, 5) * 3%), var(--surface-2))); }
@@ -680,10 +704,15 @@ details.token .key-row { margin-top: 6px; }
 .sj-rpe button:nth-child(10) { --i: 10; }
 .sj-rpe button[aria-checked="true"] { background: var(--btn-ink); color: var(--btn-text); }
 .sj-rpe button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.sj-rpe-word { font-size: 13px; color: var(--ink-2); }
-.sj-feel textarea { width: 100%; max-width: 640px; resize: vertical; font: inherit; }
+.sj-rpe-word { display: block; font-size: 13px; color: var(--ink-2); }
+.sj-feel textarea { width: 100%; min-height: 0; resize: none; overflow: hidden; font: inherit; }
+.sj-send { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 @media (max-width: 900px) { .sj-cols { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 520px) { .sj-hours { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* au téléphone, les heures défilent sur une ligne, celles du créneau d'abord */
+@media (max-width: 520px) {
+  .sj-hours { display: flex; overflow-x: auto; padding: 2px 2px 6px; margin: 0 -2px; }
+  .sj-hour { flex: 0 0 60px; }
+}
 
 /* Réglages → Notifications (ntfy, bientôt e-mail) */
 .nf-card { padding: 14px 16px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--hair); margin-bottom: 14px; }
@@ -800,6 +829,8 @@ details.token .key-row { margin-top: 6px; }
   /* La colonne du graphique disparaît : il reste 4 colonnes (métrique, matin, soir, écart) */
   .shift-row { grid-template-columns: minmax(0, 1fr) repeat(var(--n, 2), 58px) 88px; gap: 8px; }
   .shift-row .bar-cell { display: none; }
+  .grid > .tile--jour { height: auto; }
+  .grid:not(.editing) > .tile--profil:first-child + .tile--jour { order: -1; }  /* la séance du jour avant le bonjour : l'écran est petit */
   .grid > .tile--profil, .grid > .tile--forme, .grid > .tile--semaine, .grid > .tile--seance_mesures { height: auto; min-height: 120px; }
   .grid > .tile--forme .tile-body.scroll, .grid > .tile--semaine .tile-body.scroll, .grid > .tile--seance_mesures .tile-body.scroll { overflow: visible; }
   .grid > .tile--allures { height: 560px; }
@@ -3241,6 +3272,11 @@ dialog.tuto-big p { margin: 10px 0 0; text-align: center; color: var(--ink-2); }
 body:not(.is-home) .only-home, body.is-home .not-home { display: none; }
 .demo-strip.coach-news { border-left: 3px solid var(--coach); }
 .demo-strip.coach-news.good { border-left-color: var(--good); }
+/* deux boutons : au téléphone, sous le texte, qui garde toute la largeur */
+@media (max-width: 700px) {
+  .demo-strip.two-acts > span { flex: 1 1 calc(100% - 32px); }
+  .demo-strip.two-acts > span + .btn { margin-left: 18px; }
+}
 .demo-strip.coach-news.good > svg { color: var(--good); }
 .todo { margin: 16px 0 8px; padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--hair); }
 .todo h2 { margin: 0 0 4px; font: 600 20px/1.2 var(--font-figures); }

@@ -301,7 +301,7 @@ function endOfLife() {
 // Bandeau d'information en haut de page : démo, clé refusée ou absente, pas encore de données
 function renderStrip() {
   const b = state.boot;
-  if (isOnline(b)) { $("#demo-strip").innerHTML = onlineStrip(b, noData()); wireStrip($("#demo-strip"), { toast, refresh: refreshBoot }); return; }
+  if (isOnline(b)) { $("#demo-strip").innerHTML = onlineStrip(b, noData()); wireStrip($("#demo-strip"), { toast, refresh: refreshBoot, redraw: rerender }); return; }
   const local = b.acces === "local";
   const strip = (kind, text, action = "") => `<div class="demo-strip${kind ? ` ${kind}` : ""}">${icon(kind ? "warning" : "info")}<span>${text}</span>${action}</div>`;
   let html = "";
@@ -545,6 +545,10 @@ function route() {
   if (siteMatch) { showPartner(decodeURIComponent(siteMatch[1])); return; }
   const match = path.match(/^\/vue\/([^/]+)/);
   const wanted = match ? decodeURIComponent(match[1]) : null;
+  if (wanted === "aujourdhui" && !state.views.some((v) => v.id === wanted)) {  // une page jusqu'en décembre 2026
+    location.replace("#/vue/accueil");
+    return;
+  }
   const view = state.views.find((v) => v.id === wanted) || state.views[0];
   state.viewId = view?.id || null;
   document.body.classList.toggle("is-home", view === state.views[0]);  // la demande au coach et « À compléter »
@@ -1199,7 +1203,7 @@ function showSettings(section = null) {
     refreshBoot: async (again) => { await refreshBoot(); if (again) showSettings(again); return state.boot; },
     startSync,
     resetViews: async () => {
-      const ok = await E.confirm("Restaurer les vues d'origine ?", "Les six vues fournies avec Foulée (dont l'accueil) reprennent leur contenu de départ. Tes vues personnelles ne bougent pas.", "Restaurer");
+      const ok = await E.confirm("Restaurer les vues d'origine ?", "Les vues fournies avec Foulée (dont l'Accueil) reprennent leur contenu de départ. Tes vues personnelles ne bougent pas.", "Restaurer");
       if (!ok) return;
       state.views = await api.post("/api/views/reset");
       renderNav();

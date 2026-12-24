@@ -1,7 +1,7 @@
 """Les conditions de la sortie : nuit, chemins détrempés, chaleur, chasse. Foulée connaît le jour, l'heure et la météo ; il dit
 ce qui va avec, le coureur accepte ou non.
 
-Le soleil se calcule ici (à deux minutes près), sans rien demander à personne ; la pluie vient de la météo de « Aujourd'hui »."""
+Le soleil se calcule ici (à deux minutes près), sans rien demander à personne ; la pluie vient de la météo de « Ma séance du jour »."""
 from __future__ import annotations
 
 import math
@@ -48,7 +48,7 @@ def _hour(raw: datetime) -> str:
 def conditions(conn: sqlite3.Connection, settings: dict, place: Sequence[float] | None, day: date | None = None,
                hour: int | None = None, minutes: int | None = None, now: datetime | None = None) -> dict:
     """{"jour", "heure", "conseils": [{"cle", "texte"}]} : ce qui se coche pour cette sortie. Sans ``hour``, l'heure est
-    celle du meilleur créneau du jour (« Aujourd'hui »), et le coureur peut en changer."""
+    celle du meilleur créneau du jour (« Ma séance du jour »), et le coureur peut en changer."""
     now = now or datetime.now()
     day = day or (now.date() if now.hour < 20 else now.date() + timedelta(days=1))
     weather = jour.weather(conn, day)

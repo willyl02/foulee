@@ -43,7 +43,7 @@ function coachBanner(state) {
           <a class="btn btn-ghost" href="${alone("coach")}" data-coach-seen>Choisir un autre coach</a><button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button></div>`;
   }
   if (!demande) return "";
-  return `<div class="demo-strip coach-news only-home">${icon("clock")}<span><b>En attente de la réponse ${F.de(demande.nom)}${F.escape(demande.nom)}.</b> Ta demande est partie ${F.escape(F.relative(demande.le))} ; en attendant, tout le reste marche.</span>
+  return `<div class="demo-strip coach-news${demande.relancable ? " two-acts" : ""} only-home">${icon("clock")}<span><b>En attente de la réponse ${F.de(demande.nom)}${F.escape(demande.nom)}.</b> Ta demande est partie ${F.escape(F.relative(demande.le))} ; en attendant, tout le reste marche.</span>
     ${demande.relancable ? `<button class="btn btn-ghost" type="button" data-coach-remind>Relancer</button>` : ""}
     <button class="btn btn-ghost" type="button" data-coach-cancel>Annuler</button></div>`;
 }
@@ -72,9 +72,14 @@ function todoCard(list) {
 const answerBanner = (n) => (n ? `<div class="demo-strip coach-news only-home">${icon("chat")}<span><b>${n > 1 ? "Des réponses t'attendent." : "Une réponse t'attend."}</b> Il y a du nouveau sur ${n > 1 ? "tes messages" : "ton message"}.</span>
     <a class="btn btn-ghost" href="#/retours">Lire</a></div>` : "");
 
-/** Ce que l'accueil dit de l'inscription, et des réponses reçues (HTML). */
+/** Un Accueil qu'il a arrangé reste comme il est : la séance du jour ne s'y ajoute que s'il le veut, et on ne le demande qu'une fois. */
+const dayOffer = (boot) => (boot.seance_du_jour_a_proposer ? `<div class="demo-strip coach-news two-acts only-home">${icon("sun")}<span><b>Ta séance du jour en haut de l'Accueil ?</b> Avant : quoi courir, et quand. Après : le prévu face au fait, et ton ressenti.</span>
+    <button class="btn btn-ghost" type="button" data-day-offer="oui">L'ajouter</button>
+    <button class="btn btn-ghost" type="button" data-day-offer="non">Non merci</button></div>` : "");
+
+/** Ce que l'accueil dit de l'inscription, des réponses reçues, et ce qu'il propose (HTML). */
 export function homeNews(boot) {
-  return coachBanner(boot.en_ligne?.coach) + answerBanner(boot.en_ligne?.retours?.non_lus) + todoCard(boot.en_ligne?.a_completer);
+  return coachBanner(boot.en_ligne?.coach) + answerBanner(boot.en_ligne?.retours?.non_lus) + dayOffer(boot) + todoCard(boot.en_ligne?.a_completer);
 }
 
 /** Le rappel de la montre est déjà dans la liste de l'accueil ? */
@@ -84,10 +89,19 @@ export const listsWatch = (boot) => (boot.en_ligne?.a_completer || []).some((ite
 export const opensOnStudents = (boot, empty) =>
   Boolean(boot.en_ligne) && boot.coach?.role === "coach" && !boot.en_ligne.garmin?.relie && empty;
 
-/** Branche les boutons ; ``refresh`` relit l'état du serveur et redessine. */
-export function wireHomeNews(box, { toast, refresh }) {
+/** Branche les boutons ; ``refresh`` relit l'état du serveur et redessine les bandeaux et le menu, ``redraw`` la page. */
+export function wireHomeNews(box, { toast, refresh, redraw }) {
   const act = (selector, run) => box.querySelectorAll(selector).forEach((el) => el.addEventListener("click", async () => {
     try { await run(el); await refresh(); } catch (err) { toast(err.message, { error: true }); }
+  }));
+  box.querySelectorAll("[data-day-offer]").forEach((el) => el.addEventListener("click", async () => {
+    const add = el.dataset.dayOffer === "oui";
+    try {
+      const views = await api.post("/api/views/seance-du-jour", { ajouter: add });
+      await refresh();
+      if (add) redraw();
+      else if (views.some((v) => v.id === "aujourdhui")) toast("D'accord : elle reste dans « Aujourd'hui », dans le menu.");
+    } catch (err) { toast(err.message, { error: true }); }
   }));
   act("[data-coach-seen]", () => api.put("/api/en-ligne/coachs/reponse", {}));
   act("[data-coach-remind]", async () => { await api.post("/api/en-ligne/coachs/relance", {}); toast("Ton coach vient de recevoir un rappel."); });

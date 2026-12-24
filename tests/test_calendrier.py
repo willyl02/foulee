@@ -418,7 +418,7 @@ def test_claude_sees_the_plan_but_never_the_link(calendar):
 
 
 def test_a_session_has_a_duration_only_when_it_is_written(isolated):
-    """La même réponse partout (calendrier, « Aujourd'hui », Parcours, Claude) : calendrier.plan la donne."""
+    """La même réponse partout (calendrier, séance du jour, Parcours, Claude) : calendrier.plan la donne."""
     with db.session() as conn:
         for title in ("Sortie longue 1 h 20", "21KM-S8-5-Endurance Fondamentale", "Seuil 3 × 10 min"):
             conn.execute(calendrier.INSERT, (TODAY.isoformat(), None, None, 1, title, None, None, "seance", "course", None, "x"))

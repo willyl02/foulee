@@ -43,7 +43,7 @@ OPEN = {
     "GET /manifest.webmanifest", "GET /static", "GET /sw.js", "POST /api/atelier/renfo/bilan",
     "POST /api/atelier/seance.fit", "POST /api/club/fiche", "POST /api/objectifs", "POST /api/objectifs/{goal_id}/principal",
     "POST /api/reglages/import", "POST /api/renfo/seance.fit", "POST /api/views", "POST /api/views/reorder",
-    "POST /api/views/reset", "PUT /api/atelier/seances", "PUT /api/club/logo", "PUT /api/jour/ressenti/{activity_id}",
+    "POST /api/views/reset", "POST /api/views/seance-du-jour", "PUT /api/atelier/seances", "PUT /api/club/logo", "PUT /api/jour/ressenti/{activity_id}",
     "PUT /api/logos/choix", "PUT /api/logos/import", "PUT /api/objectifs/{goal_id}", "PUT /api/profil",
     "PUT /api/profil/photo", "PUT /api/renfo/seances", "PUT /api/settings", "PUT /api/sites/{site_id}/logo",
     "PUT /api/views/{view_id}",

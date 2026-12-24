@@ -252,7 +252,7 @@ def phone(browser):
 
 
 def ready(browser):
-    """« Aujourd'hui », le jour d'une séance : les parcours préparés la veille. Celle d'aujourd'hui est déjà courue dans la démo :
+    """« Ma séance du jour », en haut de l'Accueil : les parcours préparés la veille. Celle d'aujourd'hui est déjà courue dans la démo :
     la page reçoit donc la journée de demain."""
     if not want("parcours-prets"):
         return
@@ -267,7 +267,7 @@ def ready(browser):
     day.update(date=tomorrow, faites=[], prevues=[{**day["prevues"][0], "titre": "Seuil 3 × 10 min", "statut": "aujourdhui", "blocs": blocks, "description": None,
                                                    "esquisse_approchee": False, "minutes": 64, "prets": {"cle": found["seance"], "parcours": small}}])
     page.context.route("**/api/jour", lambda route: route.fulfill(body=json.dumps(day), content_type="application/json"))
-    page.click("text=Aujourd'hui")
+    page.click('#nav [data-id="accueil"]')
     page.wait_for_timeout(3500)
     block(page, "parcours-prets", ".sj-plan", pad=2)
     page.context.close()

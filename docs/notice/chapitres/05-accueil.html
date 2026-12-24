@@ -1,9 +1,50 @@
 <section class="chapter" id="accueil" data-part="Tes vues">
-  <h1>Accueil et Aujourd'hui</h1>
-  <p class="lead">Le matin, deux pages suffisent. L'<b>Accueil</b> dit comment tu vas et où tu en es de ta semaine ;
-    <b>Aujourd'hui</b> dit quoi courir, quand, et garde ton ressenti après.</p>
+  <h1>L'Accueil</h1>
+  <p class="lead">Le matin, une page suffit. Elle dit quoi courir, et quand ; comment tu vas ; où tu en es de ta semaine. Le soir, elle
+    garde ton ressenti.</p>
 
-  <h2>Le bandeau du haut</h2>
+  <h2 id="aujourdhui" data-ix="Ma séance du jour;séance du jour">Ta séance du jour</h2>
+  <p>Tout en haut (sous le bonjour, sur un ordinateur), <b>« Ma séance du jour »</b> suit ta journée. Elle a trois visages.</p>
+  <h3>Rien de prévu</h3>
+  {{FIG:tuile-jour-repos|Un jour de repos : une ligne, et ce qui vient ensuite.|125}}
+  <p>Une ligne le dit, avec ta <b>prochaine séance</b> (ou ta prochaine course) dans les trois semaines : clique dessus, son jour s'ouvre dans le
+    calendrier. Envie de sortir quand même ? <b>« Quand courir ? »</b> montre la météo et ton créneau.</p>
+  <h3 data-ix="conseil du jour">Avant la séance</h3>
+  {{FIG:tuile-jour|Le matin : le conseil en haut, la séance prévue et ses allures, la météo et ton créneau.|112}}
+  <p><b>Le conseil</b>, en une phrase, croise ta récupération et ce qui est prévu :</p>
+  <table class="ref wrap">
+    <tr><td>Feu vert</td><td>La nuit est bonne : fais la séance comme prévu.</td></tr>
+    <tr><td>Vas-y, sans forcer</td><td>Un ou deux signaux sont en retrait : fais-la, au bas des allures.</td></tr>
+    <tr><td>Allège, ou journée facile</td><td>Ta récupération ne suit pas : remplace une séance dure par un footing facile, décale-la, ou repose-toi.</td></tr>
+    <tr><td>C'est le jour de ta course</td><td>On ne décale pas une course : pars à ton allure si la nuit est bonne, prudemment sinon. La météo reste, sans créneau : l'heure est donnée.</td></tr>
+    <tr><td>C'est fait, bravo</td><td>Tout ce qui était prévu est couru : place à la récup. Dessous, ta prochaine séance ; la météo s'en va, elle ne sert plus.</td></tr>
+  </table>
+  <p><b>La séance prévue</b> (ton plan, ton coach ou ton calendrier) s'affiche avec son esquisse, ses blocs et tes allures. Celle de ton
+    coach a son bouton « Envoyer sur ma montre ». Un parcours y est attaché ? <b>« Ton parcours »</b> l'ouvre (<a href="#parcours-date" data-r></a>). Sinon, la veille
+    d'une séance de course, Foulée t'en a peut-être préparé trois (<a href="#parcours-prets" data-r></a>).</p>
+  <h3 data-ix="météo;créneau pour courir">La météo et ton créneau</h3>
+  <p>Heure par heure, de maintenant à 21 h : température, pluie, vent, jour ou nuit. Foulée propose le meilleur <b>créneau</b> : hors de ton
+    poste (avec une heure de marge), avec le moins de pluie, de vent et d'obscurité. Tes heures de travail sont hachurées. La météo vient
+    d'<b>Open-Meteo</b>, qui ne reçoit qu'une position arrondie à une dizaine de kilomètres : celle de ta dernière sortie dehors, si elle a
+    moins de 90 jours. Sans sortie récente, pas de météo.</p>
+
+  <h3 id="ressenti" data-ix="ressenti (RPE);RPE;prévu face au fait">Après la séance</h3>
+  {{FIG:tuile-jour-apres|Le soir : ce que tu as fait face à ce qui était prévu, ton ressenti, ton temps par zone.|125}}
+  <ul>
+    <li><b>Prévu face au fait</b> : la durée, la distance, et l'allure de tes fractions face à celle de la séance. Seulement ce qui se
+      compare : une séance en endurance, ou dont le calendrier ne donne pas le contenu, n'a pas de ligne « Fractions ».</li>
+    <li><b>Ton ressenti</b>, de 1 (« Très facile ») à 10 (« Maximal »), et un mot si tu veux (500 caractères) : « jambes lourdes, vent
+      de face ». Il s'enregistre tout seul. Une fois donné, il se replie sur une ligne ; <b>« Modifier »</b> le rouvre.</li>
+    <li><b>« Envoyer à mon coach »</b> le met dans votre conversation. Sans ce clic, il reste chez toi.</li>
+    <li><b>Le temps par zone</b> de fréquence cardiaque, et l'analyse fraction par fraction (sur un téléphone, touche leur ligne pour les
+      ouvrir). <b>« Détail »</b> mène à la page de la séance.</li>
+  </ul>
+  <div class="tip"><b>Prends l'habitude du ressenti.</b> La montre mesure ton cœur, pas tes jambes. Un footing noté 7 en dit plus à ton
+    coach que sa fréquence cardiaque.</div>
+  <p><b>Tu avais arrangé ton Accueil ?</b> Il reste comme tu l'as fait, et la page « Aujourd'hui » reste dans ton menu. Foulée te propose une fois, en haut de l'Accueil, d'y
+    ajouter la séance du jour : « L'ajouter », ou « Non merci ». Plus tard, c'est une tuile comme une autre (<a href="#composer" data-r></a>).</p>
+
+  <h2>Le bonjour</h2>
   {{FIG:tuile-profil|Ton prénom, la date, ton poste du jour, le compte à rebours de ton objectif et la dernière synchro.}}
   <p>« Bonjour » de 4 h à 18 h, « Bonsoir » ensuite. Le logo du club s'y affiche si tu le veux
     (<span class="path">Réglages → Club et coach → Mon club</span>).</p>
@@ -59,33 +100,4 @@
     palier validé et la VMA interpolée. <b>« Prendre … comme VMA »</b> l'enregistre : toutes tes allures suivent.
     <b>« Afficher ce test dans le tableau »</b> montre ses allures sans rien changer.</p>
 
-  <h2 id="aujourdhui" data-ix="Aujourd'hui (vue);séance du jour">Aujourd'hui : avant la séance</h2>
-  {{FIG:tuile-jour|« Ma séance du jour », le matin : le conseil en haut, la séance prévue et ses allures, la météo et ton créneau.|112}}
-  <p><b>Le conseil</b>, en une phrase, croise ta récupération et ce qui est prévu :</p>
-  <table class="ref wrap">
-    <tr><td>Feu vert</td><td>La nuit est bonne : fais la séance comme prévu.</td></tr>
-    <tr><td>Vas-y, sans forcer</td><td>Un ou deux signaux sont en retrait : fais-la, au bas des allures.</td></tr>
-    <tr><td>Allège, ou journée facile</td><td>Ta récupération ne suit pas : remplace une séance dure par un footing facile, décale-la, ou repose-toi.</td></tr>
-    <tr><td>C'est fait, bravo</td><td>Tout ce qui était prévu est couru : place à la récup. La météo s'en va, elle ne sert plus.</td></tr>
-  </table>
-  <p><b>La séance prévue</b> (ton plan, ton coach ou ton calendrier) s'affiche avec son esquisse, ses blocs et tes allures. Celle de ton
-    coach a son bouton « Envoyer sur ma montre ». Un parcours y est attaché ? <b>« Ton parcours »</b> l'ouvre (<a href="#parcours-date" data-r></a>). Sinon, la veille
-    d'une séance de course, Foulée t'en a peut-être préparé trois (<a href="#parcours-prets" data-r></a>).</p>
-  <h3 data-ix="météo;créneau pour courir">La météo et ton créneau</h3>
-  <p>Heure par heure, de 6 h à 21 h : température, pluie, vent, jour ou nuit. Foulée propose le meilleur <b>créneau</b> : hors de ton
-    poste (avec une heure de marge), avec le moins de pluie, de vent et d'obscurité. Tes heures de travail sont hachurées. La météo vient
-    d'<b>Open-Meteo</b>, qui ne reçoit qu'une position arrondie à une dizaine de kilomètres : celle de ta dernière sortie dehors, si elle a
-    moins de 90 jours. Sans sortie récente, pas de météo.</p>
-
-  <h2 id="ressenti" data-ix="ressenti (RPE);RPE">Aujourd'hui : après la séance</h2>
-  {{FIG:tuile-jour-apres|La même tuile, le soir : ce que tu as fait, ton temps par zone, et ton ressenti.|112}}
-  <ul>
-    <li><b>Prévu face au fait</b> : la séance prévue et celle que ta montre a enregistrée, côte à côte.</li>
-    <li><b>Le temps par zone</b> de fréquence cardiaque, et l'analyse fraction par fraction s'il y a des tours.</li>
-    <li><b>Ton ressenti</b>, de 1 (« Très facile ») à 10 (« Maximal »), et un mot si tu veux (500 caractères) : « jambes lourdes, vent
-      de face ». Il s'enregistre tout seul.</li>
-    <li><b>« Envoyer à mon coach »</b> le met dans votre conversation. Sans ce clic, il reste chez toi.</li>
-  </ul>
-  <div class="tip"><b>Prends l'habitude du ressenti.</b> La montre mesure ton cœur, pas tes jambes. Un footing noté 7 en dit plus à ton
-    coach que sa fréquence cardiaque.</div>
 </section>

@@ -71,7 +71,7 @@ def install(ctx: Contexte) -> None:
                 "aujourdhui": date.today().isoformat(),
                 "metriques": metrics.catalog_json() + views.raw_metrics_in_use(conn), "sports": metrics.SPORTS,
                 "tuiles": views.TILE_TYPES, "icones": views.ICONS, "periodes": views.PERIODES,
-                "vues": views.list_views(conn), "reglages": settings,
+                "vues": views.list_views(conn), "seance_du_jour_a_proposer": views.day_offer(conn), "reglages": settings,
                 "categories_tuiles": views.TILE_CATEGORIES, "categories_metriques": metrics.CATEGORIES,
                 "objectif": analysis.objective(settings), "profil_fc": analysis.hr_profile(conn, settings),
                 "club": club.summary(settings.get("club")), "club_licences": club.LICENCE_TYPES,
@@ -531,6 +531,13 @@ def install(ctx: Contexte) -> None:
         with db.session() as conn:
             views.reorder_views(conn, [str(i) for i in payload.get("ids", [])])
             return {"ok": True}
+
+    @app.post("/api/views/seance-du-jour")
+    def answer_day_offer(payload: dict = Body(...)) -> list[dict]:
+        """« Ajouter ta séance du jour en haut de ton Accueil ? » : oui ou non, la question ne revient pas."""
+        with db.session() as conn:
+            views.settle_day(conn, payload.get("ajouter") is True)
+            return views.list_views(conn)
 
     @app.post("/api/views/reset")
     def reset_views() -> list[dict]:

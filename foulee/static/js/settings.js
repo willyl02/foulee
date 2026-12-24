@@ -128,7 +128,7 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
 
       <section data-section="vues">
         <h2>Vues</h2>
-        <p class="intro">Restaure les six vues d'origine (dont l'accueil) si tu les as trop modifiées. Tes vues personnelles sont conservées.</p>
+        <p class="intro">Restaure les vues d'origine (dont l'Accueil) si tu les as trop modifiées. Tes vues personnelles sont conservées.</p>
         <button class="btn" type="button" data-reset-views>${icon("reset")}Restaurer les vues d'origine</button>
       </section>
 

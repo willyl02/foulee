@@ -1,5 +1,5 @@
 """Les parcours déjà prêts : la veille au soir, trois boucles pour la séance du lendemain, avec les derniers réglages du
-coureur et ce que disent la nuit, la pluie et la chasse. Il ouvre « Aujourd'hui », il choisit, il envoie sur sa montre."""
+coureur et ce que disent la nuit, la pluie et la chasse. Il ouvre l'Accueil, il choisit, il envoie sur sa montre."""
 from __future__ import annotations
 
 import hashlib
@@ -155,7 +155,7 @@ def liste(conn: sqlite3.Connection, sessions: list[dict], today: date | None = N
 
 
 def apercus(conn: sqlite3.Connection, day: date) -> dict[str, list[dict]]:
-    """{séance : ses parcours, en petit} : pour la carte de la séance, dans « Aujourd'hui »."""
+    """{séance : ses parcours, en petit} : pour la carte de la séance, dans « Ma séance du jour »."""
     return {x["seance"]: [{**{k: p["mesures"][k] for k in ("distance_m", "dplus", "chemin")},
                            "forme": [[round(a, 5), round(b, 5)] for a, b, *_ in geo.simplify(p["points"], 40)]} for p in x["propositions"]]
             for x in _rows(conn, day, day)}

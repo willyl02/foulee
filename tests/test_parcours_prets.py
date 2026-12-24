@@ -1,4 +1,4 @@
-"""Les parcours déjà prêts : cherchés la veille au soir pour la séance du lendemain, montrés sur « Aujourd'hui » et sur la
+"""Les parcours déjà prêts : cherchés la veille au soir pour la séance du lendemain, montrés sur l'Accueil et sur la
 page « Parcours », jamais deux fois, et jamais pour rien."""
 from __future__ import annotations
 

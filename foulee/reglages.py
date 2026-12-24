@@ -234,6 +234,9 @@ def import_(conn: sqlite3.Connection, data: Any, *, parts: set[str] | None = Non
                 views.save_view(conn, str(view.get("id") or "") or None, str(view.get("name") or "Vue"),
                                 view["spec"], view.get("icon"), view.get("position"))
                 report["vues"] += 1
+        if any(isinstance(view, dict) and view.get("id") == "aujourdhui" for view in data["vues"]):
+            views.day_on_home(conn)  # un fichier d'avant décembre 2026 : la page « Aujourd'hui » et l'ancien Accueil
+            conn.commit()
     if "photo" in parts and data.get("photo"):
         try:
             profile.save_photo(base64.b64decode(data["photo"], validate=True))

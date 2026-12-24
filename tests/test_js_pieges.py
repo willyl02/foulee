@@ -229,3 +229,51 @@ const push = { cle: "garmin", pousse: true, derniere_reussie: "2026-12-24 21:00:
 console.log(lastData({ synchro: { derniere_reussie: null }, connexions: [push] }), lastData({ synchro: { derniere_reussie: "2026-12-24T09:00:00" }, connexions: [push] }), lastData({}));
 """) == "false true true true true\n2026-12-24T21:00:00 2026-12-24T21:00:00 null"
 
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js absent")
+def test_the_session_of_the_day_follows_the_day(tmp_path):
+    """En haut de l'Accueil, trois moments : rien de prévu (une ligne, et la prochaine séance), avant, après (le prévu face
+    au fait). Seulement ce qui se compare : pas de durée quand le plan n'en donne pas."""
+    out = _module(tmp_path, """
+const { momentOf, nextText, quietText, face } = await import("./js/tiles-jour.js");
+const F = await import("./js/format.js");
+const plan = (statut) => ({ id: 1, statut, titre: "Seuil" });
+console.log(momentOf({ prevues: [], faites: [] }), momentOf({ prevues: [plan("aujourdhui")], faites: [] }), momentOf({ prevues: [plan("fait")], faites: [{ id: "a" }] }),
+  momentOf({ prevues: [], faites: [{ id: "a" }] }), momentOf({ prevues: [plan("aujourdhui")], faites: [{ id: "a" }] }), momentOf({ prevues: [plan("fait")], faites: [] }));
+const text = (n, view) => console.log(nextText(n, view).replace(/<[^>]+>/g, ""));
+text({ date: F.isoDate(F.addDays(new Date(), 1)), titre: "Seuil 3 × 10 min", type: "seance", minutes: 65 }, "calendrier");
+text({ date: "2099-04-05", titre: "10 km d'<Ici>", type: "course", minutes: null }, "calendrier");
+console.log(nextText({ date: "2099-04-05", titre: "Footing", type: "seance" }, "calendrier").includes('href="#/vue/calendrier?jour=2099-04-05"'),
+  nextText({ date: "2099-04-05", titre: "Footing", type: "seance" }).includes("href"), nextText(null) === "");
+const quiet = (d, boot) => console.log(quietText(d, boot, "calendrier").replace(/<[^>]+>/g, ""));
+quiet({ prochaine: { date: "2099-04-05", titre: "Footing", type: "seance" } }, {});
+quiet({}, { calendrier: { lie: true, a_lien: true } });
+quiet({}, { coach: { role: "eleve" }, calendrier: {} });
+quiet({}, { coach: { role: "solo" }, calendrier: { lie: true, relais: true } });
+const show = (a, p) => console.log(face(a, p, 15).map((r) => r.join(" | ")).join(" // "));
+const blocs = [{ genre: "echauffement", duree_min: 20 }, { genre: "corps", repetitions: 3, distance_m: 2000, pct_vma: 85 }];
+show({ duree_s: 3480, distance_km: 11.8, efforts: { distance_m: 6010, duree_s: 1680, vitesse: 3.571 } }, { minutes: 62, distance_m: 12000, blocs });
+show({ duree_s: 3480, distance_km: 11.8, efforts: { distance_m: 6010, duree_s: 1705, vitesse: 3.311 } }, { blocs: [{ genre: "corps", duree_min: 28, pct_vma: 80 }] });
+show({ duree_s: 3480, distance_km: 11.8 }, { blocs });
+console.log(face({ duree_s: 10 }, null, 15).length);
+""").splitlines()
+    assert out == [
+        "rien avant apres apres avant apres",
+        "Prochaine séance : demain, Seuil 3 × 10 min (≈ 1 h 05).",
+        "Prochaine course : dimanche 5 avril, 10 km d&#39;&lt;Ici&gt;.",
+        "true false true",
+        "Rien de prévu aujourd'hui. Prochaine séance : dimanche 5 avril, Footing.",
+        "Rien de prévu aujourd'hui, ni dans les trois semaines qui viennent.",
+        "Rien de prévu aujourd'hui, ni dans les trois semaines qui viennent.",
+        "Rien de prévu aujourd'hui. Relie ton calendrier : ta séance s'affichera ici.",
+        "Durée | ≈ 1 h 02 | 58 min // Distance | 12,0 km | 11,8 km // Fractions | 3 × 2 km à 4:42 /km | 6,0 km à 4:40 /km",
+        "Allure | 28 min à 5:00 /km | 28 min à 5:02 /km",
+        "",
+        "0",
+    ]
+
+
+def test_an_old_link_to_today_opens_the_home_page():
+    """La page « Aujourd'hui » a quitté le menu : son adresse, gardée en favori, ouvre l'Accueil."""
+    app = (JS / "app.js").read_text(encoding="utf-8")
+    assert 'wanted === "aujourdhui"' in app and "#/vue/accueil" in app

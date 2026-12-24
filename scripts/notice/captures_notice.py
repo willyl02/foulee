@@ -6,6 +6,8 @@ vues, les objectifs, les Réglages.
 À lancer après captures.py, sur la même démo : ce script garde des séances dans l'Atelier et fait un plan à Camille.
 """
 
+from datetime import datetime
+
 from navigateur import APP, CHROMIUM, ERRORS, FRENCH, ONLY, OUT, context, go, page_of, shot
 from playwright.sync_api import sync_playwright
 
@@ -170,15 +172,28 @@ def plans(page):
         part(page, "plan-semaines", '[data-shot="1"]', height=760)
 
 
-# « Aujourd'hui » le matin, la séance du jour pas encore faite (la démo, elle, a déjà couru)
-MORNING = """() => { const real = window.fetch; window.fetch = async (url, options) => {
+# « Ma séance du jour », dans ses trois moments (la démo, elle, a déjà couru) : la réponse du serveur est arrangée dans la page.
+# Le créneau dépend de l'heure où l'on capture : celui d'un matin, hors du poste du jour.
+DAY = """(moment) => { const real = window.fetch; window.fetch = async (url, options) => {
   const res = await real(url, options);
-  if (!/\\/api\\/jour(\\?|$)/.test(String(url))) return res;
+  const found = String(url).match(/\\/api\\/jour(\\/meteo)?(\\?|$)/);
+  if (!found) return res;
   const d = await res.json();
-  d.faites = []; d.prevues.forEach((p) => { p.statut = "a_venir"; p.seance_id = null; });
-  d.conseil = { niveau: "doucement", titre: "Vas-y, sans forcer", texte: "Fais la séance, mais garde de la marge sur les allures et écoute tes sensations." };
+  if (found[1]) {
+    const late = [...document.querySelectorAll(".tile--jour .tile-sub")].some((s) => /1[2-9]:00–/.test(s.textContent));
+    d.creneau = late ? { debut: "11:00", fin: "12:00", raison: "avant ton poste, sans pluie annoncée, de jour" }
+      : { debut: "15:00", fin: "16:00", raison: "après ton poste, sans pluie annoncée, de jour" };
+  } else if (moment === "matin") {
+    d.faites = []; d.prochaine = null; d.prevues.forEach((p) => { p.statut = "a_venir"; p.seance_id = null; });
+    d.conseil = { niveau: "doucement", titre: "Vas-y, sans forcer", texte: "Fais la séance, mais garde de la marge sur les allures et écoute tes sensations." };
+  } else if (moment === "repos") {
+    d.faites = []; d.prevues = [];
+  } else {  // le soir : la course seule, la seconde séance du jour répète les mêmes blocs
+    d.faites = d.faites.filter((a) => a.prevue);
+    d.conseil.titre = "C'est fait, bravo";
+  }
   return new Response(JSON.stringify(d), { status: 200, headers: { "Content-Type": "application/json" } });
-}; location.hash = "#/vue/aujourdhui"; }"""
+}; }"""
 
 
 def views(page):
@@ -202,16 +217,17 @@ def views(page):
         print("capture connexion-pastille")
         page.keyboard.press("Escape")
 
+    for name, moment, hour in (("tuile-jour", "matin", 8), ("tuile-jour-repos", "repos", 8), ("tuile-jour-apres", "soir", 19)):
+        if want(name):
+            page.goto("about:blank")
+            page.clock.set_fixed_time(datetime.now().replace(hour=hour, minute=5))  # noqa: DTZ005 (l'heure du navigateur)
+            go(page, APP + "/#/vue/objectifs", 2500)
+            page.evaluate(f"({DAY})('{moment}')")
+            page.evaluate("location.hash = '#/vue/accueil'")
+            page.wait_for_timeout(4000)
+            tile(page, name, "jour")
     page.goto("about:blank")
-    go(page, APP + "/#/vue/objectifs", 3000)
-    page.evaluate(MORNING)
-    page.wait_for_timeout(4500)
-    tile(page, "tuile-jour", "jour")
-    # … et après : la course seule, la seconde séance du jour répète les mêmes blocs
-    page.reload()
-    page.wait_for_timeout(4500)
-    page.evaluate("document.querySelectorAll('.sj-done ~ .sj-done, .sj-zones > :nth-child(n+3)').forEach((n) => n.remove())")
-    tile(page, "tuile-jour-apres", "jour")
+    page.clock.set_fixed_time(datetime.now())  # noqa: DTZ005
 
     go(page, APP + "/#/vue/entrainement", 4500)
     tile(page, "tuile-charge", "charge")

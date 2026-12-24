@@ -1,5 +1,5 @@
-"""« Ma séance du jour » (la vue Aujourd'hui) : avant la séance, ce qui est prévu, le verdict de la nuit en une
-phrase, le meilleur créneau selon le poste et la météo ; après, le débrief (prévu face au fait) et le ressenti.
+"""« Ma séance du jour », en haut de l'Accueil : rien de prévu, la prochaine séance ; avant, ce qui est prévu, le verdict de la
+nuit en une phrase, le meilleur créneau selon le poste et la météo ; après, le prévu face au fait et le ressenti.
 
 La météo vient d'Open-Meteo (gratuit, sans clé) : la position envoyée est arrondie à 0,1° (une dizaine de
 kilomètres), prise au départ de la dernière sortie en extérieur ; la réponse est gardée une heure.
@@ -21,6 +21,10 @@ CACHE_MINUTES = 60
 DAY_START, DAY_END = 6, 21  # créneaux proposés de 6 h à 21 h (début de séance)
 FOOT = ("course", "trail")
 MAX_NOTE = 500
+NEXT_DAYS = 21              # jusqu'où chercher la prochaine séance
+REST = ("rest", "warmup", "cooldown", "recovery")  # étapes d'une séance suivie sur la montre qui ne sont pas des fractions
+EFFORT_PCT = 75             # % de VMA : en dessous, c'est de l'endurance, son allure n'est pas un but
+NEAR = 0.9                  # sans étapes : un tour couru à moins de 90 % de la vitesse prévue est un échauffement ou une récup
 
 
 class DayError(ValueError):
@@ -33,6 +37,12 @@ def advice(verdict: str | None, planned: list[dict], done: int = 0) -> dict:
     if done and not planned:  # « Vas-y » restait affiché toute la soirée, la séance faite
         return {"niveau": "fait", "titre": "C'est fait, bravo" if done == 1 else f"{done} séances faites, bravo",
                 "texte": "Place à la récup : mange, bois, et une bonne nuit."}
+    if any(p.get("type") == "course" for p in planned):  # on ne décale pas une course, et ce n'est plus le moment d'alléger
+        text = {"bon": "Bien récupéré : pars à ton allure, et profite.",
+                "moyen": "Récupération correcte : pars prudemment, tu accéléreras ensuite.",
+                "alerte": "La nuit a été courte, c'est fréquent avant une course : pars prudemment, et écoute tes sensations."}
+        return {"niveau": "feu" if verdict == "bon" else "doucement" if verdict else None, "titre": "C'est le jour de ta course",
+                "texte": text.get(verdict or "", "Pars à ton allure, et profite.")}
     hard = any((b.get("pct_vma") or 0) >= 88 or (b.get("zone_fc") or 0) >= 4
                for p in planned for b in p.get("blocs") or [])
     if verdict == "alerte":
@@ -64,6 +74,33 @@ def _ready(conn: sqlite3.Connection, day: date) -> dict[int, dict]:
     return {r["id"]: {"cle": key, "parcours": found[key]} for r in rows if (key := calendrier.event_key(r)) in found}
 
 
+def _next(conn: sqlite3.Connection, day: date) -> dict | None:
+    """La prochaine séance (ou course) après ce jour, dans les trois semaines."""
+    coming = calendrier.plan(conn, day + timedelta(days=1), day + timedelta(days=NEXT_DAYS))
+    found = next((p for p in coming if p["type"] != "autre"), None)
+    return {k: found[k] for k in ("date", "titre", "type", "sport", "minutes")} if found else None
+
+
+def efforts(conn: sqlite3.Connection, activity: sqlite3.Row, planned: dict | None, vma: float | None) -> dict | None:
+    """Les fractions d'une séance faite, bout à bout : ce qui se met en face de « 3 × 2 km à 4:42 ». Rien quand ça ne se
+    compare pas : pas de VMA, plusieurs allures prévues, de l'endurance, ou un contenu deviné du nom de la séance."""
+    if not planned or not vma or planned.get("esquisse_approchee") or activity["sport"] not in FOOT:
+        return None
+    pcts = {b.get("pct_vma") for b in planned.get("blocs") or [] if b.get("genre") == "corps"}
+    pct = pcts.pop() if len(pcts) == 1 else None
+    if not pct or pct < EFFORT_PCT:
+        return None
+    laps = [lap for lap in conn.execute("SELECT duration_s, distance_m, intensity FROM laps WHERE activity_id = ?",
+                                        (activity["id"],)) if lap["duration_s"] and lap["distance_m"]]
+    if any(lap["intensity"] in REST for lap in laps):
+        laps = [lap for lap in laps if lap["intensity"] not in REST]
+    else:
+        floor = NEAR * vma * pct / 100 / 3.6
+        laps = [lap for lap in laps if lap["distance_m"] / lap["duration_s"] >= floor]
+    meters, seconds = sum(lap["distance_m"] for lap in laps), sum(lap["duration_s"] for lap in laps)
+    return {"distance_m": round(meters), "duree_s": round(seconds), "vitesse": round(meters / seconds, 3)} if laps else None
+
+
 def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) -> dict:
     day = day or date.today()
     rows = analysis.fetch_activities(conn, day, day)
@@ -75,6 +112,7 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
 
     done, routes = [], passages.suivis(conn, day, day)
     for r in rows:
+        answers = next((p for p in planned if p.get("seance_id") == r["id"]), None)
         done.append({"id": r["id"], "nom": r["name"], "sport": r["sport"], "sport_label": metrics.SPORTS.get(r["sport"], r["sport"]),
                      "heure": (r["start_local"] or "")[11:16] or None,
                      "distance_km": round((r["distance_m"] or 0) / 1000, 2) or None,
@@ -82,7 +120,7 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
                      "duree_s": r["moving_s"] or r["duration_s"],
                      "fc_moy": round(r["avg_hr"]) if r["avg_hr"] else None,
                      "allure": metrics.fmt_pace(r["avg_speed"]) if r["avg_speed"] and r["sport"] in FOOT else None,
-                     "prevue": next((p["id"] for p in planned if p.get("seance_id") == r["id"]), None),
+                     "prevue": answers["id"] if answers else None, "efforts": efforts(conn, r, answers, vma),
                      "zones_fc": analysis.zone_tables(hrp, r).get("fc"),  # temps par zone FC (ou None)
                      "parcours": routes.get(r["id"]), "ressenti": _feel(conn, r["id"])})
     ready = _ready(conn, day)
@@ -90,10 +128,11 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
         if p["statut"] != "fait" and not p.get("parcours"):
             p["prets"] = ready.get(p["id"])
     plan = schedule.Schedule.of(settings).day(day)
+    todo = [p for p in planned if p["statut"] != "fait"]
     return {"date": day.isoformat(), "poste": plan, "vma": vma,
             "forme": {"verdict": form.get("verdict"), "resume": form.get("resume")},
-            "conseil": advice(form.get("verdict"), [p for p in planned if p["statut"] != "fait"], len(done)),
-            "prevues": planned, "faites": done}
+            "conseil": advice(form.get("verdict"), todo, len(done)),
+            "prevues": planned, "faites": done, "prochaine": None if todo else _next(conn, day)}
 
 
 # ------------------------------------------------------------------ météo et créneau

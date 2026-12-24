@@ -25,9 +25,9 @@ TILE_CATEGORIES = ["Accueil", "Chiffres et courbes", "Entraînement", "Séances"
 TILE_TYPES: list[dict[str, Any]] = [
     {
         "type": "jour", "label": "Ma séance du jour", "icone": "sun", "categorie": "Accueil",
-        "description": "Avant la séance : ce qui est prévu (esquisse, allures), le verdict de la nuit en une phrase, "
-                       "la météo heure par heure et le meilleur créneau selon ton poste ; après : le débrief et ton "
-                       "ressenti, à envoyer à ton coach.",
+        "description": "Elle suit ta journée. Rien de prévu : ta prochaine séance. Avant : ce qui est prévu (esquisse, "
+                       "allures), le conseil de la nuit, la météo et le meilleur créneau selon ton poste. Après : le prévu "
+                       "face au fait et ton ressenti, à envoyer à ton coach.",
         "taille": {"w": 12, "h": 6},
         "params": [{"key": "meteo", "label": "Météo et créneau (Open-Meteo)", "kind": "bool", "default": True}],
     },
@@ -382,11 +382,13 @@ def _tile(kind: str, w: int | None = None, h: int | None = None, titre: str | No
 
 
 def home_view() -> dict:
-    """Page d'accueil : la journée en un coup d'œil, et les allures du club selon ta VMA."""
+    """Page d'accueil : la séance du jour d'abord (sous le bonjour ; au téléphone, tout en haut : app.css), puis la journée
+    en un coup d'œil et les allures selon ta VMA."""
     return {
         "id": "accueil", "name": "Accueil", "icon": "home",
         "spec": {"tuiles": [
             _tile("profil", 12, 1),
+            _tile("jour", 12, DAY_ROWS),
             _tile("forme", 9, 3),
             _tile("objectif", 3, 3),
             _tile("semaine", 12, 2),
@@ -402,7 +404,14 @@ def home_view() -> dict:
 OLD_TODAY_TYPES = ["kpi"] * 8 + ["derniere_seance", "serie", "serie"]
 
 
+# La séance du jour, sur l'Accueil : sa hauteur suit ce qu'elle a à dire (tiles-jour.js), celle-ci ne sert qu'à l'ouverture
+# et pendant « Modifier la vue »
+DAY_ROWS = 4
+META_DAY_OFFER = "seance_du_jour_a_proposer"
+
+
 def today_view() -> dict:
+    """La page « Aujourd'hui », jusqu'en décembre 2026 : sa séance du jour est maintenant en haut de l'Accueil."""
     return {"id": "aujourdhui", "name": "Aujourd'hui", "icon": "sun",
             "spec": {"tuiles": [_tile("jour", 12, 6)]}}
 
@@ -411,7 +420,6 @@ def default_views() -> list[dict]:
     pied = "pied"
     return [
         home_view(),
-        today_view(),
         {
             "id": "entrainement", "name": "Entraînement", "icon": "activity",
             "spec": {"periode": 180, "tuiles": [
@@ -574,6 +582,7 @@ def ensure_default_views(conn: sqlite3.Connection) -> None:
         db.set_meta(conn, "vue_seance_jour", "1")
         db.set_meta(conn, "vue_seance_zones", "1")
         db.set_meta(conn, "vue_renfo_mesures", "1")
+        db.set_meta(conn, "vue_jour_accueil", "1")
         conn.commit()
         return
     if db.get_meta(conn, "vue_seance_renfo") is None:
@@ -679,9 +688,81 @@ def ensure_default_views(conn: sqlite3.Connection) -> None:
                      after=("seance_zones", "seance_effet", "seance_renfo", "seance_resume"))
         db.set_meta(conn, "vue_renfo_mesures", "1")
         conn.commit()
+    if db.get_meta(conn, "vue_jour_accueil") is None:
+        day_on_home(conn)
+        db.set_meta(conn, "vue_jour_accueil", "1")
+        conn.commit()
     if db.get_meta(conn, "renfo_vue") is None and sync_renfo_view(conn):
         # 0.6 : exercices retrouvés par la mise à niveau de la base, la vue « Renfo » sans attendre une synchro
         conn.commit()
+
+
+def _as_delivered(view: sqlite3.Row | None, original: dict) -> bool:
+    """La vue est encore comme Foulée l'a livrée : son nom, ses tuiles dans l'ordre, sans titre ni réglage changé. Un
+    réglage apparu depuis manque aux anciennes tuiles : ça ne veut pas dire que le membre y a touché."""
+    if view is None or view["name"] != original["name"]:
+        return False
+    tiles, delivered = json.loads(view["spec"]).get("tuiles", []), original["spec"]["tuiles"]
+    return len(tiles) == len(delivered) and all(
+        (t.get("type"), t.get("w"), t.get("h"), t.get("titre")) == (o["type"], o["w"], o["h"], o.get("titre"))
+        and all((t.get("params") or {}).get(key, value) == value for key, value in o["params"].items())
+        for t, o in zip(tiles, delivered, strict=True))
+
+
+def _has_day(view: sqlite3.Row) -> bool:
+    return any(t.get("type") == "jour" for t in json.loads(view["spec"]).get("tuiles", []))
+
+
+def _view(conn: sqlite3.Connection, view_id: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM views WHERE id = ?", (view_id,)).fetchone()
+
+
+def _add_day(conn: sqlite3.Connection, home: sqlite3.Row) -> None:
+    """La séance du jour en haut de l'Accueil : sous le bonjour s'il ouvre la page, sinon avant tout le reste."""
+    spec = json.loads(home["spec"])
+    tiles = spec.setdefault("tuiles", [])
+    tiles.insert(1 if tiles and tiles[0].get("type") == "profil" else 0, _tile("jour", 12, DAY_ROWS))
+    conn.execute("UPDATE views SET spec = ?, updated_at = ? WHERE id = ?",
+                 (json.dumps(spec, ensure_ascii=False), db.now_iso(), home["id"]))
+
+
+def _drop_today(conn: sqlite3.Connection) -> None:
+    """« Aujourd'hui » quitte le menu, sauf si le membre l'a arrangée : c'est alors sa page."""
+    if _as_delivered(_view(conn, "aujourdhui"), today_view()):
+        conn.execute("DELETE FROM views WHERE id = 'aujourdhui'")
+
+
+def day_on_home(conn: sqlite3.Connection) -> None:
+    """Décembre 2026 : la séance du jour passe en haut de l'Accueil, au lieu d'une page à part. Un Accueil que le membre a
+    arrangé reste tel quel : Foulée lui propose une fois de l'y ajouter (``settle_day``)."""
+    home = _view(conn, "accueil")
+    if home is None:
+        return
+    before = home_view()
+    before["spec"]["tuiles"] = [t for t in before["spec"]["tuiles"] if t["type"] != "jour"]
+    if _as_delivered(home, before):
+        _add_day(conn, home)
+    elif not _has_day(home):
+        db.set_meta(conn, META_DAY_OFFER, "1")
+        return
+    _drop_today(conn)
+
+
+def day_offer(conn: sqlite3.Connection) -> bool:
+    """La séance du jour est à proposer pour l'Accueil : pas encore répondu, et il ne l'y a pas mise lui-même."""
+    if db.get_meta(conn, META_DAY_OFFER) is None:
+        return False
+    home = _view(conn, "accueil")
+    return home is not None and not _has_day(home)
+
+
+def settle_day(conn: sqlite3.Connection, add: bool) -> None:
+    """Sa réponse : la séance du jour en haut de l'Accueil (et « Aujourd'hui » quitte le menu), ou rien ne change."""
+    if add and day_offer(conn):
+        _add_day(conn, _view(conn, "accueil"))
+        _drop_today(conn)
+    db.delete_meta(conn, META_DAY_OFFER)
+    conn.commit()
 
 
 # Avant la 0.8.1b5, les tuiles de ces vues avaient chacune leur période (180 j, 90 j…) : le sélecteur de
@@ -746,6 +827,8 @@ def migrate_objectives_view(conn: sqlite3.Connection) -> None:
 
 
 def reset_default_views(conn: sqlite3.Connection) -> None:
+    db.delete_meta(conn, META_DAY_OFFER)
+    _drop_today(conn)
     for position, view in enumerate(default_views()):
         conn.execute(
             "INSERT INTO views(id, name, icon, position, spec, builtin, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?) "
