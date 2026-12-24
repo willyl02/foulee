@@ -23,7 +23,19 @@ from datetime import datetime
 from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from . import __version__, coach, config, db, desktop, enligne_accueil, enligne_admin_api, enligne_recap, saisie, web
+from . import (
+    __version__,
+    coach,
+    config,
+    db,
+    desktop,
+    enligne_accueil,
+    enligne_admin_api,
+    enligne_recap,
+    enligne_retours,
+    saisie,
+    web,
+)
 from .enligne_admin import admin_page
 from .enligne_compte import (
     COOKIE,
@@ -605,6 +617,7 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
         return {"beta": payload["beta"] or bool(account.get("admin"))}
 
     enligne_admin_api.install(app)
+    enligne_retours.install(app)
 
     @app.post("/api/coach/mot-de-passe")
     def change_password(request: Request, payload: dict = Body(...)) -> dict:  # noqa: B008
@@ -773,6 +786,7 @@ def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> Non
 
     sauvegarde.start_ticker()  # chaque nuit à 4 h 30
     enligne_recap.start_ticker()  # le dimanche soir
+    enligne_retours.start_ticker()  # les captures des messages réglés depuis un mois
     threading.Thread(target=_routes_loop, name="parcours-prets", daemon=True).start()
 
 

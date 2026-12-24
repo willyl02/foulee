@@ -87,6 +87,12 @@ with store.session() as conn:
     signup_code = store.create_invitation(conn, alex["id"])["code"]  # l'inscription des captures
     for account in (alex, *runners.values()):  # une adresse confirmée, comme après une vraie inscription
         notifs.signup_email(conn, account["id"], f"{account['identifiant']}@exemple.fr", verified=True)
+    # « Un bug, une idée ? » : un message de Camille, et sa réponse (déjà lue : pas d'annonce sur l'Accueil)
+    conn.execute("INSERT INTO retours(compte_id, genre, titre, message, statut, reponse, cree_le, repondu_le, lu_le) "
+                 "VALUES (?, 'idee', ?, ?, 'prevu', ?, ?, ?, ?)",
+                 (runners["camille"]["id"], "Une tuile pour l'usure de mes chaussures",
+                  "J'ai trois paires, et je note leurs kilomètres dans un carnet. Une tuile ferait mieux que moi !",
+                  "Bonne idée, elle est sur la liste. Merci, Camille !", store.now(), store.now(), store.now()))
     for ident in ("camille", "hugo", "lena"):
         conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees, autorisations) "
                      "VALUES (?, ?, 'x', ?, 1, ?)", (runners[ident]["id"], f"g-{ident}", store.now(),

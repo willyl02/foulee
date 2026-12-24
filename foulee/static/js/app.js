@@ -13,6 +13,7 @@ import * as F from "./format.js";
 import { mayLeave } from "./garde.js";
 import { renderHelp } from "./faq.js";
 import { renderFeedback } from "./feedback.js";
+import { renderOnlineFeedback } from "./feedback-en-ligne.js";
 import { icon } from "./icons.js";
 import { brandMark, setFavicon } from "./logos.js";
 import { logoURL } from "./logo-choice.js";
@@ -177,6 +178,7 @@ async function quietRefresh() {
   renderBrand();
   renderStrip();
   renderNav();
+  paintFeedbackLink();
   renderSyncLine();
   const y = window.scrollY;
   rerender();
@@ -249,7 +251,7 @@ function setupChrome() {
   $("#settings-btn").innerHTML = `${icon("settings")}Réglages`;
   $("#settings-btn").addEventListener("click", () => { location.hash = "#/reglages"; closeMenu(); });
   $("#help-link").innerHTML = `${icon("help")}<span>Aide et FAQ</span>`;
-  $("#feedback-link").innerHTML = icon("feedback");  // à droite du thème : la colonne garde sa place pour les vues
+  paintFeedbackLink();  // à droite du thème : la colonne garde sa place pour les vues
   document.querySelectorAll("#help-link, #feedback-link").forEach((link) => link.addEventListener("click", closeMenu));
   $("#menu-btn").innerHTML = icon("menu");
   $("#menu-btn").addEventListener("click", () => { $("#rail").classList.toggle("open"); markNavMore(); });
@@ -264,6 +266,15 @@ function setupChrome() {
   wireConn($(".topbar"), connState, { onSync: startSync });
   renderNav();
   renderSyncLine();
+}
+
+/** La bulle rouge, avec une pastille quand une réponse attend. */
+function paintFeedbackLink() {
+  const link = $("#feedback-link");
+  const n = state.boot.en_ligne?.retours?.non_lus || 0;
+  link.innerHTML = `${icon("feedback")}${n ? `<span class="co-badge">${n}</span>` : ""}`;
+  link.title = n ? "Une réponse à ton message" : "Un bug, une idée ? Parles-en !";
+  link.setAttribute("aria-label", link.title);
 }
 
 // La version installée n'est plus suivie : Foulée en ligne prend le relais. Un grand encadré, en haut de chaque page.
@@ -408,7 +419,7 @@ function renderNav() {
     // mes plans d'entraînement : élève, compte sans coach, et coach pour lui-même (ceux de ses élèves sont dans
     // « Mes élèves »)
     + (coach || isOnline(state.boot) ? `<a class="nav-item nav-plans" href="#/plans" ${location.hash.startsWith("#/plans") ? 'aria-current="page"' : ""}>${icon("flag")}<span>${coach?.role === "coach" ? "Mes plans" : "Plans"}</span></a>` : "")
-    + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin">${icon("settings")}<span>Administration</span></a>` : "")
+    + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin${feedbackToRead() ? "#/retours" : ""}">${icon("settings")}<span>Administration</span>${feedbackToRead() ? `<span class="co-badge nav-badge" title="Des messages à lire">${feedbackToRead()}</span>` : ""}</a>` : "")
     + (coach ? `<a class="nav-item nav-coach" href="#/coach" ${location.hash.startsWith("#/coach") && !(coach.double && onStudentSide()) ? 'aria-current="page"' : ""}>${icon(coach.role === "coach" ? "club" : "user")}<span>${coachPageLabel(coach)}</span><span class="co-badge nav-badge" data-coach-unread ${coachUnread() ? "" : "hidden"}>${coachUnread()}</span></a>` : "")
     // la double casquette (l'administrateur, aussi élève d'un coach) : « Mon coach » en plus de « Mes élèves »
     + (coach?.double ? `<a class="nav-item nav-moncoach" href="#/moncoach" ${location.hash.startsWith("#/moncoach") || (location.hash.startsWith("#/coach") && onStudentSide()) ? 'aria-current="page"' : ""}>${icon("user")}<span>Mon coach</span><span class="co-badge nav-badge" data-mycoach-unread ${myCoachUnread() ? "" : "hidden"}>${myCoachUnread()}</span></a>` : "");
@@ -422,6 +433,9 @@ function renderNav() {
   nav.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
   markNavMore();
 }
+
+/** Pour l'administrateur : les messages « Un bug, une idée ? » qui attendent une réponse. */
+function feedbackToRead() { return state.boot.en_ligne?.retours?.a_lire || 0; }
 
 /** Il reste des rubriques plus bas : le bas de la colonne s'efface (app.css, .nav.has-more). */
 function markNavMore() {
@@ -1130,11 +1144,12 @@ function showFeedback(params) {
   closeMenu();
   renderNav();
   window.scrollTo(0, 0);
-  renderFeedback($("#page"), state.boot, {
+  (isOnline(state.boot) ? renderOnlineFeedback : renderFeedback)($("#page"), state.boot, {
     toast,
     from: state.fromHash,
     kind: params.get("type") || "",
     keep: (disposable) => state.pass.disposers.push(disposable),
+    onSeen: () => { state.boot.en_ligne.retours.non_lus = 0; paintFeedbackLink(); renderStrip(); },
   });
 }
 

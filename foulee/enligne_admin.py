@@ -421,6 +421,15 @@ tr.flash td { animation: flash 1.6s ease-out; }
   .org-col::after, .org-cols.single .org-col::after { left: -19px; top: 22px; bottom: -14px; height: auto; }
   .org-col:last-child::after { display: none; }
 }
+/* les retours des membres */
+.adm-count { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--red); color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
+.adm-count[hidden] { display: none; }
+.rt-item header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .rt-item h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.rt-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rt-shots { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; } .rt-shots img { display: block; height: 130px; max-width: 240px; object-fit: cover; border-radius: 10px; border: 1px solid var(--hair); }
+.rt-item pre { margin: 6px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); color: var(--ink-2); font-size: 13px; white-space: pre-wrap; }
+.rt-item details { margin-bottom: 12px; } .rt-item summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
+.rt-actions { align-items: center; margin-top: 10px; } .rt-space { flex: 1; } .rt-send { font-weight: 600; }
 /* un mot de passe montré une seule fois */
 dialog.once { width: min(440px, calc(100vw - 32px)); padding: 22px; border: 1px solid var(--hair); border-radius: 14px; background: var(--surface); color: var(--ink); }
 dialog.once::backdrop { background: rgba(0, 0, 0, .55); }
@@ -488,6 +497,7 @@ volerait ta session. « Copier », puis colle dans ta session (clic droit, ou Ct
 # comme les Réglages de Foulée : la page reste lisible quand on y ajoute des réglages.
 ADMIN_SECTIONS = (
     ("serveur", "Serveur", '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>'),
+    ("retours", "Retours", '<path d="M4.5 5.5h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H12l-4.5 3.8v-3.8h-3a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"/><path d="M12 8.5v3M12 14h.01"/>'),
     ("inscriptions", "Inscriptions", '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>'),
     ("club", "Club", '<path d="M4 22V4a1 1 0 0 1 1-1h12l-2 4 2 4H5"/>'),
     ("fonctions", "Fonctions", '<rect x="2" y="5" width="20" height="14" rx="7"/><circle cx="15" cy="12" r="3"/>'),
@@ -528,7 +538,7 @@ ADMIN_NAV_SCRIPT = """<script>
     if (!secs.some((s) => s.dataset.sec === key)) key = secs[0].dataset.sec;
     secs.forEach((s) => { s.hidden = s.dataset.sec !== key; });
     items.forEach((a) => { if (a.dataset.go === key) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-    const title = items.find((a) => a.dataset.go === key)?.textContent.trim();
+    const title = items.find((a) => a.dataset.go === key)?.querySelector("span").textContent.trim();
     if (title) document.title = `${title} · Administration · Foulée`;
     if (push && location.hash !== `#/${key}`) history.pushState(null, "", `#/${key}`);
     try { localStorage.setItem("foulee-admin-rubrique", key); } catch (e) {}
@@ -571,8 +581,8 @@ ADMIN_THEME_SCRIPT = """<script>
 def admin_shell(account: dict, body: str, *, script: str = "") -> HTMLResponse:
     """La page d'administration, bâtie comme l'appli : une colonne à gauche (rubriques, retour à Foulée) et une
     rubrique à la fois à droite."""
-    nav = "".join(f'<a class="nav-item" href="#/{key}" data-go="{key}">{_icon(path)}<span>{esc(title)}</span></a>'
-                  for key, title, path in ADMIN_SECTIONS)
+    nav = "".join(f'<a class="nav-item" href="#/{key}" data-go="{key}">{_icon(path)}<span>{esc(title)}</span>'
+                  f'<b class="adm-count" data-count-of="{key}" hidden></b></a>' for key, title, path in ADMIN_SECTIONS)
     back = _icon('<path d="M19 12H5M11 6l-6 6 6 6"/>')
     text = f"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Administration · Foulée</title>
@@ -629,6 +639,9 @@ ses voisins. Les pastilles sont relues en direct.</span></div>
 <div class="sv-head"><h3><span class="live" aria-hidden="true"></span>Supervision de la VM</h3>
 <span class="hint" id="sv-heure">lecture…</span><button type="button" class="small" id="sv-pause">Pause</button></div>
 <div class="sv" id="supervision"></div></div>
+</section>
+{_section("retours", "Retours", "Ce que les membres écrivent dans « Un bug, une idée ? ». Ta réponse leur arrive dans Foulée.")}
+<div id="retours-liste"><p class="hint">Chargement…</p></div>
 </section>
 {_section("inscriptions", "Inscriptions", "Les codes d'inscription, et qui peut s'inscrire.")}
 <div class="card" id="carte-general"><h2>Le code général du club</h2>
@@ -729,4 +742,5 @@ gardée ; celles que tu fais à la main ne sont jamais effacées.</p>
 {_commands_card()}
 </section>""",
                 script=ADMIN_SCRIPT + f'<script type="module" src="{statique.url("/static/js/admin-serveur.js")}"></script>'
-                f'<script type="module" src="{statique.url("/static/js/admin-club.js")}"></script>')
+                f'<script type="module" src="{statique.url("/static/js/admin-club.js")}"></script>'
+                f'<script type="module" src="{statique.url("/static/js/admin-retours.js")}"></script>')

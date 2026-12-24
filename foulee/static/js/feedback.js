@@ -1,4 +1,5 @@
-// Page « Un bug, une idée ? Parles-en ! ». D'abord un coup d'œil dans l'aide et sur GitHub, puis un
+// Page « Un bug, une idée ? Parles-en ! » de la version installée (celle de Foulée en ligne : feedback-en-ligne.js, qui
+// reprend d'ici les captures, les réponses de l'aide et le nom de l'appareil). D'abord un coup d'œil dans l'aide et sur GitHub, puis un
 // titre, un message et des captures. Foulée met le tout en forme et ouvre la page « nouveau sujet »
 // de GitHub, déjà remplie : rien ne part sans un clic, et le texte joint se lit avant l'envoi.
 import * as api from "./api.js";
@@ -8,7 +9,7 @@ import * as F from "./format.js";
 import { icon } from "./icons.js";
 
 const DRAFT_KEY = "foulee-retour";
-const MAX_SHOTS = 5;
+export const MAX_SHOTS = 5;
 const MAX_SHOT_BYTES = 10 * 1024 * 1024;
 const MAX_URL = 7000;     // au-delà, GitHub répond « 414 URI Too Long » : le message passe par le presse-papiers
 const MAX_MAILTO = 1800;  // les logiciels de messagerie coupent les liens mailto trop longs
@@ -104,7 +105,7 @@ const SCREENSHOT_TIPS = {
   autre: "",
 };
 
-function systemName() {
+export function systemName() {
   const ua = navigator.userAgent;
   const android = ua.match(/Android ([\d.]+)/);
   const ios = ua.match(/OS (\d+)_(\d+)/);
@@ -118,7 +119,7 @@ function systemName() {
   return "inconnu";
 }
 
-async function preciseWindows() {
+export async function preciseWindows() {
   // Seule l'API « Client Hints » distingue Windows 11 de Windows 10
   try {
     const data = await navigator.userAgentData?.getHighEntropyValues?.(["platformVersion"]);
@@ -127,7 +128,7 @@ async function preciseWindows() {
   return null;
 }
 
-function browserName() {
+export function browserName() {
   const ua = navigator.userAgent;
   const known = [[/Edg(?:A|iOS)?\/(\d+)/, "Edge"], [/OPR\/(\d+)/, "Opera"], [/SamsungBrowser\/(\d+)/, "Samsung Internet"],
     [/(?:Firefox|FxiOS)\/(\d+)/, "Firefox"], [/(?:Chrome|CriOS)\/(\d+)/, "Chrome"], [/Version\/(\d+)[\d.]* .*Safari/, "Safari"]];
@@ -138,14 +139,14 @@ function browserName() {
   return "inconnu";
 }
 
-function themeName() {
+export function themeName() {
   const chosen = document.documentElement.dataset.theme;
   if (chosen) return chosen === "dark" ? "sombre" : "clair";
   return matchMedia("(prefers-color-scheme: dark)").matches ? "sombre (automatique)" : "clair (automatique)";
 }
 
 /** « #/vue/accueil » → « vue « Accueil » » : la page où l'on était avant d'ouvrir le formulaire. */
-function pageName(hash, boot) {
+export function pageName(hash, boot) {
   if (!hash || hash.startsWith("#/retours")) return null;
   const [path, query] = hash.slice(1).split("?");
   const view = path.match(/^\/vue\/([^/]+)/);
@@ -154,7 +155,11 @@ function pageName(hash, boot) {
     const found = (boot.vues || []).find((v) => v.id === id);
     return `vue « ${found?.name || id} »${new URLSearchParams(query || "").get("seance") ? ", détail d'une séance" : ""}`;
   }
-  return { "/reglages": "Réglages", "/bienvenue": "page de bienvenue", "/aide": "Aide" }[path] || "première vue";
+  const first = `/${path.split("/")[1] || ""}`;
+  const coach = boot.coach?.role === "coach" ? "Mes élèves" : "Mon coach";
+  return { "/reglages": "Réglages", "/bienvenue": "page de bienvenue", "/aide": "Aide", "/atelier": "Atelier", "/plans": "Plans",
+    "/parcours": "Parcours", "/coach": coach, "/moncoach": "Mon coach", "/mise-en-route": "mise en route", "/partenaire": "application partenaire",
+    "/site": "site externe" }[first] || "première vue";
 }
 
 function syncText(boot) {
@@ -216,150 +221,25 @@ function plainBody(kind, message, lines, count) {
   return parts.join("\n");
 }
 
-// ================================================================ page
-/**
- * @param {HTMLElement} page
- * @param {object} boot état de /api/bootstrap
- * @param {{ toast: Function, from?: string, kind?: string, keep: Function }} ctx
- */
-export function renderFeedback(page, boot, { toast, from = "", kind: wantedKind = "", keep }) {
-  const info = boot.retours || { depot: "willyl02/foulee", issues: "https://github.com/willyl02/foulee/issues", nouveau: "https://github.com/willyl02/foulee/issues/new", email: null };
-  const saved = store() || {};
-  const kindOf = (k) => (KINDS[k] ? k : null);
-  const draft = {
-    kind: kindOf(wantedKind) || kindOf(saved.kind) || "bug",
-    titre: saved.titre || "", message: saved.message || "", infos: saved.infos !== false,
-  };
-  const origin = pageName(from, boot);
-  let system = systemName();
-  const os = platform();
+/** Le bloc « Des captures d'écran ? » : choisir, glisser ou coller des images (branché par wireShots). */
+export function shotsHTML() {
   const coarse = matchMedia("(pointer: coarse)").matches;
-
-  page.innerHTML = `
-    <header class="head"><div><h1>Un bug, une idée ? Parles-en !</h1>
-      <div class="head-sub">Un défaut, une envie, une question : quelques lignes suffisent. Ton message arrive sur GitHub, où chaque sujet a sa page et sa discussion.</div></div></header>
-    <div class="fb">
-      <section class="fb-card" aria-labelledby="fb-first">
-        <h2 id="fb-first"><span class="fb-num" aria-hidden="true">1</span>D'abord, un coup d'œil</h2>
-        <p class="fb-lead">Ta réponse existe peut-être déjà : dans <a href="#/aide">l'aide de Foulée</a>, ou parmi les sujets déjà ouverts sur GitHub.</p>
-        <form class="fb-search" data-search-form role="search">
-          <label class="search-field">${icon("search")}<input type="search" data-q placeholder="Quelques mots : synchro, clé, zones…" aria-label="Chercher dans l'aide et sur GitHub"></label>
-          <button class="btn" type="submit">${icon("external")}Chercher sur GitHub</button>
-        </form>
-        <div class="fb-suggest" data-suggest-top aria-live="polite"></div>
-        <div class="fb-github">
-          <h3>Que trouve-t-on sur GitHub ?</h3>
-          <p>GitHub est le site où vit le code de Foulée. Son onglet <b>Issues</b> (« sujets ») rassemble tous les bugs signalés et toutes les idées proposées : chacun a sa page, avec la discussion et ce qui a été fait.</p>
-          <dl class="fb-terms">
-            <div><dt>Open / Closed</dt><dd>Ouverts : en cours. Fermés : corrigés, réalisés ou écartés, avec l'explication dans la discussion.</dd></div>
-            <div><dt>Étiquettes</dt><dd><span class="fb-label">bug</span> un défaut, <span class="fb-label">enhancement</span> une idée, <span class="fb-label">question</span> une question.</dd></div>
-            <div><dt>Recherche</dt><dd>Quelques mots dans la barre de recherche ; regarde aussi les sujets fermés : la réponse y est souvent.</dd></div>
-            <div><dt>Déjà signalé ?</dt><dd>Ajoute un 👍 au premier message, ou un commentaire si tu as du nouveau : ça vaut mieux qu'un doublon, et tu seras prévenu des réponses.</dd></div>
-          </dl>
-          <p class="fb-visibility" data-visibility>Lire les sujets ne demande rien ; pour en écrire un, il faut un compte GitHub (gratuit).</p>
-          <a class="btn btn-ghost" href="${F.escape(info.issues)}" target="_blank" rel="noopener">${icon("external")}Voir tous les sujets sur GitHub</a>
-        </div>
-      </section>
-
-      <form class="fb-card fb-form" data-form novalidate aria-labelledby="fb-second">
-        <h2 id="fb-second"><span class="fb-num" aria-hidden="true">2</span>Raconte</h2>
-        <fieldset class="fb-kinds">
-          <legend>De quoi s'agit-il ?</legend>
-          ${Object.entries(KINDS).map(([id, k]) => `<label class="fb-kind"><input class="sr-only" type="radio" name="kind" value="${id}" ${id === draft.kind ? "checked" : ""}>
-            ${icon(k.icone)}<b>${k.label}</b><span>${k.aide}</span></label>`).join("")}
-        </fieldset>
-        <label class="field"><span>Titre</span>
-          <input type="text" name="titre" maxlength="120" autocomplete="off" value="${F.escape(draft.titre)}" aria-describedby="fb-title-hint">
-          <span class="hint" id="fb-title-hint">Une phrase qui résume, pour retrouver le sujet d'un coup d'œil.</span></label>
-        <div class="fb-suggest" data-suggest-title aria-live="polite"></div>
-        <label class="field"><span>Message</span>
-          <textarea name="message" rows="7" maxlength="6000">${F.escape(draft.message)}</textarea></label>
-        <div class="fb-shots">
+  const tip = SCREENSHOT_TIPS[platform()];
+  return `<div class="fb-shots">
           <div class="fb-drop" data-drop>
             ${icon("image")}
             <div><b>Des captures d'écran ?</b> (facultatif, ${MAX_SHOTS} au plus)
               <span>${coarse ? "" : "Glisse-les ici, colle-les, ou "}<button class="fb-link" type="button" data-pick>${coarse ? "Choisis des images" : "choisis des fichiers"}</button>.</span>
-              ${SCREENSHOT_TIPS[os] ? `<span class="fb-tip">${SCREENSHOT_TIPS[os]}</span>` : ""}</div>
+              ${tip ? `<span class="fb-tip">${tip}</span>` : ""}</div>
             <input type="file" accept="image/*" multiple hidden data-file>
           </div>
           <ul class="fb-shot-list" data-shots></ul>
-        </div>
-        <label class="check"><input type="checkbox" name="infos" ${draft.infos ? "checked" : ""}>Joindre les informations techniques</label>
-        <details class="fb-tech" data-tech>
-          <summary>Voir ce qui sera joint</summary>
-          <p class="hint">Version de Foulée, système, navigateur, page d'origine, état de la clé et de la synchro. Ni ta clé, ni tes mesures, ni le chemin de ton dossier.</p>
-          <pre data-tech-text></pre>
-        </details>
-        <p class="fb-error" data-error role="alert" hidden></p>
-        <div class="fb-actions">
-          <button class="btn btn-primary" type="submit">${icon("external")}Envoyer via GitHub</button>
-          ${info.email ? `<button class="btn" type="button" data-mail>${icon("chat")}Envoyer par e-mail</button>` : ""}
-          <button class="btn btn-ghost" type="button" data-copy>${icon("copy")}Copier le texte</button>
-          <span class="spacer"></span>
-          <button class="btn btn-ghost" type="button" data-clear>${icon("trash")}Effacer</button>
-        </div>
-        <p class="hint fb-after">GitHub s'ouvre dans un nouvel onglet, avec ton titre et ton message déjà remplis : tu relis, tu ajoutes tes captures, tu valides.${info.email ? " Pas de compte GitHub\u00a0? «\u00a0Envoyer par e-mail\u00a0» prépare un e-mail à la place." : ""}</p>
-      </form>
+        </div>`;
+}
 
-      <section class="fb-card fb-next" data-next hidden tabindex="-1" aria-labelledby="fb-third"></section>
-
-      <p class="fb-privacy">${icon("eye")}<span>Rien ne part sans ton clic. Ce que tu publies sur GitHub est visible de tous si le dépôt est public : n'y mets ni mot de passe, ni clé, ni adresse.</span></p>
-    </div>`;
-
-  const form = page.querySelector("[data-form]");
-  const titleInput = form.elements.titre;
-  const messageInput = form.elements.message;
-  const techText = page.querySelector("[data-tech-text]");
-  const errorBox = page.querySelector("[data-error]");
-  const next = page.querySelector("[data-next]");
+/** Les gestes du bloc des captures ; rend de quoi tout retirer. Les captures choisies : currentShots(). */
+export function wireShots(page, { toast, keep }) {
   const fileInput = page.querySelector("[data-file]");
-
-  // ---------------------------------------------------- brouillon et aperçu
-  const kind = () => form.elements.kind.value || "bug";
-  const lines = () => (form.elements.infos.checked ? techLines(boot, origin, system) : null);
-  const save = () => store({ kind: kind(), titre: titleInput.value, message: messageInput.value, infos: form.elements.infos.checked });
-  const paint = () => {
-    const k = KINDS[kind()];
-    titleInput.placeholder = k.titre;
-    messageInput.placeholder = k.message;
-    techText.textContent = techLines(boot, origin, system).join("\n");
-    page.querySelector("[data-tech]").hidden = !form.elements.infos.checked;
-  };
-  paint();
-  preciseWindows().then((precise) => { if (precise) { system = precise; paint(); } });
-
-  // ------------------------------------------------- réponses déjà dans l'aide
-  const showSuggestions = (box, text, intro) => {
-    const found = suggest(text, boot, 3);
-    box.innerHTML = found.length ? `<p class="fb-suggest-intro">${intro}</p>${found.map((e) => `<details class="faq-item">
-        <summary><span>${F.escape(e.item.q)}</span>${icon("chevron")}</summary><div class="faq-answer">${e.html}
-        <p class="fb-more"><a href="#/aide?question=${e.id}">Voir dans l'aide</a></p></div></details>`).join("")}` : "";
-  };
-  let timer = null;
-  const later = (fn) => { clearTimeout(timer); timer = setTimeout(fn, 250); };
-  const query = page.querySelector("[data-q]");
-  const topBox = page.querySelector("[data-suggest-top]");
-  query.addEventListener("input", () => later(() => {
-    showSuggestions(topBox, query.value, query.value.trim() ? "Dans l'aide de Foulée :" : "");
-    if (query.value.trim() && !topBox.innerHTML) topBox.innerHTML = `<p class="fb-suggest-intro">Rien dans l'aide pour « ${F.escape(query.value.trim())} » : cherche sur GitHub.</p>`;
-  }));
-  page.querySelector("[data-search-form]").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const words = query.value.trim();
-    const url = words ? `${info.issues}?q=${encodeURIComponent(`is:issue ${words}`)}` : info.issues;
-    window.open(url, "_blank", "noopener");
-  });
-  const titleBox = page.querySelector("[data-suggest-title]");
-  titleInput.addEventListener("input", () => later(() => showSuggestions(titleBox, titleInput.value, "Déjà dans l'aide, peut-être :")));
-
-  form.addEventListener("input", (e) => {
-    if (e.target.name === "kind" || e.target.name === "infos") paint();
-    errorBox.hidden = true;
-    save();
-  });
-  form.addEventListener("change", (e) => { if (e.target.name === "kind") { paint(); save(); } });
-
-  // ------------------------------------------------------------- captures
   const shotList = page.querySelector("[data-shots]");
   const paintShots = () => {
     shotList.innerHTML = shots.map((s, i) => `<li class="fb-shot">
@@ -410,6 +290,146 @@ export function renderFeedback(page, boot, { toast, from = "", kind: wantedKind 
   document.addEventListener("paste", onPaste);
   keep({ dispose: () => document.removeEventListener("paste", onPaste) });
   paintShots();
+  return { clear: () => { shots.forEach((s) => URL.revokeObjectURL(s.url)); shots = []; paintShots(); } };
+}
+
+export const currentShots = () => shots;
+
+/** Les réponses de l'aide qui ressemblent à ce qu'on tape, dans « box ». */
+export function suggestions(box, text, boot, intro) {
+  const found = suggest(text, boot, 3);
+  box.innerHTML = found.length ? `<p class="fb-suggest-intro">${intro}</p>${found.map((e) => `<details class="faq-item">
+        <summary><span>${F.escape(e.item.q)}</span>${icon("chevron")}</summary><div class="faq-answer">${e.html}
+        <p class="fb-more"><a href="#/aide?question=${e.id}">Voir dans l'aide</a></p></div></details>`).join("")}` : "";
+}
+
+// ================================================================ page
+/**
+ * @param {HTMLElement} page
+ * @param {object} boot état de /api/bootstrap
+ * @param {{ toast: Function, from?: string, kind?: string, keep: Function }} ctx
+ */
+export function renderFeedback(page, boot, { toast, from = "", kind: wantedKind = "", keep }) {
+  const info = boot.retours || { depot: "willyl02/foulee", issues: "https://github.com/willyl02/foulee/issues", nouveau: "https://github.com/willyl02/foulee/issues/new", email: null };
+  const saved = store() || {};
+  const kindOf = (k) => (KINDS[k] ? k : null);
+  const draft = {
+    kind: kindOf(wantedKind) || kindOf(saved.kind) || "bug",
+    titre: saved.titre || "", message: saved.message || "", infos: saved.infos !== false,
+  };
+  const origin = pageName(from, boot);
+  let system = systemName();
+
+  page.innerHTML = `
+    <header class="head"><div><h1>Un bug, une idée ? Parles-en !</h1>
+      <div class="head-sub">Un défaut, une envie, une question : quelques lignes suffisent. Ton message arrive sur GitHub, où chaque sujet a sa page et sa discussion.</div></div></header>
+    <div class="fb">
+      <section class="fb-card" aria-labelledby="fb-first">
+        <h2 id="fb-first"><span class="fb-num" aria-hidden="true">1</span>D'abord, un coup d'œil</h2>
+        <p class="fb-lead">Ta réponse existe peut-être déjà : dans <a href="#/aide">l'aide de Foulée</a>, ou parmi les sujets déjà ouverts sur GitHub.</p>
+        <form class="fb-search" data-search-form role="search">
+          <label class="search-field">${icon("search")}<input type="search" data-q placeholder="Quelques mots : synchro, clé, zones…" aria-label="Chercher dans l'aide et sur GitHub"></label>
+          <button class="btn" type="submit">${icon("external")}Chercher sur GitHub</button>
+        </form>
+        <div class="fb-suggest" data-suggest-top aria-live="polite"></div>
+        <div class="fb-github">
+          <h3>Que trouve-t-on sur GitHub ?</h3>
+          <p>GitHub est le site où vit le code de Foulée. Son onglet <b>Issues</b> (« sujets ») rassemble tous les bugs signalés et toutes les idées proposées : chacun a sa page, avec la discussion et ce qui a été fait.</p>
+          <dl class="fb-terms">
+            <div><dt>Open / Closed</dt><dd>Ouverts : en cours. Fermés : corrigés, réalisés ou écartés, avec l'explication dans la discussion.</dd></div>
+            <div><dt>Étiquettes</dt><dd><span class="fb-label">bug</span> un défaut, <span class="fb-label">enhancement</span> une idée, <span class="fb-label">question</span> une question.</dd></div>
+            <div><dt>Recherche</dt><dd>Quelques mots dans la barre de recherche ; regarde aussi les sujets fermés : la réponse y est souvent.</dd></div>
+            <div><dt>Déjà signalé ?</dt><dd>Ajoute un 👍 au premier message, ou un commentaire si tu as du nouveau : ça vaut mieux qu'un doublon, et tu seras prévenu des réponses.</dd></div>
+          </dl>
+          <p class="fb-visibility" data-visibility>Lire les sujets ne demande rien ; pour en écrire un, il faut un compte GitHub (gratuit).</p>
+          <a class="btn btn-ghost" href="${F.escape(info.issues)}" target="_blank" rel="noopener">${icon("external")}Voir tous les sujets sur GitHub</a>
+        </div>
+      </section>
+
+      <form class="fb-card fb-form" data-form novalidate aria-labelledby="fb-second">
+        <h2 id="fb-second"><span class="fb-num" aria-hidden="true">2</span>Raconte</h2>
+        <fieldset class="fb-kinds">
+          <legend>De quoi s'agit-il ?</legend>
+          ${Object.entries(KINDS).map(([id, k]) => `<label class="fb-kind"><input class="sr-only" type="radio" name="kind" value="${id}" ${id === draft.kind ? "checked" : ""}>
+            ${icon(k.icone)}<b>${k.label}</b><span>${k.aide}</span></label>`).join("")}
+        </fieldset>
+        <label class="field"><span>Titre</span>
+          <input type="text" name="titre" maxlength="120" autocomplete="off" value="${F.escape(draft.titre)}" aria-describedby="fb-title-hint">
+          <span class="hint" id="fb-title-hint">Une phrase qui résume, pour retrouver le sujet d'un coup d'œil.</span></label>
+        <div class="fb-suggest" data-suggest-title aria-live="polite"></div>
+        <label class="field"><span>Message</span>
+          <textarea name="message" rows="7" maxlength="6000">${F.escape(draft.message)}</textarea></label>
+        ${shotsHTML()}
+        <label class="check"><input type="checkbox" name="infos" ${draft.infos ? "checked" : ""}>Joindre les informations techniques</label>
+        <details class="fb-tech" data-tech>
+          <summary>Voir ce qui sera joint</summary>
+          <p class="hint">Version de Foulée, système, navigateur, page d'origine, état de la clé et de la synchro. Ni ta clé, ni tes mesures, ni le chemin de ton dossier.</p>
+          <pre data-tech-text></pre>
+        </details>
+        <p class="fb-error" data-error role="alert" hidden></p>
+        <div class="fb-actions">
+          <button class="btn btn-primary" type="submit">${icon("external")}Envoyer via GitHub</button>
+          ${info.email ? `<button class="btn" type="button" data-mail>${icon("chat")}Envoyer par e-mail</button>` : ""}
+          <button class="btn btn-ghost" type="button" data-copy>${icon("copy")}Copier le texte</button>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost" type="button" data-clear>${icon("trash")}Effacer</button>
+        </div>
+        <p class="hint fb-after">GitHub s'ouvre dans un nouvel onglet, avec ton titre et ton message déjà remplis : tu relis, tu ajoutes tes captures, tu valides.${info.email ? " Pas de compte GitHub\u00a0? «\u00a0Envoyer par e-mail\u00a0» prépare un e-mail à la place." : ""}</p>
+      </form>
+
+      <section class="fb-card fb-next" data-next hidden tabindex="-1" aria-labelledby="fb-third"></section>
+
+      <p class="fb-privacy">${icon("eye")}<span>Rien ne part sans ton clic. Ce que tu publies sur GitHub est visible de tous si le dépôt est public : n'y mets ni mot de passe, ni clé, ni adresse.</span></p>
+    </div>`;
+
+  const form = page.querySelector("[data-form]");
+  const titleInput = form.elements.titre;
+  const messageInput = form.elements.message;
+  const techText = page.querySelector("[data-tech-text]");
+  const errorBox = page.querySelector("[data-error]");
+  const next = page.querySelector("[data-next]");
+
+  // ---------------------------------------------------- brouillon et aperçu
+  const kind = () => form.elements.kind.value || "bug";
+  const lines = () => (form.elements.infos.checked ? techLines(boot, origin, system) : null);
+  const save = () => store({ kind: kind(), titre: titleInput.value, message: messageInput.value, infos: form.elements.infos.checked });
+  const paint = () => {
+    const k = KINDS[kind()];
+    titleInput.placeholder = k.titre;
+    messageInput.placeholder = k.message;
+    techText.textContent = techLines(boot, origin, system).join("\n");
+    page.querySelector("[data-tech]").hidden = !form.elements.infos.checked;
+  };
+  paint();
+  preciseWindows().then((precise) => { if (precise) { system = precise; paint(); } });
+
+  // ------------------------------------------------- réponses déjà dans l'aide
+  const showSuggestions = (box, text, intro) => suggestions(box, text, boot, intro);
+  let timer = null;
+  const later = (fn) => { clearTimeout(timer); timer = setTimeout(fn, 250); };
+  const query = page.querySelector("[data-q]");
+  const topBox = page.querySelector("[data-suggest-top]");
+  query.addEventListener("input", () => later(() => {
+    showSuggestions(topBox, query.value, query.value.trim() ? "Dans l'aide de Foulée :" : "");
+    if (query.value.trim() && !topBox.innerHTML) topBox.innerHTML = `<p class="fb-suggest-intro">Rien dans l'aide pour « ${F.escape(query.value.trim())} » : cherche sur GitHub.</p>`;
+  }));
+  page.querySelector("[data-search-form]").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const words = query.value.trim();
+    const url = words ? `${info.issues}?q=${encodeURIComponent(`is:issue ${words}`)}` : info.issues;
+    window.open(url, "_blank", "noopener");
+  });
+  const titleBox = page.querySelector("[data-suggest-title]");
+  titleInput.addEventListener("input", () => later(() => showSuggestions(titleBox, titleInput.value, "Déjà dans l'aide, peut-être :")));
+
+  form.addEventListener("input", (e) => {
+    if (e.target.name === "kind" || e.target.name === "infos") paint();
+    errorBox.hidden = true;
+    save();
+  });
+  form.addEventListener("change", (e) => { if (e.target.name === "kind") { paint(); save(); } });
+
+  const captures = wireShots(page, { toast, keep });
 
   // ------------------------------------------------------------- envoi
   const check = () => {
@@ -463,14 +483,12 @@ export function renderFeedback(page, boot, { toast, from = "", kind: wantedKind 
 
   function clearAll() {
     store(null);
-    shots.forEach((s) => URL.revokeObjectURL(s.url));
-    shots = [];
     titleInput.value = "";
     messageInput.value = "";
     titleBox.innerHTML = "";
     next.hidden = true;
     errorBox.hidden = true;
-    paintShots();
+    captures.clear();
     titleInput.focus();
   }
 

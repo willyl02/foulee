@@ -73,6 +73,10 @@ export const EN_LIGNE = {
   "installation-maj": { r: () => `<p>Rien à faire : Foulée en ligne se met à jour tout seul, le plus souvent la nuit. Une page te semble bizarre ? Recharge-la.</p>` },
   "installation-beta": { q: "Comment voir les nouveautés avant les autres ?", r: () => `<p>${lien("beta", "Réglages → Application → Version bêta")} : coche la case pour recevoir les nouveautés en test. Elles peuvent encore bouger : dis-nous ce que tu en penses.</p>` },
 
+  "retours-signaler": { r: () => `<p>La petite bulle rouge <a href="#/retours">« Un bug, une idée ? Parles-en ! »</a>, tout en bas de la colonne (menu ☰ sur téléphone) : un titre, ton message, tes captures d'écran, et « Envoyer ». La réponse arrive sur la même page ; une pastille te le dit.</p>` },
+  "retours-github": { q: "Qui lit mon message, et mes captures ?", r: () => `<p>L'administrateur de Foulée, et lui seul. Les captures s'effacent un mois après sa réponse ; tu peux effacer un message quand tu veux.</p>` },
+  "retours-compte": null,
+
   "vie-privee-internet": { q: "Qui reçoit mes données ?", r: () => `<p>Personne d'autre que Foulée, et ton coach pour ce que tu as coché. Garmin ne reçoit que les séances que tu envoies sur ta montre ; la météo, une position arrondie à une dizaine de kilomètres ; Claude, rien tant que tu ne l'as pas autorisé. Le détail est dans la <a href="https://www.foulee-coach.com/confidentialite" target="_blank" rel="noopener">politique de confidentialité</a>.</p>` },
   "vie-privee-acces": { r: () => `<p>Toi, avec ton e-mail (ou ton identifiant) et ton mot de passe. Ton coach voit seulement ce que tu partages, sur sa page à lui. Sur un appareil qui n'est pas à toi, pense à « Déconnexion ».</p>` },
   "vie-privee-export": { r: () => `<p>Tes réglages (VMA, FC, objectif, horaires, zones…), tes vues et ta photo si tu la joins. Jamais ta clé Garmin, ni un mot de passe, ni le lien de ton calendrier.</p>` },

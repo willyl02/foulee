@@ -20,7 +20,7 @@ console.log(JSON.stringify({ parcours: tried.filter((e) => e.cat.id === "parcour
   toutes: FAQ.flatMap((c) => c.questions.map((x) => `${c.id}-${x.id}`)) }));
 """
 INSTALLED = re.compile(r"Tailscale|Claude Desktop|sur (?:le|ton|ce) PC|ta machine|la machine|foulee sync|foulee relais|barre des menus|Windows"
-                       r"|ton serveur|réseau local|dossier des données|relais (?:du club|Foulée)|GitHub[^<]*jeton", re.I)
+                       r"|ton serveur|réseau local|dossier des données|relais (?:du club|Foulée)|GitHub", re.I)
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js absent")

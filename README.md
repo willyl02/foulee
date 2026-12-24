@@ -914,6 +914,13 @@ d'une heure et de renouvellement de 90 jours changés à chaque renouvellement, 
 relais. Réglages → Application → Claude donne l'adresse et retire les connexions ; retiré par l'administrateur, plus
 aucun jeton ne passe.
 
+**« Un bug, une idée ? » en ligne** (`foulee/enligne_retours.py`, `static/js/feedback-en-ligne.js`) ne passe pas par
+GitHub : le membre écrit et joint jusqu'à cinq captures (réduites et débarrassées du lieu, dans `retours/` à côté de la
+base du relais), l'administrateur est prévenu et répond dans `/admin` → Retours (« Reçu », « Prévu », « Corrigé » ;
+« Copier » prend le message et les informations techniques, sans le nom), et le membre lit la réponse sur la même page.
+Les captures s'effacent un mois après la réponse, tout s'efface avec le compte. La version installée garde le sujet
+GitHub déjà rempli (`feedback.js`).
+
 **Installer Foulée** (Réglages → Application, et la fin de la mise en route) : l'appli web s'installe comme une
 application avec Chrome ou Edge (bouton « Installer Foulée sur cet appareil », `static/js/installer.js`), ou à la
 main avec Safari (iPhone : écran d'accueil ; Mac : Ajouter au Dock) : sa propre fenêtre, sans barre d'adresse, et son
@@ -1283,8 +1290,8 @@ foulee/
                    qu'elles partagent. Chacune a une fonction install(ctx) qui déclare ses adresses
   enligne.py       Foulée en ligne : connexion, inscription, montre du compte, synchro automatique, lancement
   enligne_*.py     compte (la session et l'espace), pages (vues sans être connecté), club (réglages diffusés),
-                   accueil (« À compléter »), recap (l'e-mail du dimanche), admin (la page /admin) et admin_api (ses
-                   adresses)
+                   accueil (« À compléter »), recap (l'e-mail du dimanche), retours (« Un bug, une idée ? »), admin
+                   (la page /admin) et admin_api (ses adresses)
   statique.py      les fichiers de l'interface à une adresse qui change avec leur contenu (/static/v-…/) : le
                    navigateur les garde jusqu'à la version suivante
   reseau.py        en ligne, les adresses données par un membre (calendrier, ntfy) ne mènent que sur Internet

@@ -212,7 +212,7 @@ def space_session(account_id: int) -> str | None:
 
 def boot(account: dict, conn) -> dict:
     """Ce que /api/bootstrap remplace en ligne : rien de la machine, ni des autres comptes."""
-    from . import db, enligne_accueil
+    from . import db, enligne_accueil, enligne_retours
 
     with store.session() as relay:
         row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
@@ -221,6 +221,7 @@ def boot(account: dict, conn) -> dict:
         choice = store.coach_choice(relay, account["id"]) if row else {}
         coach_state = {"demande": choice.get("demande"), "reponse": choice.get("reponse")}
         reminders = enligne_accueil.todo(relay, row, conn, settings) if row else []
+        feedback = enligne_retours.news(relay, row) if row else {}
     return {
         "machine": "en_ligne", "acces": "en_ligne", "installation": "en_ligne", "application": False,
         "dossier_donnees": "", "maj": False, "claude_possible": False, "utilisateurs": browser_cards(account),
@@ -232,6 +233,7 @@ def boot(account: dict, conn) -> dict:
                      "mise_en_route_etape": db.get_meta(conn, "mise_en_route_etape"),  # où il s'était arrêté
                      "coach": coach_state, "a_completer": reminders,
                      "sans_montre": enligne_accueil.without_watch(conn, watch),
+                     "retours": feedback,             # « Un bug, une idée ? » : les pastilles
                      # choisis par l'administrateur pour tous (relais/service.py)
                      "fonctions": {name: service.enabled(settings, name) for name in service.FEATURES},
                      "annonce": service.active_announcement(settings),

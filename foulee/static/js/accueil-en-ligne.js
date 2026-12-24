@@ -68,9 +68,13 @@ function todoCard(list) {
     ${rest.length ? `<details><summary>Voir ${rest.length > 1 ? `les ${rest.length} autres` : "l'autre"}</summary><ul>${rest.map(row).join("")}</ul></details>` : ""}</section>`;
 }
 
-/** Ce que l'accueil dit de l'inscription (HTML). */
+/** Une réponse à « Un bug, une idée ? » : sur téléphone, la bulle et sa pastille sont derrière le menu. */
+const answerBanner = (n) => (n ? `<div class="demo-strip coach-news only-home">${icon("chat")}<span><b>${n > 1 ? "Des réponses t'attendent." : "Une réponse t'attend."}</b> Il y a du nouveau sur ${n > 1 ? "tes messages" : "ton message"}.</span>
+    <a class="btn btn-ghost" href="#/retours">Lire</a></div>` : "");
+
+/** Ce que l'accueil dit de l'inscription, et des réponses reçues (HTML). */
 export function homeNews(boot) {
-  return coachBanner(boot.en_ligne?.coach) + todoCard(boot.en_ligne?.a_completer);
+  return coachBanner(boot.en_ligne?.coach) + answerBanner(boot.en_ligne?.retours?.non_lus) + todoCard(boot.en_ligne?.a_completer);
 }
 
 /** Le rappel de la montre est déjà dans la liste de l'accueil ? */

@@ -261,6 +261,23 @@ CREATE TABLE IF NOT EXISTS claude_jetons (
 CREATE INDEX IF NOT EXISTS claude_jetons_compte ON claude_jetons(compte_id);
 CREATE INDEX IF NOT EXISTS claude_jetons_lot ON claude_jetons(lot);
 
+-- « Un bug, une idée ? » (Foulée en ligne, enligne_retours.py) : le message d'un membre, le nombre de ses captures (des
+-- fichiers, dans « retours/ »), et la réponse de l'administrateur
+CREATE TABLE IF NOT EXISTS retours (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,   -- jamais deux fois le même : il nomme les captures
+    compte_id   INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    genre       TEXT NOT NULL,         -- bug, idee ou question
+    titre       TEXT NOT NULL,
+    message     TEXT NOT NULL,
+    infos       TEXT NOT NULL DEFAULT '',
+    captures    INTEGER NOT NULL DEFAULT 0,
+    statut      TEXT NOT NULL DEFAULT 'recu',        -- recu, prevu ou corrige
+    reponse     TEXT,
+    cree_le     TEXT NOT NULL,
+    repondu_le  TEXT,
+    lu_le       TEXT                   -- quand le membre a vu la dernière réponse
+);
+
 -- Inscription en ligne : la demande attend le code à six chiffres envoyé à l'adresse e-mail donnée. Le compte n'existe
 -- qu'une fois l'adresse confirmée ; le mot de passe n'y est qu'en empreinte, le jeton du formulaire et le code aussi.
 CREATE TABLE IF NOT EXISTS inscriptions_attente (
@@ -760,6 +777,7 @@ def set_active(conn: sqlite3.Connection, account_id: int, active: bool) -> None:
 def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
     """Efface le compte et tout ce qui s'y rattache (sessions, invitations, ce qu'il a partagé, ses conversations),
     délié d'abord de Garmin, chez Garmin aussi. Les élèves d'un coach gardent leur compte : ils n'ont plus de coach."""
+    from .. import enligne_retours
     from . import espaces, garmin
 
     # avant l'effacement : sinon la cascade de coach_id emporterait les comptes du groupe
@@ -768,6 +786,7 @@ def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
     conn.execute("UPDATE comptes SET ancien_coach = NULL WHERE ancien_coach = ?", (account_id,))
     garmin.unlink_all(conn, account_id)
     espaces.erase(account_id)  # sa base Foulée sur le serveur, s'il en avait une
+    enligne_retours.erase(account_id)  # les captures jointes à ses messages
     conn.execute("DELETE FROM messages WHERE fil = ? OR fil LIKE ?", (f"eleve-{account_id}", f"seance-{account_id}-%"))
     conn.execute("DELETE FROM comptes WHERE id = ?", (account_id,))
 

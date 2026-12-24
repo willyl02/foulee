@@ -157,6 +157,8 @@ with sync_playwright() as p:
                               ("#/reglages?section=installer", "reglages-installer", 3000)):
         go(page, APP + "/" + route, wait)
         shot(page, name)
+    go(page, APP + "/#/retours", 2500)
+    shot(page, "retours", full=True)
     if not ONLY or "recap-dimanche" in ONLY:        # l'e-mail du dimanche, tel qu'une boîte mail le montre
         go(page, APP + "/#/reglages?section=notifications", 2500)
         page.click("[data-recap-test]")

@@ -50,6 +50,9 @@ EVENTS = {  # clé : (pour qui, libellé dans les réglages)
     "message": ("tous", "Un nouveau message"),
     "demande": ("coach", "Un coureur demande à rejoindre ton groupe, ou le quitte"),
     "coach_reponse": ("eleve", "Un coach répond à ta demande, ou te retire de son groupe"),
+    # « Un bug, une idée ? » (enligne_retours.py) : seulement dans Foulée en ligne
+    "retour_reponse": ("en_ligne", "Une réponse arrive à ton message (un bug, une idée)"),
+    "retour": ("admin", "Un membre signale un bug, propose une idée ou pose une question"),
 }
 TIMEOUT = 10
 CODE_MINUTES = 30
@@ -60,6 +63,8 @@ HINTS = {"seance": "Elle t'attend dans Foulée, page « Mon coach », et dans to
          "seance_annulee": "Elle a disparu de « Mon coach » et de ton calendrier.",
          "coach_reponse": "Tout est dans Foulée, sur ton Accueil.",
          "message": "Pour répondre : Foulée, page Messages.",
+         "retour_reponse": "La réponse est dans Foulée, page « Un bug, une idée ? » (la bulle rouge).",
+         "retour": "Le message et ses captures sont dans Foulée : Administration, rubrique Retours.",
          "essai": "Les e-mails de Foulée arriveront à cette adresse."}
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="notif")
 SYNC = False  # les tests envoient sur-le-champ
@@ -198,19 +203,23 @@ def page(conn: sqlite3.Connection, account: sqlite3.Row) -> dict:
     from .. import enligne_recap
 
     current = settings(conn, account["id"])
-    role = account["role"]
+    role, online = account["role"], enligne_recap.possible(account["id"])
+
+    def concerns(key: str, who: str) -> bool:
+        if who in ("en_ligne", "admin"):
+            return online and (who == "en_ligne" or bool(account["admin"]))
+        return key == "coach_reponse" if role == "solo" else who in ("tous", role)  # sans coach : la réponse à sa demande
+
     last = conn.execute("SELECT * FROM notifications_envois WHERE compte_id = ? ORDER BY id DESC LIMIT 1",
                         (account["id"],)).fetchone()
     pending = _pending(current)
     shown = {key: value for key, value in current.items() if key not in ("verification", "recap")}
     return {"reglages": shown,
-            # sans coach, il n'attend qu'une réponse à sa demande
             "evenements": [{"cle": k, "libelle": label if role != "coach" or k != "message" else "Un message d'un élève"}
-                           for k, (who, label) in EVENTS.items()
-                           if (k == "coach_reponse" if role == "solo" else who in ("tous", role))],
+                           for k, (who, label) in EVENTS.items() if concerns(k, who)],
             "abonnement": f"{current['ntfy']['serveur']}/{current['ntfy']['sujet']}",
             "email_pret": courriel.ready(),
-            "recap": {"possible": enligne_recap.possible(account["id"]), "actif": current["recap"]["actif"]},
+            "recap": {"possible": online, "actif": current["recap"]["actif"]},
             "email_attente": pending["adresse"] if pending and pending.get("empreinte") else None,
             "dernier": dict(last) if last else None}
 
