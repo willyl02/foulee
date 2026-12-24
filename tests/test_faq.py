@@ -14,7 +14,8 @@ import { entries } from %s;
 import { EN_LIGNE } from %s;
 import { FAQ } from %s;
 const out = (machine) => entries({ machine }).map((e) => ({ id: e.id, q: e.item.q, html: e.html, theme: e.cat.titre }));
-console.log(JSON.stringify({ en_ligne: out("en_ligne"), pc: out("pc"), retouches: Object.keys(EN_LIGNE),
+const tried = entries({ machine: "en_ligne", en_ligne: { nouveautes: { parcours: true } } });
+console.log(JSON.stringify({ parcours: tried.filter((e) => e.cat.id === "parcours").map((e) => `${e.item.q} ${e.html}`), essai: tried.length, en_ligne: out("en_ligne"), pc: out("pc"), retouches: Object.keys(EN_LIGNE),
   retouchees: Object.entries(EN_LIGNE).filter(([, v]) => typeof v === "function").map(([k]) => k),
   toutes: FAQ.flatMap((c) => c.questions.map((x) => `${c.id}-${x.id}`)) }));
 """
@@ -38,3 +39,6 @@ def test_online_help_speaks_of_the_online_version(tmp_path):
     online = {e["id"]: e["html"] for e in data["en_ligne"]}
     assert [k for k in data["retouchees"] if online[k] == installed[k]] == []  # une retouche qui ne retouche plus rien
     assert len(data["pc"]) == len(data["toutes"]) and len(online) >= 100
+    # « Parcours » est à l'essai : son aide n'est montrée qu'à ceux qui ont la page
+    assert len(data["parcours"]) >= 5 and data["essai"] == len(online) + len(data["parcours"])
+    assert not [text for text in data["parcours"] if INSTALLED.search(text)]

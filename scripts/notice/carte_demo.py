@@ -104,8 +104,9 @@ def relief(folder: Path) -> None:
 
 
 def enrich(target: Path) -> None:
-    """La carte du moteur, avec ce qui manque à cet extrait : la forêt, l'eau et le bruit autour des voies (les balises que
-    brouter.de calcule), l'éclairage des villages, et l'état des chemins (au hasard, mais toujours le même)."""
+    """La carte du moteur, avec ce qui manque à cet extrait : la forêt, l'eau et le bruit autour des voies, les grands axes à
+    traverser (les balises que brouter.de calcule), l'éclairage des villages, et l'état des chemins (au hasard, mais toujours
+    le même)."""
     south, west, north, east = 49.90, 11.35, 50.15, 11.70
     high, wide = int((north - south) * 11132), int((east - west) * 7155)          # une case de 10 m
     at = lambda lon, lat: ((lon - west) / (east - west) * wide, (north - lat) / (north - south) * high)  # noqa: E731
@@ -134,13 +135,15 @@ def enrich(target: Path) -> None:
         rows = [near[name][min(high - 1, max(0, int(y))), min(wide - 1, max(0, int(x)))] for x, y in points]
         return sum(d <= reach[name] for d in rows) / len(rows)
 
-    tags = {}
+    tags, busy, small = {}, set(), set()
 
     class Ways(osmium.SimpleHandler):
         def way(self, w):
             t = w.tags
             if "highway" not in t:
                 return
+            if "bridge" not in t and "tunnel" not in t:
+                (busy if t["highway"] in ("primary", "secondary") else small).update(n.ref for n in w.nodes)
             points = [at(n.lon, n.lat) for n in w.nodes if n.location.valid()]
             fine = [(a[0] + (b[0] - a[0]) * k / 5, a[1] + (b[1] - a[1]) * k / 5) for a, b in zip(points, points[1:]) for k in range(5)]
             if not fine:
@@ -153,10 +156,13 @@ def enrich(target: Path) -> None:
             tags[w.id] = extra
 
     Ways().apply_file(str(OSM), locations=True)
+    crossed = busy & small
     with osmium.SimpleWriter(str(target)) as out:
         for item in osmium.FileProcessor(str(OSM)):
             if item.is_way() and tags.get(item.id):
                 item = item.replace(tags={**dict(item.tags), **tags[item.id]})
+            elif item.is_node() and item.id in crossed:
+                item = item.replace(tags={**dict(item.tags), "estimated_crossing_class": "3"})
             out.add(item)
 
 

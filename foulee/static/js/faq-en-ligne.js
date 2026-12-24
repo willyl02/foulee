@@ -74,10 +74,23 @@ export const EN_LIGNE = {
   "vie-privee-export": { r: () => `<p>Tes réglages (VMA, FC, objectif, horaires, zones…), tes vues et ta photo si tu la joins. Jamais ta clé Garmin, ni un mot de passe, ni le lien de ton calendrier.</p>` },
 };
 
+// « Parcours » est à l'essai : ses questions n'apparaissent qu'à ceux qui ont la page
+const PARCOURS = { id: "parcours", titre: "Parcours", icone: "map", questions: [
+  { id: "comment", q: "Comment trouver un parcours ?", r: () => `<p>Dans <a href="#/parcours">Parcours</a>, choisis une séance de ton calendrier, ou une distance et un terrain, puis «&nbsp;Proposer des parcours&nbsp;». Les boucles partent de chez toi et ne sortent jamais de ta zone, dessinée d'après tes sorties : tu peux la corriger.</p>` },
+  { id: "seance", q: "Un parcours peut-il être fait pour ma séance ?", r: () => `<p>Oui : choisis-la dans «&nbsp;Pour&nbsp;». Ses efforts tombent sur du plat, sans carrefour, juste après l'échauffement ; une séance de côtes trouve sa montée. La veille d'une séance, trois parcours t'attendent déjà, sur «&nbsp;Aujourd'hui&nbsp;» et en haut de Parcours.</p>` },
+  { id: "presque", q: "Le parcours est presque bon : comment le changer ?", r: () => `<p>Sur sa fiche, «&nbsp;Celui-là, mais…&nbsp;» : plus court, plus plat, plus de chemin… et le reste est gardé. «&nbsp;Retoucher&nbsp;» te laisse tirer le tracé toi-même. Un endroit à éviter ? Touche le parcours à cet endroit, puis «&nbsp;Ne plus passer ici&nbsp;».</p>` },
+  { id: "gpx", q: "Comment importer le parcours de ma course ?", r: () => `<p>«&nbsp;Importer un fichier GPX&nbsp;», en bas des réglages de <a href="#/parcours">Parcours</a>. Puis «&nbsp;Plan d'allure&nbsp;», sur sa fiche : choisis ta course parmi tes objectifs, et tu as ton allure kilomètre par kilomètre, plus lente dans les côtes.</p>` },
+  { id: "explorer", q: "Que veulent dire le vert et le violet d'« Explorer » ?", r: () => `<p>En vert, les chemins et les rues que tu as courus un jour ou l'autre ; en violet, ceux qui t'attendent. «&nbsp;Un parcours qui en découvre&nbsp;» va les chercher.</p>` },
+  { id: "passages", q: "Où voir mes progrès sur un parcours ?", r: () => `<p>Enregistre-le : Foulée retrouve dans tes sorties chaque fois que tu l'as couru. «&nbsp;Couru 8 fois&nbsp;», sur sa fiche, montre tes temps, ton allure et ton cœur.</p>` },
+  { id: "prive", q: "Qui voit mes parcours ?", r: () => `<p>Toi seul. Ton coach n'en voit rien, et ta zone ne sort pas du serveur de Foulée. Garmin reçoit seulement ceux que tu envoies sur ta montre.</p>` },
+] };
+
 /** L'aide telle que ce Foulée la montre : les thèmes, avec leurs questions, réponses comprises. */
-export function adapte(faq, online) {
+export function adapte(faq, online, boot) {
   if (!online) return faq;
-  return faq.map((cat) => ({ ...cat, titre: TITRES[cat.id] || cat.titre,
+  const more = boot?.en_ligne?.nouveautes?.parcours ? [PARCOURS] : [];
+  const at = faq.findIndex((cat) => cat.id === "entrainement") + 1;
+  return [...faq.slice(0, at), ...more, ...faq.slice(at)].map((cat) => ({ ...cat, titre: TITRES[cat.id] || cat.titre,
     questions: cat.questions.flatMap((item) => {
       const other = EN_LIGNE[`${cat.id}-${item.id}`];
       if (other === undefined) return [item];

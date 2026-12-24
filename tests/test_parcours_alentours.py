@@ -72,6 +72,7 @@ class Overpass:
 def osm(isolated, monkeypatch):
     monkeypatch.setattr(alentours, "PAUSE_S", 0)
     monkeypatch.setitem(alentours._STATE, "echec", 0.0)
+    monkeypatch.setitem(alentours._STATE, "serveur", None)
 
     def start(elements, down=()):
         fake = Overpass(elements, down)
@@ -138,6 +139,14 @@ def test_the_second_server_then_patience(osm, monkeypatch):
     alentours.demander(TILES)
     settle()
     assert len(fake.asked) == 4
+
+
+def test_a_silent_server_does_not_slow_every_tile(osm):
+    """Le premier serveur peut rester muet une minute à chaque question : une fois suffit."""
+    fake = osm([], down={"overpass.private.coffee"})
+    alentours.demander(TILES)
+    settle()
+    assert [host for host, *_ in fake.asked] == ["overpass.private.coffee", *["ovp.dresel.systems"] * len(TILES)] and len(TILES) > 1
 
 
 def test_a_cut_answer_is_not_kept(osm, monkeypatch):

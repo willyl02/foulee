@@ -124,7 +124,7 @@ def test_keeping_a_route(conn):
     # la distance et le D+ se recalculent ici : ceux qu'envoie la page ne sont pas crus sur parole
     assert kept["mesures"]["distance_m"] == pytest.approx(geo.length(POINTS)) and kept["mesures"]["dplus"] == 20
     assert "points" not in mes_parcours.liste(conn)[0] and len(mes_parcours.liste(conn)[0]["forme"]) == 4 and mes_parcours.get(conn, kept["id"])["points"] == POINTS
-    renamed = mes_parcours.save(conn, {"id": kept["id"], "nom": "Le bois", "favori": False})
+    renamed = mes_parcours.save(conn, {"id": kept["id"], "nom": " Le\u00a0bois\n", "favori": False})      # la montre l'affichera
     assert renamed["nom"] == "Le bois" and renamed["note"] == "Boue" and not renamed["favori"] and renamed["points"] == POINTS
     mes_parcours.delete(conn, kept["id"])
     with pytest.raises(ParcoursError):

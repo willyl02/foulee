@@ -2,12 +2,11 @@
 course, et chaque fois qu'on l'a couru."""
 from __future__ import annotations
 
-import json
 import random
 from datetime import date, timedelta
 
 import pytest
-from faux_moteur import CENTRE, ZONE, FauxMoteur, spot
+from faux_moteur import ZONE, FauxMoteur, spot
 from test_enligne import login, server  # noqa: F401 — server : le serveur de test
 from test_parcours_api import WANTED, admin, engine, search, wait  # noqa: F401 — l'administrateur et le faux moteur
 

@@ -52,6 +52,7 @@ def fake_send(to, subject, text, **kwargs):
 courriel.ready = lambda: True  # l'inscription demande alors le code reçu par e-mail
 courriel.send = fake_send
 jour.weather = lambda conn, day: {**jour._demo_weather(day), "source": "Open-Meteo"}  # noqa: SLF001 (la météo du mode démo)
+jour.rain_before = lambda conn, day, hour, days=3: 14.0   # il a plu : « Parcours » propose des chemins sans boue
 
 garmin.save_app("11111111-2222-3333-4444-555555555555", "secret-de-demo", "relais.foulee.test")
 with store.session() as conn:
@@ -186,7 +187,7 @@ def seed_routes(account_id: int) -> None:
     """« Parcours » : une année de sorties sur les chemins de la carte d'exemple, une séance prévue sans durée, et des
     parcours gardés."""
     from foulee import calendrier, fitfile
-    from foulee.parcours import allure, geo, mes_parcours, page, prets, zones
+    from foulee.parcours import allure, geo, mes_parcours, page, prets, recettes, zones
     from foulee.parcours.generateur import Demande, chercher
     from foulee.parcours.moteur import actuel
     from foulee.relais import service
@@ -248,6 +249,17 @@ def seed_routes(account_id: int) -> None:
         mes_parcours.sent(conn, kept[0]["id"], {"envoye_le": store.now()})
         day = (today + timedelta(days=3)).isoformat()      # la séance de la coach, ce jour-là : le parcours s'y attache
         mes_parcours.plan(conn, kept[2]["id"], day, next((x["cle"] for x in mes_parcours.sessions(conn, day)), None))
+        # le parcours de son semi, importé, avec le temps qu'elle vise ; des départs et des réglages gardés sous un nom
+        found = chercher(Demande(depart=HOME, zone=zone, distance_m=21_100, part_chemin=0.2, accepter_doubles=True), actuel(), rng=random.Random(4))
+        race = min((p.trace for p in found.propositions), key=lambda t: abs(geo.length(t.points) - 21_100))
+        goal = page.courses(conn, today)[0]
+        mes_parcours.save(conn, {"nom": "Le semi d'avril", "points": race.points, "sol": race.sol, "traits": race.traits,
+                                 "infos": {"source": "gpx", "course": goal}})
+        for name, (lat, lon) in (("Maison", HOME), ("Le stade", (50.0216, 11.5007))):
+            recettes.garder_lieu(conn, {"nom": name, "lat": lat, "lon": lon})
+        for name, wanted in (("Footing du mardi", {"distance_m": 8000, "terrain": "mixte", "part_chemin": 0.5}),
+                             ("Côtes en forêt", {"distance_m": 10_000, "terrain": "trail", "part_chemin": 0.8, "cran_dplus": 5, "ambiance": ["foret"]})):
+            recettes.garder_recette(conn, {"nom": name, "reglages": wanted})
         home = zones.save(conn, {"nom": "Autour de Saint-Aubin", "contour": [list(p) for p in zone], "depart": list(HOME)})
         page.read_request(conn, {"zone": home, "zone_id": home["id"], "depart": list(HOME), "depart_nom": "Départ habituel",
                                  "distance_m": 10_000, "part_chemin": 0.5, "terrain": "mixte"})

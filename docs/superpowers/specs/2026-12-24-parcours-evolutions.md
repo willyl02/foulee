@@ -30,7 +30,7 @@ i inconnu) et `traits` (six oui ou non dans un caractère) :
 | bruyant | bruit estimé (balises calculées de brouter.de), grand axe, ou route à 70 et plus |
 | boisé | forêt estimée à 40 % et plus, **hors vignes et vergers** (la source les range avec la forêt) |
 | eau | à moins de 30 m d'une rivière ou d'un étang, sur une bonne part du bout de chemin |
-| carrefour | le segment finit sur un passage piéton, un feu, un passage à niveau ou un croisement risqué |
+| carrefour | le segment finit sur un passage piéton, un feu, un passage à niveau ou un grand axe à traverser |
 
 Forêt, eau et bruit sont des balises ajoutées par brouter.de : si la carte du serveur ne les a pas, une envie qui en
 dépend le dit au lieu de faire semblant.
@@ -54,7 +54,7 @@ dépend le dit au lieu de faire semblant.
 Les blocs du calendrier deviennent des mètres (allure = % de VMA). Un parcours est noté sur les bouts où tombent les
 efforts : plat, roulant, sans carrefour ; l'échauffement bouge d'un quart, et le sens s'inverse si c'est mieux. Une séance
 de côtes cherche une montée de la bonne longueur ; la boucle fait l'échauffement et le retour, les montées se font sur place.
-**Déjà prêt** : la nuit, trois boucles pour la séance du lendemain, avec les derniers réglages et les conditions du jour.
+**Déjà prêt** : la veille au soir, trois boucles pour la séance du lendemain, avec les derniers réglages et les conditions du jour.
 
 ## Temps juste
 
@@ -71,6 +71,6 @@ une courbe de référence tant qu'il y a peu de mesures. En mode « Temps », c'
 
 ## Carte des alentours
 
-Points d'eau, toilettes, points de vue, pistes ; vignes et vergers ; voies de la zone (explorer). Pris à Overpass
+Points d'eau, toilettes, points de vue, cimetières (un robinet, presque toujours) ; vignes et vergers ; voies de la zone (explorer). Pris à Overpass
 (OpenStreetMap) par carrés fixes d'environ 5 km, gardés trois mois et communs à tous : le carré demandé ne dit ni qui
 court, ni le contour de sa zone. Service muet : tout le reste marche, et la page le dit.

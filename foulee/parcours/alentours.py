@@ -54,7 +54,7 @@ LOG = logging.getLogger("foulee.parcours")
 Tile = tuple[int, int]
 _LOCK = threading.Lock()
 _WANTED: list[Tile] = []
-_STATE: dict = {"travaille": False, "echec": 0.0}
+_STATE: dict = {"travaille": False, "echec": 0.0, "serveur": None}      # ``serveur`` : le dernier qui a répondu
 
 
 # ------------------------------------------------------------------ les carreaux
@@ -196,12 +196,14 @@ def ranger(elements: Iterable[dict], tile: Tile) -> dict:
 
 
 def _fetch(tile: Tile) -> bool:
-    for server in _servers():
+    # celui qui vient de répondre d'abord : un serveur en panne peut faire attendre une minute, à chaque carreau
+    for server in sorted(_servers(), key=lambda s: s != _STATE["serveur"]):
         try:
             found = ranger(_ask(server, tile), tile)
         except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
             LOG.info("Alentours : %s ne répond pas (%s)", server.split("/")[2], type(exc).__name__)
             continue
+        _STATE["serveur"] = server
         path = _file(tile)
         fresh = path.with_suffix(".tmp")
         fresh.write_bytes(gzip.compress(json.dumps(found, ensure_ascii=False, separators=(",", ":")).encode()))

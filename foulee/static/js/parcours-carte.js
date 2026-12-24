@@ -85,11 +85,12 @@ export class Carte {
     add(depart, "depart", 20, "Départ", "depart");
   }
 
-  /** Les propositions en pâle, celle choisie en rouge par-dessus. ``onPick(i)`` : une autre a été touchée. */
-  routes(list, sel, onPick, onTouch) {
+  /** Les propositions en pâle, celle choisie en rouge par-dessus. ``onPick(i)`` : une autre a été touchée ; ``alone`` : la
+   *  choisie seulement (sur « Explorer », d'autres couleurs parlent déjà). */
+  routes(list, sel, onPick, onTouch, alone = false) {
     const pale = this.layers.pales.clearLayers();
     list.forEach((r, i) => {
-      if (i === sel) return;
+      if (i === sel || alone) return;
       const line = L.polyline(r.points, { color: css("--s1"), weight: 4, opacity: 0.34, lineJoin: "round" }).addTo(pale);
       line.on("click", (e) => { L.DomEvent.stop(e); onPick?.(i); });
       line.on("mouseover", () => line.setStyle({ opacity: 0.8 }));

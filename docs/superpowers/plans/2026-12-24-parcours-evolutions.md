@@ -14,7 +14,7 @@ Chaque lot : code, tests, navigateur (démo), suite complète, envoi sur `beta`,
   `importer.py` (GPX, sortie), `passages.py`, `variantes.py` (« Celui-là, mais… »).
 - [x] **Lot 4 — les alentours** (17, 20, vignes)
   `alentours.py` (Overpass), `explorer.py`.
-- [ ] **Lot 5 — notice, aide, confidentialité, captures, PDF**
+- [x] **Lot 5 — notice, aide, confidentialité, captures, PDF**
 
 ## Décisions prises en route
 
@@ -39,3 +39,7 @@ Chaque lot : code, tests, navigateur (démo), suite complète, envoi sur `beta`,
 - **Lot 4.** Pour découvrir, la part de chemin ne compte plus : ce qui reste à courir est ce qu'il est.
 - **Lot 4.** Les vignes et les vergers sortent de la « forêt » après coup, dans les mesures et le choix ; le moteur, lui, ne sait
   pas les distinguer.
+- **Lot 5.** « Sans carrefour » veut dire : ni feu, ni passage piéton, ni passage à niveau, ni grand axe à traverser, même protégé.
+- **Lot 5.** La veille au soir, personne n'est là pour toucher « Accepter 32 % » : quand la zone ne tient pas ses réglages, Foulée
+  complète jusqu'à trois parcours avec ce qui s'en approche, le dit, et ne touche pas à ses réglages.
+- **Lot 5.** Sur « Explorer », seul le parcours choisi reste dessiné : le vert et le violet doivent se lire.

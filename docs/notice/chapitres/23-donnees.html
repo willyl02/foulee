@@ -6,7 +6,7 @@
     <tr><th>Quoi</th><th>Pourquoi</th></tr>
     <tr><td>Ton compte</td><td>Identifiant, nom, mot de passe chiffré (personne ne peut le lire), e-mail confirmé : te connecter et te prévenir.</td></tr>
     <tr><td>Tes données Garmin</td><td>Séances et tracés, journée, sommeil, FC et VFC, SpO2, poids… Elles n'arrivent qu'avec ton accord, « Recevoir mes données Garmin ».</td></tr>
-    <tr><td>Ce que tu crées</td><td>Vues, réglages, objectifs, séances de l'Atelier, plans, zones et parcours, ressentis, messages.</td></tr>
+    <tr><td>Ce que tu crées</td><td>Vues, réglages, objectifs, séances de l'Atelier, plans, zones, parcours, lieux et recettes, ressentis, messages.</td></tr>
     <tr><td>Tes accès</td><td>Autorisation Garmin, clé API, accès Withings, lien du calendrier : gardés dans un coffre chiffré ou protégé, jamais réaffichés.</td></tr>
   </table>
   <p>Chaque compte a sa propre base, séparée des autres. La connexion est chiffrée (HTTPS).</p>
@@ -19,6 +19,8 @@
     <tr><td>Garmin</td><td>Les séances et les parcours que tu envoies sur ta montre.</td></tr>
     <tr><td>OpenStreetMap, IGN</td><td>Le coin de carte que tu regardes, comme sur tout site avec une carte. Une adresse cherchée dans « Parcours » est demandée à l'IGN par Foulée, sans dire qui la cherche. Le calcul des parcours, lui, se fait
       sur le serveur de Foulée : ton départ et ta zone n'en sortent pas.</td></tr>
+    <tr><td>Private.coffee, dresel.systems</td><td>Ces deux services ouverts lisent OpenStreetMap pour Foulée : les fontaines, les points de vue, les chemins. Le serveur leur demande de grands rectangles de carte (5 km sur 4), les mêmes pour tout le monde : ni ta
+      zone, ni ton nom, ni tes sorties.</td></tr>
     <tr><td>Claude</td><td>Rien, sauf si tu ajoutes le connecteur et l'autorises (<a href="#claude" data-r></a>).</td></tr>
   </table>
   <p>Trois prestataires font tourner Foulée sans rien en utiliser pour eux : Oracle (le serveur), Cloudflare (la connexion sécurisée) et Brevo (les e-mails).</p>

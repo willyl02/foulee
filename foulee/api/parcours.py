@@ -8,7 +8,7 @@ from datetime import date
 from urllib.parse import quote
 
 import requests
-from fastapi import Body, HTTPException, Request
+from fastapi import Body, HTTPException
 from fastapi.responses import Response
 
 from .. import coach, config, db, utilisateurs

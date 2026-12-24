@@ -7,6 +7,7 @@
 Les boucles proposées changent à chaque recherche : si celle de la grande image est mal placée, relance.
 """
 
+import json
 import urllib.request
 
 from navigateur import APP, CHROMIUM, ERRORS, FRENCH, ONLY, OUT, context, go, page_of, shot
@@ -53,9 +54,31 @@ def search(page, terrain, distance, share=None, climb=3):
         slide(page, "chemin", share)
     page.locator("[data-go]").scroll_into_view_if_needed()
     page.click("[data-go]")
+    found(page)
+
+
+def found(page):
+    """La recherche lancée, attendre qu'elle finisse."""
     page.wait_for_timeout(700)
     page.wait_for_selector("[data-go]:not([disabled])", state="attached", timeout=60_000)
     page.wait_for_timeout(1500)                     # les carreaux de la carte
+
+
+def session(page, text):
+    """La séance prévue dont le nom contient ``text``."""
+    names = page.locator("[data-seance] option").all_inner_texts()
+    page.select_option("[data-seance]", index=next(i for i, name in enumerate(names) if text in name))
+    page.wait_for_timeout(900)
+
+
+def panel(page, name, first, last, pad=10):
+    """Un morceau du panneau de gauche, d'un bloc à l'autre."""
+    if not want(name):
+        return
+    page.evaluate("s => document.querySelector(s).scrollIntoView({ block: 'start' })", first)
+    quiet(page)
+    whole, a, b = (page.locator(s).first.bounding_box() for s in (".pc-panneau", first, last))
+    clip(page, name, whole["x"], max(whole["y"], a["y"] - pad), whole["x"] + whole["width"] - 2, b["y"] + b["height"] + pad)
 
 
 def clip(page, name, left, top, right, bottom):
@@ -85,36 +108,74 @@ def desktop(browser):
     page = opened(browser, **WIDE)
     go(page, APP + "/#/parcours", 5000)
     search(page, "mixte", 9000)
+    page.evaluate("document.querySelector('.pc-panneau').scrollTo(0, 0)")
     block(page, "parcours-page", ".pc")
     block(page, "parcours-fiche", ".pc-fiche")
 
-    # le reste des réglages, avec une séance prévue dont le calendrier ne donne pas la durée
-    page.click(".pc-plus summary")
-    sessions = page.locator("[data-seance] option").all_inner_texts()
-    page.select_option("[data-seance]", index=next(i for i, text in enumerate(sessions) if "Endurance fondamentale" in text))
-    page.wait_for_timeout(300)
-    if want("parcours-reglages", "parcours-options"):       # le panneau entier, en deux morceaux qui se suivent
-        page.set_viewport_size({"width": 1500, "height": 1330})
-        page.wait_for_timeout(400)
-        page.evaluate("document.querySelector('.pc-panneau').scrollTo(0, 0)")
-        quiet(page)
-        whole, more = page.locator(".pc-panneau").bounding_box(), page.locator(".pc-plus").bounding_box()
-        left, right = whole["x"], whole["x"] + whole["width"] - 2
-        clip(page, "parcours-reglages", left, whole["y"], right, more["y"] - 4)
-        clip(page, "parcours-options", left, more["y"] - 4, right, page.locator("[data-tracer]").bounding_box()["y"] + 60)
+    # le panneau, en morceaux qui se suivent ; la séance choisie n'a pas de durée dans le calendrier
+    if want("parcours-reglages", "parcours-options", "parcours-envies", "parcours-recettes"):
+        page.set_viewport_size({"width": 1500, "height": 1700})
+        page.click(".pc-plus summary")
+        page.wait_for_timeout(400)                       # la page retient qu'il est déplié : elle le redessinera ouvert
+        session(page, "Endurance fondamentale")
+        panel(page, "parcours-reglages", ".pc-titre", ".pc-bloc:has([data-terrain])")
+        panel(page, "parcours-options", ".pc-plus", "[data-importer]")
+        page.select_option("[data-seance]", index=0)
+        page.wait_for_timeout(900)
+        panel(page, "parcours-envies", ".pc-bloc:has([data-envie])", ".pc-temps")
+        page.click("[data-ouvrir=depart]")
+        panel(page, "parcours-recettes", ".pc-titre", ".pc-lieu[data-lieu=depart]")
+        page.click("[data-ouvrir=depart]")
+        page.click(".pc-plus summary")
         page.set_viewport_size(WIDE)
         page.wait_for_timeout(600)
 
+    # pour une séance : ses efforts sur du plat
+    if want("parcours-seance"):
+        session(page, "Seuil 3")
+        page.locator("[data-go]").scroll_into_view_if_needed()
+        page.click("[data-go]")
+        found(page)
+        block(page, "parcours-seance", ".pc-scene")
+        page.select_option("[data-seance]", index=0)
+
     # une demande que la zone ne permet pas : le message, et ses boutons
-    page.select_option("[data-seance]", index=0)
     search(page, "trail", 9000, share=100)
     block(page, "parcours-message", ".pc-bas")
     search(page, "mixte", 9000)
 
+    # « Celui-là, mais… »
+    if want("parcours-mais"):
+        page.click("[data-puces]")
+        page.wait_for_timeout(300)
+        page.click("[data-mais=plat]")
+        found(page)
+        page.click("[data-puces]")
+        block(page, "parcours-mais", ".pc")
+        search(page, "mixte", 9000)
+
+    # ce qu'on croise, et « Explorer »
+    if want("parcours-lieu"):
+        spot = page.locator(".pc-pt.lieu.vue").first
+        spot.click()
+        page.wait_for_timeout(900)
+        box = page.locator(".leaflet-popup").bounding_box()
+        quiet(page)
+        clip(page, "parcours-lieu", box["x"] - 150, box["y"] - 60, box["x"] + box["width"] + 150, box["y"] + box["height"] + 90)
+        page.evaluate("document.querySelector('.leaflet-popup').remove()")
+    if want("parcours-explorer"):
+        page.evaluate("document.querySelector('.pc-fiche').style.visibility = 'hidden'")
+        page.click(".pc-calques [data-explorer]")
+        page.wait_for_timeout(900)
+        block(page, "parcours-explorer", ".pc-scene")
+        page.click(".pc-calques [data-explorer]")
+        page.evaluate("document.querySelector('.pc-fiche').style.visibility = ''")
+
     # « Ne plus passer ici »
     if want("parcours-eviter"):
         page.evaluate("document.querySelector('.pc-fiche').style.visibility = 'hidden'")
-        line = page.evaluate("""() => { const p = [...document.querySelectorAll('.pc-map path')].at(-1); const n = p.getTotalLength();
+        # la ligne invisible et large posée sur le parcours choisi : c'est elle qu'on touche
+        line = page.evaluate("""() => { const p = document.querySelector('.pc-map path[stroke-width="24"]'); const n = p.getTotalLength();
           const m = p.getPointAtLength(n * 0.42).matrixTransform(p.getScreenCTM()); return [m.x, m.y]; }""")
         page.mouse.click(*line)
         page.wait_for_timeout(700)
@@ -171,9 +232,18 @@ def desktop(browser):
         block(page, "parcours-tracer", ".pc-scene")
         page.click("[data-t=quit]")
 
-    if want("parcours-mes"):
-        go(page, APP + "/#/parcours/mes", 2500)
+    if want("parcours-mes", "parcours-passages", "parcours-allures"):
+        go(page, APP + "/#/parcours/mes", 4000)
         block(page, "parcours-mes", ".pm", pad=14, height=700)
+        for name, route, button in (("parcours-passages", "Tour des trois", "[data-passages]"), ("parcours-allures", "Le semi", "[data-allures]")):
+            if want(name):
+                go(page, APP + "/#/parcours/mes", 2500)
+                page.locator(".pm-ouvre").filter(has_text=route).click()
+                page.wait_for_selector(button, timeout=20_000)
+                page.wait_for_timeout(1500)
+                page.click(button)
+                page.wait_for_timeout(1200)
+                dialog(page, name)
     page.context.close()
 
 
@@ -192,8 +262,30 @@ def phone(browser):
     page.context.close()
 
 
+def ready(browser):
+    """« Aujourd'hui », le jour d'une séance : les parcours préparés la veille. Celle d'aujourd'hui est déjà courue dans la démo :
+    la page reçoit donc la journée de demain."""
+    if not want("parcours-prets"):
+        return
+    page = opened(browser, **WIDE)
+    go(page, APP + "/#/parcours", 2500)
+    tomorrow = page.evaluate("() => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toLocaleDateString('sv'); }")
+    day, found = page.evaluate("""async (day) => [await (await fetch('/api/jour')).json(), await (await fetch(`/api/parcours/prets/${day}`)).json()]""", tomorrow)
+    small = [{**{k: p["mesures"][k] for k in ("distance_m", "dplus", "chemin")}, "forme": [q[:2] for q in p["points"]]} for p in found["propositions"]]
+    blocks = [{"genre": "echauffement", "nom": "Échauffement", "duree_min": 20, "pct_vma": 65},
+              {"genre": "corps", "nom": "Seuil", "repetitions": 3, "duree_min": 10, "pct_vma": 85, "recup_min": 2},
+              {"genre": "calme", "nom": "Retour au calme", "duree_min": 10, "pct_vma": 60}]
+    day.update(date=tomorrow, faites=[], prevues=[{**day["prevues"][0], "titre": "Seuil 3 × 10 min", "statut": "aujourdhui", "blocs": blocks, "description": None,
+                                                   "esquisse_approchee": False, "minutes": 64, "prets": {"cle": found["seance"], "parcours": small}}])
+    page.context.route("**/api/jour", lambda route: route.fulfill(body=json.dumps(day), content_type="application/json"))
+    page.click("text=Aujourd'hui")
+    page.wait_for_timeout(3500)
+    block(page, "parcours-prets", ".sj-plan", pad=2)
+    page.context.close()
+
+
 def elsewhere(browser):
-    """« Aujourd'hui » et le calendrier, quand un parcours est attaché à la séance."""
+    """Le calendrier, quand un parcours est attaché à la séance."""
     if not want("parcours-calendrier"):
         return
     page = opened(browser, **WIDE)
@@ -206,7 +298,7 @@ def elsewhere(browser):
 
 with sync_playwright() as p:
     chromium = p.chromium.launch(args=CHROMIUM, env=FRENCH)
-    for scene in (desktop, phone, elsewhere):
+    for scene in (desktop, phone, ready, elsewhere):
         try:
             scene(chromium)
         except Exception as exc:  # une scène ratée se voit à la fin, sans priver les autres de leurs captures

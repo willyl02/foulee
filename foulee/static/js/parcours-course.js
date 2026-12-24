@@ -17,6 +17,8 @@ export function seconds(text, near = 0) {
   return near > 3600 && Math.abs(a * 3600 + b * 60 - near) < Math.abs(a * 60 + b - near) ? a * 3600 + b * 60 : a * 60 + b;
 }
 
+const mark = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : F.dec1(v));      // « 7 », et « 20,4 » pour la fin
+
 /** Le plan d'allure : le même effort partout, donc plus lent dans les montées. */
 export function allures(ctx, item) {
   const { data, toast, say } = ctx;
@@ -42,7 +44,7 @@ export function allures(ctx, item) {
     try {
       rows = await api.post("/api/parcours/allures", { points: item.points, sol: item.sol, traits: item.traits || "", secondes: target });
       box.innerHTML = `<table class="table"><thead><tr><th>Km</th><th class="num">Allure</th><th class="num">D+</th><th class="num">D−</th><th class="num">Passage</th></tr></thead><tbody>${rows.map((r) =>
-        `<tr><td>${F.dec1(r.km)}</td><td class="num"><b>${F.chrono(r.allure_s)}</b></td><td class="num">${r.plus >= 3 ? `${r.plus} m` : ""}</td><td class="num">${r.moins >= 3 ? `${r.moins} m` : ""}</td><td class="num">${F.chrono(r.cumul)}</td></tr>`).join("")}</tbody></table>`;
+        `<tr><td>${mark(r.km)}</td><td class="num"><b>${F.chrono(r.allure_s)}</b></td><td class="num">${r.plus >= 3 ? `${r.plus} m` : ""}</td><td class="num">${r.moins >= 3 ? `${r.moins} m` : ""}</td><td class="num">${F.chrono(r.cumul)}</td></tr>`).join("")}</tbody></table>`;
     } catch (err) { box.innerHTML = `<p class="hint error">${F.escape(err.message)}</p>`; }
   };
   field.addEventListener("change", () => {
@@ -66,7 +68,7 @@ export function allures(ctx, item) {
   dlg.querySelector("[data-ok]").onclick = () => dlg.close();
   dlg.querySelector("[data-comme]").onclick = () => { dlg.close(); ctx.like(item, race?.nom); };
   dlg.querySelector("[data-copier]").onclick = async () => {
-    const text = [`${race?.nom || item.kept?.nom || item.nom || "Parcours"} : ${km(size)} en ${F.chrono(target)}`, ...rows.map((r) => `km ${F.dec1(r.km)} : ${F.chrono(r.allure_s)} (${F.chrono(r.cumul)})`)].join("\n");
+    const text = [`${race?.nom || item.kept?.nom || item.nom || "Parcours"} : ${km(size)} en ${F.chrono(target)}`, ...rows.map((r) => `km ${mark(r.km)} : ${F.chrono(r.allure_s)} (${F.chrono(r.cumul)})`)].join("\n");
     try { await navigator.clipboard.writeText(text); toast("Plan d'allure copié."); } catch { toast("Ce navigateur ne permet pas de copier.", { error: true }); }
   };
   draw();

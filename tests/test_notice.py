@@ -7,7 +7,24 @@ import re
 from pathlib import Path
 
 from foulee import db, objectifs, partenaire, renfo
-from foulee.parcours import calage, demande, generateur, geo, jugement, mes_parcours, page, prets, zones
+from foulee.parcours import (
+    allure,
+    calage,
+    demande,
+    explorer,
+    fraicheur,
+    generateur,
+    geo,
+    importer,
+    jugement,
+    mes_parcours,
+    page,
+    passages,
+    prets,
+    recettes,
+    variantes,
+    zones,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAPTERS = sorted((ROOT / "docs/notice/chapitres").glob("*.html"))
@@ -87,7 +104,24 @@ def test_the_values_of_parcours_in_the_notice_are_those_of_the_code():
     has(row["zone.interdits"], zones.MAX_AREAS)
     limits = re.search(r'data-limites="parcours">(.*?)</table>', TEXT["29-limites.html"], re.S)[1]
     has(limits, zones.MAX_ZONES, zones.MAX_CORNERS, zones.MAX_AREAS, zones.MAX_AVOIDED, mes_parcours.MAX_ROUTES,
-        mes_parcours.AHEAD_DAYS // 365, jugement.SIX)
+        mes_parcours.AHEAD_DAYS // 365, jugement.SIX, variantes.FOUND, recettes.MAX_PLACES, recettes.MAX_RECIPES, prets.KEPT,
+        prets.EVENING.start, importer.MAX_FILE // 1_000_000)
+
+
+def test_the_figures_of_parcours_explained_in_the_notice_are_those_of_the_code():
+    plain = {name: " ".join(re.sub(r"<[^>]+>", " ", text).split()) for name, text in TEXT.items()}
+    chapter, sums = plain["16-parcours.html"], plain["24-calculs.html"]
+    slow = dict(allure.REFERENCE)
+    for text in (f"{slow[7]:.2f} à 7 % de montée".replace(".", ","), f"{slow[-7]:.2f} à 7 % de descente".replace(".", ","),
+                 f"récupérations se comptent à {calage.JOG} % de VMA", f"à moins de {passages.NEAR_M:.0f} m de {round(passages.COVER * 100)} %",
+                 f"plus de {round(passages.EXTRA * 100 - 100)} % de plus que le parcours", f"de plus de {passages.PAUSE_S} secondes",
+                 f"suivi sur {explorer.CROSSED_M} m au moins", "carrés de 30 m"):
+        assert text in sums, text
+    assert fraicheur.CELL_M == 30 and round(slow[7] * 100 - 100) == 30
+    for text in (f"en suivre au moins {explorer.CROSSED_M} m", f"entre {calage.HILL[0]:.0f} et {calage.HILL[1]:.0f} %, l'idéal autour de {calage.HILL[2]:.0f}",
+                 f"à partir de {prets.EVENING.start} h", "en courir 85 % au moins", "30 % de temps en plus à 7 %", "20 de chaque au plus", "jusqu'à cinq variantes"):
+        assert text in chapter, text
+    assert calage.LOOSE == .25 and "d'un quart au plus" in chapter                  # l'échauffement s'ajuste
 
 
 def test_every_setting_of_foulee_has_its_line_in_the_notice():

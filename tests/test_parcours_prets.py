@@ -70,6 +70,27 @@ def test_three_routes_for_tomorrow(conn):
     assert page.last(conn)["distance_m"] == 9000
 
 
+@pytest.mark.parametrize(("quoi", "valeur", "key", "eased"), [("chemin", .32, "part_chemin", .32), ("pente", 9, "pente_max", 9),
+                                                              ("pente", 22, "pente_max", None), ("doubles", None, "accepter_doubles", True)])
+def test_a_zone_without_enough_paths_still_gives_three_routes(conn, monkeypatch, quoi, valeur, key, eased):
+    """« Je ne trouve pas 50 % de chemin sans boue. Le mieux : 32 % » : la veille au soir, personne n'est là pour l'accepter."""
+    ready(conn)
+    real, asked = generateur.chercher, []
+
+    def short(wanted, engine, **options):
+        found = real(wanted, engine, **options)
+        asked.append(wanted)
+        if len(asked) == 1:
+            return generateur.Resultat(found.propositions[:1], {"quoi": quoi, "valeur": valeur, "texte": "Le mieux : 32 %."})
+        return found
+    monkeypatch.setattr(prets, "chercher", short)
+    assert prepare(conn) == 3 and len(asked) == 2 and getattr(asked[1], key) == eased
+    found = prets.ouvrir(conn, TOMORROW)
+    assert found["constat"]["texte"] == "Le mieux : 32 %."                    # la page dit quand même ce que la zone ne permet pas
+    assert len({str(p["points"]) for p in found["propositions"]}) == 3
+    assert found["reglages"].get(key) == page.last(conn).get(key)             # ses réglages à lui n'ont pas bougé
+
+
 def test_a_changed_session_is_prepared_again(conn):
     ready(conn)
     prepare(conn)

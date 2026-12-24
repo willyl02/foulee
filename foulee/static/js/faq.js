@@ -287,7 +287,7 @@ const terms = (text) => fold(text).split(/[^a-z0-9]+/).filter((w) => w.length >=
 const words = (text) => fold(text).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !STOP.has(w)).map(stem);
 
 /** Toutes les questions à plat : { cat, item, id, html, texte }. */
-export const themes = (boot) => adapte(FAQ, boot?.machine === "en_ligne");
+export const themes = (boot) => adapte(FAQ, boot?.machine === "en_ligne", boot);
 export function entries(boot, list = themes(boot)) {
   return list.flatMap((cat) => cat.questions.map((item) => {
     const html = item.r(boot);

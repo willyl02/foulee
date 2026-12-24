@@ -1086,8 +1086,23 @@ ouverte (`/admin`, « Bêta et version »).
   jamais un défaut.
 - *Un piège de BRouter* (`moteur._question`) : il reconnaît un réglage déjà chargé à la somme de ses valeurs, et prend « route 20,
   chemin 1 » pour « route 1, chemin 20 ». Chaque question porte donc une clé (`profile:cle`) qui rend cette somme unique.
-- *Pour une séance prévue* (`page.py`) : sa durée ou sa distance si le calendrier la donne ; sinon un repère daté, la dernière
-  séance du même nom (la même place dans la semaine d'un plan numéroté, « 21KM-S7-5 » pour « 21KM-S8-5 »).
+- *Les envies* (`voies.py`, `jugement.envies`) : chaque segment porte son sol et ses traits (éclairé, boueux, bruyant, forêt, eau,
+  carrefour), lus dans OpenStreetMap et dans ce que les cartes de brouter.de calculent en plus. BRouter ne rend que les balises
+  dont son profil se sert. `conditions.py` (nuit, pluie de trois jours, chaleur, chasse) dit lesquelles cocher.
+- *Pour une séance prévue* (`page.py`, `calage.py`) : sa durée ou sa distance si le calendrier la donne ; sinon un repère daté, la
+  dernière séance du même nom (la même place dans la semaine d'un plan numéroté, « 21KM-S7-5 » pour « 21KM-S8-5 »). Ses efforts,
+  mis en mètres d'après la VMA, se placent sur du plat sans carrefour, ou sur une vraie côte, dans le meilleur des deux sens.
+- *Le temps* (`allure.py`) : le facteur de la pente, appris dans les sorties de l'année et mêlé à une courbe de référence. Il sert à la
+  fiche, au mode « Temps » et au plan d'allure ; la page refait le même calcul (`parcours-outils.js`, `effort`).
+- *Déjà prêts* (`prets.py`) : une tâche de fond d'`enligne.py`, toutes les dix minutes de 19 h à minuit pour le lendemain (et de 4 h à
+  8 h pour le jour même), un compte après l'autre. Elle ne fait rien pour qui n'a pas de zone, ou pas de séance.
+- *Autour d'un parcours* : `variantes.py` (« Celui-là, mais… » : une recherche qui part d'un tracé), `importer.py` (un GPX ou une
+  sortie, posé sur la carte par bouts de 250 m) et `passages.py` (les sorties qui ont suivi un parcours gardé, cherchées par petits
+  bouts pour que la page n'attende pas).
+- *Les alentours* (`alentours.py`, `explorer.py`) : l'eau, les points de vue, les chemins et les vignes, demandés à un serveur
+  Overpass par carreaux de 0,05°, gardés 90 jours dans `/var/lib/foulee/alentours` et communs à tous les comptes. D'abord
+  Private.coffee, puis dresel.systems : overpass-api.de est réservé à la communauté OpenStreetMap. Une autre adresse se met dans
+  `FOULEE_OVERPASS`. Sans réponse, la page s'en passe et le dit.
 - *Fraîcheur* (`fraicheur.py`) : les traces des séances sont rangées en cases de 30 m, un an en arrière ; la fraîcheur d'un
   parcours est la part prise nulle part depuis 90 jours. La zone habituelle vient des mêmes cases.
 - *Le sol* : le revêtement écrit dans OpenStreetMap, sinon le type de voie ; « sol inconnu » quand ni l'un ni l'autre ne le dit.
@@ -1234,7 +1249,7 @@ changement d'interface :
   `scripts/notice/captures.py` et `scripts/notice/captures_notice.py` (les captures, avec Playwright) ;
 - les captures de « Parcours » ont besoin d'une carte : `scripts/notice/carte_demo.py` fabrique celle d'un coin aux villages
   inventés et lance le moteur dessus, puis la démo se relance avec `FOULEE_PARCOURS=http://127.0.0.1:17779`, et
-  `scripts/notice/captures_parcours.py` les prend ;
+  `scripts/notice/captures_parcours.py` les prend ; la même carte répond aussi à la place du serveur Overpass ;
 - `scripts/notice/pdf.py docs/notice/notice.html CAPTURES foulee/site/notice-foulee-en-ligne.pdf --largeur=1400 --qualite=74` : le sommaire
   cliquable, les numéros de page, l'index et les signets se font tout seuls (`scripts/notice/sommaire.js`).
 

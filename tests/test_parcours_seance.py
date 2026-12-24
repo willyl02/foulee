@@ -8,7 +8,7 @@ import statistics
 from datetime import date, timedelta
 
 import pytest
-from faux_moteur import CENTRE, ZONE, FauxMoteur, spot
+from faux_moteur import ZONE, FauxMoteur, spot
 
 from foulee import db, fitfile
 from foulee.parcours import allure, calage, geo, voies

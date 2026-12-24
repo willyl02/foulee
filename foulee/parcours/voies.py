@@ -88,7 +88,7 @@ def read(way: str, node: str = "") -> tuple[str, int]:
     if _level(known, "river") >= 3:
         flags |= EAU
     if (end.get("highway") in ("crossing", "traffic_signals") or end.get("railway") in ("level_crossing", "crossing")
-            or _level(end, "crossing") >= 2):
+            or "estimated_crossing_class" in end):    # un grand axe à traverser ; même à 0 (protégé), on peut devoir s'arrêter
         flags |= CARREFOUR
     return letter, flags
 

@@ -102,7 +102,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       if (key === "depart") { f.depart = p; f.depart_nom = "Point sur la carte"; } else if (key === "arrivee") { f.arrivee = p; f.arrivee_nom = "Point sur la carte"; } else f.passages[Number(key.split("-")[1])] = p;
       drawPanel(); drawMap();
     });
-    carte.routes(items(), S.sel, (i) => select(i), touchRoute);
+    carte.routes(items(), S.sel, (i) => select(i), touchRoute, Boolean(S.voies));
   }
 
   // =============================================================== les alentours
@@ -146,7 +146,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       if (!alive) return;
       show("carte");
     }
-    drawLayers(); drawPanel();
+    drawLayers(); drawMap(); drawPanel();
   }
   function drawExplorer() {
     const box = $(".pc-explorer"); const b = S.alentours?.bilan;
@@ -429,7 +429,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     if (!c) return "";
     const [from, to] = [c.blocs[0][0], c.blocs[c.blocs.length - 1][1]];
     const cross = c.carrefours ? `${c.carrefours} carrefour${c.carrefours > 1 ? "s" : ""}` : "sans carrefour";
-    return `<p class="pc-blocs"><span>${c.cote ? `<b>${c.montees} montées</b> de ${Math.round(to - from)} m à ${F.dec1(c.pente)} %, au km ${F.dec1(from / 1000)}` : `<b>${F.escape(c.texte || c.titre)}</b>, du km ${F.dec1(from / 1000)} au km ${F.dec1(to / 1000)} : pente ${F.dec1(c.pente)} %, ${cross}`}</span></p>`;
+    return `<p class="pc-blocs"><span>${c.cote ? `<b>${c.montees} montées</b> de ${Math.round(to - from)} m à ${F.dec1(c.pente)} %, au km ${F.dec1(from / 1000)}` : `<b>${F.escape(c.texte || c.titre)}</b>, du km ${F.dec1(from / 1000)} au km ${F.dec1(to / 1000)} : pente ${F.dec1(c.pente)}\u00a0%, ${cross}`}</span></p>`;
   }
 
   /** « Eau au km 4,2 et 9,8 · Point de vue au km 6 » : ce qu'on croise en chemin. */
@@ -458,7 +458,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       <div class="pc-stats">${stat(km(m.distance_m), "distance")}${stat(dplus(m.dplus), "D+")}${stat(pct(m.chemin), "chemin")}${stat(...time(item))}</div>
       <div class="pc-profil"></div>
       ${blocks(item.calage)}
-      <p class="pc-sols">${[ground(m), F.isNum(m.pente_max) ? `pente ${Math.round(m.pente_max)} % au plus` : ""].filter(Boolean).join(" · ")}</p>
+      <p class="pc-sols">${[ground(m), F.isNum(m.pente_max) ? `pente ${Math.round(m.pente_max)}\u00a0% au plus` : ""].filter(Boolean).join(" · ")}</p>
       ${passed(item)}
       ${keptWishes(f, m).length ? `<p class="pc-tenus">${keptWishes(f, m).map((x) => `<span>${x}</span>`).join("")}</p>` : ""}
       ${item.fraicheur != null ? `<div class="pc-frais"><em>${item.jamais ? "Jamais couru" : "Fraîcheur"} ${pct(item.fraicheur)}</em><small>${item.jamais ? "dans aucune de tes sorties" : "pas pris depuis 3 mois"}</small><i><u style="width:${Math.round(item.fraicheur * 100)}%"></u></i></div>` : ""}

@@ -86,7 +86,7 @@ def save(conn: sqlite3.Connection, raw: Any) -> dict:
         raise ParcoursError("Ce parcours est illisible : recharge la page et recommence.")
     now = db.now_iso()
     old = get(conn, str(raw["id"])) if raw.get("id") else None
-    name = str(raw["nom"] if "nom" in raw else (old or {}).get("nom") or "").strip()[:80]
+    name = " ".join(str(raw["nom"] if "nom" in raw else (old or {}).get("nom") or "").split())[:80]     # une ligne, espaces simples
     if not name:
         raise ParcoursError("Donne un nom à ton parcours.")
     note = str(raw["note"] if "note" in raw else (old or {}).get("note") or "").strip()[:1000]

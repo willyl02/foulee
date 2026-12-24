@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .demande import BALANCED, NEW, USUAL, Demande
+from .demande import NEW, USUAL, Demande
 from .moteur import Trace
 
 SIX = 6

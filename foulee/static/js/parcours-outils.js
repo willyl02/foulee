@@ -83,9 +83,10 @@ export function mesurer(points, sol, traits = "") {
     grand_axe: by.g / all, pente_max: steepest(slopes(points, alts)), ...(traits ? Object.fromEntries(Object.entries(TRAITS).map(([k, flag]) => [k, share(flag)])) : {}) };
 }
 
-export const km = (m) => `${F.dec1(m / 1000)} km`;
-export const pct = (part) => `${Math.round((part || 0) * 100)} %`;
-export const dplus = (m) => (F.isNum(m) ? `${F.int(m)} m` : "–");
+// Espaces insécables : un nombre ne se sépare pas de son unité en bout de ligne
+export const km = (m) => `${F.dec1(m / 1000)}\u00a0km`;
+export const pct = (part) => `${Math.round((part || 0) * 100)}\u00a0%`;
+export const dplus = (m) => (F.isNum(m) ? `${F.int(m)}\u00a0m` : "–");
 /** « 54 % chemin · 43 % route (dont 6 % de grand axe) · 3 % sol inconnu » */
 export function ground(m) {
   const main = m.grand_axe >= 0.005 ? ` (dont ${pct(m.grand_axe)} de grand axe)` : "";
@@ -102,7 +103,7 @@ export function parseMinutes(text) {
   const n = /^(\d{1,3})\s*(?:min|mn)?$/.exec(t);
   return n ? Number(n[1]) : null;
 }
-export const minutes = (n) => (n >= 60 ? `${Math.floor(n / 60)} h ${String(Math.round(n % 60)).padStart(2, "0")}` : `${Math.round(n)} min`);
+export const minutes = (n) => (n >= 60 ? `${Math.floor(n / 60)}\u00a0h\u00a0${String(Math.round(n % 60)).padStart(2, "0")}` : `${Math.round(n)}\u00a0min`);
 
 /** Le tracé en petit, pour reconnaître un parcours d'un coup d'œil. */
 export function shape(points, size = 56) {

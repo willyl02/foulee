@@ -11,7 +11,8 @@ from datetime import date, datetime, timedelta
 
 from .. import db
 from . import conditions, fraicheur, geo, page, recherches, zones
-from .generateur import chercher
+from .demande import PENTES
+from .generateur import Resultat, chercher
 from .moteur import MoteurArrete, ParcoursError, Trace
 
 KEPT = 3
@@ -87,6 +88,30 @@ def preparer(conn: sqlite3.Connection, engine, day: date, rng: random.Random | N
     return sum(_prepare(conn, engine, day, session, rng) for session in _free(conn, page.planned(conn, day), day))
 
 
+def _accept(said: dict) -> dict:
+    """Ce que ferait le bouton « Accepter … » de la page, sous un message."""
+    what, value = said.get("quoi"), said.get("valeur")
+    if what == "chemin":
+        return {"part_chemin": value}
+    if what == "pente":
+        return {"pente_max": value if value <= PENTES[1] else None}
+    return {"accepter_doubles": True} if what == "doubles" else {}
+
+
+def _search(conn: sqlite3.Connection, raw: dict, engine, rng: random.Random | None) -> Resultat:
+    """Les boucles de la séance. Sa zone ne permet pas ce qu'il demande d'habitude ? Personne n'est là, le soir, pour toucher
+    « Accepter 32 % » : Foulée complète avec ce qui s'en approche, et le dit quand même."""
+    fraicheur.update(conn)
+    wanted, known = page.demande(conn, raw), fraicheur.Carte(conn)
+    conn.commit()                                    # la recherche dure : l'espace ne reste pas verrouillé pendant ce temps
+    found = chercher(wanted, engine, rng=rng, frais=known)
+    eased = _accept(found.constat or {})
+    if len(found.propositions) < KEPT and eased:
+        more = chercher(page.demande(conn, {**raw, **eased}), engine, rng=rng, frais=known, deja=[p.trace for p in found.propositions])
+        found = Resultat([*found.propositions, *more.propositions], found.constat)
+    return found
+
+
 def _prepare(conn: sqlite3.Connection, engine, day: date, session: dict, rng: random.Random | None) -> int:
     old = conn.execute("SELECT contenu FROM parcours_prets WHERE jour = ? AND seance = ?", (day.isoformat(), session["cle"])).fetchone()
     if old and json.loads(old["contenu"]).get("marque") == _mark(session):
@@ -96,10 +121,7 @@ def _prepare(conn: sqlite3.Connection, engine, day: date, session: dict, rng: ra
         return 0
     content = {"marque": _mark(session), "titre": session["titre"], "conseils": raw.pop("conseils"), "constat": None, "propositions": []}
     try:
-        fraicheur.update(conn)
-        wanted, known = page.demande(conn, raw), fraicheur.Carte(conn)
-        conn.commit()                                # la recherche dure : l'espace ne reste pas verrouillé pendant ce temps
-        found = chercher(wanted, engine, rng=rng, frais=known)
+        found = _search(conn, raw, engine, rng)
         content.update(constat=found.constat, propositions=[
             recherches.montrer(p.trace, id=f"pret-{day.isoformat()}-{n}", fraicheur=p.fraicheur, calage=p.calage)
             for n, p in enumerate(found.propositions[:KEPT])])

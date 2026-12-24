@@ -41,7 +41,9 @@ function el(html) {
 export function openDialog(inner) {
   const dialog = el(`<dialog>${inner}</dialog>`);
   document.body.appendChild(dialog);
-  dialog.addEventListener("close", () => dialog.remove());
+  const leave = () => dialog.close();       // « Précédent » sur un téléphone : la fenêtre part avec sa page
+  window.addEventListener("hashchange", leave);
+  dialog.addEventListener("close", () => { window.removeEventListener("hashchange", leave); dialog.remove(); });
   dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
   dialog.showModal();
   return dialog;

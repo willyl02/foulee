@@ -42,7 +42,7 @@ def usual():
     ("highway=unclassified estimated_noise_class=3", "", "bruit"), ("highway=unclassified estimated_noise_class=1", "", ""),
     ("highway=track surface=gravel estimated_forest_class=5 estimated_river_class=4", "", "bois eau"),
     ("highway=unclassified estimated_forest_class=1", "", ""), ("highway=unclassified", "highway=crossing", "carrefour"),
-    ("highway=unclassified", "estimated_crossing_class=5", "carrefour"), ("highway=unclassified", "estimated_crossing_class=0", ""),
+    ("highway=unclassified", "estimated_crossing_class=5", "carrefour"), ("highway=unclassified", "estimated_crossing_class=0", "carrefour"),
     ("highway=track surface=gravel", "railway=level_crossing", "carrefour")])
 def test_traits_of_a_way(way, node, yes):
     flags = voies.read(way, node)[1]
