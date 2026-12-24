@@ -156,6 +156,7 @@ for ident in runners:
 # La coach propose des séances et écrit
 alex_bearer = {"Authorization": f"Bearer {tokens['alex']}"}
 call("alex", "GET", "/api/bootstrap")
+call("alex", "PUT", "/api/en-ligne/a-completer", json={"masquer": "montre"})  # elle a répondu « Non » : pas de montre Garmin
 today = date.today()  # noqa: DTZ011 (le jour local)
 ids = [runners[i]["id"] for i in ("camille", "hugo", "lena")]
 for offset, payload in ((1, {"titre": "Seuil 3 × 10 min", "sport": "course", "consigne": "Régulier, sans finir à bloc.",

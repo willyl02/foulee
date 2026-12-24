@@ -6,9 +6,7 @@ vues, les objectifs, les Réglages.
 À lancer après captures.py, sur la même démo : ce script garde des séances dans l'Atelier et fait un plan à Camille.
 """
 
-from datetime import datetime
-
-from navigateur import APP, CHROMIUM, ERRORS, FRENCH, ONLY, OUT, context, go, page_of, shot
+from navigateur import APP, CHROMIUM, ERRORS, FRENCH, ONLY, OUT, context, go, home_on, page_of, shot
 from playwright.sync_api import sync_playwright
 
 
@@ -172,28 +170,14 @@ def plans(page):
         part(page, "plan-semaines", '[data-shot="1"]', height=760)
 
 
-# « Ma séance du jour », dans ses trois moments (la démo, elle, a déjà couru) : la réponse du serveur est arrangée dans la page.
-# Le créneau dépend de l'heure où l'on capture : celui d'un matin, hors du poste du jour.
-DAY = """(moment) => { const real = window.fetch; window.fetch = async (url, options) => {
+# Un compte qui a relié son calendrier, le temps d'une capture
+RELINKED = """(() => { const real = window.fetch; window.fetch = async (url, options) => {
   const res = await real(url, options);
-  const found = String(url).match(/\\/api\\/jour(\\/meteo)?(\\?|$)/);
-  if (!found) return res;
+  if (!String(url).includes("/api/bootstrap")) return res;
   const d = await res.json();
-  if (found[1]) {
-    const late = [...document.querySelectorAll(".tile--jour .tile-sub")].some((s) => /1[2-9]:00–/.test(s.textContent));
-    d.creneau = late ? { debut: "11:00", fin: "12:00", raison: "avant ton poste, sans pluie annoncée, de jour" }
-      : { debut: "15:00", fin: "16:00", raison: "après ton poste, sans pluie annoncée, de jour" };
-  } else if (moment === "matin") {
-    d.faites = []; d.prochaine = null; d.prevues.forEach((p) => { p.statut = "a_venir"; p.seance_id = null; });
-    d.conseil = { niveau: "doucement", titre: "Vas-y, sans forcer", texte: "Fais la séance, mais garde de la marge sur les allures et écoute tes sensations." };
-  } else if (moment === "repos") {
-    d.faites = []; d.prevues = [];
-  } else {  // le soir : la course seule, la seconde séance du jour répète les mêmes blocs
-    d.faites = d.faites.filter((a) => a.prevue);
-    d.conseil.titre = "C'est fait, bravo";
-  }
+  d.calendrier = { ...d.calendrier, a_lien: true };
   return new Response(JSON.stringify(d), { status: 200, headers: { "Content-Type": "application/json" } });
-}; }"""
+}; })()"""
 
 
 def views(page):
@@ -217,17 +201,13 @@ def views(page):
         print("capture connexion-pastille")
         page.keyboard.press("Escape")
 
-    for name, moment, hour in (("tuile-jour", "matin", 8), ("tuile-jour-repos", "repos", 8), ("tuile-jour-apres", "soir", 19)):
-        if want(name):
-            page.goto("about:blank")
-            page.clock.set_fixed_time(datetime.now().replace(hour=hour, minute=5))  # noqa: DTZ005 (l'heure du navigateur)
-            go(page, APP + "/#/vue/objectifs", 2500)
-            page.evaluate(f"({DAY})('{moment}')")
-            page.evaluate("location.hash = '#/vue/accueil'")
-            page.wait_for_timeout(4000)
-            tile(page, name, "jour")
-    page.goto("about:blank")
-    page.clock.set_fixed_time(datetime.now())  # noqa: DTZ005
+    if want("tuile-jour", "tuile-jour-repos", "tuile-jour-apres"):
+        ctx = context(page.context.browser, "camille", width=1500, height=1000)  # à part : l'heure y est arrêtée, et les cartes attendent la leur
+        day = page_of(ctx)
+        for name, moment, hour in (("tuile-jour", "matin", 8), ("tuile-jour-repos", "repos", 8), ("tuile-jour-apres", "soir", 19)):
+            home_on(day, moment, hour)
+            tile(day, name, "jour")
+        ctx.close()
 
     go(page, APP + "/#/vue/entrainement", 4500)
     tile(page, "tuile-charge", "charge")
@@ -322,6 +302,9 @@ def settings(page):
         if not want(name):
             continue
         go(page, APP + "/#/vue/accueil", 300)
+        if section == "synchro":     # le rythme ne se règle qu'avec une source à relire : Camille n'a que sa montre
+            page = page_of(page.context)
+            page.add_init_script(RELINKED)
         go(page, APP + f"/#/reglages?section={section}", 3000)
         part(page, name, f'[data-section="{section}"]', height=height or 2000, pad=10)
 
@@ -338,7 +321,7 @@ def coach(browser):
     go(page, APP + "/#/coach", 3000)
     page.locator('a[href^="#/coach/eleve/"]').first.click()
     page.wait_for_timeout(3500)
-    link = page.locator('a[href*="/seance/"]').first
+    link = page.locator('a[href*="/seance/"]', has_text="km").first    # une course : le renfo n'a pas de fractions
     if link.count():
         link.click()
         page.wait_for_timeout(3500)

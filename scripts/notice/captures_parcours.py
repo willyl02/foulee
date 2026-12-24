@@ -264,8 +264,9 @@ def ready(browser):
     blocks = [{"genre": "echauffement", "nom": "Échauffement", "duree_min": 20, "pct_vma": 65},
               {"genre": "corps", "nom": "Seuil", "repetitions": 3, "duree_min": 10, "pct_vma": 85, "recup_min": 2},
               {"genre": "calme", "nom": "Retour au calme", "duree_min": 10, "pct_vma": 60}]
-    day.update(date=tomorrow, faites=[], prevues=[{**day["prevues"][0], "titre": "Seuil 3 × 10 min", "statut": "aujourdhui", "blocs": blocks, "description": None,
-                                                   "esquisse_approchee": False, "minutes": 64, "prets": {"cle": found["seance"], "parcours": small}}])
+    session = {"id": 1, "date": tomorrow, "type": "seance", "sport": "course", "coach": False, "titre": "Seuil 3 × 10 min", "statut": "aujourdhui",
+               "blocs": blocks, "minutes": 64, "prets": {"cle": found["seance"], "parcours": small}}
+    day.update(date=tomorrow, faites=[], prevues=[session], prochaine=None)
     page.context.route("**/api/jour", lambda route: route.fulfill(body=json.dumps(day), content_type="application/json"))
     page.click('#nav [data-id="accueil"]')
     page.wait_for_timeout(3500)

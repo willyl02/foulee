@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 DEMO, OUT = Path(sys.argv[1]), Path(sys.argv[2])
@@ -106,3 +107,53 @@ def go(page, url, wait=2600):
     if leave.count():  # « Quitter sans enregistrer ? » : la capture suivante attend, on quitte
         leave.first.click()
     page.wait_for_timeout(max(0, wait - 250))
+
+
+def busy_day(page):
+    """Le dernier jour où Camille a couru ce qui était prévu : la démo n'a pas une séance tous les jours."""
+    return page.evaluate("""async () => {
+      for (let back = 0; back < 21; back += 1) {
+        const at = new Date(); at.setDate(at.getDate() - back);
+        const iso = at.toLocaleDateString("sv");
+        if ((await (await fetch(`/api/jour?day=${iso}`)).json()).faites.some((a) => a.prevue)) return iso;
+      }
+      return null; }""")
+
+
+# « Ma séance du jour », dans ses trois moments : la réponse du serveur, celle du dernier jour de séance (la démo n'en a pas
+# tous les jours), est arrangée dans la page. Le créneau dépend de l'heure où l'on capture : celui d'un matin, hors du poste.
+DAY = """([moment, jour]) => { const real = window.fetch; window.fetch = async (url, options) => {
+  const found = String(url).match(/\\/api\\/jour(\\/meteo)?(\\?|$)/);
+  if (!found) return real(url, options);
+  const d = await (await real(found[1] ? url : `/api/jour?day=${jour}`, options)).json();
+  const today = new Date(), later = new Date(today); later.setDate(today.getDate() + 2);
+  const next = { date: later.toLocaleDateString("sv"), titre: "Seuil 3 × 10 min", type: "seance", sport: "course", minutes: 64 };
+  if (!found[1]) d.date = today.toLocaleDateString("sv");
+  if (found[1]) {
+    const late = [...document.querySelectorAll(".tile--jour .tile-sub")].some((s) => /1[2-9]:00–/.test(s.textContent));
+    d.creneau = late ? { debut: "11:00", fin: "12:00", raison: "avant ton poste, sans pluie annoncée, de jour" }
+      : { debut: "15:00", fin: "16:00", raison: "après ton poste, sans pluie annoncée, de jour" };
+  } else if (moment === "matin") {
+    d.faites = []; d.prochaine = null; d.prevues.forEach((p) => { p.statut = "a_venir"; p.seance_id = null; });
+    d.conseil = { niveau: "doucement", titre: "Vas-y, sans forcer", texte: "Fais la séance, mais garde de la marge sur les allures et écoute tes sensations." };
+  } else if (moment === "repos") {
+    d.faites = []; d.prevues = []; d.prochaine = next;
+  } else {  // le soir : la course seule, la seconde séance du jour répète les mêmes blocs
+    d.faites = d.faites.filter((a) => a.prevue); d.prochaine = next;
+    d.conseil.titre = "C'est fait, bravo";
+  }
+  return new Response(JSON.stringify(d), { status: 200, headers: { "Content-Type": "application/json" } });
+}; }"""
+
+
+def home_on(page, moment, hour=8):
+    """L'Accueil, avec « Ma séance du jour » un « matin » de séance, un jour de « repos », ou le « soir »."""
+    page.goto("about:blank")                        # la page d'avant répondait peut-être à la place du serveur
+    go(page, APP + "/#/vue/objectifs", 2000)
+    session = busy_day(page)
+    page.goto("about:blank")
+    page.clock.set_fixed_time(datetime.now().replace(hour=hour, minute=5))  # noqa: DTZ005 (l'heure du navigateur)
+    go(page, APP + "/#/vue/objectifs", 2500)
+    page.evaluate(DAY, [moment, session])
+    page.evaluate("location.hash = '#/vue/accueil'")
+    page.wait_for_timeout(4500)

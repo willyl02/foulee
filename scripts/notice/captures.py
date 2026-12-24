@@ -9,7 +9,7 @@ capture est un JPEG (qualité 84), à 1,5 fois la taille de l'écran pour rester
 import json
 from datetime import date, timedelta
 
-from navigateur import APP, CHROMIUM, DEMO, ERRORS, FRENCH, ONLY, OUT, SITE, TOKENS, context, crop, framed, go, info, page_of, shot, step
+from navigateur import APP, CHROMIUM, DEMO, ERRORS, FRENCH, ONLY, OUT, SITE, TOKENS, busy_day, context, crop, framed, go, home_on, info, page_of, shot, step
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
@@ -92,13 +92,20 @@ with sync_playwright() as p:
     ctx = context(browser, "camille", others=("hugo",))
     page = page_of(ctx)
     go(page, APP + "/#/coach/messages", 3000)  # les messages lus : pas de pastille rouge sur les captures
-    go(page, APP + "/#/vue/accueil", 4000)
-    shot(page, "accueil")
-    shot(page, "accueil-complet", full=True)
-    page.click("[data-who-toggle]")
-    page.wait_for_timeout(400)
-    shot(page, "comptes", clip={"x": 820, "y": 0, "width": 460, "height": 360})
-    page.keyboard.press("Escape")
+    morning = context(browser, "camille", others=("hugo",))  # à part : l'heure y est celle d'un matin
+    home = page_of(morning)
+    home_on(home, "matin")
+    shot(home, "accueil")
+    shot(home, "accueil-complet", full=True)
+    home.click("[data-who-toggle]")
+    home.wait_for_timeout(400)
+    shot(home, "comptes", clip={"x": 820, "y": 0, "width": 460, "height": 360})
+    home.keyboard.press("Escape")
+    home.click("[data-edit]")
+    home.wait_for_timeout(2500)
+    shot(home, "modifier-la-vue")
+    morning.close()
+    go(page, APP + "/#/vue/accueil", 3000)
     views = page.eval_on_selector_all("#nav button.nav-item[data-id]", "els => els.map(e => e.dataset.id)")
     for view_id in views:
         if view_id == "accueil":
@@ -128,11 +135,6 @@ with sync_playwright() as p:
                 page.wait_for_timeout(800)
                 card.as_element().screenshot(path=str(OUT / "seance-fractions.jpg"), type="jpeg", quality=88)
                 print("capture seance-fractions")
-    go(page, APP + "/#/vue/accueil", 3000)
-    page.click("[data-edit]")
-    page.wait_for_timeout(800)
-    shot(page, "modifier-la-vue")
-    page.click("[data-edit]")
     go(page, APP + "/#/coach", 4000)
     shot(page, "mon-coach")
     cal = page.locator("#co-vu .co-cal").first
@@ -210,7 +212,8 @@ with sync_playwright() as p:
     # Pour le guide de l'élève : relier une séance faite à la main, dans le calendrier
     ctx = context(browser, "camille")
     page = page_of(ctx)
-    go(page, APP + "/#/vue/calendrier", 4000)
+    go(page, APP + "/#/vue/calendrier", 3000)
+    go(page, APP + f"/#/vue/calendrier?jour={busy_day(page)}", 3000)
     link = page.locator(".agenda-day [data-link]").first
     if link.count():
         link.click()
@@ -228,7 +231,7 @@ with sync_playwright() as p:
             ctx.add_cookies([{"name": "foulee_compte", "value": TOKENS["camille"], "domain": "app.foulee.test", "path": "/"}])
         page = page_of(ctx)
         go(page, APP + "/#/coach/messages", 2500)
-        go(page, APP + "/#/vue/accueil", 4000)
+        home_on(page, "matin")
         shot(page, name)
         ctx.close()
 
@@ -264,7 +267,7 @@ with sync_playwright() as p:
     # Sur un téléphone
     ctx = context(browser, "camille", width=390, height=844, scale=2.5, mobile=True)
     page = page_of(ctx)
-    go(page, APP + "/#/vue/accueil", 4000)
+    home_on(page, "matin")
     shot(page, "telephone-accueil")
     ctx.close()
     browser.close()
