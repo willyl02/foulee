@@ -10,6 +10,7 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 from .. import calendrier, db
+from . import geo
 from .moteur import ParcoursError, Trace
 
 MAX_ROUTES, MAX_POINTS = 300, 20_000
@@ -46,6 +47,8 @@ def _row(row: sqlite3.Row, points: bool = False) -> dict:
             "envoi": json.loads(row["envoi"]) if row["envoi"] else None, "cree_le": row["cree_le"]}
     if points:
         item.update(points=json.loads(row["points"]), sol=row["sol"])
+    else:                                            # de quoi le reconnaître d'un coup d'œil dans la liste
+        item["forme"] = [[round(p[0], 5), round(p[1], 5)] for p in geo.simplify(json.loads(row["points"]), 40)]
     return item
 
 

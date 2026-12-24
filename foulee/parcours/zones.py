@@ -19,7 +19,7 @@ MAX_ZONES, MAX_CORNERS, MAX_AREAS, MAX_AVOIDED = 12, 60, 12, 200
 WIDEST_M, SMALLEST_KM2 = 60_000, 0.1
 TILE_M = 250                 # le grain de la zone habituelle
 REACH_M = 15_000             # une sortie plus loin que ça de chez soi est une autre zone
-SIMPLE = 16                  # au-delà, le contour se corrige mal à la main
+SIMPLE = 12                  # au-delà, le contour se corrige mal à la main
 
 
 def _point(raw: Any) -> list[float]:

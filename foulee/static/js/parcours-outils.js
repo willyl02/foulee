@@ -1,0 +1,120 @@
+// Les outils communs aux parcours : mesurer un tracé (comme le serveur, foulee/parcours/moteur.py), le dessiner en
+// petit, et son profil d'altitude. Un tracé : des points [latitude, longitude, altitude] et une lettre de sol par
+// segment (c chemin, r route, g grand axe, i inconnu).
+import * as F from "./format.js";
+
+const M_LAT = 111195;
+const STEP = 3;  // une montée ne compte qu'à partir de 3 m
+
+export function metres(a, b) {
+  const kx = M_LAT * Math.cos(((a[0] + b[0]) / 2) * Math.PI / 180);
+  return Math.hypot((a[0] - b[0]) * M_LAT, (a[1] - b[1]) * kx);
+}
+
+export function climb(alts) {
+  const total = { 1: 0, "-1": 0 };
+  let turn = alts[0]; let top = alts[0]; let trend = 0;
+  for (const z of alts.slice(1)) {
+    if (!trend) {
+      if (Math.abs(z - turn) >= STEP) { trend = z > turn ? 1 : -1; top = z; }
+    } else if ((z - top) * trend > 0) top = z;
+    else if ((top - z) * trend >= STEP) { total[trend] += Math.abs(top - turn); turn = top; top = z; trend = -trend; }
+  }
+  if (trend) total[trend] += Math.abs(top - turn);
+  return [total[1], total[-1]];
+}
+
+/** Les altitudes, les trous comblés entre leurs voisines (un bout tout droit n'en a pas) ; null : aucune. */
+export function heights(points) {
+  const known = points.map((p, i) => (F.isNum(p[2]) ? i : -1)).filter((i) => i >= 0);
+  if (!known.length) return null;
+  let k = 0;
+  return points.map((p, i) => {
+    if (F.isNum(p[2])) return p[2];
+    while (k < known.length - 1 && known[k + 1] < i) k += 1;
+    const a = known[k]; const b = known[k + 1] ?? a;
+    if (i <= a || a === b) return points[a][2];
+    return points[a][2] + (points[b][2] - points[a][2]) * (i - a) / (b - a);
+  });
+}
+
+export function mesurer(points, sol) {
+  const by = { c: 0, r: 0, g: 0, i: 0 };
+  let total = 0;
+  for (let i = 1; i < points.length; i += 1) { const d = metres(points[i - 1], points[i]); total += d; by[sol[i - 1]] += d; }
+  const alts = heights(points);
+  const [up, down] = alts ? climb(alts) : [null, null];
+  const all = total || 1;
+  return { distance_m: total, dplus: up, dmoins: down, chemin: by.c / all, route: (by.r + by.g) / all, inconnu: by.i / all, grand_axe: by.g / all };
+}
+
+export const km = (m) => `${F.dec1(m / 1000)} km`;
+export const pct = (part) => `${Math.round((part || 0) * 100)} %`;
+export const dplus = (m) => (F.isNum(m) ? `${F.int(m)} m` : "–");
+/** « 54 % chemin · 43 % route · 3 % sol inconnu » */
+export function ground(m) {
+  return [[m.chemin, "chemin"], [m.route, "route"], [m.inconnu, "sol inconnu"]].filter(([v]) => v >= 0.005)
+    .map(([v, label]) => `${pct(v)} ${label}`).join(" · ");
+}
+
+/** « 1 h 05 », « 1h05 », « 1:05 », « 65 » → des minutes (null si illisible). */
+export function parseMinutes(text) {
+  const t = String(text || "").trim().toLowerCase();
+  const m = /^(\d{1,2})\s*(?:h|:)\s*(\d{1,2})?\s*(?:min|mn)?$/.exec(t);
+  if (m) return Number(m[1]) * 60 + Number(m[2] || 0);
+  const n = /^(\d{1,3})\s*(?:min|mn)?$/.exec(t);
+  return n ? Number(n[1]) : null;
+}
+export const minutes = (n) => (n >= 60 ? `${Math.floor(n / 60)} h ${String(Math.round(n % 60)).padStart(2, "0")}` : `${Math.round(n)} min`);
+
+/** Le tracé en petit, pour reconnaître un parcours d'un coup d'œil. */
+export function shape(points, size = 56) {
+  const kx = Math.cos((points[0][0] * Math.PI) / 180);
+  const xy = points.map((p) => [p[1] * kx, -p[0]]);
+  const xs = xy.map((p) => p[0]); const ys = xy.map((p) => p[1]);
+  const x0 = Math.min(...xs); const y0 = Math.min(...ys);
+  const k = (size - 10) / (Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0) || 1);
+  const ox = (size - (Math.max(...xs) - x0) * k) / 2; const oy = (size - (Math.max(...ys) - y0) * k) / 2;
+  const at = (p) => `${((p[0] - x0) * k + ox).toFixed(1)} ${((p[1] - y0) * k + oy).toFixed(1)}`;
+  const step = Math.max(1, Math.floor(xy.length / 160));
+  const line = xy.filter((_, i) => i % step === 0 || i === xy.length - 1).map(at).join("L");
+  const [cx, cy] = at(xy[0]).split(" ");
+  return `<svg class="pc-forme" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true"><path d="M${line}"/><circle cx="${cx}" cy="${cy}" r="2.6"/></svg>`;
+}
+
+/** Le profil d'altitude, avec la nature du sol en dessous ; ``onMove(point ou null)`` suit le doigt ou la souris. */
+export function drawProfile(box, points, sol, onMove) {
+  const alts = heights(points);
+  const dist = [0];
+  for (let i = 1; i < points.length; i += 1) dist.push(dist[i - 1] + metres(points[i - 1], points[i]));
+  const total = dist[dist.length - 1] || 1;
+  const W = 300; const H = 58;
+  const low = alts ? Math.min(...alts) : 0; const high = alts ? Math.max(...alts) : 1;
+  const span = Math.max(high - low, 25);  // 5 m de bosses ne doivent pas ressembler aux Alpes
+  const x = (d) => (d / total) * W; const y = (z) => H - 4 - ((z - low) / span) * (H - 12);
+  const step = Math.max(1, Math.floor(points.length / 240));
+  const line = alts ? alts.map((z, i) => [x(dist[i]), y(z)]).filter((_, i) => i % step === 0 || i === alts.length - 1).map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("L") : "";
+  let bars = ""; let from = 0;
+  for (let i = 1; i <= sol.length; i += 1) {
+    if (i === sol.length || sol[i] !== sol[from]) {
+      bars += `<rect class="sol-${sol[from]}" x="${x(dist[from]).toFixed(1)}" y="0" width="${(x(dist[i]) - x(dist[from])).toFixed(1)}" height="5"/>`;
+      from = i;
+    }
+  }
+  box.innerHTML = `${alts ? `<svg class="pc-alt" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="aire" d="M0 ${H}L${line}L${W} ${H}Z"/><path class="trait" d="M${line}"/></svg>` : ""}
+    <svg class="pc-sol" viewBox="0 0 ${W} 5" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>
+    <div class="pc-lu"><span data-lu>${alts ? `${F.int(low)} à ${F.int(high)} m d'altitude` : "Altitude inconnue ici"}</span><span class="pc-legende"><i class="sol-c"></i>chemin<i class="sol-r"></i>route</span></div>`;
+  const read = box.querySelector("[data-lu]");
+  const idle = read.textContent;
+  const names = { c: "chemin", r: "route", g: "grand axe", i: "sol inconnu" };
+  const move = (e) => {
+    const rect = box.getBoundingClientRect();
+    const d = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * total;
+    let i = dist.findIndex((v) => v >= d);
+    if (i < 0) i = points.length - 1;
+    read.textContent = `${km(dist[i])}${alts ? ` · ${F.int(alts[i])} m` : ""} · ${names[sol[Math.max(0, i - 1)]] || ""}`;
+    onMove?.(points[i]);
+  };
+  const out = () => { read.textContent = idle; onMove?.(null); };
+  box.onpointermove = move; box.onpointerdown = move; box.onpointerleave = out; box.onpointercancel = out;
+}

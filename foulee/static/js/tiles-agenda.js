@@ -244,6 +244,7 @@ function dayPanel(iso, d, today) {
         ${p.description ? `<p class="aplan-desc">${F.escape(p.description)}</p>` : ""}
         ${p.coach ? `<a class="aplan-coach" href="#/coach">${icon("user")}Le détail et tes allures dans « Mon coach »</a>` : ""}
         ${p.coach && p.coach_id ? `<a class="aplan-coach" href="/api/coach/seances/${p.coach_id}.fit" download>${icon("download")}Le fichier pour ta montre (.fit)</a>` : ""}
+        ${p.parcours ? `<a class="aplan-coach" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : ""}
         ${done ? actRow(done, d, p) : ""}
         ${p.retirable ? `<div class="aplan-remove" data-remove="${p.id}"><button type="button" class="btn btn-ghost small" data-remove-ask>${icon("close")}Retirer du calendrier</button></div>` : ""}
       </article>`;

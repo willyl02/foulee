@@ -72,7 +72,7 @@ def test_habitual_zone_holds_the_usual_places(conn):
     assert geo.metres(zone["depart"], HOME) < 300
     assert all(geo.inside(p, zone["contour"]) for p in usual)
     assert not geo.inside(once[-1], zone["contour"])
-    assert 3 <= len(zone["contour"]) <= 16 and not geo.self_crossing(zone["contour"])
+    assert 3 <= len(zone["contour"]) <= 12 and not geo.self_crossing(zone["contour"])
 
 
 def test_no_trace_no_zone_but_the_usual_start(conn):
@@ -123,7 +123,7 @@ def test_keeping_a_route(conn):
     kept = mes_parcours.save(conn, {"nom": "Tour du bois <3", "points": POINTS, "sol": "cri", "favori": True, "note": "Boue"})
     # la distance et le D+ se recalculent ici : ceux qu'envoie la page ne sont pas crus sur parole
     assert kept["mesures"]["distance_m"] == pytest.approx(geo.length(POINTS)) and kept["mesures"]["dplus"] == 20
-    assert "points" not in mes_parcours.liste(conn)[0] and mes_parcours.get(conn, kept["id"])["points"] == POINTS
+    assert "points" not in mes_parcours.liste(conn)[0] and len(mes_parcours.liste(conn)[0]["forme"]) == 4 and mes_parcours.get(conn, kept["id"])["points"] == POINTS
     renamed = mes_parcours.save(conn, {"id": kept["id"], "nom": "Le bois", "favori": False})
     assert renamed["nom"] == "Le bois" and renamed["note"] == "Boue" and not renamed["favori"] and renamed["points"] == POINTS
     mes_parcours.delete(conn, kept["id"])
@@ -173,5 +173,5 @@ def test_zone_drawing_is_simple_even_after_many_runs(conn):
             line(HOME, rng.uniform(-4000, 4000), rng.uniform(-4000, 4000)))
     fraicheur.update(conn, TODAY)
     zone = zones.habitual(conn, TODAY)
-    assert zone["contour"] and len(zone["contour"]) <= 16 and geo.inside(HOME, zone["contour"])
+    assert zone["contour"] and len(zone["contour"]) <= 12 and geo.inside(HOME, zone["contour"])
     assert re.fullmatch(r"[^\d]+", zone["nom"])

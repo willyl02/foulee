@@ -47,11 +47,12 @@ function plannedCard(p, vma) {
   const sent = p.coach;
   return `<article class="sj-plan${p.statut === "fait" ? " done" : ""}">
     <header><span class="co-ico">${sportIcon(p.sport)}</span><div><b>${F.escape(p.titre)}</b>
-      <span>${[p.coach ? "de ton coach" : "ton plan", p.heure ? `à ${p.heure}` : "", p.minutes ? `≈ ${F.duration(p.minutes * 60, { short: true })}` : ""].filter(Boolean).map(F.escape).join(" · ")}</span></div>
+      <span>${[p.coach ? "de ton coach" : p.sortie ? "ton parcours" : "ton plan", p.heure ? `à ${p.heure}` : "", p.minutes ? `≈ ${F.duration(p.minutes * 60, { short: true })}` : ""].filter(Boolean).map(F.escape).join(" · ")}</span></div>
       ${p.statut === "fait" ? `<span class="sj-chip ok">${icon("check")}Faite</span>` : ""}</header>
     ${p.blocs?.length ? `<div class="sj-sk">${sketchSVG(p.blocs, { vma, height: 30, approx: p.esquisse_approchee })}</div>${blocksHtml(p.blocs, vma)}`
       : p.description ? `<p class="sj-desc">${F.escape(p.description.slice(0, 400))}</p>` : ""}
-    ${p.statut !== "fait" ? `<div class="inline-actions">${sent && p.coach_id
+    ${p.parcours ? `<a class="btn btn-small sj-parcours" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : ""}
+    ${p.statut !== "fait" && !p.sortie ? `<div class="inline-actions">${sent && p.coach_id
       ? `<button class="btn btn-small btn-primary" type="button" data-watch="${p.coach_id}">${icon("watch")}Envoyer sur ma montre</button>
          <a class="btn btn-small btn-ghost" href="/api/coach/seances/${p.coach_id}.fit" download>${icon("download")}Fichier .fit</a>`
       : `<span class="sj-note">${icon("watch")}Déjà dans ton calendrier Garmin : ta montre l'a à la synchro.</span>`}</div>` : ""}

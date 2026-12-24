@@ -109,8 +109,10 @@ class _Recherche:
     def __init__(self, demande: Demande, moteur, rng: random.Random, limite_s: float) -> None:
         self.d, self.moteur, self.rng = demande, moteur, rng
         self.box = geo.bounds(demande.zone)
+        self.around = geo.length([*demande.zone, demande.zone[0]])
         self.ratio = 1.3                             # chemin / ligne droite, réappris à chaque lot
         self.tilt = (demande.part_chemin - 0.5) * 2  # vers les chemins (+) ou vers les routes (-)
+        self.zigzag = 0                              # des points de plus, tant que la boucle reste trop courte
         self.end = time.monotonic() + limite_s
 
     # -------------------------------------------------- des points de passage
@@ -140,8 +142,15 @@ class _Recherche:
         la zone n'y suffit pas, celles qui s'en approchent le plus."""
         d, found = self.d, []
         fixed = [tuple(p) for p in d.passages]
+        need = d.distance_m / self.ratio
+        if fixed or (d.arrivee is not None and need < 2 * geo.metres(d.depart, d.arrivee)):
+            counts = (0, 1, 2)
+        elif need < 0.8 * self.around:
+            counts = (2, 3, 3, 4)
+        else:                                        # une longue sortie dans une petite zone : elle zigzague
+            counts = tuple(n + self.zigzag for n in (4, 5, 6, 7, 8))
         for tried in range(900):
-            extra = self.rng.choice((0, 1, 2) if fixed or d.arrivee is not None else (2, 3, 3, 4))
+            extra = self.rng.choice(counts)
             stops = self._ordered([*fixed, *(self._random_point() for _ in range(extra))])
             if d.direction is not None and stops and not fixed:
                 middle = (statistics.mean(p[0] for p in stops), statistics.mean(p[1] for p in stops))
@@ -149,7 +158,7 @@ class _Recherche:
                     continue
             route = self._route(stops)
             sizes = [geo.metres(a, b) for a, b in zip(route, route[1:])]
-            if not fixed and d.arrivee is None and min(sizes) < d.distance_m * 0.07 and tried < 600:
+            if not fixed and d.arrivee is None and min(sizes) < need / len(sizes) * 0.25 and tried < 600:
                 continue                             # deux points collés : une boucle à deux branches
             found.append((abs(sum(sizes) * self.ratio / d.distance_m - 1), len(found), stops))
             if tried > 60 and sum(gap <= 0.06 for gap, *_ in found[-200:]) >= count:
@@ -212,6 +221,7 @@ class _Recherche:
     # -------------------------------------------------- tous les essais
     def run(self, suivi: Callable[[float], None]) -> list[Trace]:
         d, found, keys = self.d, [], set()
+        longest, better = 0.0, 0
         with ThreadPoolExecutor(WORKERS) as pool:
             for batch in range(BATCHES):
                 if time.monotonic() > self.end:
@@ -228,7 +238,12 @@ class _Recherche:
                     self.tilt = max(-1.4, min(1.4, self.tilt + 1.2 * (d.part_chemin - mean)))
                 near = sum(self.near(t) for t in found)
                 suivi(min(0.99, max((batch + 1) / BATCHES, near / ENOUGH)))
-                if near >= ENOUGH or (batch >= 3 and not near):
+                size = max((t.mesures()["distance_m"] for t in found), default=0.0)
+                if size > longest * 1.02:
+                    longest, better = size, batch
+                if not near and size < d.distance_m:
+                    self.zigzag = min(8, self.zigzag + 2)
+                if near >= ENOUGH or (not near and batch >= better + 3):
                     break                            # assez pour bien choisir, ou une zone qui n'y suffit pas
         return found
 
@@ -270,7 +285,7 @@ def _verdict(d: Demande, traces: list[Trace], near: list[Trace], chosen: list[Pr
         if kind == "boucle":
             word = "La plus longue" if best < d.distance_m else "La plus courte"
         return {"quoi": "distance", "valeur": round(best),
-                "texte": f"Dans cette zone, je ne trouve pas de {kind} de {_km(d.distance_m)}. {word} : {_km(best)}."}
+                "texte": f"Dans cette zone, je ne trouve pas de {kind} de {_km(d.distance_m)}. {word} que je trouve : {_km(best)}."}
     if not chosen:
         return {"quoi": "doubles", "valeur": None,
                 "texte": f"Je ne trouve pas {_km(d.distance_m)} de plus sans repasser au même endroit : accepte les passages en "

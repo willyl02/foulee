@@ -9,8 +9,23 @@ from .moteur import Couts, MoteurArrete, ParcoursError, PasDeChemin, Trace
 from .zones import _point
 
 MAX_LEGS = 50
+MAX_AVOID = 120
 LONGEST_M = 60_000
 COSTS = Couts(grand=3.0)     # le plus court ou presque, sans prendre la départementale pour gagner dix mètres
+
+
+def _way(engine, start, end, avoid: Any) -> Trace:
+    """``avoid`` : les chemins déjà pris, pour rentrer par d'autres. Impossible sans en reprendre un bout : on en laisse
+    un sur deux, puis aucun, plutôt que de ne pas rentrer."""
+    places = [tuple(_point(p)) for p in (avoid if isinstance(avoid, list) else [])[:MAX_AVOID]]
+    while places:
+        try:
+            return engine.relier([start, end], evites=places, couts=COSTS)
+        except PasDeChemin as exc:
+            if exc.raison != "chemin":
+                raise
+            places = places[::2] if len(places) > 4 else []
+    return engine.relier([start, end], couts=COSTS)
 
 
 def legs(raw: Any, engine) -> list[dict]:
@@ -34,7 +49,7 @@ def legs(raw: Any, engine) -> list[dict]:
             raise MoteurArrete()
         else:
             try:
-                trace = engine.relier([start, end], couts=COSTS)
+                trace = _way(engine, start, end, item.get("eviter"))
             except PasDeChemin as exc:
                 text = {"arrivee": PasDeChemin.TEXTS["depart"].replace("Le départ", "Ce point"),
                         "depart": PasDeChemin.TEXTS["depart"].replace("Le départ", "Ce point")}.get(exc.raison)

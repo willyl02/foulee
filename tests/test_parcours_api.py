@@ -133,9 +133,9 @@ def test_keep_star_export_and_delete(admin):
     assert admin.get("/api/parcours").json()["parcours"][0]["nom"] == "Le grand tour"
     assert admin.put(f"/api/parcours/mes/{kept['id']}", json={"favori": True}).json()["favori"] is True
     file = admin.get(f"/api/parcours/mes/{kept['id']}/gpx")
-    assert file.status_code == 200 and "<trkpt" in file.text and "Le grand tour.gpx" in file.headers["content-disposition"]
+    assert file.status_code == 200 and "<trkpt" in file.text and 'filename="Le grand tour.gpx"' in file.headers["content-disposition"]
     file = admin.post("/api/parcours/gpx", json={"nom": "Pas gardé", "points": p["points"], "sol": p["sol"]})
-    assert file.status_code == 200 and "<trkpt" in file.text
+    assert file.status_code == 200 and "<trkpt" in file.text and 'filename="Pas garde.gpx"' in file.headers["content-disposition"]
     assert admin.delete(f"/api/parcours/mes/{kept['id']}").status_code == 200
     assert admin.get(f"/api/parcours/mes/{kept['id']}").status_code == 404
 
@@ -180,6 +180,12 @@ def test_drawing_by_hand(admin):
     # un bout tout droit, là où la carte ne connaît pas de chemin : sans le moteur, et le sol reste inconnu
     straight = admin.post("/api/parcours/troncons", json={"troncons": [{"de": a, "vers": b, "droit": True}]}).json()["troncons"][0]
     assert straight["sol"] == "i" and [p[:2] for p in straight["points"]] == [[round(x, 5) for x in p] for p in (a, b)]
+    # rentrer sans refaire l'aller : les chemins déjà pris sont à éviter
+    way = one["points"] + two["points"][1:]
+    avoid = [[(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] for p, q in zip(way[1:-2], way[2:-1])]
+    back = admin.post("/api/parcours/troncons", json={"troncons": [{"de": c, "vers": a, "eviter": avoid}]}).json()["troncons"][0]
+    shared = {tuple(p[:2]) for p in back["points"]} & {tuple(p[:2]) for p in way[2:-2]}
+    assert not shared and back["points"][-1][:2] == way[0][:2]
     # un point perdu loin des chemins : le tronçon dit pourquoi, les autres se tracent
     lost = admin.post("/api/parcours/troncons", json={"troncons": [{"de": a, "vers": list(spot(-8, 4))}, {"de": b, "vers": c}]}).json()
     assert "trop loin" in lost["troncons"][0]["erreur"] and lost["troncons"][1]["points"]

@@ -3,6 +3,7 @@ import "./installer.js";  // écoute dès le chargement l'offre d'installation d
 import * as api from "./api.js";
 import { renderAtelier } from "./atelier.js";
 import { renderMyPlans } from "./coach-plans.js";
+import { renderMesParcours, renderParcours } from "./parcours.js";
 import { opensInTab, renderPartnerPage, siteIcon } from "./appli-externe.js";
 import * as C from "./charts.js";
 import { applyAppearance } from "./apparence.js";
@@ -386,6 +387,8 @@ function renderNav() {
       : `<a class="nav-item nav-site" href="#/site/${encodeURIComponent(x.id)}" ${location.hash === `#/site/${x.id}` ? 'aria-current="page"' : ""}>${siteIcon(x)}<span>${F.escape(x.nom)}</span></a>`).join("")
     // L'Atelier (composer ses séances) et le coach : ce qu'on prépare, ensemble
     + `<div class="nav-sep" role="separator"></div><a class="nav-item nav-atelier" href="#/atelier" ${location.hash.startsWith("#/atelier") ? 'aria-current="page"' : ""}>${icon("atelier")}<span>Atelier</span></a>`
+    // le générateur de parcours : encore en test, ouvert par l'administrateur (relais/service.py)
+    + (isOnline(state.boot) && state.boot.en_ligne?.nouveautes?.parcours ? `<a class="nav-item nav-parcours" href="#/parcours" ${location.hash.startsWith("#/parcours") ? 'aria-current="page"' : ""}>${icon("map")}<span>Parcours</span></a>` : "")
     // mes plans d'entraînement : élève, compte sans coach, et coach pour lui-même (ceux de ses élèves sont dans
     // « Mes élèves »)
     + (coach || isOnline(state.boot) ? `<a class="nav-item nav-plans" href="#/plans" ${location.hash.startsWith("#/plans") ? 'aria-current="page"' : ""}>${icon("flag")}<span>${coach?.role === "coach" ? "Mes plans" : "Plans"}</span></a>` : "")
@@ -456,7 +459,7 @@ function wireNavDrag(item) {
 
 function isSettings() { return location.hash.startsWith("#/reglages"); }
 /** Une page qui n'est pas une vue : réglages, bienvenue, aide, retours. */
-function isOtherPage() { return /^#\/(reglages|bienvenue|mise-en-route|aide|retours|coach|atelier|plans|partenaire|site\/)/.test(location.hash); }
+function isOtherPage() { return /^#\/(reglages|bienvenue|mise-en-route|aide|retours|coach|atelier|parcours|plans|partenaire|site\/)/.test(location.hash); }
 
 function markRailLinks(path) {
   [["#help-link", "/aide"], ["#feedback-link", "/retours"]].forEach(([selector, page]) => {
@@ -486,6 +489,7 @@ function route() {
   if (path === "/partenaire") { showPartner(); return; }
   if (path === "/atelier") { showAtelier(params); return; }
   if (path === "/plans") { showPlans(params); return; }
+  if (path === "/parcours" || path === "/parcours/mes") { showParcours(path, params); return; }
   if (path === "/objectifs") {  // la vue qui a le centre des objectifs, sinon les Réglages (vue supprimée)
     const goals = state.views.find((v) => v.spec.tuiles.some((t) => t.type === "objectifs"));
     location.replace(goals ? `#/vue/${encodeURIComponent(goals.id)}` : "#/reglages?section=objectif");
@@ -508,7 +512,7 @@ function currentView() { return state.views.find((v) => v.id === state.viewId); 
 
 function rerender() {
   // Formulaires en cours (bienvenue, retours) ou texte sans graphique (aide) : on ne redessine pas
-  if (/^#\/(bienvenue|mise-en-route|aide|retours|coach|atelier|plans|partenaire|site\/)/.test(location.hash)) return;
+  if (/^#\/(bienvenue|mise-en-route|aide|retours|coach|atelier|parcours|plans|partenaire|site\/)/.test(location.hash)) return;
   if (isSettings()) showSettings(); else renderView();
 }
 
@@ -1008,6 +1012,16 @@ function showPlans(params) {
   renderNav();
   window.scrollTo(0, 0);
   renderMyPlans($("#page"), state.boot, { toast, params });
+}
+
+function showParcours(path, params) {
+  disposePass();
+  state.editing = false;
+  closeMenu();
+  renderNav();
+  window.scrollTo(0, 0);
+  const draw = path === "/parcours/mes" ? renderMesParcours : renderParcours;
+  draw($("#page"), state.boot, { toast, params, keep: (disposable) => state.pass.disposers.push(disposable) });
 }
 
 function showFeedback(params) {

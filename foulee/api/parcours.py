@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import unicodedata
 from urllib.parse import quote
 
 import requests
@@ -31,8 +32,9 @@ def run(action, readonly: bool = False):
 
 def gpx_file(trace: moteur.Trace, name: str) -> Response:
     file = mes_parcours.file_name(name, "gpx")
+    plain = unicodedata.normalize("NFKD", file).encode("ascii", "ignore").decode()   # pour ce qui ne lit pas filename*
     return Response(mes_parcours.gpx(trace, name), media_type="application/gpx+xml", headers={
-        "Content-Disposition": f"attachment; filename=\"parcours.gpx\"; filename*=UTF-8''{quote(file, safe=' ')}"})
+        "Content-Disposition": f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(file)}"})
 
 
 def install(ctx: Contexte) -> None:
