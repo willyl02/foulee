@@ -1,6 +1,6 @@
 // Foulée en ligne : la mise en route, une étape à la fois (« Suivant » ou « Passer, je le ferai plus tard »).
 // Elle s'ouvre juste après l'inscription, reprend où on s'est arrêté, et se relance depuis Réglages → Connexions → Mon
-// compte en ligne. Cinq étapes : le coach (et ce qu'on partage avec lui), la montre, le coureur, le calendrier Garmin,
+// compte en ligne. Un coach dit d'abord s'il a une montre Garmin : sinon, elle s'arrête là. Cinq étapes : le coach (et ce qu'on partage avec lui), la montre, le coureur, le calendrier Garmin,
 // l'objectif. Le reste (l'historique, les horaires) attend dans « À compléter », sur l'accueil : « ?seule=horaires »
 // ouvre une étape seule.
 import * as api from "./api.js";
@@ -30,8 +30,9 @@ const ALONE = [...STEPS.slice(1, -1),
   { id: "historique", titre: "Tes anciennes séances", icone: "download" },
   { id: "horaires", titre: "Tes horaires de travail", icone: "clock" }];
 // Le rappel de « À compléter » (accueil-en-ligne.js) qui correspond à chaque étape
-const REMINDERS = { coach: ["coach", "partage"], montre: ["montre"], coureur: ["vma"], calendrier: ["calendrier"], objectif: ["objectif"] };
+const REMINDERS = { coach: ["coach", "partage"], montre: ["montre", "donnees"], coureur: ["vma"], calendrier: ["calendrier"], objectif: ["objectif"] };
 const hide = (item) => api.put("/api/en-ligne/a-completer", { masquer: item });
+const WORDS = ["", "Une petite étape", "Deux petites étapes", "Trois petites étapes", "Quatre petites étapes", "Cinq petites étapes"];
 
 export function renderOnboarding(page, boot, { toast, params, onDone, refreshBoot }) {
   // Un compte coach n'a pas l'étape « Ton coach » ; le calendrier peut être retiré par l'administrateur du club
@@ -54,6 +55,7 @@ export function renderOnboarding(page, boot, { toast, params, onDone, refreshBoo
 
   const show = () => {
     const step = steps[index];
+    const asksCoach = step.id === "bienvenue" && boot.coach?.role === "coach";  // sa réponse tient lieu de « Commencer »
     const count = steps.length - 2;  // ni l'accueil ni la fin
     // L'étape en cours est gardée sur le serveur : il reprendra ici, même depuis un autre appareil
     if (index > 0) api.put("/api/en-ligne/mise-en-route", { etape: step.id }).catch(() => { /* il repartira du début */ });
@@ -61,19 +63,20 @@ export function renderOnboarding(page, boot, { toast, params, onDone, refreshBoo
       <header class="welcome-head"><span class="welcome-logo">${appIconSVG(46)}</span>
         <div><h1 data-title>${step.id === "bienvenue" ? "Bienvenue dans Foulée" : F.escape(step.titre)}</h1>
         ${index > 0 && index <= count ? `<p class="mer-count">Étape ${index} sur ${count}</p>` : ""}</div></header>
-      <ol class="mer-dots" aria-hidden="true">${steps.slice(1, -1).map((s, i) => `<li class="${i + 1 === index ? "now" : done[s.id] === "fait" ? "done" : ""}">${icon(s.icone)}</li>`).join("")}</ol>
+      ${asksCoach ? "" : `<ol class="mer-dots" aria-hidden="true">${steps.slice(1, -1).map((s, i) => `<li class="${i + 1 === index ? "now" : done[s.id] === "fait" ? "done" : ""}">${icon(s.icone)}</li>`).join("")}</ol>`}
       <div class="mer-body" data-body></div>
       <div class="mer-foot">
         ${index > 0 && index < steps.length - 1 ? `<button class="btn btn-ghost" type="button" data-back>${icon("left")}Précédent</button>` : "<span></span>"}
         <div class="inline-actions">
           ${step.id === "bienvenue" ? `<button class="btn btn-ghost" type="button" data-skip-all>Passer la mise en route</button>`
             : step.id !== "fin" ? `<button class="btn btn-ghost" type="button" data-skip>Passer, je le ferai plus tard</button>` : ""}
-          <button class="btn btn-primary" type="button" data-next>${step.id === "bienvenue" ? `Commencer${icon("right")}` : step.id === "fin" ? `${icon("chart")}Ouvrir mon tableau de bord` : `Suivant${icon("right")}`}</button>
+          ${asksCoach ? "" : `<button class="btn btn-primary" type="button" data-next>${step.id === "bienvenue" ? `Commencer${icon("right")}` : step.id === "fin" ? `${icon("chart")}Ouvrir ${boot.coach?.role === "coach" ? "Foulée" : "mon tableau de bord"}` : `Suivant${icon("right")}`}</button>`}
         </div>
       </div></div>`;
     const body = page.querySelector("[data-body]");
-    const save = BODIES[step.id](body, { boot, toast, refreshBoot, steps, title: page.querySelector("[data-title]") }) || (async () => true);
-    page.querySelector("[data-next]").addEventListener("click", async (e) => {
+    const save = BODIES[step.id](body, { boot, toast, refreshBoot, steps, finish, title: page.querySelector("[data-title]"),
+      next: () => { index += 1; show(); } }) || (async () => true);
+    page.querySelector("[data-next]")?.addEventListener("click", async (e) => {
       const button = e.currentTarget;
       if (step.id === "fin") { finish(); return; }
       const ok = await attempt(button, save, toast);
@@ -111,13 +114,32 @@ function renderAlone(page, boot, step, { toast, onDone, refreshBoot }) {
   window.scrollTo({ top: 0 });
 }
 
+/** Le premier écran d'un coach : sans montre Garmin, il n'a rien à régler pour lui-même. « Mes élèves » l'attend. */
+function coachWelcome(body, name, { toast, next, finish, refreshBoot }) {
+  body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}Tes élèves, leurs séances et leurs messages sont dans « Mes élèves ».</p>
+    <h2 class="mer-sub">Et toi, as-tu une montre Garmin ?</h2>
+    <p class="hint">Foulée peut aussi suivre tes propres séances, ta forme et ton objectif. C'est facultatif, et tes élèves n'en voient rien.</p>
+    <div class="inline-actions"><button class="btn btn-primary" type="button" data-watch="1">${icon("watch")}Oui, je la relie</button>
+      <button class="btn" type="button" data-watch="0">${icon("club")}Non, ouvrir « Mes élèves »</button></div>
+    <p class="hint">Tu changes d'avis quand tu veux : Réglages → Connexions → « Relancer la mise en route ».</p>`;
+  body.querySelectorAll("[data-watch]").forEach((b) => b.addEventListener("click", async () => {
+    const yes = b.dataset.watch === "1";
+    try { await api.put("/api/en-ligne/a-completer", yes ? { remettre: "montre" } : { masquer: "montre" }); }
+    catch (err) { toast(err.message, { error: true }); return; }
+    if (!yes) { finish("#/coach"); return; }
+    await refreshBoot?.();  // le bandeau « Relie ta montre » revient, s'il l'avait écarté
+    next();
+  }));
+}
+
 const BODIES = {
-  bienvenue(body, { boot }) {
+  bienvenue(body, { boot, toast, steps, next, finish, refreshBoot }) {
     const name = boot.en_ligne?.compte?.nom?.split(" ")[0] || "";
+    if (boot.coach?.role === "coach") { coachWelcome(body, name, { toast, next, finish, refreshBoot }); return null; }
     const mine = boot.coach?.role === "eleve" ? boot.coach?.coach : null;
-    body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}${mine ? `Tu es dans le groupe ${F.de(mine)}<b>${F.escape(mine)}</b>. ` : ""}Cinq petites étapes, et Foulée est à toi.</p>
+    body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}${mine ? `Tu es dans le groupe ${F.de(mine)}<b>${F.escape(mine)}</b>. ` : ""}${WORDS[steps.length - 2]}, et Foulée est à toi.</p>
       <ul class="mer-plan">
-        ${boot.coach?.role === "coach" ? "" : `<li>${icon("club")}<span><b>Ton coach</b> : ${mine ? "ce que tu partages avec lui." : "qui te suit au club, et ce que tu partages avec lui."}</span></li>`}
+        <li>${icon("club")}<span><b>Ton coach</b> : ${mine ? "ce que tu partages avec lui." : "qui te suit au club, et ce que tu partages avec lui."}</span></li>
         <li>${icon("watch")}<span><b>Ta montre</b> : deux clics chez Garmin, guidés en images.</span></li>
         <li>${icon("user")}<span><b>Toi</b> : ta VMA, pour tes allures. Tu ne la connais pas ? Foulée l'estime.</span></li>
         ${boot.en_ligne?.fonctions?.calendrier === false ? "" : `<li>${icon("calendar")}<span><b>Ton calendrier</b> : si tu te sers de celui de Garmin Connect.</span></li>`}

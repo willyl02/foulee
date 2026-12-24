@@ -9,6 +9,7 @@ const TODO = {
   coach: ["club", "Choisis ton coach", "Il te propose tes séances et suit ce que tu partages.", alone("coach"), "Choisir"],
   partage: ["lock", "Dis ce que tu partages avec ton coach", "Tant que tu n'as pas choisi, il ne voit rien.", "#/coach/partage", "Choisir"],
   montre: ["watch", "Relie ta montre Garmin", "Tes séances et ta forme arrivent toutes seules.", alone("montre"), "Relier"],
+  donnees: ["watch", "Autorise la réception de tes données", "Ta montre est reliée ; il ne manque que ton accord.", alone("montre"), "Autoriser"],
   vma: ["run", "Donne ta VMA", "Sans elle, tes séances s'affichent en %, sans allure.", alone("coureur"), "La donner"],
   calendrier: ["calendar", "Relie ton calendrier Garmin", "Tes séances programmées et tes courses, dans Foulée.", alone("calendrier"), "Relier"],
   objectif: ["flag", "Ajoute ton objectif", "Ta prochaine course, et le compte à rebours.", alone("objectif"), "Ajouter"],
@@ -63,8 +64,12 @@ export function homeNews(boot) {
   return coachBanner(boot.en_ligne?.coach) + todoCard(boot.en_ligne?.a_completer);
 }
 
-/** Le rappel « Relie ta montre » est déjà dans la liste de l'accueil ? */
-export const listsWatch = (boot) => (boot.en_ligne?.a_completer || []).some((item) => item.id === "montre");
+/** Le rappel de la montre est déjà dans la liste de l'accueil ? */
+export const listsWatch = (boot) => (boot.en_ligne?.a_completer || []).some((item) => item.id === "montre" || item.id === "donnees");
+
+/** Un coach sans montre reliée ni données à lui : Foulée s'ouvre sur « Mes élèves », pas sur un tableau de bord vide. */
+export const opensOnStudents = (boot, empty) =>
+  Boolean(boot.en_ligne) && boot.coach?.role === "coach" && !boot.en_ligne.garmin?.relie && empty;
 
 /** Branche les boutons ; ``refresh`` relit l'état du serveur et redessine. */
 export function wireHomeNews(box, { toast, refresh }) {

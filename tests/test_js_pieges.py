@@ -147,3 +147,25 @@ def test_my_coach_starts_with_the_sessions_not_a_second_calendar():
     # « Envoyer » est aussi sous la séance, pour la course comme pour le renfo
     assert "co-sendbar" in (JS / "coach-proposer.js").read_text(encoding="utf-8")
     assert (JS / "atelier.js").read_text(encoding="utf-8").count("data-pour-send>") == 1
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js absent")
+def test_a_coach_without_a_watch_lands_on_his_students(tmp_path):
+    """Il ouvrait Foulée sur six choses à compléter puis des tuiles vides, et « Relie ta montre Garmin » le suivait de
+    page en page, sans pouvoir se fermer."""
+    assert _module(tmp_path, """
+const { opensOnStudents } = await import("./js/accueil-en-ligne.js");
+const { onlineStrip } = await import("./js/en-ligne.js");
+const boot = (role, garmin, plus = {}) => ({ machine: "en_ligne", coach: { role }, en_ligne: { garmin: { disponible: true, ...garmin }, a_completer: [{ id: "montre" }], ...plus } });
+console.log(opensOnStudents(boot("coach", {}), true), opensOnStudents(boot("coach", { relie: true }), true),
+  opensOnStudents(boot("coach", {}), false), opensOnStudents(boot("eleve", {}), true), opensOnStudents({ coach: { role: "coach" } }, true));
+const strip = (b) => onlineStrip(b, true);
+console.log(strip(boot("coach", {})).includes('data-todo-hide="montre" title="Fermer'), strip(boot("coach", {}, { a_completer: [], sans_montre: true })) === "",
+  strip(boot("solo", { relie: true }, { a_completer: [{ id: "donnees" }] })).includes('data-todo-hide="donnees" title="Fermer'));
+""") == "true false false false false\ntrue true true"
+
+
+def test_the_guided_setup_asks_a_coach_for_his_watch_first():
+    page = (JS / "mise-en-route.js").read_text(encoding="utf-8")
+    assert "Et toi, as-tu une montre Garmin ?" in page
+    assert "opensOnStudents(state.boot, noData())" in (JS / "app.js").read_text(encoding="utf-8")

@@ -889,7 +889,9 @@ d'inscription dit qui invite, et l'élève arrive dans son groupe.
 **La mise en route** (`static/js/mise-en-route.js`) s'ouvre juste après l'inscription, en cinq étapes : coach et partage,
 montre, coureur (la VMA, ou un temps sur 5 ou 10 km dont Foulée l'estime : `analysis.estimate_vma`), calendrier Garmin
 (« L'utilises-tu ? », puis le pas-à-pas en images), objectif. Elle reprend où on s'est arrêté. Ce qui manque reste sur
-l'accueil, dans « À compléter », avec l'historique et les horaires. Tant qu'il n'a rien dit, un coureur n'a ni VMA ni
+l'accueil, dans « À compléter », avec l'historique et les horaires ; un rappel écarté ne revient plus, ni là ni en
+bandeau. Un **coach** dit d'abord s'il a une montre Garmin : sans montre, la mise en route s'arrête là, rien ne lui est
+demandé et Foulée s'ouvre sur « Mes élèves », jusqu'au jour où il en relie une. Tant qu'il n'a rien dit, un coureur n'a ni VMA ni
 horaires : ses séances s'affichent en %, sans allure inventée. Le nom du responsable et l'hébergeur affichés sur
 le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
 

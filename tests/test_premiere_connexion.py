@@ -199,6 +199,42 @@ def test_reminders_go_when_done_or_dismissed(server):  # noqa: F811
     assert "vma" not in todo(lea)
 
 
+def link_watch(ident, donnees=1):
+    with store.session() as conn:
+        conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees) VALUES (?, 'g-1', 'x', ?, ?)",
+                     (store.find(conn, ident)["id"], store.now(), donnees))
+
+
+def test_a_coach_without_a_watch_is_left_in_peace(server):  # noqa: F811
+    """« As-tu une montre Garmin ? — Non » : rien à compléter pour lui, plus de bandeau ni de pastille rouge. Le jour où
+    il en relie une, tout revient de lui-même."""
+    simon = login(server, "simon")
+    assert "montre" in todo(simon) and boot(simon)["en_ligne"]["sans_montre"] is False
+    simon.put("/api/en-ligne/a-completer", json={"masquer": "montre"})
+    state = boot(simon)["en_ligne"]
+    assert state["a_completer"] == [] and state["sans_montre"] is True
+    # il relance la mise en route et répond « Oui » : les rappels se remettent
+    simon.put("/api/en-ligne/a-completer", json={"remettre": "montre"})
+    assert "montre" in todo(simon) and boot(simon)["en_ligne"]["sans_montre"] is False
+    simon.put("/api/en-ligne/a-completer", json={"masquer": "montre"})
+    link_watch("simon")
+    assert "vma" in todo(simon) and boot(simon)["en_ligne"]["sans_montre"] is False
+
+
+def test_the_watch_reminder_closes_for_good(server):  # noqa: F811
+    """Fermé dans la liste, « Relie ta montre » revenait en bandeau, en haut de chaque page. Et une montre reliée sans
+    l'accord pour ses données n'est plus « à relier » : c'est l'accord qui manque."""
+    with store.session() as conn:
+        store.create_account(conn, ident="lea", name="Léa", password=PASSWORD, role="solo")
+    lea = login(server, "lea")
+    lea.put("/api/en-ligne/a-completer", json={"masquer": "montre"})
+    assert boot(lea)["en_ligne"]["sans_montre"] is True and "vma" in todo(lea) and "montre" not in todo(lea)
+    link_watch("lea", donnees=0)
+    assert todo(lea)[:2] == ["coach", "donnees"] and boot(lea)["en_ligne"]["sans_montre"] is False
+    lea.put("/api/en-ligne/a-completer", json={"masquer": "donnees"})
+    assert not {"montre", "donnees"} & set(todo(lea))
+
+
 def test_the_guided_setup_resumes_where_he_stopped(server):  # noqa: F811
     simon = login(server, "simon")
     simon.put("/api/en-ligne/mise-en-route", json={"etape": "coureur"})

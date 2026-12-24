@@ -25,6 +25,7 @@ import { renderWelcome } from "./welcome.js";
 import { mergeSources, rowSources, sourceText } from "./sources.js";
 import { connPills, wireConn } from "./connections.js";
 import { garminAttribution, isOnline, onboardingReturn, onlineStrip, wireStrip } from "./en-ligne.js";
+import { opensOnStudents } from "./accueil-en-ligne.js";
 import { renderOnboarding } from "./mise-en-route.js";
 import * as A from "./tiles-activity.js";
 import * as G from "./tiles-agenda.js";
@@ -501,6 +502,7 @@ function route() {
   document.body.classList.remove("is-home");
   markRailLinks(path);
   if (path !== "/retours") state.fromHash = location.hash;
+  if ((!path || path === "/") && opensOnStudents(state.boot, noData())) { location.replace("#/coach"); return; }
   if (path === "/reglages") { showSettings(params.get("section")); return; }
   if (path === "/bienvenue") { showWelcome(); return; }
   if (path === "/mise-en-route" && isOnline(state.boot)) { showOnboarding(params); return; }
@@ -577,7 +579,7 @@ async function renderView() {
   const todayIso = F.isoDate(new Date());
   page.innerHTML = `
     <header class="head">
-      <div class="conn" role="group" aria-label="Connexions">${connPills(state.boot.connexions, connBusy())}</div>
+      <div class="conn" role="group" aria-label="Connexions">${connPills(connList(), connBusy())}</div>
       <div><h1>${F.escape(view.name)}</h1>
         <div class="head-sub"><span>${F.escape(F.dateLong(todayIso))}</span>${shiftChip()}${garminAttribution(state.boot)}</div></div>
       <div class="head-tools">
@@ -1264,14 +1266,20 @@ function pollSync() {
 // ------------------------------------------------------------ pastilles de connexion
 function connBusy() { return Boolean(state.syncPolling || state.boot.synchro?.en_cours); }
 
+/** Les sources à montrer : à qui n'a pas de montre Garmin, une pastille « Garmin » rouge n'apprend rien. */
+function connList() {
+  const list = state.boot.connexions || [];
+  return state.boot.en_ligne?.sans_montre ? list.filter((c) => c.cle !== "garmin" || !c.bloque) : list;
+}
+
 function connState() {
-  return { list: state.boot.connexions || [], busy: connBusy(), demo: state.boot.demo, local: state.boot.acces === "local" };
+  return { list: connList(), busy: connBusy(), demo: state.boot.demo, local: state.boot.acces === "local" };
 }
 
 /** Redessine les pastilles (en-tête de la vue, barre du téléphone), sauf celles dont le détail est ouvert. */
 function paintConn() {
   document.querySelectorAll("#page .head > .conn, .topbar > .conn").forEach((box) => {
-    if (!box.querySelector(".conn-pill[aria-expanded='true']")) box.innerHTML = connPills(state.boot.connexions, connBusy());
+    if (!box.querySelector(".conn-pill[aria-expanded='true']")) box.innerHTML = connPills(connList(), connBusy());
   });
 }
 

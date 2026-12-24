@@ -14,7 +14,7 @@ from .relais import club, espaces, garmin, service, store
 log = logging.getLogger("foulee.enligne")
 
 META_HIDDEN = "a_completer_masques"
-TODO = ("coach", "partage", "montre", "vma", "calendrier", "objectif", "historique", "horaires")
+TODO = ("coach", "partage", "montre", "donnees", "vma", "calendrier", "objectif", "historique", "horaires")
 OLD_VMA = 16.0  # jusqu'en décembre 2026, la VMA de qui n'avait rien dit : enregistrée telle quelle par les formulaires
 SYNC = False    # les tests règlent l'espace sur-le-champ
 
@@ -38,16 +38,29 @@ def hide(conn: sqlite3.Connection, item: str) -> list[str]:
     return items
 
 
+def unhide(conn: sqlite3.Connection, item: str) -> None:
+    """Il change d'avis (la mise en route relancée) : le rappel revient, tant que ce n'est pas fait."""
+    db.set_meta(conn, META_HIDDEN, json.dumps([x for x in hidden(conn) if x != item]))
+
+
+def without_watch(conn: sqlite3.Connection, watch: dict) -> bool:
+    """Il a dit ne pas avoir de montre Garmin, et n'en a pas relié depuis : ni bandeau, ni pastille rouge."""
+    return not watch.get("relie") and "montre" in hidden(conn)
+
+
 def todo(relay: sqlite3.Connection, account: sqlite3.Row, conn: sqlite3.Connection, features: dict) -> list[dict]:
     """Ce qui manque encore, dans l'ordre où ça compte."""
     settings = db.get_settings(conn)
     saved = {r["key"] for r in conn.execute("SELECT key FROM settings")}
     watch = garmin.status(relay, account)
+    if account["role"] == "coach" and without_watch(conn, watch):
+        return []  # il ne court pas avec Foulée : rien à compléter pour lui, tant qu'il ne relie pas de montre
     vma = analysis.vma_of(settings)
     missing = {
         "coach": account["role"] == "solo" and not account["coach_demande"],
         "partage": account["role"] == "eleve" and club.get_accord(relay, account["id"]) is None,
-        "montre": bool(watch.get("disponible")) and not (watch.get("relie") and watch.get("donnees")),
+        "montre": bool(watch.get("disponible")) and not watch.get("relie"),
+        "donnees": bool(watch.get("disponible")) and bool(watch.get("relie")) and not watch.get("donnees"),
         "vma": vma is None or vma == OLD_VMA,
         "calendrier": service.enabled(features, "calendrier") and not calendrier.linked(),
         "objectif": not (settings.get("objectif") or {}).get("nom"),

@@ -231,6 +231,7 @@ def boot(account: dict, conn) -> dict:
                      "mise_en_route": db.get_meta(conn, "mise_en_route"),
                      "mise_en_route_etape": db.get_meta(conn, "mise_en_route_etape"),  # où il s'était arrêté
                      "coach": coach_state, "a_completer": reminders,
+                     "sans_montre": enligne_accueil.without_watch(conn, watch),
                      # choisis par l'administrateur pour tous (relais/service.py)
                      "fonctions": {name: service.enabled(settings, name) for name in service.FEATURES},
                      "annonce": service.active_announcement(settings),

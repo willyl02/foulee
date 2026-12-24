@@ -530,11 +530,14 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
     @app.put("/api/en-ligne/a-completer")
     def hide_reminder(request: Request, payload: dict = Body(...)) -> dict:  # noqa: B008
-        """« Ça ne me concerne pas » : un rappel de moins sur l'accueil."""
+        """« Ça ne me concerne pas » : un rappel de moins sur l'accueil (« remettre » : il a changé d'avis)."""
         account = _need(request)
         with espaces.using(account["id"]), db.session() as conn:
             try:
-                enligne_accueil.hide(conn, str(payload.get("masquer") or ""))
+                if payload.get("remettre"):
+                    enligne_accueil.unhide(conn, str(payload["remettre"]))
+                else:
+                    enligne_accueil.hide(conn, str(payload.get("masquer") or ""))
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from None
             with store.session() as relay:

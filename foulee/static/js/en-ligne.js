@@ -49,11 +49,16 @@ function watchStrip(boot, empty) {
   const g = boot.en_ligne?.garmin || {};
   const go = (text) => `<a class="btn btn-ghost" href="#/reglages?section=en-ligne">${text}</a>`;
   const strip = (kind, text, action) => `<div class="demo-strip${kind ? ` ${kind}` : ""}">${icon(kind === "alert" ? "warning" : "info")}<span>${text}</span>${action || ""}</div>`;
+  const close = (item) => `<button class="btn btn-ghost icon-btn" type="button" data-todo-hide="${item}" title="Fermer pour de bon" aria-label="Fermer pour de bon">${icon("close")}</button>`;
   if (!g.disponible) return strip("alert", "La liaison avec Garmin n'est pas encore branchée sur ce serveur.");
-  // l'accueil le dit déjà dans « À compléter » : ce bandeau-là reste pour les autres pages
-  const elsewhere = listsWatch(boot) ? "not-home" : "";
-  if (!g.relie) return strip(elsewhere, "Relie ta montre Garmin : tes données arriveront à chaque synchro.", go("Relier ma montre"));
-  if (!g.donnees) return strip(elsewhere, "Ta montre est reliée : autorise la réception de tes données pour les voir ici.", go("Autoriser"));
+  // l'accueil le dit déjà dans « À compléter » : ce bandeau-là est pour les autres pages. Écarté ici ou là-bas, le
+  // rappel ne revient nulle part.
+  if (!g.relie || !g.donnees) {
+    if (!listsWatch(boot)) return "";
+    return g.relie
+      ? strip("not-home", "Ta montre est reliée : autorise la réception de tes données pour les voir ici.", go("Autoriser") + close("donnees"))
+      : strip("not-home", "Relie ta montre Garmin : tes données arriveront à chaque synchro.", go("Relier ma montre") + close("montre"));
+  }
   if (empty) return strip("", "C'est prêt : tes données arriveront à la prochaine synchro de ta montre (appli Garmin Connect ouverte).");
   return "";
 }
