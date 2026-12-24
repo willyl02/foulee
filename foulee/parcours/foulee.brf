@@ -1,0 +1,50 @@
+---context:global
+# Foulée : courir à pied. Chaque recherche règle ces trois valeurs dans l'adresse (profile:nom=valeur).
+assign route_x = 1.0       # %route_x% | coût d'une petite route | number
+assign chemin_x = 1.0      # %chemin_x% | coût d'un chemin | number
+assign grand_x = 6.0       # %grand_x% | coût d'un grand axe | number
+
+assign downhillcost 0
+assign downhillcutoff 1.5
+assign uphillcost 0
+assign uphillcutoff 1.5
+assign validForFoot 1
+assign turnInstructionMode 0
+
+---context:way
+assign turncost 0
+assign initialclassifier 0
+assign initialcost 0
+
+assign trottoir   sidewalk=both|right|left|yes|separate
+assign pied_oui   foot=yes|designated|permissive|permit
+assign pied_non   or foot=no|private|use_sidepath ( and access=no|private|military not pied_oui )
+
+assign revetu     surface=asphalt|paved|concrete|paving_stones|sett|cobblestone|wood|metal
+assign nature     and not surface= not revetu
+assign chemin     or nature ( and highway=track|path|bridleway not or revetu tracktype=grade1 )
+
+assign nodeaccessgranted pied_oui
+
+assign costfactor
+  if pied_non then 10000
+  else if route=ferry then 10000
+  else if highway= then 10000
+  else if highway=motorway|motorway_link|trunk|trunk_link|construction|proposed|raceway|busway|corridor|elevator|via_ferrata|abandoned|platform|rest_area|services then 10000
+  else if motorroad=yes then 10000
+  else if sac_scale=alpine_hiking|demanding_alpine_hiking|difficult_alpine_hiking then 10000
+  else if highway=primary|primary_link then ( if trottoir then multiply grand_x 0.5 else multiply grand_x 1.5 )
+  else if highway=secondary|secondary_link then ( if trottoir then multiply grand_x 0.3 else grand_x )
+  else if highway=tertiary|tertiary_link then ( if trottoir then multiply route_x 1.1 else multiply route_x 1.6 )
+  else if highway=steps then 3
+  else if chemin then chemin_x
+  else route_x
+
+---context:node
+assign defaultaccess
+  switch access= 1 switch access=private|no 0 1
+assign footaccess
+  or nodeaccessgranted=yes
+  switch foot= defaultaccess switch foot=no|private 0 1
+assign initialcost
+  switch footaccess 0 1000000

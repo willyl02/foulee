@@ -1,0 +1,125 @@
+"""La géométrie des parcours : distances, appartenance à une zone, simplification, dénivelé.
+
+Des points (latitude, longitude[, altitude]) en degrés ; à l'échelle d'une sortie, la Terre se traite comme un plan : la
+distance est juste à moins de 0,1 % près, et bien plus vite calculée (un parcours en compte des centaines, une recherche
+en essaie des centaines)."""
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+
+M_LAT = 111_195.0            # mètres dans un degré de latitude (Terre de 6 371 km de rayon)
+CLIMB_STEP = 3.0             # un relief de moins de 3 m est un bruit de la carte d'altitude, pas une côte
+
+Point = Sequence[float]
+
+
+def metres(a: Point, b: Point) -> float:
+    kx = M_LAT * math.cos(math.radians((a[0] + b[0]) / 2))
+    return math.hypot((a[0] - b[0]) * M_LAT, (a[1] - b[1]) * kx)
+
+
+def length(points: Sequence[Point]) -> float:
+    return sum(metres(a, b) for a, b in zip(points, points[1:]))
+
+
+def inside(point: Point, polygon: Sequence[Point]) -> bool:
+    """Le point est-il dans le contour ? (nombre impair de bords croisés en partant vers l'est)"""
+    lat, lon = point[0], point[1]
+    found = False
+    for i in range(len(polygon)):
+        a, b = polygon[i - 1], polygon[i]
+        if (a[0] > lat) != (b[0] > lat) and lon < (b[1] - a[1]) * (lat - a[0]) / (b[0] - a[0]) + a[1]:
+            found = not found
+    return found
+
+
+def _side(a: Point, b: Point, c: Point) -> float:
+    return (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1])
+
+
+def crosses(a: Point, b: Point, c: Point, d: Point) -> bool:
+    """Les segments ab et cd se coupent-ils (hors de leurs bouts) ?"""
+    return _side(a, b, c) * _side(a, b, d) < 0 and _side(c, d, a) * _side(c, d, b) < 0
+
+
+def self_crossing(polygon: Sequence[Point]) -> bool:
+    n = len(polygon)
+    edges = [(polygon[i], polygon[(i + 1) % n]) for i in range(n)]
+    return any(crosses(*edges[i], *edges[j]) for i in range(n) for j in range(i + 1, n))
+
+
+def area_km2(polygon: Sequence[Point]) -> float:
+    kx = M_LAT * math.cos(math.radians(polygon[0][0]))
+    total = sum(polygon[i - 1][1] * polygon[i][0] - polygon[i][1] * polygon[i - 1][0] for i in range(len(polygon)))
+    return abs(total) / 2 * kx * M_LAT / 1e6
+
+
+def bounds(points: Sequence[Point]) -> tuple[float, float, float, float]:
+    lats, lons = [p[0] for p in points], [p[1] for p in points]
+    return min(lats), min(lons), max(lats), max(lons)
+
+
+def simplify(points: Sequence[Point], tolerance_m: float) -> list[Point]:
+    """Moins de points pour la même forme (Douglas-Peucker, sans récursion : un tracé peut en avoir des milliers)."""
+    if len(points) < 3:
+        return list(points)
+    kx = M_LAT * math.cos(math.radians(points[0][0]))
+    flat = [(p[1] * kx, p[0] * M_LAT) for p in points]
+    keep = {0, len(points) - 1}
+    todo = [(0, len(points) - 1)]
+    while todo:
+        first, last = todo.pop()
+        (x1, y1), (x2, y2) = flat[first], flat[last]
+        dx, dy = x2 - x1, y2 - y1
+        size = dx * dx + dy * dy
+        worst, at = tolerance_m, None
+        for i in range(first + 1, last):
+            x, y = flat[i]
+            t = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / size)) if size else 0.0
+            away = math.hypot(x - x1 - t * dx, y - y1 - t * dy)
+            if away > worst:
+                worst, at = away, i
+        if at is not None:
+            keep.add(at)
+            todo += [(first, at), (at, last)]
+    return [points[i] for i in sorted(keep)]
+
+
+def resample(points: Sequence[Point], step_m: float) -> list[tuple[float, float]]:
+    """Un point tous les ``step_m`` mètres le long du tracé (le dernier compris)."""
+    if not points:
+        return []
+    out = [(points[0][0], points[0][1])]
+    left = step_m
+    for a, b in zip(points, points[1:]):
+        size = metres(a, b)
+        at = left
+        while at < size:
+            t = at / size
+            out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+            at += step_m
+        left = at - size
+    out.append((points[-1][0], points[-1][1]))
+    return out
+
+
+def climb(altitudes: Sequence[float]) -> tuple[float, float]:
+    """(D+, D-) en mètres : la pente ne change de sens qu'après 3 m, sinon le bruit de la carte ferait des côtes."""
+    if not altitudes:
+        return 0, 0
+    total = {1: 0.0, -1: 0.0}
+    turn = top = altitudes[0]           # le dernier retournement, et le point le plus avancé depuis
+    trend = 0
+    for z in altitudes[1:]:
+        if not trend:
+            if abs(z - turn) >= CLIMB_STEP:
+                trend, top = (1 if z > turn else -1), z
+        elif (z - top) * trend > 0:
+            top = z
+        elif (top - z) * trend >= CLIMB_STEP:
+            total[trend] += abs(top - turn)
+            turn, top, trend = top, z, -trend
+    if trend:
+        total[trend] += abs(top - turn)
+    return total[1], total[-1]
