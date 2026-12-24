@@ -2,6 +2,7 @@
 // semaine, records, journée en détail, mon club.
 import * as api from "./api.js";
 import * as C from "./charts.js";
+import { canSync, lastData } from "./en-ligne.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { brandMark } from "./logos.js";
@@ -47,8 +48,11 @@ export const profil = {
         chips.push(`<a class="chip chip-warn" href="#/vue/club">${icon("warning")}${lic.expiree ? "Licence expirée" : `Licence à renouveler : J−${lic.jours_restants}`}</a>`);
       }
     }
-    const last = b.synchro?.derniere_reussie;
-    chips.push(`<span class="chip chip-muted">${icon("sync")}${last ? `<span data-rel="${F.escape(last)}" data-rel-prefix="Synchro ">Synchro ${F.escape(F.relative(last))}</span>` : "Jamais synchronisé"}</span>`);
+    // sans rien à synchroniser (la montre envoie toute seule), c'est l'heure de ses dernières données qui compte
+    const own = canSync(b);
+    const last = own ? b.synchro?.derniere_reussie : lastData(b);
+    const word = own ? "Synchro " : "Données ";
+    if (last || own) chips.push(`<span class="chip chip-muted">${icon("sync")}${last ? `<span data-rel="${F.escape(last)}" data-rel-prefix="${word}">${word}${F.escape(F.relative(last))}</span>` : "Jamais synchronisé"}</span>`);
     const name = b.profil?.prenom_affiche;
     const avatar = b.profil?.photo
       ? `<img class="hello-photo" src="/api/profil/photo?v=${b.profil.photo_maj || 0}" alt="">`

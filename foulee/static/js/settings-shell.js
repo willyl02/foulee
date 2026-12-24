@@ -10,7 +10,7 @@ export const THEMES = [
   { id: "entrainement", label: "Entraînement", icon: "activity", hint: "Zones, allures, renfo, synchro, vues",
     sections: ["zones-fc", "zones", "renfo", "synchro", "vues"] },
   { id: "connexions", label: "Connexions", icon: "sync", hint: "Garmin, Withings, Strava, calendrier",
-    sections: ["en-ligne", "cle", "withings", "strava", "calendrier"] },
+    sections: ["en-ligne", "montre", "cle", "withings", "strava", "calendrier"] },
   { id: "club", label: "Club et coach", icon: "club", hint: "Mon club, application partenaire, sites externes, coach, notifications",
     sections: ["club", "partenaire", "sites", "coach", "notifications"] },
   { id: "apparence", label: "Apparence", icon: "contrast", hint: "Thème clair ou sombre, styles, couleurs",
@@ -42,7 +42,7 @@ export function settingsShell(shell, { section = null } = {}) {
   const present = THEMES.filter((t) => sections.some((s) => themeOf(s.dataset.section) === t.id));
   // Sans Strava (version en ligne), le thème ne l'annonce pas
   const has = (id) => sections.some((s) => s.dataset.section === id);
-  const hintOf = (t) => (t.id === "connexions" && !has("strava") ? t.hint.replace("Strava, ", "")
+  const hintOf = (t) => (t.id === "connexions" && !has("strava") ? "Mon compte, montre, calendrier, Withings"
     // en ligne : rien de la machine, seulement Claude et l'installation de l'appli
     : t.id === "application" && !has("maj") ? (has("claude-en-ligne") ? "Sauvegarde, Claude, installer Foulée, bêta" : "Sauvegarde, installer Foulée, à propos")
     : t.hint);
@@ -83,7 +83,7 @@ export function settingsShell(shell, { section = null } = {}) {
     const words = q.split(/\s+/);
     const counts = {};
     sections.forEach((s) => {
-      const hit = words.every((w) => fold(s.textContent).includes(w)
+      const hit = words.every((w) => fold(`${s.textContent} ${s.dataset.mots || ""}`).includes(w)
         || [...s.querySelectorAll("input, select, textarea")].some((el) => fold(el.value || "").includes(w)));
       s.hidden = !hit;
       s.classList.toggle("st-hit", hit);

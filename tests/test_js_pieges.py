@@ -169,3 +169,63 @@ def test_the_guided_setup_asks_a_coach_for_his_watch_first():
     page = (JS / "mise-en-route.js").read_text(encoding="utf-8")
     assert "Et toi, as-tu une montre Garmin ?" in page
     assert "opensOnStudents(state.boot, noData())" in (JS / "app.js").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js absent")
+def test_each_service_says_its_state_in_one_line(tmp_path):
+    """« Connexions » faisait six écrans sur téléphone, la moitié pour Withings, même sans balance. Une carte par service :
+    son état, un bouton, et le reste quand on le touche."""
+    out = _module(tmp_path, """
+const { serviceState, connectionSections } = await import("./js/settings-connexions.js");
+const now = new Date(Date.now() - 5 * 60000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+const boot = (plus = {}) => ({ machine: "en_ligne", connexions: [], calendrier: {}, withings: {}, en_ligne: { compte: { nom: "Léa M.", identifiant: "lea", role: "solo" }, garmin: { disponible: true } }, ...plus });
+const watch = (g, last) => boot({ en_ligne: { garmin: { disponible: true, ...g } }, connexions: [{ cle: "garmin", derniere_reussie: last }] });
+const say = (id, b) => { const s = serviceState(id, b); console.log(`${id} | ${s.tone} | ${s.action} | ${s.text}`); };
+say("montre", boot());
+say("montre", watch({ relie: true, donnees: false }));
+say("montre", watch({ relie: true, donnees: true }, now));
+say("montre", watch({ relie: true, donnees: true }));
+say("calendrier", boot());
+say("calendrier", boot({ calendrier: { lie: true, coach: true } }));
+say("calendrier", boot({ calendrier: { lie: true, a_lien: true, lu_le: now, a_venir: 5 } }));
+say("calendrier", boot({ calendrier: { a_lien: true, refus: { depuis: now } } }));
+say("withings", boot());
+say("withings", boot({ withings: { connecte: true }, connexions: [{ cle: "withings", derniere_reussie: now }] }));
+say("withings", boot({ withings: { connecte: true, refus: { depuis: now } } }));
+say("cle", boot());
+say("cle", boot({ cle: true }));
+say("cle", boot({ cle: true, cle_refusee: { depuis: now } }));
+const html = connectionSections(boot(), (name) => name !== "withings");
+console.log([...html.matchAll(/data-section="([a-z-]+)"/g)].map((m) => m[1]).join(), html.split("data-toggle").length - 1, html.includes("data-panel hidden"));
+""").splitlines()
+    assert out == [
+        "montre | off | Relier | Pas reliée. Une fois reliée, elle envoie tes séances, ton sommeil et ta forme toute seule.",
+        "montre | warn | Gérer | Reliée, mais il manque ton accord pour recevoir tes données.",
+        "montre | ok | Gérer | Reliée, dernières données il y a 5 min.",
+        "montre | ok | Gérer | Reliée. Tes données arrivent à la prochaine synchro de ta montre.",
+        "calendrier | off | Relier | Pas relié. Il apporte tes séances programmées et tes courses de Garmin Connect.",
+        "calendrier | off | Relier | Pas relié. Les séances de ton coach arrivent sans lui ; il ajoute celles de Garmin Connect.",
+        "calendrier | ok | Gérer | Relié, relu il y a 5 min : 5 séances à venir.",
+        "calendrier | warn | Gérer | Le lien ne répond plus : la publication a peut-être été annulée.",
+        "withings | off | Relier | Pas relié. Balance, tensiomètre, sommeil : tes mesures rejoignent les autres.",
+        "withings | ok | Gérer | Relié, dernière synchro il y a 5 min.",
+        "withings | warn | Gérer | Withings n'accepte plus l'accès de Foulée : reconnecte ton compte.",
+        "cle | off | Ajouter | Facultative : elle récupère tes anciennes séances. Ta montre suffit pour la suite.",
+        "cle | ok | Gérer | Enregistrée.",
+        "cle | warn | Gérer | Garmin refuse ta clé : remplace-la.",
+        "en-ligne,montre,calendrier,cle 3 true",
+    ]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js absent")
+def test_sync_button_only_when_there_is_something_to_read(tmp_path):
+    """La montre envoie toute seule : sans clé Garmin, ni Withings, ni calendrier à soi, « Synchroniser » ne faisait rien."""
+    assert _module(tmp_path, """
+const { canSync, lastData } = await import("./js/en-ligne.js");
+const on = (plus) => canSync({ machine: "en_ligne", cle: false, withings: { connecte: false }, calendrier: { lie: true, a_lien: false }, ...plus });
+console.log(on({}), on({ cle: true }), on({ withings: { connecte: true } }), on({ calendrier: { a_lien: true } }), canSync({ machine: "pc" }));
+// « Jamais synchronisé » s'affichait sur l'Accueil de qui n'a que sa montre, alors que ses données arrivaient
+const push = { cle: "garmin", pousse: true, derniere_reussie: "2026-12-24 21:00:00" };
+console.log(lastData({ synchro: { derniere_reussie: null }, connexions: [push] }), lastData({ synchro: { derniere_reussie: "2026-12-24T09:00:00" }, connexions: [push] }), lastData({}));
+""") == "false true true true true\n2026-12-24T21:00:00 2026-12-24T21:00:00 null"
+

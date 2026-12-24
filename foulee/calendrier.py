@@ -1163,7 +1163,7 @@ def status(conn: sqlite3.Connection, *, with_link: bool = False) -> dict[str, An
         has_coach = False
     info = feed_info(conn)
     relay = db.get_meta(conn, "relais_compte") is not None  # mode coach ou élève : la vue est là aussi
-    out = {"lie": bool(url) or has_coach or relay or (demo and has_events), "coach": has_coach, "relais": relay,
+    out = {"lie": bool(url) or has_coach or relay or (demo and has_events), "a_lien": bool(url), "coach": has_coach, "relais": relay,
            "demo": demo,
            "nom": info.get("nom"),
            "garmin": bool(info.get("garmin")), "lu_le": db.get_meta(conn, "calendrier_lu_le"),

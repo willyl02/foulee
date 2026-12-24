@@ -25,7 +25,7 @@ import { renderChooser, whoButton, wireWho } from "./users.js";
 import { renderWelcome } from "./welcome.js";
 import { mergeSources, rowSources, sourceText } from "./sources.js";
 import { connPills, wireConn } from "./connections.js";
-import { garminAttribution, isOnline, onboardingReturn, onlineStrip, wireStrip } from "./en-ligne.js";
+import { canSync, garminAttribution, isOnline, lastData, onboardingReturn, onlineStrip, wireStrip } from "./en-ligne.js";
 import { opensOnStudents } from "./accueil-en-ligne.js";
 import { renderOnboarding } from "./mise-en-route.js";
 import * as A from "./tiles-activity.js";
@@ -349,6 +349,7 @@ async function refreshBoot() {
   renderBrand();
   renderStrip();
   renderNav();
+  renderSyncLine();                     // « Synchroniser » apparaît avec la première source à relire
 }
 
 // ======================================================================= thème
@@ -1195,7 +1196,7 @@ function showSettings(section = null) {
     onProfile: (profil) => { state.boot.profil = profil; renderBrand(); },
     getTheme: themeChoice,
     setTheme,
-    refreshBoot: async (again) => { await refreshBoot(); if (again) showSettings(again); },
+    refreshBoot: async (again) => { await refreshBoot(); if (again) showSettings(again); return state.boot; },
     startSync,
     resetViews: async () => {
       const ok = await E.confirm("Restaurer les vues d'origine ?", "Les six vues fournies avec Foulée (dont l'accueil) reprennent leur contenu de départ. Tes vues personnelles ne bougent pas.", "Restaurer");
@@ -1225,6 +1226,12 @@ function renderSyncLine(job) {
   if (state.boot.demo) { line.innerHTML = "Données fictives : la synchro est désactivée en mode démo."; return; }
   // En ligne, la montre envoie ses données d'elle-même : la clé API n'est qu'un plus (historique)
   const online = isOnline(state.boot);
+  $("#sync-btn").hidden = !canSync(state.boot);
+  if (!canSync(state.boot)) {
+    const sent = lastData(state.boot);
+    line.innerHTML = sent ? `Dernières données <strong data-rel="${F.escape(sent)}">${F.escape(F.relative(sent))}</strong>` : "";
+    return;
+  }
   if (!state.boot.cle && !online) {
     line.innerHTML = state.boot.acces === "local" ? `Aucune clé API : <a href="#/reglages?section=cle">ajoute-la</a>.` : "Aucune clé API enregistrée.";
     return;

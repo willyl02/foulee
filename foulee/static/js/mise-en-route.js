@@ -1,6 +1,6 @@
 // Foulée en ligne : la mise en route, une étape à la fois (« Suivant » ou « Passer, je le ferai plus tard »).
 // Elle s'ouvre juste après l'inscription, reprend où on s'est arrêté, et se relance depuis Réglages → Connexions → Mon
-// compte en ligne. Un coach dit d'abord s'il a une montre Garmin : sinon, elle s'arrête là. Cinq étapes : le coach (et ce qu'on partage avec lui), la montre, le coureur, le calendrier Garmin,
+// compte. Un coach dit d'abord s'il a une montre Garmin : sinon, elle s'arrête là. Cinq étapes : le coach (et ce qu'on partage avec lui), la montre, le coureur, le calendrier Garmin,
 // l'objectif. Le reste (l'historique, les horaires) attend dans « À compléter », sur l'accueil : « ?seule=horaires »
 // ouvre une étape seule.
 import * as api from "./api.js";

@@ -995,7 +995,7 @@ colonne de gauche (`#/plans`, `renderMyPlans`), à partir de son objectif ; sa s
 (« fait par l'élève ») et peut les ajuster ; l'élève lit ceux de son coach. Un coach court aussi : « Mes plans » dans
 sa colonne de gauche, ses plans à lui (`eleve_id` = son compte, liste `GET /api/v1/plans?moi=1`), absents de la liste
 de ses élèves et invisibles pour eux ; envoyer une de ses semaines ne propose rien à personne. Il relie sa propre montre
-Garmin (Réglages → Coach et élèves ; en ligne, Mon compte en ligne) : `/api/v1/garmin/relier`, `/perso` et la
+Garmin (Réglages → Coach et élèves ; en ligne, Connexions → Montre Garmin) : `/api/v1/garmin/relier`, `/perso` et la
 déliaison acceptent les comptes coach ; `/envoyer` reste aux élèves. Un seul compte suffit pour les deux rôles.
 
 **Double casquette (administrateur)** : l'administrateur du relais, coach, peut aussi être l'élève d'un autre coach sur
@@ -1067,7 +1067,7 @@ n'a pas d'animation plutôt qu'une fausse : 10 exercices.
   Garmin ne répond pas). Une séance envoyée qui ne se voit pas : `sudo foulee relais garmin planning IDENTIFIANT`
   liste ce que Garmin a planifié d'hier à dans 14 jours. Si la séance y est mais pas dans Garmin Connect, le compte est
   relié à un autre compte Garmin (« Foulée » manque alors dans les applications connectées de Garmin Connect) :
-  « Changer de compte Garmin » (Réglages → Mon compte en ligne) refait la liaison sans rien effacer, alors que
+  « Changer de compte Garmin » (Réglages → Connexions → Montre Garmin) refait la liaison sans rien effacer, alors que
   « Délier » efface tout l'espace du compte (la page de confidentialité le promet) : il faut taper EFFACER.
 - *À éviter* (`renfo.AVOID` : sauts, genoux, dos, épaules, poignets, sol, rotation ; `AVOID_RULES` les lit dans la
   catégorie et le nom) et exercices écartés un par un (`exclus`) : retirés des propositions, de « Remplacer » et du

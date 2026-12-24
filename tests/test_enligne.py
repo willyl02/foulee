@@ -438,7 +438,7 @@ def test_history_import_keeps_or_forgets_the_key(server, monkeypatch):
     run()                                                             # comme la version installée : la clé reste
     assert seen["profil"] == f"compte-{account_id('simon')}" and seen["photo"] is True
     pills = {p["cle"]: p for p in simon.get("/api/sync").json()["connexions"]}
-    assert "garmin" in pills and pills["garmin"]["reglages"] == "en-ligne"
+    assert "garmin" in pills and pills["garmin"]["reglages"] == "montre" and pills["garmin"]["relisible"] is True
     with espaces.using(account_id("simon")):
         assert vault.has_key()
     run(oublier_cle=True)                                             # effacée si le coureur le demande
@@ -453,6 +453,7 @@ def test_online_pills(server):
     simon = login(server, "simon")
     (pill,) = simon.get("/api/bootstrap").json()["connexions"]
     assert pill["cle"] == "garmin" and pill["etat"] == "ko" and "pas encore reliée" in pill["texte"]
+    assert pill["relisible"] is False and simon.get("/api/bootstrap").json()["calendrier"]["a_lien"] is False
     simon_id = account_id("simon")
     with store.session() as conn:
         conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees) VALUES (?,?,?,?,1)",

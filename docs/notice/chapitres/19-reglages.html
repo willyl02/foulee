@@ -59,25 +59,27 @@
   <h3 id="synchro" data-ix="Synchro et calculs;fichiers FIT;charge (Garmin ou TRIMP);fond de carte;rythme de la synchro">Synchro et calculs</h3>
   {{FIG:reglages-synchro||130}}
   <table class="ref wrap">
-    <tr><td>Fichiers FIT téléchargés d'office</td><td>Le détail seconde par seconde des séances récentes. Les plus anciennes le téléchargent quand tu les ouvres. (Concerne ta clé Garmin.)</td></tr>
+    <tr><td>Fichiers FIT téléchargés d'office</td><td>Le détail seconde par seconde des séances récentes. Les plus anciennes le téléchargent quand tu les ouvres. Ce réglage n'apparaît qu'avec une clé Garmin.</td></tr>
     <tr><td>Charge d'une séance</td><td>Celle de Garmin, avec le TRIMP quand elle manque ; ou toujours le TRIMP, calculé sur ta FC.</td></tr>
     <tr><td>Fond de carte</td><td>OpenStreetMap, Plan IGN, ou aucun : le tracé seul, sans rien demander à Internet. Il sert à tes séances et à « Parcours ».</td></tr>
-    <tr><td>Synchro automatique</td><td>De 30 minutes à 12 heures, source par source. 3 heures est un bon compromis. Ce que Garmin envoie de ta montre n'attend pas ce délai.</td></tr>
+    <tr><td>Synchro automatique</td><td>De 30 minutes à 12 heures, source par source. 3 heures est un bon compromis. Ce que Garmin envoie de ta montre n'attend pas ce délai : si tu n'as que ta montre, il n'y a rien à régler.</td></tr>
   </table>
   <h3 data-ix="vues (restaurer)">Vues</h3>
   <p>« Restaurer les vues d'origine » (<a href="#composer" data-r></a>).</p>
 
   <h2 id="connexions" data-ix="Réglages → Connexions">Le thème Connexions</h2>
-  {{FIG:reglages-connexions|Ton compte, ta montre, puis les services facultatifs.|135}}
-  <h3 id="ma-montre" data-ix="Recevoir mes données Garmin;Délier la montre;Changer de compte Garmin;Mon compte en ligne">Mon compte en ligne et ta montre Garmin</h3>
+  {{FIG:reglages-connexions|Ton compte, puis une carte par service.|135}}
+  <p>Chaque carte dit où elle en est : point vert, tout va bien ; rouge, à regarder ; gris, pas relié. Un seul bouton : <b>« Relier »</b>, ou <b>« Gérer »</b> une fois que c'est fait. Le pas-à-pas en images s'ouvre quand tu le touches.</p>
+  <h3 data-ix="Mon compte;Ajouter un compte;Déconnexion">Mon compte</h3>
+  <p><b>« Ajouter un compte »</b> et <b>« Déconnexion »</b> ; dessous, des raccourcis vers ton mot de passe, ton adresse e-mail et <b>« Relancer la mise en route »</b>.</p>
+  <h3 id="ma-montre" data-ix="Recevoir mes données Garmin;Délier la montre;Changer de compte Garmin">Montre Garmin</h3>
   <ul>
     <li><b>« Recevoir mes données Garmin »</b> : ton accord. La case décochée, Garmin n'envoie plus rien et tes données Garmin sont <b>effacées</b> de Foulée.</li>
     <li><b>« Changer de compte Garmin »</b> : tu t'es trompé de compte, ou tu en as changé. Rien n'est effacé dans Foulée.</li>
     <li><b>« Délier ma montre »</b> : coupe la liaison et <b>efface</b> ce que Garmin a envoyé. Pour éviter un clic malheureux, il faut taper EFFACER.</li>
-    <li><b>« Relancer la mise en route »</b>, <b>« Ajouter un compte »</b>, <b>« Déconnexion »</b>.</li>
   </ul>
   <div class="tip"><b>Tu changes de montre ?</b> Ne touche à rien : la liaison est celle de ton compte Garmin, pas de la montre.</div>
-  <h3 id="cle" data-ix="clé API Garmin (réglage)">Clé API Garmin</h3>
+  <h3 id="cle" data-ix="clé API Garmin (réglage)">Clé Garmin</h3>
   <p>Facultative. Elle sert à importer ton historique (<a href="#historique" data-r></a>) et à compléter ce que Garmin n'envoie pas de lui-même. Elle est gardée chiffrée et ne s'affiche plus jamais. « Garmin refuse ta clé » ? Elle a expiré ou a été
     remplacée : crée-en une autre chez Garmin et colle-la ici.</p>
   <h3 id="relier-withings" data-ix="Withings (relier);Withings+">Withings</h3>
@@ -94,7 +96,7 @@
       <p>Compte créé après le 12 octobre 2026 : Withings demande un abonnement Withings+ pour partager tes données.</p>
     </div>
   </div>
-  <h3 id="reglage-calendrier" data-ix="calendrier (réglage)">Calendrier</h3>
+  <h3 id="reglage-calendrier" data-ix="calendrier (réglage)">Calendrier d'entraînement</h3>
   <p>Le lien de ton calendrier Garmin Connect, d'un agenda Google ou du club (<a href="#calendrier-sources" data-r></a>). « Retirer le calendrier » efface le lien et les séances prévues qui en viennent ; tes séances faites
     restent.</p>
 

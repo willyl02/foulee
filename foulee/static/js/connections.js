@@ -41,8 +41,8 @@ function detail(c, { busy, demo, local }) {
   const actions = [];
   // Le calendrier se relit seul (« Actualiser ») ; les autres pastilles lancent toute la synchro
   const own = c.cle === "calendrier";
-  if (!demo && !c.bloque) actions.push(`<button class="btn" type="button" data-conn-sync="${own ? F.escape(c.cle) : ""}"${busy ? " disabled" : ""}>${icon("sync")}${c.etat === "ko" ? "Réessayer" : own ? "Actualiser" : "Synchroniser"}</button>`);
-  if (!demo && c.reglages && (local || c.cle !== "garmin")) {
+  if (!demo && !c.bloque && c.relisible !== false) actions.push(`<button class="btn" type="button" data-conn-sync="${own ? F.escape(c.cle) : ""}"${busy ? " disabled" : ""}>${icon("sync")}${c.etat === "ko" ? "Réessayer" : own ? "Actualiser" : "Synchroniser"}</button>`);
+  if (!demo && c.reglages && (local || c.reglages !== "cle")) {  // la clé ne se règle que depuis la machine elle-même
     actions.push(`<a class="btn btn-ghost" href="#/reglages?section=${F.escape(c.reglages)}">${icon("settings")}Réglages ${F.escape(c.nom)}</a>`);
   }
   return `<div class="conn-pop-head"><i class="conn-dot is-${F.escape(c.etat)}" aria-hidden="true"></i><b>${F.escape(c.nom)}</b><span>${F.escape(WORD[c.etat] || "")}</span></div>

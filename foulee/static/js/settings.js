@@ -12,6 +12,7 @@ import { logoLibrary } from "./logo-choice.js";
 import { profilePanel, transferPanel } from "./settings-profile.js";
 import { scheduleEditor } from "./settings-schedule.js";
 import { settingsShell } from "./settings-shell.js";
+import { canSync } from "./en-ligne.js";
 import { hrZonesEditor, paceZonesEditor, zoneColorsEditor } from "./settings-zones.js";
 import { renfoEditor } from "./settings-renfo.js";
 import { systemSections, wireSystem } from "./system.js";
@@ -24,6 +25,8 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
   const principal = boot.utilisateur?.principal !== false;
   const users = boot.utilisateurs || [];
   const me = users.find((u) => u.courant);
+  // en ligne, seule la clé Garmin va chercher les fichiers FIT : sans elle, ce réglage ne ferait rien (il garde sa valeur)
+  const fitNeedsKey = boot.machine === "en_ligne" && !boot.cle;
   page.innerHTML = `
     <header class="head"><div><h1>Réglages</h1>
       <div class="head-sub"><span>${users.length > 1 && me ? `Profil de <b>${F.escape(me.prenom)}</b> : ces réglages ne concernent que ce profil. ` : ""}Chaque changement s'enregistre tout de suite.</span></div></div>
@@ -114,7 +117,7 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
       <section data-section="synchro">
         <h2>Synchro et calculs</h2>
         <div class="form-grid">
-          <label class="field"><span>Fichiers FIT téléchargés d'office</span><select name="fit_auto_jours">${[[0, "Aucun (à la demande)"], [90, "3 derniers mois"], [180, "6 derniers mois"], [365, "Dernière année"], [730, "Deux dernières années"]].map(([v, l]) => `<option value="${v}" ${Number(s.fit_auto_jours) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+          <label class="field" ${fitNeedsKey ? "hidden" : ""}><span>Fichiers FIT téléchargés d'office</span><select name="fit_auto_jours">${[[0, "Aucun (à la demande)"], [90, "3 derniers mois"], [180, "6 derniers mois"], [365, "Dernière année"], [730, "Deux dernières années"]].map(([v, l]) => `<option value="${v}" ${Number(s.fit_auto_jours) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
             <span class="hint">Les plus anciens se téléchargent quand tu ouvres la séance.</span></label>
           <label class="field"><span>Charge d'une séance</span><select name="charge_source"><option value="garmin" ${s.charge_source !== "trimp" ? "selected" : ""}>Celle de Garmin</option><option value="trimp" ${s.charge_source === "trimp" ? "selected" : ""}>Le TRIMP de Foulée</option></select>
             <span class="hint">Le TRIMP, tiré de ta fréquence cardiaque, sert aussi quand Garmin n'en donne pas.</span></label>
@@ -207,7 +210,7 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
   form.querySelector("[data-reset-views]").addEventListener("click", resetViews);
   wireSyncRhythm(form);
   // Withings connecté ou déconnecté : la colonne (vue « Withings ») et le bandeau suivent, la page reste en place
-  wireSystem(page.querySelector("#settings-system"), boot, { toast, startSync, onWithings: () => refreshBoot() });
+  wireSystem(page.querySelector("#settings-system"), boot, { toast, startSync, section, onWithings: () => refreshBoot() });
   settingsShell(page.querySelector(".st-shell"), { section });
   if (section) {
     const target = page.querySelector(`[data-section="${CSS.escape(section)}"]`);
@@ -297,14 +300,15 @@ function rhythmSelect(name, label, minutes) {
 function syncRhythm(s, boot) {
   const chosen = s.synchro_auto || {};
   const online = boot.machine === "en_ligne";
+  if (!canSync(boot)) return `<p class="computed info">${icon("info")}<span>Rien à régler ici : ta montre envoie ses données toute seule, à chacune de ses synchros.</span></p>`;
   const where = online || boot.machine === "serveur" ? "sur le serveur, jour et nuit" : "sur ce PC, tant que Foulée est ouvert (son icône près de l'horloge)";
   return `<h3>Synchro automatique</h3>
     <p class="intro">Foulée récupère tout seul tes nouvelles données, au rythme choisi pour chaque source : ${where}.${online ? " Ce que Garmin envoie de ta montre n'attend pas ce délai." : ""}</p>
     <div class="form-grid rhythm-grid">
-      ${boot.cle || !(boot.withings?.connecte || boot.strava?.connecte) ? rhythmSelect("synchro_garmin", "Garmin", chosen.garmin) : ""}
+      ${boot.cle || (!online && !(boot.withings?.connecte || boot.strava?.connecte)) ? rhythmSelect("synchro_garmin", "Garmin", chosen.garmin) : ""}
       ${boot.withings?.connecte ? rhythmSelect("synchro_withings", "Withings", chosen.withings) : ""}
       ${boot.strava?.connecte && !boot.demo ? rhythmSelect("synchro_strava", "Strava", chosen.strava) : ""}
-      ${boot.calendrier?.lie && !boot.demo ? rhythmSelect("synchro_calendrier", "Calendrier", chosen.calendrier) : ""}
+      ${(online ? boot.calendrier?.a_lien : boot.calendrier?.lie) && !boot.demo ? rhythmSelect("synchro_calendrier", "Calendrier", chosen.calendrier) : ""}
     </div>
     <p class="computed info">${icon("info")}<span><b>3 heures, c'est un bon compromis</b> : tes séances, tes nuits et tes pesées arrivent dans la journée sans solliciter Garmin et Withings pour rien. Plus rapproché, Foulée redemande sans cesse des données qui n'ont pas bougé. Besoin d'une donnée tout de suite (la séance de ce matin) ? «&nbsp;Synchroniser&nbsp;», dans la colonne de gauche, la récupère à l'instant.</span></p>
     <p class="computed" data-rhythm-note hidden></p>`;

@@ -261,7 +261,7 @@ def pills(account: dict, items: list[dict]) -> list[dict]:
                        "alertes": 0}
         out.insert(0, garmin_item)
     keyed = garmin_item.get("etat") == "ok" or (garmin_item.get("etat") == "attente" and not garmin_item.get("bloque"))
-    garmin_item["reglages"] = "en-ligne"
+    garmin_item.update(reglages="montre", relisible=keyed)  # sans clé, « Synchroniser » n'aurait rien à relire
     if watch.get("relie") and watch.get("donnees"):
         # « pousse » : c'est Garmin qui envoie ; sa dernière synchro est donc son dernier envoi (gardé sept jours)
         garmin_item.update(etat="ok", bloque=False, erreur=None, pousse=True,
