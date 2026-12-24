@@ -102,9 +102,9 @@ def test_settings_validation_and_new_topic(relay, sent):
                                                                    "calme": {"actif": True, "debut": "21:30", "fin": "25:00"}})
     assert own.json()["reglages"]["ntfy"]["serveur"] == "https://ntfy.relais.exemple.fr"
     assert own.json()["reglages"]["calme"] == {"actif": True, "debut": "21:30", "fin": "07:00"}
-    assert notifs._quiet_until({"actif": True, "debut": "13:00", "fin": "14:00"}, datetime(2026, 1, 1, 13, 30)) \
+    assert notifs.quiet_until({"actif": True, "debut": "13:00", "fin": "14:00"}, datetime(2026, 1, 1, 13, 30)) \
         == datetime(2026, 1, 1, 14, 0)
-    assert notifs._quiet_until({"actif": False, "debut": "22:00", "fin": "07:00"}, datetime(2026, 1, 1, 23, 0)) is None
+    assert notifs.quiet_until({"actif": False, "debut": "22:00", "fin": "07:00"}, datetime(2026, 1, 1, 23, 0)) is None
 
 
 # ------------------------------------------------------------------ e-mail (0.8.2b11)

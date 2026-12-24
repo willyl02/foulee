@@ -272,6 +272,21 @@ cardiaque…). Son coach voit ce que ton enfant choisit de partager. Rien n'est 
 <button class="primary" type="submit">J'accepte que mon enfant utilise Foulée</button></form></div>""")
 
 
+def recap_page(key: str, done: bool | None = None) -> HTMLResponse:
+    """Le lien en bas du récap du dimanche ; ``done`` : la demande est arrivée, et la clé était la bonne ou non."""
+    if done:
+        body = """<h1>C'est fait</h1><p>Tu ne recevras plus le récap du dimanche.</p>
+<p class="hint">Tu changes d'avis ? Il se recoche dans Foulée : Réglages → Club et coach → Notifications.</p>"""
+    elif done is False:
+        body = """<h1>Lien inconnu</h1><p>Ce lien n'est plus bon. Le récap du dimanche se décoche dans Foulée : Réglages → Club et
+coach → Notifications.</p>"""
+    else:
+        body = f"""<h1>Le récap du dimanche</h1><form method="post" action="/recap/arret?c={quote(key)}" id="arret">
+<button class="primary">Arrêter le récap</button></form>"""
+    script = '<script>document.getElementById("arret").submit();</script>' if done is None else ""
+    return page("Le récap du dimanche", f'<div class="card">{body}</div>', script=script, status=404 if done is False else 200)
+
+
 def closed_signup_page() -> HTMLResponse:
     return page("Inscription", """<div class="card"><h1>Inscriptions fermées</h1><p>Le club n'ouvre pas de nouveaux
 comptes pour l'instant. Vois avec ton coach ou le club.</p></div>

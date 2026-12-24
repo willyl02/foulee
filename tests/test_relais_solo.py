@@ -27,12 +27,14 @@ def test_solo_account_only_reaches_its_watch(relay, fake):
     paul, account = solo(relay)
     assert account["role"] == "solo" and "coach" not in account
     assert relay.get("/api/v1/moi", headers=paul).json()["compte"]["role"] == "solo"
-    # rien du suivi de groupe : élèves, partage, conversations, notifications, calendrier
+    # rien du suivi de groupe : élèves, partage, conversations, calendrier
     for method, path in (("GET", "/api/v1/eleves"), ("PUT", "/api/v1/partage"), ("GET", "/api/v1/fils"),
-                         ("GET", "/api/v1/notifications"), ("GET", "/api/v1/moi/coach"), ("GET", "/api/v1/moi/calendrier"),
+                         ("GET", "/api/v1/moi/coach"), ("GET", "/api/v1/moi/calendrier"),
                          ("POST", "/api/v1/invitations"), ("GET", "/api/v1/groupe")):
         res = relay.request(method, path, headers=paul, json={} if method != "GET" else None)
         assert res.status_code == 403, (path, res.status_code)
+    # son adresse e-mail (elle sert à se connecter, et au mot de passe oublié), et la réponse du coach qu'il demande
+    assert [e["cle"] for e in relay.get("/api/v1/notifications", headers=paul).json()["evenements"]] == ["coach_reponse"]
     # sa montre : relier, envoyer sa séance (avec ses allures), délier
     assert relay.get("/api/v1/garmin", headers=paul).json()["relie"] is False
     day = (date.today() + timedelta(days=1)).isoformat()

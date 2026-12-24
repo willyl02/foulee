@@ -55,7 +55,7 @@ export const EN_LIGNE = {
   "coach-montre-securite": { r: () => `<p>Recevoir ce que ta montre mesure (séances, journée, sommeil…), si tu coches « Recevoir mes données Garmin », et déposer des séances dans ton calendrier Garmin Connect. Tu te connectes chez Garmin, sur le site de Garmin : Foulée ne voit jamais ton mot de passe, et ton autorisation est gardée chiffrée.</p><p>Dans « Mon coach », tu choisis si ton coach peut envoyer lui-même ses séances sur ta montre. « Délier ma montre » (${lien("en-ligne", "Réglages → Connexions")}) retire l'autorisation et efface les données que Garmin a envoyées.</p>` },
   "coach-montre-relais": null,
   "coach-notifications": remplace(["C'est le relais du club qui envoie : pas besoin que Foulée soit ouvert.", "Pas besoin que Foulée soit ouvert."],
-    ["L'e-mail se règle au même endroit.", "Tu préfères l'e-mail ? Il se règle au même endroit, avec les mêmes choix."]),
+    ["L'e-mail se règle au même endroit.", "Tu préfères l'e-mail ? Il se règle au même endroit, avec les mêmes choix. Et pour recevoir ta semaine chaque dimanche soir, coche « Le récap du dimanche », juste en dessous."]),
   "renfo-plans-moi": remplace(["Relie ta propre montre Garmin dans Réglages → Coach et élèves (en ligne : Mon compte en ligne)", "Relie ta propre montre Garmin dans Réglages → Connexions"], [/<p><b>L'administrateur du relais<\/b> peut aussi.*?<\/p>/, ""]),
   "renfo-progression-renfo": remplace(["(fichier .fit et envoi par le relais)", "(envoi direct ou fichier .fit)"]),
   "coach-partage": remplace(["efface tout de suite la donnée chez le relais", "efface tout de suite la donnée : ton coach ne la voit plus"]),

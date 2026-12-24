@@ -31,7 +31,7 @@ export async function notificationsPanel(box, { toast }) {
         <p class="hint nf-note">Foulée n'envoie pas encore d'e-mails : l'administrateur doit d'abord brancher un service d'envoi.</p></div>`;
     }
     const verified = mail.adresse && mail.verifiee_le;
-    const last = data.dernier && data.dernier.canal === "email" ? data.dernier : null;
+    const last = data.dernier && data.dernier.canal === "email" && data.dernier.evenement !== "recap" ? data.dernier : null;
     if (verified && !changing) {
       return `<div class="nf-card">${head(`<label class="switch"><input type="checkbox" data-mail-on ${mail.actif ? "checked" : ""}><span>${mail.actif ? "Activés" : "Désactivés"}</span></label>`)}
         <div class="nf-mail">${icon("check")}<span><b>${F.escape(mail.adresse)}</b>, confirmée ${F.escape(F.relative(mail.verifiee_le))}</span></div>
@@ -49,6 +49,16 @@ export async function notificationsPanel(box, { toast }) {
           <div class="nf-row"><input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" data-mail-code placeholder="123456" ${waiting ? "" : "disabled"}>
             <button class="btn btn-small" type="button" data-mail-verify ${waiting ? "" : "disabled"}>${icon("check")}Confirmer</button></div></li>
       </ol>${lastLine(last)}</div>`;
+  };
+  // Le récap du dimanche : seulement dans Foulée en ligne (les séances d'une version installée ne sont pas sur le serveur)
+  const recapCard = () => {
+    if (!data.email_pret || !data.recap?.possible) return "";
+    const ready = Boolean(data.reglages.email?.verifiee_le);
+    const last = data.dernier?.evenement === "recap" ? data.dernier : null;
+    return `<div class="nf-card" data-recap><div class="nf-head">${icon("calendar")}<div><b>Le récap du dimanche</b><span>Ta semaine en cinq lignes, le dimanche soir, par e-mail.</span></div>
+        <label class="switch"><input type="checkbox" data-recap-on ${data.recap.actif ? "checked" : ""} ${ready ? "" : "disabled"}><span>${data.recap.actif ? "Activé" : "Désactivé"}</span></label></div>
+      <p class="hint nf-note">${ready ? "Tes séances faites et prévues, tes kilomètres, la semaine qui vient et ton objectif. Rien sur ton sommeil ni sur ton cœur. Un lien, en bas de l'e-mail, l'arrête d'un clic." : "Confirme d'abord ton adresse, juste au-dessus."}</p>
+      ${ready ? `<div class="inline-actions nf-mail-actions"><button class="btn btn-small" type="button" data-recap-test>${icon("chat")}M'envoyer celui de cette semaine</button>${lastLine(last)}</div>` : ""}</div>`;
   };
   const draw = () => {
     const s = data.reglages;
@@ -85,7 +95,8 @@ export async function notificationsPanel(box, { toast }) {
         <label class="field"><span>Adresse du serveur</span><input type="text" inputmode="url" data-server value="${F.escape(s.ntfy.serveur)}" spellcheck="false"></label>
         <p class="hint">ntfy.sh par défaut. Tu as ton propre serveur ntfy ? Donne son adresse ici.</p>
       </details>
-      ${emailCard()}`;
+      ${emailCard()}
+      ${recapCard()}`;
     wire();
   };
   // Une case, une heure : la page montre déjà le choix, on ne la redessine que si le reste en dépend (« redraw »).
@@ -168,6 +179,14 @@ export async function notificationsPanel(box, { toast }) {
     if (code) code.addEventListener("keydown", (e) => { if (e.key === "Enter") verify(); });
     const address = $("[data-mail-address]");
     if (address) address.addEventListener("keydown", (e) => { if (e.key === "Enter") $("[data-mail-send]").click(); });
+    const recap = $("[data-recap-on]");
+    if (recap) recap.addEventListener("change", (e) => save({ recap: { actif: e.target.checked } }, e.target.checked ? "C'est noté : le premier arrive dimanche soir." : "Plus de récap le dimanche.", true));
+    const recapTest = $("[data-recap-test]");
+    if (recapTest) recapTest.addEventListener("click", (e) => busy(e.currentTarget, async () => {
+      await api.post(R("notifications/essai"), { canal: "recap" });
+      toast("Récap envoyé : regarde ta boîte dans une minute.");
+      refresh();
+    }));
     const test = $("[data-mail-test]");
     if (test) test.addEventListener("click", (e) => busy(e.currentTarget, async () => {
       await api.post(R("notifications/essai"), { canal: "email" });

@@ -1131,7 +1131,9 @@ part après chaque synchro.
 modifiée ou annulée et d'un message, et le coach du message d'un élève, même Foulée fermé. Sur le téléphone avec
 **ntfy** (appli gratuite, sans compte : on scanne un QR code), et **par e-mail** : l'adresse se confirme avec un
 code à six chiffres reçu à cette adresse. Heures calmes (la notification ou l'e-mail attend leur fin), détail
-masqué au choix. Pour les e-mails, l'administrateur branche une fois un service d'envoi sur la machine du relais
+masqué au choix. En ligne, **le récap du dimanche** (`foulee/enligne_recap.py`, coupé au départ) envoie la semaine en cinq
+lignes le dimanche à 20 h, sans donnée de santé, avec un lien qui l'arrête (`/recap/arret`) ; 200 envois par jour au plus,
+pour laisser passer les codes. Pour les e-mails, l'administrateur branche une fois un service d'envoi sur la machine du relais
 (Brevo par défaut, gratuit jusqu'à 300 e-mails par jour, ou tout autre SMTP) :
 
 ```bash
@@ -1281,7 +1283,8 @@ foulee/
                    qu'elles partagent. Chacune a une fonction install(ctx) qui déclare ses adresses
   enligne.py       Foulée en ligne : connexion, inscription, montre du compte, synchro automatique, lancement
   enligne_*.py     compte (la session et l'espace), pages (vues sans être connecté), club (réglages diffusés),
-                   admin (la page /admin) et admin_api (ses adresses)
+                   accueil (« À compléter »), recap (l'e-mail du dimanche), admin (la page /admin) et admin_api (ses
+                   adresses)
   statique.py      les fichiers de l'interface à une adresse qui change avec leur contenu (/static/v-…/) : le
                    navigateur les garde jusqu'à la version suivante
   reseau.py        en ligne, les adresses données par un membre (calendrier, ntfy) ne mènent que sur Internet

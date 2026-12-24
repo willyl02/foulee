@@ -130,7 +130,7 @@ def create_relay_app() -> FastAPI:
 
     def current(request: Request, conn, *, role: str | None = None, solo: bool = False):
         """Le compte de la session. Un compte sans coach (« solo ») n'entre que là où ``solo`` l'autorise : son compte,
-        et l'envoi de ses séances sur sa montre."""
+        son adresse et ses e-mails, et l'envoi de ses séances sur sa montre."""
         found = store.session_account(conn, bearer(request))
         if found is None:
             raise HTTPException(401, "Session expirée ou fermée : reconnecte-toi.")
@@ -549,23 +549,23 @@ def create_relay_app() -> FastAPI:
 
     @app.get("/api/v1/notifications")
     def notification_settings(request: Request) -> dict:
-        return run(request, lambda conn, me: notifs.page(conn, me))
+        return run(request, lambda conn, me: notifs.page(conn, me), solo=True)
 
     @app.put("/api/v1/notifications")
     def notification_save(request: Request, payload: dict = Body(...)) -> dict:
-        return run(request, lambda conn, me: notifs.save_settings(conn, me, payload))
+        return run(request, lambda conn, me: notifs.save_settings(conn, me, payload), solo=True)
 
     @app.post("/api/v1/notifications/essai")
     def notification_test(request: Request, payload: dict | None = Body(None)) -> dict:
-        return run(request, lambda conn, me: notifs.test(conn, me, payload))
+        return run(request, lambda conn, me: notifs.test(conn, me, payload), solo=True)
 
     @app.post("/api/v1/notifications/email/code")
     def notification_email_code(request: Request, payload: dict = Body(...)) -> dict:
-        return run(request, lambda conn, me: notifs.email_code(conn, me, payload))
+        return run(request, lambda conn, me: notifs.email_code(conn, me, payload), solo=True)
 
     @app.post("/api/v1/notifications/email/verifier")
     def notification_email_verify(request: Request, payload: dict = Body(...)) -> dict:
-        return run(request, lambda conn, me: notifs.email_verify(conn, me, payload))
+        return run(request, lambda conn, me: notifs.email_verify(conn, me, payload), solo=True)
 
     @app.get("/api/v1/fils")
     def list_threads(request: Request) -> dict:

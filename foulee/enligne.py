@@ -23,7 +23,7 @@ from datetime import datetime
 from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from . import __version__, coach, config, db, desktop, enligne_accueil, enligne_admin_api, saisie, web
+from . import __version__, coach, config, db, desktop, enligne_accueil, enligne_admin_api, enligne_recap, saisie, web
 from .enligne_admin import admin_page
 from .enligne_compte import (
     COOKIE,
@@ -51,6 +51,7 @@ from .enligne_pages import (
     origin,
     page,
     parent_page,
+    recap_page,
     reset_page,
     service_settings,
     signup_page,
@@ -408,6 +409,16 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
             log.info("Accord parental donné pour le compte %s", row["compte_id"])
         return parent_page(row, jeton, done=row is not None)
 
+    # Le lien en bas du récap du dimanche. L'ouvrir n'arrête rien : l'antivirus d'une boîte mail ouvre les liens tout seul.
+    # La page envoie la demande elle-même ; le « Se désabonner » de la boîte mail l'envoie sans passer par elle.
+    @app.get("/recap/arret", response_class=HTMLResponse)
+    def recap_stop_page(c: str = ""):
+        return recap_page(c)
+
+    @app.post("/recap/arret", response_class=HTMLResponse)
+    def recap_stop(c: str = ""):
+        return recap_page(c, done=enligne_recap.stop(c))
+
     @app.get("/admin", response_class=HTMLResponse)
     def admin(request: Request):
         account = account_of(request)
@@ -643,7 +654,7 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
     @app.middleware("http")
     async def maintenance(request: Request, call_next):
         path = request.url.path
-        if (not service_settings()["maintenance"] or path in ("/connexion", "/deconnexion")
+        if (not service_settings()["maintenance"] or path in ("/connexion", "/deconnexion", "/recap/arret")
                 or path.startswith(("/static/", "/polices/"))
                 or path in ("/manifest.webmanifest", "/sw.js", "/notice.pdf", "/presentation.pdf", "/guide-eleve.pdf",
                             "/guide-coach.pdf")):
@@ -761,6 +772,7 @@ def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> Non
     from .relais import sauvegarde
 
     sauvegarde.start_ticker()  # chaque nuit à 4 h 30
+    enligne_recap.start_ticker()  # le dimanche soir
     threading.Thread(target=_routes_loop, name="parcours-prets", daemon=True).start()
 
 

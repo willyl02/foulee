@@ -27,7 +27,7 @@ des versions. Lis la partie du README qui touche à ce que tu modifies.
 | Où | Quoi |
 |---|---|
 | `foulee/enligne.py` | Foulée en ligne : connexion, inscription (code + e-mail vérifié), mot de passe oublié, montre du compte, synchro automatique, lancement du serveur |
-| `foulee/enligne_*.py` | Autour : `_compte` (la session, l'espace du compte), `_pages` (HTML des pages sans connexion), `_club` (réglages du club diffusés), `_accueil` (la demande au coach et « À compléter » sur l'accueil), `_admin` (la page `/admin`), `_admin_api` (`/api/en-ligne/admin/...`) |
+| `foulee/enligne_*.py` | Autour : `_compte` (la session, l'espace du compte), `_pages` (HTML des pages sans connexion), `_club` (réglages du club diffusés), `_accueil` (la demande au coach et « À compléter » sur l'accueil), `_recap` (l'e-mail du dimanche), `_admin` (la page `/admin`), `_admin_api` (`/api/en-ligne/admin/...`) |
 | `foulee/web.py` | L'entrée de l'interface, commune à la version en ligne et à la version installée : contrôle des requêtes, profil visé |
 | `foulee/api/` | L'API de l'interface (`/api/...`), par sujet : `tableau`, `profils`, `machine`, `services`, `coachs` ; `commun.py` pour ce qu'elles partagent. Une nouvelle adresse va dans la partie de son sujet, et se classe dans `tests/test_enligne.py` |
 | `foulee/francais.py`, `foulee/saisie.py` | L'élision et les espaces insécables des textes écrits en Python ; une demande mal remplie : la réponse en français |

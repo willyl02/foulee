@@ -35,7 +35,7 @@ import uvicorn
 
 from foulee import db, demo, enligne_accueil, jour, logotheque, objectifs
 from foulee.enligne import create_online_app, start_server
-from foulee.relais import courriel, espaces, garmin, hotes, store
+from foulee.relais import courriel, espaces, garmin, hotes, notifs, store
 from foulee.relais.app import create_relay_app
 from foulee.vitrine import create_site_app
 from foulee.withings import vue as withings_vue
@@ -47,9 +47,13 @@ APP = f"http://127.0.0.1:{PORT}"
 
 
 def fake_send(to, subject, text, **kwargs):
-    """Pas de vrai service d'envoi : l'e-mail est écrit dans DOSSIER/courriels.txt (le code de l'inscription)."""
+    """Pas de vrai service d'envoi : l'e-mail est écrit dans DOSSIER/courriels.txt (le code de l'inscription), et le
+    dernier, tel qu'une boîte mail le montre, dans DOSSIER/dernier-courriel.html."""
     with open(os.path.join(OUT, "courriels.txt"), "a", encoding="utf-8") as handle:
         handle.write(f"{to}\t{subject}\n")
+    message = courriel.build({"nom": courriel.DEFAULT_NAME, "expediteur": "notifications@foulee.test"}, to, subject, text, **kwargs)
+    with open(os.path.join(OUT, "dernier-courriel.html"), "w", encoding="utf-8") as handle:
+        handle.write(message.get_body(("html",)).get_content())
 
 
 courriel.ready = lambda: True  # l'inscription demande alors le code reçu par e-mail
@@ -81,6 +85,8 @@ with store.session() as conn:
         runners[ident] = store.join(conn, code=code, ident=ident, name=name, password=PASSWORD)
     sam = store.create_account(conn, ident="sam", name="Sam Laurent", password=PASSWORD, role="solo")
     signup_code = store.create_invitation(conn, alex["id"])["code"]  # l'inscription des captures
+    for account in (alex, *runners.values()):  # une adresse confirmée, comme après une vraie inscription
+        notifs.signup_email(conn, account["id"], f"{account['identifiant']}@exemple.fr", verified=True)
     for ident in ("camille", "hugo", "lena"):
         conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees, autorisations) "
                      "VALUES (?, ?, 'x', ?, 1, ?)", (runners[ident]["id"], f"g-{ident}", store.now(),

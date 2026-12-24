@@ -83,6 +83,8 @@ def _defaults() -> dict:
             "evenements": {key: True for key in EVENTS},
             "detail": True,
             "calme": {"actif": True, "debut": "22:00", "fin": "07:00"},
+            # le récap du dimanche (enligne_recap.py) : la dernière semaine envoyée, et la clé du lien qui l'arrête
+            "recap": {"actif": False, "cle": None, "semaine": None, "envoye_le": None, "essais": 0},
             "verification": None}  # code e-mail en attente : jamais montré tel quel
 
 
@@ -140,10 +142,13 @@ def save_settings(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
     if email.get("retirer"):
         current["email"] = {"actif": False, "adresse": None, "verifiee_le": None}
         current["verification"] = None
+        current["recap"]["actif"] = False
     elif "actif" in email:
         if email["actif"] and not current["email"]["verifiee_le"]:
             raise store.RelayError("Confirme d'abord ton adresse avec le code reçu par e-mail.")
         current["email"]["actif"] = bool(email["actif"])
+    if "actif" in (payload.get("recap") or {}):
+        _choose_recap(account["id"], current, bool(payload["recap"]["actif"]))
     if "detail" in payload:
         current["detail"] = bool(payload["detail"])
     quiet = payload.get("calme") or {}
@@ -151,11 +156,28 @@ def save_settings(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
         current["calme"] = {"actif": bool(quiet.get("actif", current["calme"]["actif"])),
                             "debut": _hhmm(quiet.get("debut"), current["calme"]["debut"]),
                             "fin": _hhmm(quiet.get("fin"), current["calme"]["fin"])}
-    _write(conn, account["id"], current)
+    write(conn, account["id"], current)
     return page(conn, account)
 
 
-def _write(conn: sqlite3.Connection, account_id: int, current: dict) -> None:
+def _choose_recap(account_id: int, current: dict, wanted: bool) -> None:
+    from .. import enligne_recap
+
+    if wanted and not current["email"]["verifiee_le"]:
+        raise store.RelayError("Confirme d'abord ton adresse avec le code reçu par e-mail.")
+    if wanted and not enligne_recap.possible(account_id):
+        raise store.RelayError("Le récap du dimanche se prépare dans Foulée en ligne.")
+    mine = current["recap"]
+    if wanted and not mine["actif"]:
+        mine["cle"] = mine["cle"] or enligne_recap.new_key()
+        # coché un lundi matin : le premier part dimanche prochain, pas tout de suite pour la semaine d'avant
+        moment = store.local_now()
+        if moment.weekday() == 0 and (sunday := enligne_recap.sunday_due(moment)):
+            mine["semaine"] = sunday.isoformat()
+    mine["actif"] = wanted
+
+
+def write(conn: sqlite3.Connection, account_id: int, current: dict) -> None:
     conn.execute("UPDATE notifications SET reglages = ?, modifie_le = ? WHERE compte_id = ?",
                  (json.dumps(current), store.now(), account_id))
 
@@ -173,17 +195,22 @@ def _pending(current: dict) -> dict | None:
 
 def page(conn: sqlite3.Connection, account: sqlite3.Row) -> dict:
     """Ce que l'interface affiche : réglages, événements qui concernent ce rôle, dernier envoi."""
+    from .. import enligne_recap
+
     current = settings(conn, account["id"])
     role = account["role"]
     last = conn.execute("SELECT * FROM notifications_envois WHERE compte_id = ? ORDER BY id DESC LIMIT 1",
                         (account["id"],)).fetchone()
     pending = _pending(current)
-    shown = {key: value for key, value in current.items() if key != "verification"}
+    shown = {key: value for key, value in current.items() if key not in ("verification", "recap")}
     return {"reglages": shown,
-            "evenements": [{"cle": k, "libelle": label if role == "eleve" or k != "message" else "Un message d'un élève"}
-                           for k, (who, label) in EVENTS.items() if who in ("tous", role)],
+            # sans coach, il n'attend qu'une réponse à sa demande
+            "evenements": [{"cle": k, "libelle": label if role != "coach" or k != "message" else "Un message d'un élève"}
+                           for k, (who, label) in EVENTS.items()
+                           if (k == "coach_reponse" if role == "solo" else who in ("tous", role))],
             "abonnement": f"{current['ntfy']['serveur']}/{current['ntfy']['sujet']}",
             "email_pret": courriel.ready(),
+            "recap": {"possible": enligne_recap.possible(account["id"]), "actif": current["recap"]["actif"]},
             "email_attente": pending["adresse"] if pending and pending.get("empreinte") else None,
             "dernier": dict(last) if last else None}
 
@@ -226,7 +253,7 @@ def email_code(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict) ->
     current["verification"] = {"adresse": address, "empreinte": _digest(account["id"], code), "essais": 0,
                                "expire": (moment + timedelta(minutes=CODE_MINUTES)).isoformat(timespec="seconds"),
                                "envois": recent + [moment.isoformat(timespec="seconds")]}
-    _write(conn, account["id"], current)
+    write(conn, account["id"], current)
     return page(conn, account)
 
 
@@ -242,14 +269,14 @@ def email_verify(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict) 
     code = re.sub(r"\D", "", str((payload or {}).get("code") or ""))
     if not hmac.compare_digest(_digest(account["id"], code), pending["empreinte"]):
         pending["essais"] = pending.get("essais", 0) + 1
-        _write(conn, account["id"], current)
+        write(conn, account["id"], current)
         left = CODE_TRIES - pending["essais"]
         return {**page(conn, account),
                 "erreur": f"Code incorrect ({left} essai{'s' if left > 1 else ''} restant{'s' if left > 1 else ''})."
                 if left else "Code incorrect. Demande un nouveau code."}
     current["email"] = {"actif": True, "adresse": pending["adresse"], "verifiee_le": store.now()}
     current["verification"] = {"envois": pending.get("envois") or []}
-    _write(conn, account["id"], current)
+    write(conn, account["id"], current)
     return page(conn, account)
 
 
@@ -260,11 +287,11 @@ def signup_email(conn: sqlite3.Connection, account_id: int, address: str, *, ver
     current = settings(conn, account_id)
     current["email"] = ({"actif": True, "adresse": address, "verifiee_le": store.now()} if verified
                         else {"actif": False, "adresse": address, "verifiee_le": None})
-    _write(conn, account_id, current)
+    write(conn, account_id, current)
 
 
 # ------------------------------------------------------------------ envoi
-def _quiet_until(quiet: dict, moment: datetime) -> datetime | None:
+def quiet_until(quiet: dict, moment: datetime) -> datetime | None:
     """La fin des heures calmes si `moment` tombe dedans (22:00 → 07:00 enjambe minuit)."""
     if not quiet.get("actif"):
         return None
@@ -289,6 +316,11 @@ def _log(account_id: int, channel: str, event: str, status: str, detail: str = "
                          "notifications_envois WHERE compte_id = ? ORDER BY id DESC LIMIT 20)", (account_id, account_id))
     except sqlite3.Error:
         log.exception("Journal des notifications illisible")
+
+
+def note(account_id: int, event: str, error: str = "") -> None:
+    """Un e-mail parti d'ailleurs (le récap du dimanche), au journal des envois ; ``error`` : le motif d'un échec."""
+    _log(account_id, "email", event, "echec" if error else "ok", error)
 
 
 def _deliver(account_id: int, event: str, url: str, payload: dict) -> None:
@@ -361,7 +393,7 @@ def notify(conn: sqlite3.Connection, account_ids: list[int], event: str, title: 
         current = settings(conn, account_id)
         if not force and not current["evenements"].get(event, False):
             continue
-        later = None if force else _quiet_until(current["calme"], moment)
+        later = None if force else quiet_until(current["calme"], moment)
         ntfy = current["ntfy"]
         if force == "ntfy" or (not force and ntfy["actif"]):
             payload = {"topic": ntfy["sujet"], "title": title if current["detail"] else "Foulée",
@@ -386,7 +418,13 @@ def notify(conn: sqlite3.Connection, account_ids: list[int], event: str, title: 
 
 
 def test(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict | None = None) -> dict:
-    """« Envoyer un essai » : tout de suite, même pendant les heures calmes, sur ntfy ou par e-mail."""
+    """« Envoyer un essai » : tout de suite, même pendant les heures calmes, sur ntfy ou par e-mail ; ou le récap de la
+    semaine en cours."""
+    if (payload or {}).get("canal") == "recap":
+        from .. import enligne_recap
+
+        enligne_recap.send_now(conn, account["id"])
+        return {"ok": True}
     channel = "email" if (payload or {}).get("canal") == "email" else "ntfy"
     if channel == "email":
         email = settings(conn, account["id"])["email"]

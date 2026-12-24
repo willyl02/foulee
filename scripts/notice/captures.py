@@ -9,7 +9,7 @@ capture est un JPEG (qualité 84), à 1,5 fois la taille de l'écran pour rester
 import json
 from datetime import date, timedelta
 
-from navigateur import APP, CHROMIUM, ERRORS, FRENCH, ONLY, OUT, SITE, TOKENS, context, crop, framed, go, info, page_of, shot, step
+from navigateur import APP, CHROMIUM, DEMO, ERRORS, FRENCH, ONLY, OUT, SITE, TOKENS, context, crop, framed, go, info, page_of, shot, step
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
@@ -157,6 +157,15 @@ with sync_playwright() as p:
                               ("#/reglages?section=installer", "reglages-installer", 3000)):
         go(page, APP + "/" + route, wait)
         shot(page, name)
+    if not ONLY or "recap-dimanche" in ONLY:        # l'e-mail du dimanche, tel qu'une boîte mail le montre
+        go(page, APP + "/#/reglages?section=notifications", 2500)
+        page.click("[data-recap-test]")
+        page.wait_for_timeout(1500)
+        mail = ctx.new_page()
+        mail.set_viewport_size({"width": 560, "height": 700})
+        mail.set_content((DEMO / "dernier-courriel.html").read_text(encoding="utf-8"))
+        shot(mail, "recap-dimanche", element="body > div")
+        mail.close()
     ctx.close()
 
     # Alex, la coach : « Mes élèves »
