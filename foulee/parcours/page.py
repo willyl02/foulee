@@ -3,18 +3,22 @@ allures, et les séances de course prévues dont on peut reprendre la durée."""
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import statistics
 from datetime import date, timedelta
 from typing import Any
 
-from .. import appariement, calendrier, db
+from .. import appariement, calendrier, db, esquisse
+from ..garmin import seances
 from . import fraicheur, mes_parcours, zones
 from .generateur import Demande
 from .moteur import ParcoursError
 
 LAST = "parcours_derniere"           # les réglages de la dernière recherche
 AHEAD_DAYS = 14
+ALIKE_DAYS = 60                      # jusqu'où chercher une séance du même nom déjà faite
+SLOT = re.compile(r"-s\d+-(\d+)-", re.I)   # « 21KM-S8-5-… » : la 5e séance de la semaine
 
 
 def paces(conn: sqlite3.Connection) -> dict[str, int | None]:
@@ -29,15 +33,38 @@ def paces(conn: sqlite3.Connection) -> dict[str, int | None]:
     return out
 
 
+def _alike(conn: sqlite3.Connection, title: str, today: date) -> dict | None:
+    """Un repère quand la durée n'est pas connue : la dernière séance du même nom que j'ai faite. D'un plan numéroté, plutôt
+    la même place dans une semaine d'avant : la 5e séance de la semaine 7 pour la 5e de la semaine 8. Sa durée est celle que la
+    montre a suivie (45 min), à défaut le chrono (46 min 48)."""
+    name = appariement.norm(esquisse.PLAN_CODE.sub("", title))
+    if len(name) < 4:
+        return None
+    rows = conn.execute("SELECT id, date, name, duration_s FROM activities WHERE sport IN ('course', 'trail') AND date >= ? AND "
+                        "duration_s > 300 ORDER BY start_local DESC", ((today - timedelta(days=ALIKE_DAYS)).isoformat(),))
+    same = [r for r in rows if f" {appariement.norm(r['name'])}".endswith(f" {name}")]
+    slot = SLOT.search(title)
+    placed = [r for r in same if slot and (s := SLOT.search(r["name"])) and s.group(1) == slot.group(1)]
+    best = next(iter(placed or same), None)
+    if best is None:
+        return None
+    followed = seances.seconds_of(seances.followed(conn, [best["id"]]).get(best["id"]))
+    return {"minutes": round((followed or best["duration_s"]) / 60), "date": best["date"]}
+
+
 def planned(conn: sqlite3.Connection, today: date) -> list[dict]:
-    """Les séances de course à venir, avec la durée qu'annoncent leurs blocs."""
-    vma = db.get_settings(conn).get("vma_kmh") or None
+    """Les séances de course à venir : leur clé (pour y attacher un parcours), leur durée ou leur distance si le calendrier
+    la donne, sinon un repère."""
+    end = today + timedelta(days=AHEAD_DAYS)
+    keys = {r["id"]: calendrier.event_key(r) for r in conn.execute("SELECT * FROM calendar_events WHERE date BETWEEN ? AND ?",
+                                                                   (today.isoformat(), end.isoformat()))}
     out = []
-    for p in calendrier.plan(conn, today, today + timedelta(days=AHEAD_DAYS), today):
-        if p["type"] != "seance" or p["sport"] not in ("course", "trail") or p["statut"] not in ("a_venir", "aujourdhui"):
+    for p in calendrier.plan(conn, today, end, today):
+        if (p["type"] != "seance" or p["sport"] not in ("course", "trail") or p["statut"] not in ("a_venir", "aujourdhui")
+                or p.get("sortie") or p["id"] not in keys):
             continue
-        minutes = round(appariement.estimated_minutes(p["blocs"], vma)) if p.get("blocs") else None
-        out.append({"date": p["date"], "titre": p["titre"], "minutes": minutes or None})
+        out.append({"cle": keys[p["id"]], **{k: p[k] for k in ("date", "titre", "minutes", "distance_m")},
+                    "repere": None if p["minutes"] or p["distance_m"] else _alike(conn, p["titre"], today)})
     return out
 
 

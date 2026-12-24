@@ -38,6 +38,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   const S = {
     zone: data.zones.find((z) => z.id === last.zone_id) || data.zones[0] || (usual?.contour ? { ...usual } : null),
     props: [], manuel: null, sel: 0, constat: null, tracer: null, cancel: null, plus: false,
+    seance: null,  // le parcours est pour cette séance du calendrier (son rang dans data.seances)
     form: {
       depart: last.depart || null, depart_nom: last.depart_nom || "", arrivee: last.arrivee || null, arrivee_nom: last.arrivee_nom || "",
       ab: Boolean(last.arrivee), temps: Boolean(last.minutes), distance_m: last.distance_m || 10000, minutes: last.minutes || 60,
@@ -141,10 +142,23 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       </div></div>`;
   }
 
+  /** Pour une séance du calendrier : sa durée ou sa distance quand il la donne, sinon un repère daté. Jamais un chiffre deviné. */
+  function sessionHTML() {
+    if (!data.seances.length) return "";
+    const s = data.seances[S.seance];
+    const size = (x) => (x.distance_m ? km(x.distance_m) : x.minutes ? minutes(x.minutes) : "");
+    const like = s && !size(s) ? s.repere : null;
+    const text = !s ? "" : s.distance_m ? "Sa distance est reprise plus haut." : s.minutes ? "Sa durée est reprise plus haut."
+      : like ? `Ton calendrier ne donne pas sa durée. La précédente du même nom, ${F.dateLong(like.date).toLowerCase()}, faisait ${minutes(like.minutes)}.`
+        : "Ton calendrier ne donne pas sa durée : écris-la plus haut, dans « Temps ».";
+    return `<div class="field"><label class="field"><span>Pour une séance prévue</span><select data-seance><option value="">Aucune</option>${data.seances.map((x, i) => `<option value="${i}" ${i === S.seance ? "selected" : ""}>${F.escape(`${F.dateLong(x.date)} : ${x.titre}${size(x) ? ` (${size(x)})` : ""}`)}</option>`).join("")}</select></label>
+      ${like && !(f.temps && f.minutes === like.minutes) ? `<p class="hint">${F.escape(text)}</p><button type="button" class="btn btn-small" data-repere>Prendre ${minutes(like.minutes)}</button>` : s ? `<p class="hint">${F.escape(like ? `Durée reprise de la précédente du même nom, ${F.dateLong(like.date).toLowerCase()}.` : text)}</p>` : ""}
+      ${s ? `<p class="hint">« Prévoir une date » attachera le parcours à cette séance.</p>` : ""}</div>`;
+  }
+
   function drawPanel() {
     const zones = data.zones;
     const guess = S.zone && !S.zone.id;
-    const planned = data.seances.filter((s) => s.minutes);
     // sans zone encore, on commence par dire d'où l'on part : la zone se dessinera autour
     const zoneHTML = `<div class="pc-lieu"><span class="pc-lab">Zone</span>
         ${S.zone ? `<div class="pc-champ pc-zone">${zones.length > 1 ? `<select data-zone aria-label="Ma zone">${zones.map((z) => `<option value="${z.id}" ${z.id === S.zone.id ? "selected" : ""}>${F.escape(z.nom)}</option>`).join("")}</select>` : `<span>${F.escape(S.zone.nom)}</span>`}
@@ -167,7 +181,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
         <label class="pc-glisse"><span class="pc-lab">Part de chemin</span><b data-vu="chemin">${pct(f.part_chemin)}</b><input type="range" data-chemin min="0" max="100" step="5" value="${Math.round(f.part_chemin * 100)}"></label>
         <label class="pc-glisse"><span class="pc-lab">Dénivelé</span><b data-vu="cran">${f.dplus_m != null ? `${f.dplus_m} m` : CRANS[f.cran_dplus - 1]}</b><input type="range" data-cran min="1" max="5" step="1" value="${f.cran_dplus}" ${f.dplus_m != null ? "disabled" : ""}></label></div>
       <details class="pc-plus" ${S.plus ? "open" : ""}><summary>Plus d'options</summary>
-        ${planned.length ? `<label class="field"><span>Reprendre la durée d'une séance prévue</span><select data-seance><option value="">Aucune</option>${planned.map((s, i) => `<option value="${i}">${F.escape(`${F.dateLong(s.date)} : ${s.titre} (${minutes(s.minutes)})`)}</option>`).join("")}</select></label>` : ""}
+        ${sessionHTML()}
         <label class="field"><span>D+ visé (en mètres)</span><input type="number" data-dplus min="0" max="5000" step="10" placeholder="Laisse vide pour suivre le curseur" value="${f.dplus_m ?? ""}"></label>
         <label class="field"><span>Partir plutôt vers</span><select data-cap>${CAPS.map(([v, label]) => `<option value="${v ?? ""}" ${v === f.direction ? "selected" : ""}>${label}</option>`).join("")}</select></label>
         <div class="field"><span>Passer par</span>${f.passages.map((_, i) => `<span class="pc-ligne pc-passage">Lieu ${i + 1}<button type="button" class="pc-lien" data-passage-non="${i}">Enlever</button></span>`).join("")}
@@ -212,8 +226,11 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       S.zone = data.zones.find((z) => z.id === t.value);
       if (S.zone.depart && !(f.depart && inside(f.depart, S.zone.contour))) { f.depart = S.zone.depart; f.depart_nom = "Départ habituel"; }
       clear(); drawPanel(); drawMap(); frame();
-    } else if (t.matches("[data-seance]") && t.value !== "") {
-      f.temps = true; f.minutes = data.seances.filter((s) => s.minutes)[Number(t.value)].minutes; S.plus = true; drawPanel();
+    } else if (t.matches("[data-seance]")) {
+      S.seance = t.value === "" ? null : Number(t.value);
+      const s = data.seances[S.seance];
+      if (s?.distance_m) { f.temps = false; f.distance_m = s.distance_m; } else if (s?.minutes) { f.temps = true; f.minutes = s.minutes; }
+      S.plus = true; drawPanel();
     } else if (t.matches("[data-dplus]")) { f.dplus_m = t.value === "" ? null : Math.max(0, Math.min(5000, Number(t.value) || 0)); S.plus = true; drawPanel(); } else if (t.matches("[data-cap]")) f.direction = t.value === "" ? null : Number(t.value);
     else if (t.matches("[data-axes]")) f.eviter_grands_axes = t.checked;
     else if (t.matches("[data-doubles]")) f.accepter_doubles = t.checked;
@@ -224,6 +241,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     if (!b) return;
     const d = b.dataset;
     if ("go" in d) search();
+    else if ("repere" in d) { f.temps = true; f.minutes = data.seances[S.seance].repere.minutes; S.plus = true; drawPanel(); }
     else if ("tracer" in d) trace();
     else if ("zoneEdit" in d) editZone(S.zone);
     else if ("zoneNew" in d) editZone(null);
@@ -490,8 +508,9 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     const kept = await save(item, { title: "Garde-le d'abord sous un nom" });
     if (!kept) return;
     const today = F.isoDate(new Date());
+    const wanted = data.seances[S.seance];  // choisie dans les réglages : c'est pour elle
     const dlg = openDialog(`<form class="dlg" method="dialog"><div class="dlg-head"><h2>Quand le cours-tu ?</h2><p>« ${F.escape(kept.nom)} » ira dans ton calendrier Foulée.</p></div><div class="dlg-body">
-      <label class="field"><span>Jour</span><input type="date" name="date" required min="${today}" value="${kept.date_prevue && kept.date_prevue >= today ? kept.date_prevue : F.isoDate(F.addDays(new Date(), 1))}"></label><div data-seances></div></div>
+      <label class="field"><span>Jour</span><input type="date" name="date" required min="${today}" value="${kept.date_prevue && kept.date_prevue >= today ? kept.date_prevue : wanted?.date || F.isoDate(F.addDays(new Date(), 1))}"></label><div data-seances></div></div>
       <div class="dlg-foot">${kept.date_prevue ? `<button type="button" class="btn btn-danger" data-retirer>Retirer la date</button>` : ""}<button type="button" class="btn" data-non>Annuler</button><button type="submit" class="btn btn-primary">Prévoir</button></div></form>`);
     const day = dlg.querySelector("[name=date]"); const box = dlg.querySelector("[data-seances]");
     const sessions = async () => {
@@ -500,7 +519,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       const list = await api.get("/api/parcours/seances", { jour: asked }).catch(() => []);
       if (asked !== day.value) return;
       box.innerHTML = list.length ? `<div class="field"><span>Ce jour-là, tu as déjà</span>
-        ${list.map((s, i) => `<label class="check"><input type="radio" name="seance" value="${F.escape(s.cle)}" ${(kept.seance ? kept.seance === s.cle : i === 0) ? "checked" : ""}>L'attacher à « ${F.escape(s.titre)} »</label>`).join("")}
+        ${list.map((s, i) => `<label class="check"><input type="radio" name="seance" value="${F.escape(s.cle)}" ${(kept.seance ? kept.seance === s.cle : wanted?.date === asked ? wanted.cle === s.cle : i === 0) ? "checked" : ""}>L'attacher à « ${F.escape(s.titre)} »</label>`).join("")}
         <label class="check"><input type="radio" name="seance" value="">En faire une sortie à part</label></div>` : "";
     };
     day.addEventListener("change", sessions); sessions();

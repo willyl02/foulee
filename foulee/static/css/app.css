@@ -2697,7 +2697,7 @@ a.lv-who:hover b { text-decoration: underline; }
   border-color: var(--coach); background: color-mix(in srgb, var(--coach) 8%, transparent); }
 .wday-plan.is-coach svg, .aitem.is-coach:not(.is-fait):not(.is-manque) svg { color: var(--coach); }
 .adot.is-coach.is-a_venir, .adot.is-coach.is-aujourdhui { box-shadow: inset 0 0 0 1.5px var(--coach); }
-.aplan.is-coach { box-shadow: inset 3px 0 0 var(--coach); }
+.aplan.is-coach { box-shadow: inset 3px 0 0 var(--coach); padding-left: 10px; }
 .aplan-coach { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0 22px; font-size: 13.5px; color: var(--coach); text-decoration: none; }
 .aplan-coach svg { width: 14px; height: 14px; }
 .aplan-coach:hover { text-decoration: underline; }

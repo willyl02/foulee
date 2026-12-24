@@ -3,7 +3,7 @@
 // s'affiche jamais, il reste dans le coffre du serveur).
 import * as api from "./api.js";
 import * as F from "./format.js";
-import { sketchSVG, totalMinutes as sketchMinutes } from "./sketch.js";
+import { sketchSVG } from "./sketch.js";
 import { icon } from "./icons.js";
 
 export const SPORT_ICON = {
@@ -240,7 +240,7 @@ function dayPanel(iso, d, today) {
         <p class="aplan-meta">${F.escape(planMeta(p))}</p>
         ${p.objectif && typeof p.id === "number" ? `<p class="aplan-meta">${F.escape(goalText(p.objectif))}</p>` : ""}
         ${p.blocs?.length ? `<div class="aplan-sk">${sketchSVG(p.blocs, { vma: d.vma, height: 34, approx: p.esquisse_approchee })}
-          <small>${p.esquisse_approchee ? "Profil deviné du nom de la séance" : `Environ ${F.escape(F.duration(sketchMinutes(p.blocs, d.vma) * 60))}`}</small></div>` : ""}
+          <small>${p.esquisse_approchee ? "Profil deviné du nom : ton calendrier ne donne pas la durée" : p.minutes ? `Environ ${F.escape(F.duration(p.minutes * 60))}` : "Le cœur de la séance, sans sa durée totale"}</small></div>` : ""}
         ${p.description ? `<p class="aplan-desc">${F.escape(p.description)}</p>` : ""}
         ${p.coach ? `<a class="aplan-coach" href="#/coach">${icon("user")}Le détail et tes allures dans « Mon coach »</a>` : ""}
         ${p.coach && p.coach_id ? `<a class="aplan-coach" href="/api/coach/seances/${p.coach_id}.fit" download>${icon("download")}Le fichier pour ta montre (.fit)</a>` : ""}

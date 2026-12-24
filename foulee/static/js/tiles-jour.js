@@ -49,7 +49,7 @@ function plannedCard(p, vma) {
     <header><span class="co-ico">${sportIcon(p.sport)}</span><div><b>${F.escape(p.titre)}</b>
       <span>${[p.coach ? "de ton coach" : p.sortie ? "ton parcours" : "ton plan", p.heure ? `à ${p.heure}` : "", p.minutes ? `≈ ${F.duration(p.minutes * 60, { short: true })}` : ""].filter(Boolean).map(F.escape).join(" · ")}</span></div>
       ${p.statut === "fait" ? `<span class="sj-chip ok">${icon("check")}Faite</span>` : ""}</header>
-    ${p.blocs?.length ? `<div class="sj-sk">${sketchSVG(p.blocs, { vma, height: 30, approx: p.esquisse_approchee })}</div>${blocksHtml(p.blocs, vma)}`
+    ${p.blocs?.length ? `<div class="sj-sk">${sketchSVG(p.blocs, { vma, height: 30, approx: p.esquisse_approchee })}</div>${p.esquisse_approchee ? `<p class="sj-desc">Profil deviné du nom de la séance : ton calendrier ne donne ni sa durée ni son contenu.</p>` : blocksHtml(p.blocs, vma)}`
       : p.description ? `<p class="sj-desc">${F.escape(p.description.slice(0, 400))}</p>` : ""}
     ${p.parcours ? `<a class="btn btn-small sj-parcours" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : ""}
     ${p.statut !== "fait" && !p.sortie ? `<div class="inline-actions">${sent && p.coach_id

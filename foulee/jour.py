@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 
 import requests
 
-from . import analysis, appariement, calendrier, config, db, metrics, schedule
+from . import analysis, calendrier, config, db, metrics, schedule
 
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 CACHE_KEY = "meteo_cache"
@@ -57,8 +57,6 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
     rows = analysis.fetch_activities(conn, day, day)
     planned = [p for p in calendrier.plan(conn, day, day, activities=rows) if p["type"] != "autre"]
     vma = settings.get("vma_kmh") or None
-    for p in planned:
-        p["minutes"] = round(appariement.estimated_minutes(p.get("blocs"), vma)) if p.get("blocs") else None
     form = analysis.day_form(conn, day, settings)
     hrp = analysis.hr_profile(conn, settings) if rows else None
     done = []
@@ -220,8 +218,7 @@ def weather_page(conn: sqlite3.Connection, settings: dict, day: date | None = No
     rows = analysis.fetch_activities(conn, day, day)
     planned = [p for p in calendrier.plan(conn, day, day, activities=rows)
                if p["type"] != "autre" and p["statut"] != "fait"]
-    minutes = max((appariement.estimated_minutes(p.get("blocs"), settings.get("vma_kmh")) for p in planned
-                   if p.get("blocs")), default=None)
+    minutes = max((p["minutes"] or 0 for p in planned), default=0) or None
     data = weather(conn, day)
     return {"meteo": data, "creneau": best_slot(plan, data["heures"] if data else None, minutes, day=day) if planned
             or not rows else None}

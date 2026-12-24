@@ -2,13 +2,15 @@
 montre, par l'appli Garmin du club (un faux Garmin)."""
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 
 import pytest
 from test_relais_garmin import accept, fake, join, relay, token  # noqa: F401 — le faux Garmin et le relais de test
 
 from foulee import calendrier, coach, db
-from foulee.parcours import mes_parcours
+from foulee.garmin import seances
+from foulee.parcours import mes_parcours, page
 from foulee.parcours.moteur import ParcoursError
 
 
@@ -85,6 +87,42 @@ def test_it_follows_a_session_the_coach_moves(conn):
     assert planned(conn) == [] and planned(conn, later)[0]["parcours"]["id"] == kept["id"]
     coach.store_proposals(conn, [])                                             # annulée : mon parcours, lui, ne bouge pas
     assert mes_parcours.get(conn, kept["id"])["date_prevue"] == later.isoformat()
+
+
+def run_done(conn, day, name, minutes, moving=None, planned=None):
+    if planned:                                      # la séance suivie sur la montre, gardée avec l'activité
+        step = {"endCondition": {"conditionTypeKey": "time"}, "endConditionValue": planned * 60}
+        seances.ensure_table(conn)
+        conn.execute("INSERT INTO garmin_workouts VALUES (?, 'x', 200, ?)",
+                     (seances.followed_key(f"garmin:{day}"), json.dumps({"workoutSegments": [{"workoutSteps": [step]}]})))
+    conn.execute("INSERT INTO activities(id, source, source_id, date, start_local, sport, name, distance_m, duration_s, "
+                 "moving_s) VALUES (?, 'garmin', ?, ?, ?, 'course', ?, 9000, ?, ?)",
+                 (f"garmin:{day}", day, day, f"{day} 10:00:00", name, minutes * 60, (moving or minutes) * 60))
+
+
+def test_a_title_gives_no_duration(conn):
+    """Un calendrier Garmin ne publie que des titres. L'esquisse devinée du nom (50 min pour toute endurance) est un dessin,
+    pas une durée : on dit qu'on ne sait pas, avec un repère vérifiable, la précédente du même nom."""
+    run_done(conn, "2026-12-14", "Ville - 21KM-S7-5-Endurance Fondamentale", 43, planned=40)
+    run_done(conn, "2026-12-20", "Ville - 21KM-S8-4-Endurance Fondamentale", 63, moving=35)
+    calendrier.store(conn, [event("21KM-S8-5-Endurance Fondamentale", DAY, "a1"),
+                            event("21KM-S8-7-Endurance fondamentale", DAY + timedelta(days=1), "a2"),
+                            event("21KM-S8-9-Sortie Longue & Active", DAY + timedelta(days=2), "a3"),
+                            event("Footing 1h", DAY + timedelta(days=3), "a4"),
+                            event("Footing 10 km", DAY + timedelta(days=4), "a5")], TODAY)
+    same_slot, same_name, unknown, known, measured = page.planned(conn, TODAY)
+    assert [s["minutes"] for s in (same_slot, same_name, unknown)] == [None, None, None]
+    assert same_slot["repere"] == {"minutes": 40, "date": "2026-12-14"}         # la 5e de la semaine 7, telle que prévue
+    assert same_name["repere"] == {"minutes": 63, "date": "2026-12-20"}         # à défaut, la dernière (au chrono)
+    assert unknown["repere"] is None
+    assert known["minutes"] == 60 and known["repere"] is None
+    assert measured["distance_m"] == 10_000 and measured["repere"] is None       # une distance reste une distance
+    assert same_slot["cle"] == mes_parcours.sessions(conn, DAY.isoformat())[0]["cle"]
+
+
+def test_my_own_outings_are_not_sessions(conn):
+    mes_parcours.plan(conn, keep(conn)["id"], DAY.isoformat(), today=TODAY)
+    assert page.planned(conn, TODAY) == []
 
 
 def test_done_once_run(conn):

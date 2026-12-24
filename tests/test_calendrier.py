@@ -417,6 +417,28 @@ def test_claude_sees_the_plan_but_never_the_link(calendar):
     assert secret_free(state, plan, week, rows, mcp_server.schema_base())
 
 
+def test_a_session_has_a_duration_only_when_it_is_written(isolated):
+    """La même réponse partout (calendrier, « Aujourd'hui », Parcours, Claude) : calendrier.plan la donne."""
+    with db.session() as conn:
+        for title in ("Sortie longue 1 h 20", "21KM-S8-5-Endurance Fondamentale", "Seuil 3 × 10 min"):
+            conn.execute(calendrier.INSERT, (TODAY.isoformat(), None, None, 1, title, None, None, "seance", "course", None, "x"))
+        assert [p["minutes"] for p in calendrier.plan(conn, TODAY, TODAY)] == [80, None, None]
+
+
+def test_claude_never_gets_a_guessed_session(isolated):
+    """« Endurance fondamentale » : le dessin type (50 min) n'est pas le contenu prévu, Claude le citerait comme tel."""
+    from foulee import mcp_server
+
+    with db.session() as conn:
+        for title in ("21KM-S8-5-Endurance Fondamentale", "Footing 45 min"):
+            conn.execute(calendrier.INSERT, (TODAY.isoformat(), None, None, 1, title, None, None, "seance", "course", None, "x"))
+        assert [p["esquisse_approchee"] for p in calendrier.plan(conn, TODAY, TODAY)] == [True, False]
+    today = next(d["prevu"] for d in mcp_server.semaine()["jours"] if d["date"] == TODAY.isoformat())
+    for guessed, written in (mcp_server.calendrier_entrainement()["evenements"], today):
+        assert "blocs" not in guessed and guessed["contenu"] == "inconnu : le calendrier ne donne que le titre"
+        assert written["blocs"][0]["duree_min"] == 45
+
+
 def test_a_view_of_the_same_name_is_never_touched():
     with db.session() as conn:
         views.save_view(conn, "calendrier", "Calendrier", {"tuiles": []}, "calendar")

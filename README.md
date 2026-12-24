@@ -257,6 +257,8 @@ Ce que tu obtiens :
   séance prévue a son **esquisse** : une barre par étape, aussi large que sa durée, aussi
   haute que son intensité, aux couleurs des allures VMA (lue dans le texte de la séance,
   « 3 × 10 min à 85 % VMA » ; devinée de son nom, en pâle, quand il n'y a pas de chiffres).
+  Garmin ne publie que le titre de ses séances : quand il ne donne pas leur durée, Foulée le
+  dit, sans en inventer une.
   Un clic sur un jour donne le détail : l'esquisse en grand, la consigne de la séance,
   l'heure et le lieu d'une course, la séance faite (un clic l'ouvre). Sur téléphone, des
   pastilles remplacent les titres.

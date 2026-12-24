@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 from fastapi.testclient import TestClient
 
-from foulee import db, jour, views
+from foulee import calendrier, db, jour, views
 from foulee.web import create_app
 
 MORNING = {"debut": "05:00", "fin": "13:00", "nom": "Matin"}
@@ -117,3 +117,15 @@ def test_old_today_view_becomes_the_day_page():
         conn.execute("DELETE FROM meta WHERE key = 'vue_seance_jour'")
         views.ensure_default_views(conn)
         assert json.loads(conn.execute("SELECT spec FROM views WHERE id = 'aujourdhui'").fetchone()["spec"]) == mine
+
+
+def test_a_guessed_profile_is_not_a_duration(isolated):
+    """« 21KM-S8-5-Endurance Fondamentale » ne dit pas combien de temps : pas de « ≈ 50 min » tiré du dessin type."""
+    day = date(2026, 12, 24)
+    with db.session() as conn:
+        for title in ("21KM-S8-5-Endurance Fondamentale", "Footing 1h10"):
+            conn.execute(calendrier.INSERT, (day.isoformat(), None, None, 1, title, None, None, "seance", "course", None,
+                                             db.now_iso()))
+        guessed, written = jour.day_page(conn, db.get_settings(conn), day)["prevues"]
+    assert guessed["esquisse_approchee"] is True and guessed["minutes"] is None
+    assert written["minutes"] == 70

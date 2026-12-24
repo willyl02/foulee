@@ -87,6 +87,14 @@ def _feed(squats_title="Séance S2 du mardi"):
                         "END:VCALENDAR"])
 
 
+def test_a_timed_workout_has_an_exact_duration():
+    """Boucles et récups comprises, la dernière aussi : 20 min, 7 × (30 s + 3 min), 10 min."""
+    assert seances.seconds_of(TEMPETE) == 1200 + 7 * 210 + 600
+    for unknown in (step(1, "warmup", "lap.button", None), step(1, "interval", "distance", 1000)):
+        assert seances.seconds_of({"workoutSegments": [{"workoutSteps": [unknown, step(2, "cooldown", "time", 600)]}]}) is None
+    assert seances.seconds_of(None) is None and seances.seconds_of({"workoutSegments": "x"}) is None
+
+
 def test_the_sync_reads_them_once_and_the_calendar_draws_them():
     with db.session() as conn:
         db.set_setting(conn, "vma_kmh", 16)
@@ -103,6 +111,7 @@ def test_the_sync_reads_them_once_and_the_calendar_draws_them():
         after = {p["titre"][:10]: p for p in calendrier.plan(conn, day(-3), day(3))}
     tempete = after["21KM-S3-6-"]
     assert tempete["esquisse_approchee"] is False and tempete["blocs"][1]["repetitions"] == 7
+    assert before["21KM-S3-6-"]["minutes"] is None and tempete["minutes"] == 54
     assert after["Séance S2 "]["sport"] == "renfo" and "blocs" not in after["Séance S2 "]
 
 

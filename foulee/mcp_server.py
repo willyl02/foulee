@@ -557,7 +557,17 @@ def forme_du_jour(date_jour: str | None = None) -> dict[str, Any]:
 def semaine(date_jour: str | None = None) -> dict[str, Any]:
     """Semaine (lundi → dimanche) contenant ce jour : postes de travail, séances, totaux face aux 4 semaines d'avant."""
     with db.session(readonly=True) as conn:
-        return analysis.week_summary(conn, analysis.to_date(date_jour) if date_jour else None, db.get_settings(conn))
+        week = analysis.week_summary(conn, analysis.to_date(date_jour) if date_jour else None, db.get_settings(conn))
+    for day in week["jours"]:
+        day["prevu"] = _without_guesses(day["prevu"])
+    return week
+
+
+def _without_guesses(items: list[dict]) -> list[dict]:
+    """Les séances prévues sans le profil deviné de leur nom : c'est un dessin type (50 min pour toute endurance), que Claude
+    citerait comme le contenu de la séance."""
+    return [{**{k: v for k, v in p.items() if k not in ("blocs", "esquisse_approchee")},
+             "contenu": "inconnu : le calendrier ne donne que le titre"} if p.get("esquisse_approchee") else p for p in items]
 
 
 @mcp.tool(name="calendrier", annotations=READ)
@@ -580,7 +590,7 @@ def calendrier_entrainement(debut: str | None = None, fin: str | None = None) ->
                                              "de son calendrier Garmin Connect publié dans Foulée (Réglages → "
                                              "Calendrier)."}
         items = calendrier.plan(conn, a, b)
-    out = {"du": a.isoformat(), "au": b.isoformat(), "evenements": items, "bilan": calendrier.tally(items),
+    out = {"du": a.isoformat(), "au": b.isoformat(), "evenements": _without_guesses(items), "bilan": calendrier.tally(items),
            "prochaine_course": state["prochaine_course"], "derniere_lecture": state["lu_le"],
            "nom_du_calendrier": state["nom"]}
     if _strava_state()["connecte"]:
