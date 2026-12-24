@@ -362,8 +362,9 @@ est créé. L'administrateur de Foulée valide chaque nouveau compte : il s'ouvr
         with store.session() as conn:
             pending = store.signup_pending(conn, jeton)
             if pending is None:
-                return page("Inscription", """<div class="card"><h1>Inscription expirée</h1><p>Le code ne vaut que
-30 minutes : recommence l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommencer</a></div>""",
+                return page("Inscription", """<div class="card"><h1>Inscription terminée, ou expirée</h1><p>Ton compte vient
+d'être créé ? Connecte-toi. Sinon, le code ne vaut que 30 minutes : recommence l'inscription, ce n'est pas long.</p>
+<a class="btn" href="/connexion">Connexion</a><p class="hint"><a href="/inscription">Recommencer l'inscription</a></p></div>""",
                             status=410)
 
             def retry(message: str, status: int) -> HTMLResponse:

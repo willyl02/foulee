@@ -69,7 +69,21 @@ export function get(path, params, { fresh = false } = {}) {
 }
 
 export function clearCache() { cache.clear(); }
-export const post = (path, body) => { clearCache(); return request("POST", path, body ?? {}); };
+/** Un double-clic envoyait tout en double : deux codes d'invitation, deux séances types du même nom. La même demande,
+ *  encore en route ou partie il y a moins d'une seconde, rend la réponse de la première. Refusée, elle se refait. */
+const TWICE_MS = 900;
+const sent = new Map();
+export function post(path, body) {
+  clearCache();
+  const key = `${path} ${JSON.stringify(body ?? {})}`;
+  if (sent.has(key)) return sent.get(key);
+  const at = Date.now();
+  const forget = () => { if (sent.get(key) === promise) sent.delete(key); };
+  const promise = request("POST", path, body ?? {});
+  sent.set(key, promise);
+  promise.then(() => setTimeout(forget, Math.max(0, at + TWICE_MS - Date.now())), forget);
+  return promise;
+}
 export const put = (path, body) => { clearCache(); return request("PUT", path, body ?? {}); };
 export const del = (path) => { clearCache(); return request("DELETE", path); };
 

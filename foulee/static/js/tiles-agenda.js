@@ -204,15 +204,19 @@ const routeLine = (r) => (r ? `<span class="aitem is-route" title="${F.escape(r.
 // Un calendrier à qui relier une séance faite : les objectifs seuls (identifiant en texte) n'en sont pas un
 const hasPlan = (d) => d.lie || d.evenements.some((e) => typeof e.id === "number");
 
-// Une séance faite, et (calendrier relié) le bouton pour la relier à la main aux séances prévues
-function actRow(a, d, p) {
-  const open = `<button type="button" class="aplan-done" data-act="${F.escape(a.id)}">${activityLine(a)}<b>${F.escape(a.nom || a.sport_label)}</b><small>${F.escape(a.duree)}</small>${icon("right")}</button>`;
+// Une séance faite, et (calendrier relié) le bouton pour la relier à la main aux séances prévues. « p » : la séance
+// prévue à laquelle elle répond, « inside » : on est dans le cadre de celle-ci. Faite la veille ou le lendemain, on
+// le dit des deux côtés : reliée à la main, une séance semblait ne pas avoir bougé.
+function actRow(a, d, p, inside) {
+  const open = `<button type="button" class="aplan-done" data-act="${F.escape(a.id)}">${activityLine(a)}<b>${F.escape(a.nom || a.sport_label)}</b>${a.distance_km ? `<small>${F.escape(a.duree)}</small>` : ""}${icon("right")}</button>`;
   const route = a.parcours ? `<a class="aplan-coach is-route" href="#/parcours?id=${F.escape(a.parcours.id)}">${icon("map")}Parcours suivi : ${F.escape(suivi(a.parcours))}</a>` : "";
   if (!hasPlan(d)) return open + route;
   const hand = p?.lien === "manuel";
-  return `<div class="aact${p ? " in-plan" : ""}">${open}<button type="button" class="aact-link${hand ? " is-manual" : ""}" data-link="${F.escape(a.id)}"
+  const apart = p && p.date !== a.date;
+  const note = [hand && "Reliée à la main", apart && (inside ? `Faite ${F.dateIn(a.date)}` : `Compte pour « ${p.titre} », prévue ${F.dateIn(p.date)}`)].filter(Boolean).join(" · ");
+  return `<div class="aact${inside ? " in-plan" : ""}">${open}<button type="button" class="aact-link${hand ? " is-manual" : ""}" data-link="${F.escape(a.id)}"
       title="${hand ? "Reliée à la main : changer" : "Relier à une séance prévue du calendrier"}" aria-label="Relier au calendrier">${icon("calendar")}</button></div>
-    ${hand ? `<p class="aact-hand">${icon("check")}Reliée à la main</p>` : ""}${route}`;
+    ${note ? `<p class="aact-hand">${icon("check")}${F.escape(note)}</p>` : ""}${route}`;
 }
 
 // Le choix des événements prévus (veille, jour, lendemain) auxquels répond la séance faite
@@ -243,7 +247,7 @@ function dayPanel(iso, d, today) {
   return `<header class="aday-head"><h3>${F.escape(F.dateLong(iso, { year: F.parseDate(iso).getFullYear() !== new Date().getFullYear() }))}</h3>
       ${iso === today ? `<span class="badge">Aujourd'hui</span>` : race ? `<span class="badge is-race">${countdown(days)}</span>` : ""}</header>
     ${plans.length ? plans.map((p) => {
-      const done = p.seance_id ? acts.find((a) => a.id === p.seance_id) : null;
+      const done = p.seance_id ? d.seances.find((a) => a.id === p.seance_id) : null;
       return `<article class="aplan is-${F.escape(p.statut)} is-${F.escape(p.type)}${p.coach ? " is-coach" : ""}">
         <div class="aplan-title">${planIcon(p)}<b>${F.escape(p.titre)}</b>
           ${p.type !== "autre" ? `<span class="aplan-state">${icon(STATUS[p.statut]?.icon || "calendar")}${F.escape(STATUS[p.statut]?.label || "")}</span>` : ""}</div>
@@ -255,12 +259,12 @@ function dayPanel(iso, d, today) {
         ${p.coach ? `<a class="aplan-coach" href="#/coach">${icon("user")}Le détail et tes allures dans « Mon coach »</a>` : ""}
         ${p.coach && p.coach_id ? `<a class="aplan-coach" href="/api/coach/seances/${p.coach_id}.fit" download>${icon("download")}Le fichier pour ta montre (.fit)</a>` : ""}
         ${p.parcours && !done?.parcours ? `<a class="aplan-coach is-route" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : ""}
-        ${done ? actRow(done, d, p) : ""}
+        ${done ? actRow(done, d, p, true) : ""}
         ${p.retirable ? `<div class="aplan-remove" data-remove="${p.id}"><button type="button" class="btn btn-ghost small" data-remove-ask>${icon("close")}Retirer du calendrier</button></div>` : ""}
       </article>`;
     }).join("") : none ? `<p class="aday-none">${none}</p>` : ""}
     ${extra.length ? `<h4 class="aday-sub">${plans.length ? "Fait aussi ce jour-là" : "Fait ce jour-là"}</h4>
-      ${extra.map((a) => actRow(a, d, null)).join("")}` : ""}
+      ${extra.map((a) => actRow(a, d, d.evenements.find((e) => e.seance_id === a.id) || null, false)).join("")}` : ""}
     ${hasPlan(d) && acts.length ? `<p class="aday-tip">${icon("calendar")}<span>Une séance mal rangée ? Le bouton calendrier à côté d'elle la relie à la séance prévue de ton choix.</span></p>` : ""}`;
 }
 

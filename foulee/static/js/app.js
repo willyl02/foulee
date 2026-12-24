@@ -91,6 +91,8 @@ export function toast(text, { error = false, lien = null } = {}) {
   const box = document.createElement("div");
   box.className = `toast${error ? " error" : ""}`;
   box.textContent = text;
+  box.dataset.text = text;
+  [...$("#toasts").children].find((t) => t.dataset.text === text)?.remove();  // le même, encore affiché : pas deux fois
   if (lien) {
     const link = document.createElement("a");
     [link.href, link.textContent] = lien;

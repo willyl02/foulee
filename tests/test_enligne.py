@@ -329,6 +329,8 @@ def test_signup_confirms_the_email_first(server, monkeypatch):
     login(server, "lea")
     again = browser(server).post("/inscription/verifier", data={"jeton": token, "code_email": second})
     assert again.status_code == 410 and "expirée" in again.text
+    assert "Connecte-toi" in again.text and 'href="/connexion"' in again.text   # un double-clic : le compte, lui, est créé
+    assert "dataset.parti" in browser(server).get("/inscription").text          # … et le formulaire ne part plus deux fois
 
 
 def test_signup_code_limits(server, monkeypatch):

@@ -1,7 +1,11 @@
 """Pièges JavaScript repérés dans l'interface, vérifiés sur tout le code."""
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 JS = Path(__file__).resolve().parent.parent / "foulee" / "static" / "js"
 
@@ -84,3 +88,27 @@ def test_a_form_that_redraws_keeps_the_field():
         assert "keepFocus(" in (JS / name).read_text(encoding="utf-8"), name
     blocks = (JS / "bloc-editor.js").read_text(encoding="utf-8")
     assert "export function showRest" in blocks and '"repetitions", "genre"' not in (JS / "atelier.js").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js absent")
+def test_a_double_click_sends_once(tmp_path):
+    """« Créer un code d'invitation » cliqué deux fois en faisait deux ; une séance type s'enregistrait en double. La
+    même demande, encore en route ou à peine partie, rend la réponse de la première ; refusée, elle se refait."""
+    script = tmp_path / "essai.mjs"
+    script.write_text((JS / "api.js").read_text(encoding="utf-8") + """
+let calls = 0, ok = true;
+globalThis.fetch = async () => { calls += 1; await new Promise((r) => setTimeout(r, 20));
+  return { ok, status: ok ? 200 : 400, json: async () => (ok ? { n: calls } : { detail: "non" }) }; };
+const [a, b] = await Promise.all([post("/x", { v: 1 }), post("/x", { v: 1 })]);
+await post("/x", { v: 1 });                                   // juste après la réponse : toujours le même clic
+await post("/x", { v: 2 });                                   // autre chose : ça part
+const once = calls;
+await new Promise((r) => setTimeout(r, 1000));
+await post("/x", { v: 1 });                                   // plus tard : une nouvelle demande
+const later = calls;
+ok = false;
+for (let i = 0; i < 2; i += 1) await post("/y", {}).catch(() => 0);   // refusée : elle se refait tout de suite
+console.log(JSON.stringify([a.n, b.n, once, later, calls]));
+""", encoding="utf-8")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=30, check=True)
+    assert out.stdout.strip() == "[1,1,2,3,5]", out.stdout + out.stderr

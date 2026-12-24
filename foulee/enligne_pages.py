@@ -74,6 +74,14 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 2
 """
 
 
+# Un double-clic sur « Créer mon compte » l'envoyait deux fois : le premier créait le compte, le second répondait que
+# l'inscription n'existait plus. Un formulaire parti ne repart pas (huit secondes, ou en revenant sur la page).
+ONCE = """<script>addEventListener("submit", (e) => { const f = e.target;
+  if (f.dataset.parti) { e.preventDefault(); return; }
+  f.dataset.parti = "1"; setTimeout(() => { delete f.dataset.parti; }, 8000); });
+addEventListener("pageshow", () => document.querySelectorAll("form").forEach((f) => { delete f.dataset.parti; }));</script>"""
+
+
 def page(title: str, body: str, *, wide: bool = False, script: str = "", status: int = 200) -> HTMLResponse:
     text = f"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(title)} · Foulée</title>
@@ -82,7 +90,7 @@ def page(title: str, body: str, *, wide: bool = False, script: str = "", status:
 <div class="brand">{LOGO.format(s=40)}<span>Foulée</span><small>en ligne</small></div>
 {body}
 <footer>Foulée {html.escape(__version__)} · <a href="/notice.pdf" target="_blank">La notice (PDF)</a> · <a href="{site_url('/confidentialite')}">Confidentialité</a> ·
-<a href="{site_url('/conditions')}">Conditions d'utilisation</a></footer></main>{script}</body></html>"""
+<a href="{site_url('/conditions')}">Conditions d'utilisation</a></footer></main>{script or (ONCE if "<form" in body else "")}</body></html>"""
     response = HTMLResponse(spaces(text), status_code=status)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
