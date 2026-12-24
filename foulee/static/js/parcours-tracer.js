@@ -4,6 +4,7 @@ import * as api from "./api.js";
 import { metres } from "./parcours-outils.js";
 
 const same = (a, b) => Boolean(a && b) && metres(a, b) < 25;
+const turn = (text) => [...text].reverse().join("");
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 export class Tracer {
@@ -53,7 +54,7 @@ export class Tracer {
     const res = await api.post("/api/parcours/troncons", { troncons: list });
     const wrong = res.troncons.find((t) => t.erreur);
     if (wrong) throw new Error(wrong.erreur);
-    return res.troncons.map((t, i) => ({ points: t.points, sol: t.sol, droit: Boolean(list[i].droit) }));
+    return res.troncons.map((t, i) => ({ points: t.points, sol: t.sol, traits: t.traits || "", droit: Boolean(list[i].droit) }));
   }
 
   // ------------------------------------------------------------ les gestes
@@ -91,7 +92,7 @@ export class Tracer {
     const leg = this.legs[k];
     if (!leg) return false;
     if (j === 0 || j === leg.points.length - 1) { this.sel = j ? k + 1 : k; this.onSelect?.(this.sel); return false; }
-    this.legs.splice(k, 1, { ...leg, points: leg.points.slice(0, j + 1), sol: leg.sol.slice(0, j) }, { ...leg, points: leg.points.slice(j), sol: leg.sol.slice(j) });
+    this.legs.splice(k, 1, { ...leg, points: leg.points.slice(0, j + 1), sol: leg.sol.slice(0, j), traits: leg.traits.slice(0, j) }, { ...leg, points: leg.points.slice(j), sol: leg.sol.slice(j), traits: leg.traits.slice(j) });
     this.stops.splice(k + 1, 0, leg.points[j].slice(0, 2));
     this.sel = k + 1;
     this.onSelect?.(this.sel);
@@ -124,19 +125,19 @@ export class Tracer {
   }
 
   back() {
-    const legs = this.legs.map((l) => ({ ...l, points: [...l.points].reverse(), sol: [...l.sol].reverse().join("") })).reverse();
+    const legs = this.legs.map((l) => ({ ...l, points: [...l.points].reverse(), sol: turn(l.sol), traits: turn(l.traits) })).reverse();
     this.stops = [...this.stops, ...[...this.stops].reverse().slice(1)];
     this.legs = [...this.legs, ...legs];
     this.ferme = true;
   }
 
   reverse() {
-    this.legs = this.legs.map((l) => ({ ...l, points: [...l.points].reverse(), sol: [...l.sol].reverse().join("") })).reverse();
+    this.legs = this.legs.map((l) => ({ ...l, points: [...l.points].reverse(), sol: turn(l.sol), traits: turn(l.traits) })).reverse();
     this.stops = [...this.stops].reverse();
   }
 
   // ------------------------------------------------------------ d'un tracé, et vers un tracé
-  load(points, sol) {
+  load(points, sol, traits = "") {
     let total = 0;
     for (let i = 1; i < points.length; i += 1) total += metres(points[i - 1], points[i]);
     const every = Math.max(700, total / 12);
@@ -145,7 +146,7 @@ export class Tracer {
     for (let i = 1; i < points.length; i += 1) {
       walked += metres(points[i - 1], points[i]);
       if (walked >= every || i === points.length - 1) {
-        this.legs.push({ points: points.slice(from, i + 1), sol: sol.slice(from, i), droit: false });
+        this.legs.push({ points: points.slice(from, i + 1), sol: sol.slice(from, i), traits: traits.slice(from, i), droit: false });
         this.stops.push(points[i].slice(0, 2));
         from = i; walked = 0;
       }
@@ -156,14 +157,15 @@ export class Tracer {
   }
 
   trace() {
-    const points = []; let sol = "";
+    const points = []; let sol = ""; let traits = "";
     this.legs.forEach((leg) => {
       const joined = points.length && metres(points[points.length - 1], leg.points[0]) < 1.5;
-      if (points.length && !joined) sol += "i";
+      if (points.length && !joined) { sol += "i"; traits += "A"; }
       points.push(...(joined ? leg.points.slice(1) : leg.points));
-      sol += leg.sol;
+      sol += leg.sol; traits += leg.traits;
     });
-    return { points, sol };
+    // un parcours gardé d'avant n'a pas de traits : on ne les connaît alors pas pour le tout
+    return { points, sol, traits: traits.length === sol.length ? traits : "" };
   }
 
   // ------------------------------------------------------------ le dessin

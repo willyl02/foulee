@@ -44,7 +44,7 @@ def legs(raw: Any, engine) -> list[dict]:
         if geo.metres(start, end) > LONGEST_M:
             raise ParcoursError("Ces deux points sont trop loin l'un de l'autre : rapproche-les.")
         if item.get("droit") is True:
-            trace = Trace([(*start, None), (*end, None)], "i")
+            trace = Trace([(*start, None), (*end, None)], "i", "A")
         elif engine is None:
             raise MoteurArrete()
         else:

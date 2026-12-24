@@ -11,14 +11,15 @@ from typing import Any
 
 from .. import appariement, calendrier, db, esquisse
 from ..garmin import seances
-from . import fraicheur, mes_parcours, zones
-from .generateur import Demande
+from . import fraicheur, mes_parcours, recettes, zones
+from .demande import AMBIANCES, CHEMINS, PENTES, RAYONS, Demande
 from .moteur import ParcoursError
 
 LAST = "parcours_derniere"           # la dernière recherche, gardée pour rouvrir la page avec
 # Ses réglages : chacun a sa ligne dans la notice (docs/notice/chapitres/16-parcours.html, un test le vérifie)
 KEPT = ("zone_id", "depart", "depart_nom", "arrivee", "arrivee_nom", "distance_m", "minutes", "allure_s", "terrain",
-        "part_chemin", "cran_dplus", "dplus_m", "passages", "direction", "eviter_grands_axes", "accepter_doubles")
+        "part_chemin", "cran_dplus", "dplus_m", "passages", "direction", "eviter_grands_axes", "accepter_doubles",
+        "nuit", "pluie", "ambiance", "nouveaute", "chemins", "pente_max", "rayon_m")
 AHEAD_DAYS = 14
 ALIKE_DAYS = 60                      # jusqu'où chercher une séance du même nom déjà faite
 SLOT = re.compile(r"-s\d+-(\d+)-", re.I)   # « 21KM-S8-5-… » : la 5e séance de la semaine
@@ -71,12 +72,17 @@ def planned(conn: sqlite3.Connection, today: date) -> list[dict]:
     return out
 
 
-def last(conn: sqlite3.Connection) -> dict | None:
+def last(conn: sqlite3.Connection, today: date | None = None) -> dict | None:
+    """Les réglages de la dernière recherche ; la nuit et la pluie d'hier ne disent rien d'aujourd'hui."""
     try:
         value = json.loads(db.get_meta(conn, LAST) or "null")
     except ValueError:
         return None
-    return value if isinstance(value, dict) else None
+    if not isinstance(value, dict):
+        return None
+    if value.pop("le", None) != (today or date.today()).isoformat():
+        value = {k: v for k, v in value.items() if k not in ("nuit", "pluie")}
+    return value
 
 
 def page(conn: sqlite3.Connection, today: date | None = None) -> dict:
@@ -84,7 +90,8 @@ def page(conn: sqlite3.Connection, today: date | None = None) -> dict:
     fraicheur.update(conn, today)
     kept = zones.liste(conn)
     return {"zones": kept, "habituelle": None if kept else zones.habitual(conn, today), "evites": zones.avoided(conn),
-            "parcours": mes_parcours.liste(conn), "derniere": last(conn), "allures": paces(conn),
+            "lieux": recettes.lieux(conn), "recettes": recettes.recettes(conn),
+            "parcours": mes_parcours.liste(conn), "derniere": last(conn, today), "allures": paces(conn),
             "seances": planned(conn, today),
             "traces": conn.execute("SELECT COUNT(*) FROM parcours_cases_vues").fetchone()[0]}
 
@@ -97,6 +104,10 @@ def _number(value: Any, low: float, high: float, what: str) -> float:
     if not low <= number <= high:
         raise ParcoursError(f"{what} : choisis une valeur entre {low:g} et {high:g}.")
     return number
+
+
+def _choices(raw: Any, allowed: tuple) -> tuple:
+    return tuple(x for x in allowed if x in raw) if isinstance(raw, list) else ()
 
 
 def read_request(conn: sqlite3.Connection, raw: dict) -> Demande:
@@ -118,8 +129,13 @@ def read_request(conn: sqlite3.Connection, raw: dict) -> Demande:
         dplus_m=_number(raw["dplus_m"], 0, 5000, "D+ en mètres") if raw.get("dplus_m") is not None else None,
         passages=[one(p) for p in stops],
         direction=_number(raw["direction"], 0, 360, "Direction") if raw.get("direction") is not None else None,
-        eviter_grands_axes=raw.get("eviter_grands_axes") is not False, accepter_doubles=raw.get("accepter_doubles") is True)
+        eviter_grands_axes=raw.get("eviter_grands_axes") is not False, accepter_doubles=raw.get("accepter_doubles") is True,
+        nuit=raw.get("nuit") is True, pluie=raw.get("pluie") is True, ambiance=_choices(raw.get("ambiance"), AMBIANCES),
+        nouveaute=int(_number(raw.get("nouveaute", 3), 1, 5, "Nouveauté")),
+        chemins=raw["chemins"] if raw.get("chemins") in CHEMINS else "tous",
+        pente_max=_number(raw["pente_max"], *PENTES, "Pente maximale") if raw.get("pente_max") is not None else None,
+        rayon_m=_number(raw["rayon_m"], *RAYONS, "Rester près") if raw.get("rayon_m") is not None else None)
     wanted.check()
-    kept = {k: raw.get(k) for k in KEPT if raw.get(k) is not None}
+    kept = {"le": date.today().isoformat(), **{k: raw.get(k) for k in KEPT if raw.get(k) is not None}}
     db.set_meta(conn, LAST, json.dumps(kept, ensure_ascii=False)[:8000])
     return wanted

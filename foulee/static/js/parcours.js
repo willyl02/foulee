@@ -6,19 +6,16 @@ import { confirm, openDialog } from "./editor.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { Carte, inside } from "./parcours-carte.js";
+import { formOf, kept as keptWishes, request } from "./parcours-demande.js";
 import { renderMesParcours } from "./parcours-mes.js";
-import { dplus, drawProfile, ground, km, mesurer, minutes, parseMinutes, pct, shape } from "./parcours-outils.js";
+import { dplus, drawProfile, ground, km, mesurer, pct, shape } from "./parcours-outils.js";
+import { panneau } from "./parcours-panneau.js";
 import { Tracer } from "./parcours-tracer.js";
 import { zoneEditor } from "./parcours-zones.js";
 
-const TERRAINS = { route: ["Route", 0.1], mixte: ["Mixte", 0.5], trail: ["Trail", 0.8] };
-const CRANS = ["Le plus plat", "Plutôt plat", "Peu importe", "Vallonné", "Le plus vallonné"];
 const LEVERS = { grands_axes: "Accepter les grands axes", doubles: "Accepter de repasser" };
-const CAPS = [[null, "Peu importe"], [0, "Nord"], [90, "Est"], [180, "Sud"], [270, "Ouest"]];
 const PACE = 330;  // 5:30 au km, tant qu'aucune sortie ne dit mieux
 const phone = () => window.matchMedia("(max-width: 900px)").matches;
-const seg = (name, value, options) => `<div class="segmented pc-seg" role="group">${options.map(([k, label]) =>
-  `<button type="button" data-${name}="${k}" aria-pressed="${k === value}">${label}</button>`).join("")}</div>`;
 
 export async function renderParcours(page, boot, { toast, params = new URLSearchParams(), keep }) {
   page.innerHTML = `<div class="pc pc-attente"><p class="hint">Ouverture de la carte…</p></div>`;
@@ -40,13 +37,8 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     zone: data.zones.find((z) => z.id === last.zone_id) || data.zones[0] || (usual?.contour ? { ...usual } : null),
     props: [], manuel: null, sel: 0, constat: null, tracer: null, cancel: null, plus: false,
     seance: null,  // le parcours est pour cette séance du calendrier (son rang dans data.seances)
-    form: {
-      depart: last.depart || null, depart_nom: last.depart_nom || "", arrivee: last.arrivee || null, arrivee_nom: last.arrivee_nom || "",
-      ab: Boolean(last.arrivee), temps: Boolean(last.minutes), distance_m: last.distance_m || 10000, minutes: last.minutes || 60,
-      terrain: last.terrain || "mixte", allure_s: last.allure_s || null, part_chemin: last.part_chemin ?? 0.5, cran_dplus: last.cran_dplus || 3,
-      dplus_m: last.dplus_m ?? null, passages: last.passages || [], direction: last.direction ?? null,
-      eviter_grands_axes: last.eviter_grands_axes !== false, accepter_doubles: last.accepter_doubles === true,
-    },
+    recette: null, conditions: null, ouvert: null,  // la recette suivie, le temps qu'il fera, le départ en train d'être choisi
+    form: formOf(last),
   };
   const f = S.form;
   if (!f.depart) { f.depart = S.zone?.depart || usual?.depart || null; f.depart_nom = f.depart ? "Départ habituel" : ""; }
@@ -89,7 +81,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
   // =============================================================== la carte
   function drawMap() {
-    carte.zone(S.zone?.contour, S.zone?.interdits, data.evites);
+    carte.zone(S.zone?.contour, S.zone?.interdits, data.evites, f.rayon_m && f.depart ? [f.depart, f.rayon_m] : null);
     if (S.tracer) { carte.points({}); return; }
     carte.points({ depart: f.depart, arrivee: f.ab ? f.arrivee : null, passages: f.passages }, (key, p) => {
       if (key === "depart") { f.depart = p; f.depart_nom = "Point sur la carte"; } else if (key === "arrivee") { f.arrivee = p; f.arrivee_nom = "Point sur la carte"; } else f.passages[Number(key.split("-")[1])] = p;
@@ -131,158 +123,21 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   // =============================================================== les réglages
-  function place(key, label) {
-    const p = f[key]; const name = f[`${key}_nom`];
-    return `<div class="pc-lieu" data-lieu="${key}">
-      <span class="pc-lab">${label}</span>
-      <button type="button" class="pc-champ" data-ouvrir="${key}" aria-expanded="false"><span>${F.escape(p ? name || "Point sur la carte" : "Choisir")}</span><i>${p ? "Changer" : ""}</i></button>
-      <div class="pc-choix" hidden>
-        <div class="pc-ligne"><button type="button" class="btn btn-small" data-ici="${key}">${icon("home")}Ma position</button><button type="button" class="btn btn-small" data-viser="${key}">${icon("map")}Sur la carte</button></div>
-        <input type="search" data-adresse="${key}" placeholder="Ou une adresse, une ville…" autocomplete="off" aria-label="Chercher une adresse">
-        <div class="pc-suggest" data-suggest="${key}"></div>
-      </div></div>`;
-  }
-
-  /** Pour une séance du calendrier : sa durée ou sa distance quand il la donne, sinon un repère daté. Jamais un chiffre deviné. */
-  function sessionHTML() {
-    if (!data.seances.length) return "";
-    const s = data.seances[S.seance];
-    const size = (x) => (x.distance_m ? km(x.distance_m) : x.minutes ? minutes(x.minutes) : "");
-    const like = s && !size(s) ? s.repere : null;
-    const text = !s ? "" : s.distance_m ? "Sa distance est reprise plus haut." : s.minutes ? "Sa durée est reprise plus haut."
-      : like ? `Ton calendrier ne donne pas sa durée. La précédente du même nom, ${F.dateLong(like.date).toLowerCase()}, faisait ${minutes(like.minutes)}.`
-        : "Ton calendrier ne donne pas sa durée : écris-la plus haut, dans « Temps ».";
-    return `<div class="field"><label class="field"><span>Pour une séance prévue</span><select data-seance><option value="">Aucune</option>${data.seances.map((x, i) => `<option value="${i}" ${i === S.seance ? "selected" : ""}>${F.escape(`${F.dateLong(x.date)} : ${x.titre}${size(x) ? ` (${size(x)})` : ""}`)}</option>`).join("")}</select></label>
-      ${like && !(f.temps && f.minutes === like.minutes) ? `<p class="hint">${F.escape(text)}</p><button type="button" class="btn btn-small" data-repere>Prendre ${minutes(like.minutes)}</button>` : s ? `<p class="hint">${F.escape(like ? `Durée reprise de la précédente du même nom, ${F.dateLong(like.date).toLowerCase()}.` : text)}</p>` : ""}
-      ${s ? `<p class="hint">« Prévoir une date » attachera le parcours à cette séance.</p>` : ""}</div>`;
-  }
-
-  function drawPanel() {
-    const zones = data.zones;
-    const guess = S.zone && !S.zone.id;
-    // sans zone encore, on commence par dire d'où l'on part : la zone se dessinera autour
-    const zoneHTML = `<div class="pc-lieu"><span class="pc-lab">Zone</span>
-        ${S.zone ? `<div class="pc-champ pc-zone">${zones.length > 1 ? `<select data-zone aria-label="Ma zone">${zones.map((z) => `<option value="${z.id}" ${z.id === S.zone.id ? "selected" : ""}>${F.escape(z.nom)}</option>`).join("")}</select>` : `<span>${F.escape(S.zone.nom)}</span>`}
-          <span class="pc-ligne"><button type="button" class="pc-lien" data-zone-edit>Modifier</button>${S.zone.id ? `<button type="button" class="pc-lien" data-zone-new>Autre zone</button>` : ""}</span></div>
-        ${guess ? `<p class="hint">Dessinée d'après tes sorties : corrige-la si tu veux, tes parcours n'en sortiront jamais.</p>` : ""}`
-    : `<button type="button" class="btn btn-primary btn-block" data-zone-new>${icon("edit")}Dessiner ma zone</button><p class="hint">Tes parcours resteront dedans : dessine le secteur où tu aimes courir.</p>`}</div>`;
-    panel.innerHTML = `
-      <header class="pc-titre"><h1>Parcours</h1><a href="#/parcours/mes">Mes parcours${data.parcours.length ? ` (${data.parcours.length})` : ""}</a></header>
-      ${S.zone ? zoneHTML : ""}
-      ${place("depart", "Départ")}
-      ${S.zone ? "" : zoneHTML}
-      ${seg("forme", f.ab ? "ab" : "boucle", [["boucle", "Boucle"], ["ab", "De A à B"]])}
-      ${f.ab ? place("arrivee", "Arrivée") : ""}
-      <div class="pc-bloc">${seg("mode", f.temps ? "temps" : "distance", [["distance", "Distance"], ["temps", "Temps"]])}
-        ${f.temps ? `<div class="pc-deux"><label><span class="sr-only">Durée</span><input type="text" data-minutes value="${minutes(f.minutes)}" inputmode="text"></label>
-          <label class="pc-unite"><span class="sr-only">Allure</span><input type="text" data-allure value="${F.pace(1000 / pace())}" inputmode="numeric"><i>min/km</i></label></div>
-          <p class="hint" data-soit>Soit ${km(distance())}${f.allure_s ? "" : ", à ton allure habituelle"}</p>`
-    : `<label class="pc-glisse"><span class="pc-lab">Distance</span><b data-vu="distance">${km(f.distance_m)}</b><input type="range" data-distance min="2000" max="42000" step="500" value="${Math.min(42000, f.distance_m)}"></label>`}</div>
-      <div class="pc-bloc"><span class="pc-lab">Terrain</span>${seg("terrain", f.terrain, Object.entries(TERRAINS).map(([k, [label]]) => [k, label]))}
-        <label class="pc-glisse"><span class="pc-lab">Part de chemin</span><b data-vu="chemin">${pct(f.part_chemin)}</b><input type="range" data-chemin min="0" max="100" step="5" value="${Math.round(f.part_chemin * 100)}"></label>
-        <label class="pc-glisse"><span class="pc-lab">Dénivelé</span><b data-vu="cran">${f.dplus_m != null ? `${f.dplus_m} m` : CRANS[f.cran_dplus - 1]}</b><input type="range" data-cran min="1" max="5" step="1" value="${f.cran_dplus}" ${f.dplus_m != null ? "disabled" : ""}></label></div>
-      <details class="pc-plus" ${S.plus ? "open" : ""}><summary>Plus d'options</summary>
-        ${sessionHTML()}
-        <label class="field"><span>D+ visé (en mètres)</span><input type="number" data-dplus min="0" max="5000" step="10" placeholder="Laisse vide pour suivre le curseur" value="${f.dplus_m ?? ""}"></label>
-        <label class="field"><span>Partir plutôt vers</span><select data-cap>${CAPS.map(([v, label]) => `<option value="${v ?? ""}" ${v === f.direction ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-        <div class="field"><span>Passer par</span>${f.passages.map((_, i) => `<span class="pc-ligne pc-passage">Lieu ${i + 1}<button type="button" class="pc-lien" data-passage-non="${i}">Enlever</button></span>`).join("")}
-          ${f.passages.length < 5 ? `<button type="button" class="btn btn-small" data-viser="passage">${icon("plus")}Un lieu sur la carte</button>` : ""}</div>
-        <label class="check"><input type="checkbox" data-axes ${f.eviter_grands_axes ? "checked" : ""}><span>Éviter les grands axes <small>(en orange et en jaune sur la carte)</small></span></label>
-        <label class="check"><input type="checkbox" data-doubles ${f.accepter_doubles ? "checked" : ""}>Accepter de repasser au même endroit</label>
-        ${data.evites.length ? `<p class="hint">${data.evites.length} endroit${data.evites.length > 1 ? "s" : ""} où ne plus passer. <button type="button" class="pc-lien" data-evites-voir>Voir la liste</button></p>` : ""}
-      </details>
-      <button type="button" class="btn btn-primary btn-block pc-go" data-go ${S.search ? "disabled" : ""}>${S.search ? "Je cherche…" : "Proposer des parcours"}</button>
-      <button type="button" class="btn btn-block" data-tracer>Tracer à la main</button>
-      ${data.moteur.repond ? "" : `<p class="hint error">Le calcul des parcours ne répond pas pour l'instant. Tes parcours gardés restent là.</p>`}`;
-    const resume = $(".pc-resume");
-    resume.innerHTML = `<span>${F.escape([S.zone?.nom, f.temps ? minutes(f.minutes) : km(f.distance_m), TERRAINS[f.terrain][0].toLowerCase(), `${pct(f.part_chemin)} chemin`].filter(Boolean).join(" · "))}</span><i>Modifier</i>`;
-  }
-
-  const live = {
-    distance: (v) => { f.distance_m = Number(v); return km(f.distance_m); },
-    chemin: (v) => { f.part_chemin = Number(v) / 100; return pct(f.part_chemin); },
-    cran: (v) => { f.cran_dplus = Number(v); return CRANS[f.cran_dplus - 1]; },
-  };
-  let typing = 0;
-  panel.addEventListener("input", (e) => {
-    const t = e.target;
-    const key = Object.keys(live).find((k) => t.matches(`[data-${k}]`));
-    if (key) { panel.querySelector(`[data-vu="${key}"]`).textContent = live[key](t.value); return; }
-    if (t.matches("[data-adresse]")) {
-      const mine = (typing += 1);
-      setTimeout(() => { if (mine === typing && alive) suggest(t.dataset.adresse, t.value); }, 350);
-    }
-  });
-  panel.addEventListener("change", (e) => {
-    const t = e.target;
-    if (t.matches("[data-minutes]")) {
-      const n = parseMinutes(t.value);
-      if (n && n >= 5) f.minutes = n; else toast("Écris une durée, par exemple 1 h 05 ou 45 min.", { error: true });
-      drawPanel();
-    } else if (t.matches("[data-allure]")) {
-      const s = F.parsePace(t.value);
-      if (s && s >= 150 && s <= 900) f.allure_s = s; else toast("Écris une allure, par exemple 5:30.", { error: true });
-      drawPanel();
-    } else if (t.matches("[data-zone]")) {
-      S.zone = data.zones.find((z) => z.id === t.value);
-      if (S.zone.depart && !(f.depart && inside(f.depart, S.zone.contour))) { f.depart = S.zone.depart; f.depart_nom = "Départ habituel"; }
+  const ctx = {
+    S, data, toast, say, phone, pace, distance, alive: () => alive, drawMap: () => drawMap(), frame: () => frame(), clear: () => clear(),
+    search: () => search(), trace: () => trace(), editZone: (z) => editZone(z), aim: (key) => aim(key), avoided: () => avoided(),
+    look: (p) => carte.map.setView(p, 14), center: () => { const c = carte.map.getCenter(); return [c.lat, c.lng]; },
+    useZone(zone) {
+      S.zone = zone;
+      if (zone.depart && !(f.depart && inside(f.depart, zone.contour))) { f.depart = zone.depart; f.depart_nom = "Départ habituel"; }
       clear(); drawPanel(); drawMap(); frame();
-    } else if (t.matches("[data-seance]")) {
-      S.seance = t.value === "" ? null : Number(t.value);
-      const s = data.seances[S.seance];
-      if (s?.distance_m) { f.temps = false; f.distance_m = s.distance_m; } else if (s?.minutes) { f.temps = true; f.minutes = s.minutes; }
-      S.plus = true; drawPanel();
-    } else if (t.matches("[data-dplus]")) { f.dplus_m = t.value === "" ? null : Math.max(0, Math.min(5000, Number(t.value) || 0)); S.plus = true; drawPanel(); } else if (t.matches("[data-cap]")) f.direction = t.value === "" ? null : Number(t.value);
-    else if (t.matches("[data-axes]")) f.eviter_grands_axes = t.checked;
-    else if (t.matches("[data-doubles]")) f.accepter_doubles = t.checked;
-  });
-  panel.addEventListener("toggle", (e) => { if (e.target.matches?.(".pc-plus")) S.plus = e.target.open; }, true);
-  panel.addEventListener("click", (e) => {
-    const b = e.target.closest("button");
-    if (!b) return;
-    const d = b.dataset;
-    if ("go" in d) search();
-    else if ("repere" in d) { f.temps = true; f.minutes = data.seances[S.seance].repere.minutes; S.plus = true; drawPanel(); }
-    else if ("tracer" in d) trace();
-    else if ("zoneEdit" in d) editZone(S.zone);
-    else if ("zoneNew" in d) editZone(null);
-    else if (d.forme) { f.ab = d.forme === "ab"; drawPanel(); drawMap(); } else if (d.mode) { if (d.mode === "distance" && f.temps) f.distance_m = Math.round(distance() / 500) * 500; f.temps = d.mode === "temps"; drawPanel(); } else if (d.terrain) { f.terrain = d.terrain; [, f.part_chemin] = TERRAINS[d.terrain]; f.allure_s = null; drawPanel(); } else if (d.ouvrir) {
-      const box = b.nextElementSibling; box.hidden = !box.hidden; b.setAttribute("aria-expanded", String(!box.hidden));
-      if (!box.hidden && !phone()) box.querySelector("input").focus();
-    } else if (d.ici) here(d.ici); else if (d.viser) aim(d.viser); else if (d.passageNon) { f.passages.splice(Number(d.passageNon), 1); S.plus = true; drawPanel(); drawMap(); } else if ("evitesVoir" in d) avoided();
-  });
+    },
+    drawResume(text) { $(".pc-resume").innerHTML = `<span>${F.escape(text)}</span><i>Modifier</i>`; },
+  };
+  const settings = panneau(ctx, panel);
+  const drawPanel = () => settings.draw();
+  const { setPlace } = settings;
   $(".pc-resume").addEventListener("click", () => show("reglages"));
-
-  function setPlace(key, p, name) {
-    if (key === "passage") { f.passages.push(p); S.plus = true; } else { f[key] = p; f[`${key}_nom`] = name; }
-    drawPanel(); drawMap();
-    if (S.zone?.contour && !inside(p, S.zone.contour)) toast("Ce point est en dehors de ta zone : déplace-le, ou agrandis la zone.", { error: true });
-  }
-
-  async function suggest(key, q) {
-    const box = panel.querySelector(`[data-suggest="${key}"]`);
-    if (!box) return;
-    if (q.trim().length < 3) { box.innerHTML = ""; return; }
-    try {
-      const c = carte.map.getCenter();
-      const found = await api.get("/api/parcours/adresse", { q, lat: c.lat.toFixed(1), lon: c.lng.toFixed(1) });
-      if (!box.isConnected) return;
-      box.innerHTML = found.length ? found.map((x, i) => `<button type="button" data-i="${i}">${F.escape(x.nom)}</button>`).join("") : `<p class="hint">Aucune adresse trouvée.</p>`;
-      box.querySelectorAll("[data-i]").forEach((btn) => btn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        const x = found[Number(btn.dataset.i)];
-        setPlace(key, [x.lat, x.lon], x.nom); carte.map.setView([x.lat, x.lon], 14);
-      }));
-    } catch (err) { if (box.isConnected) box.innerHTML = `<p class="hint error">${F.escape(err.message)}</p>`; }
-  }
-
-  function here(key) {
-    if (!navigator.geolocation) { toast("Ce navigateur ne donne pas la position : touche plutôt la carte.", { error: true }); return; }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => { if (alive) { const p = [pos.coords.latitude, pos.coords.longitude]; setPlace(key, p, "Ma position"); carte.map.setView(p, 14); } },
-      () => toast("Je n'ai pas eu ta position : autorise-la dans le navigateur, ou touche la carte.", { error: true }),
-      { enableHighAccuracy: true, timeout: 12000 });
-  }
 
   function aim(key) {
     S.cancel?.();
@@ -355,10 +210,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       if (!S.zone.id) S.zone = await keepZone({ ...S.zone, depart: S.zone.depart && inside(S.zone.depart, S.zone.contour) ? S.zone.depart : null });  // chercher dedans, c'est l'accepter
       S.search = true; if (again !== true) clear(); drawMap(); drawPanel(); drawStrip();
       state = await api.post("/api/parcours/recherche", {
-        zone: { contour: S.zone.contour, interdits: S.zone.interdits }, zone_id: S.zone.id, depart: f.depart, depart_nom: f.depart_nom,
-        arrivee: f.ab ? f.arrivee : null, arrivee_nom: f.ab ? f.arrivee_nom : null, distance_m: distance(), minutes: f.temps ? f.minutes : null,
-        allure_s: f.allure_s, terrain: f.terrain, part_chemin: f.part_chemin, cran_dplus: f.cran_dplus, dplus_m: f.dplus_m, passages: f.passages,
-        direction: f.direction, eviter_grands_axes: f.eviter_grands_axes, accepter_doubles: f.accepter_doubles, encore: again });
+        ...request(f, S.zone, distance()), zone: { contour: S.zone.contour, interdits: S.zone.interdits }, encore: again });
       if (!alive) return;
       show("carte");
       await follow();
@@ -393,13 +245,13 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   function verdict() {
     const c = S.constat;
     if (!c) return "";
-    const accept = { distance: () => `Accepter ${km(c.valeur)}`, chemin: () => `Accepter ${pct(c.valeur)}`, dplus: () => `Accepter ${c.valeur} m`, doubles: () => "Accepter les passages en double" }[c.quoi];
+    const accept = { distance: () => `Accepter ${km(c.valeur)}`, chemin: () => `Accepter ${pct(c.valeur)}`, dplus: () => `Accepter ${c.valeur} m`, pente: () => `Accepter ${c.valeur} %`, doubles: () => "Accepter les passages en double" }[c.quoi];
     const enough = c.quoi === "distance" && c.valeur < 1000;
     const levers = c.leviers || [];  // ce qui bloque vraiment : le proposer avant de baisser la demande
     return `<div class="pc-constat" role="status"><p>${icon("info")}<span>${F.escape(c.texte)}</span></p><span class="pc-ligne">
       ${levers.map((x, i) => `<button type="button" class="btn btn-small ${i ? "" : "btn-primary"}" data-levier="${x.quoi}">${LEVERS[x.quoi]}</button>`).join("")}
       ${accept && !enough ? `<button type="button" class="btn btn-small ${levers.length ? "" : "btn-primary"}" data-accepter>${accept()}</button>` : ""}
-      ${c.quoi === "fini" ? "" : `<button type="button" class="btn btn-small" data-agrandir>Agrandir la zone</button>`}</span></div>`;
+      ${c.quoi === "fini" ? "" : f.rayon_m && c.quoi === "distance" ? `<button type="button" class="btn btn-small" data-loin>Aller plus loin</button>` : `<button type="button" class="btn btn-small" data-agrandir>Agrandir la zone</button>`}</span></div>`;
   }
 
   function drawStrip() {
@@ -412,7 +264,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       <div class="pc-ligne pc-tete"><b>${n ? `${n} proposition${n > 1 ? "s" : ""} dans ta zone` : list.length ? "Mon tracé" : "Pas de proposition"}</b>${n ? `<button type="button" class="btn btn-small" data-encore ${S.search ? "disabled" : ""}>${icon("sync")}Encore</button>` : ""}</div>
       <div class="pc-cartes">${list.map((p, i) => `<button type="button" class="pc-carte" data-i="${i}" aria-pressed="${i === S.sel}">
         <span class="pc-haut"><b>${km(p.mesures.distance_m)}</b>${shape(p.points, 48)}</span>
-        <span>${dplus(p.mesures.dplus)} D+</span><span>${pct(p.mesures.chemin)} chemin</span>
+        <span>${dplus(p.mesures.dplus)} D+</span><span>${pct(p.mesures.chemin)} chemin</span>${keptWishes(f, p.mesures).slice(0, 2).map((x) => `<span class="pc-tenu">${x}</span>`).join("")}
         ${p.fraicheur != null ? `<span class="pc-frais"><em>Fraîcheur ${pct(p.fraicheur)}</em><i><u style="width:${Math.round(p.fraicheur * 100)}%"></u></i></span>` : `<span class="pc-frais"><em>${p.kept ? F.escape(p.kept.nom) : "Mon tracé"}</em></span>`}</button>`).join("")}</div>`;
     carte.map.invalidateSize();
   }
@@ -421,13 +273,14 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     if (b.dataset.i) select(Number(b.dataset.i));
     else if ("encore" in b.dataset) search(true);
     else if ("agrandir" in b.dataset) editZone(S.zone);
+    else if ("loin" in b.dataset) { f.rayon_m = null; drawPanel(); drawMap(); search(); }
     else if (b.dataset.levier) {
       if (b.dataset.levier === "grands_axes") f.eviter_grands_axes = false; else f.accepter_doubles = true;
       S.plus = true; drawPanel(); search();
     }
     else if ("accepter" in b.dataset) {
       const c = S.constat;
-      if (c.quoi === "distance") { f.temps = false; f.distance_m = Math.max(1000, Math.floor(c.valeur / 100) * 100); } else if (c.quoi === "chemin") f.part_chemin = c.valeur; else if (c.quoi === "dplus") f.dplus_m = c.valeur; else f.accepter_doubles = true;
+      if (c.quoi === "distance") { f.temps = false; f.distance_m = Math.max(1000, Math.floor(c.valeur / 100) * 100); } else if (c.quoi === "chemin") f.part_chemin = c.valeur; else if (c.quoi === "dplus") f.dplus_m = c.valeur; else if (c.quoi === "pente") f.pente_max = c.valeur > 15 ? null : c.valeur; else f.accepter_doubles = true;
       search();
     }
   });
@@ -444,7 +297,8 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       ${k ? `<div class="pc-ligne pc-nom"><b>${F.escape(k.nom)}</b><button type="button" class="btn btn-ghost icon-btn pc-etoile" data-etoile aria-pressed="${k.favori}" aria-label="Favori">${icon("star")}</button></div>` : ""}
       <div class="pc-stats">${stat(km(m.distance_m), "distance")}${stat(dplus(m.dplus), "D+")}${stat(pct(m.chemin), "chemin")}${stat(F.duration((m.distance_m / 1000) * pace(), { short: true }), `à ${F.pace(1000 / pace())}`)}</div>
       <div class="pc-profil"></div>
-      <p class="pc-sols">${ground(m)}</p>
+      <p class="pc-sols">${[ground(m), F.isNum(m.pente_max) ? `pente ${Math.round(m.pente_max)} % au plus` : ""].filter(Boolean).join(" · ")}</p>
+      ${keptWishes(f, m).length ? `<p class="pc-tenus">${keptWishes(f, m).map((x) => `<span>${x}</span>`).join("")}</p>` : ""}
       ${item.fraicheur != null ? `<div class="pc-frais"><em>Fraîcheur ${pct(item.fraicheur)}</em><small>pas pris depuis 3 mois</small><i><u style="width:${Math.round(item.fraicheur * 100)}%"></u></i></div>` : ""}
       ${k?.date_prevue && k.date_prevue >= F.isoDate(new Date()) ? `<p class="pc-date">${icon("calendar")}Prévu ${F.escape(F.dateLong(k.date_prevue).toLowerCase())}</p>` : ""}
       <div class="pc-actions">
@@ -471,7 +325,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   });
 
   // =============================================================== garder, prévoir, envoyer
-  const body = (item) => ({ points: item.points, sol: item.sol });
+  const body = (item) => ({ points: item.points, sol: item.sol, traits: item.traits || "" });
   const wasKept = (item, kept) => {
     item.kept = kept; item.change = false;
     data.parcours = [kept, ...data.parcours.filter((p) => p.id !== kept.id)];
@@ -583,7 +437,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     $(".pc-resume").hidden = true;
     const drawBar = () => {
       if (S.tracer !== t) return;
-      const has = t.legs.length > 0; const m = has ? mesurer(t.trace().points, t.trace().sol) : null;
+      const has = t.legs.length > 0; const drawn = has ? t.trace() : null; const m = has ? mesurer(drawn.points, drawn.sol, drawn.traits) : null;
       bar.hidden = false;
       bar.innerHTML = `<div class="pc-ligne pc-compte">${m ? `<b>${km(m.distance_m)}</b><span>${dplus(m.dplus)} D+</span><span>${pct(m.chemin)} chemin</span>` : `<span>${t.stops.length ? "Touche la carte pour le point suivant." : "Touche la carte pour poser ton départ."}</span>`}${t.busy ? "<i class=\"pc-calcul\">calcul…</i>" : ""}</div>
         <div class="pc-ligne pc-outils">
@@ -599,23 +453,24 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       const what = b.dataset.t;
       if (what === "undo") t.undo(); else if (what === "redo") t.redo(); else if (what === "droit") { t.droit = !t.droit; drawBar(); if (t.droit) toast("Le prochain point se relie tout droit : pour un chemin que la carte ne connaît pas."); } else if (what === "remove") t.run(() => t.remove(t.sel)); else if (what === "home") t.run(() => t.home()); else if (what === "back") t.run(() => t.back()); else if (what === "reverse") t.run(() => t.reverse());
       else if (what === "quit") { stopTrace(); drawMap(); drawSheet(); frame(); if (phone() && !items().length) show("reglages"); } else if (what === "done") {
-        const { points, sol } = t.trace();
-        S.manuel = { points, sol, mesures: mesurer(points, sol), fraicheur: null, kept: item?.kept || null, change: Boolean(item?.kept) };
+        const { points, sol, traits } = t.trace();
+        S.manuel = { points, sol, traits, mesures: mesurer(points, sol, traits), fraicheur: null, kept: item?.kept || null, change: Boolean(item?.kept) };
         stopTrace(); S.sel = 0; drawMap(); drawSheet(); drawStrip(); frame();
       }
     };
-    if (item) { t.load(item.points, item.sol); frame(); }
+    if (item) { t.load(item.points, item.sol, item.traits); frame(); }
     drawBar();
   }
 
   // =============================================================== l'ouverture
   drawPanel(); drawMap(); drawStrip(); frame();
+  settings.conditions();
   const wanted = params.get("id");
   if (wanted) {
     try {
       const kept = await api.get(`/api/parcours/mes/${encodeURIComponent(wanted)}`, null, { fresh: true });
       if (!alive) return;
-      S.manuel = { points: kept.points, sol: kept.sol, mesures: kept.mesures, fraicheur: null, kept };
+      S.manuel = { points: kept.points, sol: kept.sol, traits: kept.traits, mesures: kept.mesures, fraicheur: null, kept };
       show("carte"); drawMap(); drawSheet(); drawStrip(); frame();
       if (params.get("retoucher")) trace(S.manuel);
       return;

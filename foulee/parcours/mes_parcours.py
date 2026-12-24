@@ -10,20 +10,22 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 from .. import calendrier, db
-from . import geo
+from . import geo, voies
 from .moteur import ParcoursError, Trace
 
 MAX_ROUTES, MAX_POINTS = 300, 20_000
 AHEAD_DAYS = 730
+INFOS = ("source", "course", "blocs")   # d'où il vient ; la course dont c'est le parcours ; où tombent les blocs d'une séance
 TRAIL = 0.5                  # plus de la moitié en chemin : du trail
 
 
 def read_trace(raw: Any) -> Trace:
     """Le tracé qu'envoie la page, contrôlé point par point."""
     wrong = ParcoursError("Ce parcours est illisible : recharge la page et recommence.")
-    points, sol = (raw.get("points"), raw.get("sol")) if isinstance(raw, dict) else (None, None)
+    points, sol, traits = (raw.get("points"), raw.get("sol"), raw.get("traits") or "") if isinstance(raw, dict) else (None,) * 3
     if not isinstance(points, list) or not isinstance(sol, str) or not 2 <= len(points) <= MAX_POINTS \
-            or len(sol) != len(points) - 1 or not re.fullmatch(r"[crgi]+", sol):
+            or len(sol) != len(points) - 1 or not re.fullmatch(r"[csrgi]+", sol) or not isinstance(traits, str) \
+            or (traits and (len(traits) != len(sol) or set(traits) - set(voies.LETTERS))):
         raise wrong
     out = []
     try:
@@ -35,7 +37,7 @@ def read_trace(raw: Any) -> Trace:
             out.append((round(lat, 6), round(lon, 6), None if alt is None else round(alt, 1)))
     except (TypeError, ValueError, IndexError):
         raise wrong from None
-    trace = Trace(out, sol)
+    trace = Trace(out, sol, traits)
     if not 100 <= trace.mesures()["distance_m"] <= 200_000:
         raise ParcoursError("Un parcours fait entre 100 m et 200 km.")
     return trace
@@ -44,9 +46,10 @@ def read_trace(raw: Any) -> Trace:
 def _row(row: sqlite3.Row, points: bool = False) -> dict:
     item = {"id": row["id"], "nom": row["nom"], "note": row["note"] or "", "favori": bool(row["favori"]),
             "mesures": json.loads(row["mesures"]), "date_prevue": row["date_prevue"], "seance": row["seance"],
-            "envoi": json.loads(row["envoi"]) if row["envoi"] else None, "cree_le": row["cree_le"]}
+            "envoi": json.loads(row["envoi"]) if row["envoi"] else None, "cree_le": row["cree_le"],
+            "infos": json.loads(row["infos"]) if row["infos"] else {}}
     if points:
-        item.update(points=json.loads(row["points"]), sol=row["sol"])
+        item.update(points=json.loads(row["points"]), sol=row["sol"], traits=row["traits"] or "")
     else:                                            # de quoi le reconnaître d'un coup d'œil dans la liste
         item["forme"] = [[round(p[0], 5), round(p[1], 5)] for p in geo.simplify(json.loads(row["points"]), 40)]
     return item
@@ -63,6 +66,15 @@ def get(conn: sqlite3.Connection, ident: str) -> dict:
     return _row(row, points=True)
 
 
+def _infos(raw: Any, old: dict) -> dict:
+    """D'où vient le parcours, et ce qu'on y a attaché : seulement ce que Foulée connaît, et court."""
+    raw = raw if isinstance(raw, dict) else {}
+    out = {k: v for k, v in {**old, **raw}.items() if k in INFOS and v not in (None, "", [], {})}
+    if len(json.dumps(out)) > 6000:
+        raise ParcoursError("Ce parcours est illisible : recharge la page et recommence.")
+    return out
+
+
 def save(conn: sqlite3.Connection, raw: Any) -> dict:
     """Enregistre un nouveau parcours, ou ce qui change dans un parcours gardé (son nom, sa note, son étoile, son tracé)."""
     if not isinstance(raw, dict):
@@ -74,23 +86,25 @@ def save(conn: sqlite3.Connection, raw: Any) -> dict:
         raise ParcoursError("Donne un nom à ton parcours.")
     note = str(raw["note"] if "note" in raw else (old or {}).get("note") or "").strip()[:1000]
     star = bool(raw["favori"] if "favori" in raw else (old or {}).get("favori"))
+    infos = json.dumps(_infos(raw.get("infos"), (old or {}).get("infos") or {}), ensure_ascii=False)
     if old and "points" not in raw:
-        conn.execute("UPDATE parcours SET nom = ?, note = ?, favori = ?, modifie_le = ? WHERE id = ?",
-                     (name, note, star, now, old["id"]))
+        conn.execute("UPDATE parcours SET nom = ?, note = ?, favori = ?, infos = ?, modifie_le = ? WHERE id = ?",
+                     (name, note, star, infos, now, old["id"]))
         _refresh_event(conn, old["id"])
         return get(conn, old["id"])
     trace = read_trace(raw)
-    values = (name, note, star, json.dumps(trace.points), trace.sol, json.dumps(trace.mesures()), now)
+    values = (name, note, star, infos, json.dumps(trace.points), trace.sol, trace.traits or None,
+              json.dumps({**trace.mesures(), "pente_max": trace.pente_max}), now)
     if old:
-        conn.execute("UPDATE parcours SET nom = ?, note = ?, favori = ?, points = ?, sol = ?, mesures = ?, modifie_le = ? "
-                     "WHERE id = ?", (*values, old["id"]))
+        conn.execute("UPDATE parcours SET nom = ?, note = ?, favori = ?, infos = ?, points = ?, sol = ?, traits = ?, mesures = ?, "
+                     "modifie_le = ? WHERE id = ?", (*values, old["id"]))
         _refresh_event(conn, old["id"])
         return get(conn, old["id"])
     if conn.execute("SELECT COUNT(*) FROM parcours").fetchone()[0] >= MAX_ROUTES:
         raise ParcoursError(f"{MAX_ROUTES} parcours au plus : supprime ceux qui ne servent plus.")
     ident = "p" + secrets.token_hex(6)
-    conn.execute("INSERT INTO parcours(nom, note, favori, points, sol, mesures, modifie_le, cree_le, id) "
-                 "VALUES (?,?,?,?,?,?,?,?,?)", (*values, now, ident))
+    conn.execute("INSERT INTO parcours(nom, note, favori, infos, points, sol, traits, mesures, modifie_le, cree_le, id) "
+                 "VALUES (?,?,?,?,?,?,?,?,?,?,?)", (*values, now, ident))
     return get(conn, ident)
 
 

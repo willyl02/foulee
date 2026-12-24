@@ -175,3 +175,22 @@ def test_zone_drawing_is_simple_even_after_many_runs(conn):
     zone = zones.habitual(conn, TODAY)
     assert zone["contour"] and len(zone["contour"]) <= 12 and geo.inside(HOME, zone["contour"])
     assert re.fullmatch(r"[^\d]+", zone["nom"])
+
+
+def test_a_base_of_before_gets_the_new_columns(tmp_path):
+    """Un parcours gardé avant la version 8 n'a ni traits ni infos : il s'ouvre, et les nouveaux les ont."""
+    old = sqlite3.connect(tmp_path / "vieille.db")
+    old.row_factory = sqlite3.Row
+    db.init(old)
+    old.execute("DROP TABLE parcours")
+    old.execute("CREATE TABLE parcours (id TEXT PRIMARY KEY, nom TEXT NOT NULL, note TEXT, favori INTEGER NOT NULL DEFAULT 0, points TEXT "
+                "NOT NULL, sol TEXT NOT NULL, mesures TEXT NOT NULL, date_prevue TEXT, seance TEXT, envoi TEXT, cree_le TEXT NOT NULL, "
+                "modifie_le TEXT NOT NULL)")
+    old.execute("INSERT INTO parcours VALUES ('p1', 'Avant', '', 0, '[[49.0, 3.0, 100], [49.01, 3.0, 110]]', 'c', '{\"distance_m\": 1112}', "
+                "NULL, NULL, NULL, '2026-12-20', '2026-12-20')")
+    old.execute("UPDATE meta SET value = '7' WHERE key = 'schema_version'")
+    db.init(old)
+    item = mes_parcours.get(old, "p1")
+    assert item["traits"] == "" and item["infos"] == {} and item["nom"] == "Avant"
+    assert mes_parcours.save(old, {"id": "p1", "note": "toujours là"})["note"] == "toujours là"
+    old.close()

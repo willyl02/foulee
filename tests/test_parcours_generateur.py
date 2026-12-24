@@ -8,8 +8,9 @@ import time
 import pytest
 
 from foulee.parcours import geo
-from foulee.parcours.generateur import (Demande, DemandeImpossible, Proposition, _fideles, _score, _verdict,
-                                         chercher, commun)
+from foulee.parcours.demande import Demande, DemandeImpossible
+from foulee.parcours.generateur import chercher, commun
+from foulee.parcours.jugement import Proposition, fideles, score, verdict
 from foulee.parcours.moteur import MoteurArrete, PasDeChemin
 from faux_moteur import CENTRE, ZONE, Bourg, FauxMoteur, spot
 
@@ -73,8 +74,8 @@ def loop(km, share, climb, fresh=None, main=0.0, double=0.0):
 
 def ranked(found, **wanted):
     demand = Demande(depart=CENTRE, zone=ZONE, distance_m=8500, **wanted)
-    _score(found, demand)
-    return sorted(_fideles(found, demand), key=lambda p: p.note)
+    score(found, demand)
+    return sorted(fideles(found, demand), key=lambda p: p.note)
 
 
 def test_the_request_comes_before_everything_else():
@@ -135,12 +136,12 @@ def test_few_loops_say_how_to_get_more():
 
     demand = Demande(depart=CENTRE, zone=ZONE, distance_m=8500, part_chemin=0.0)
     traces = [Known(p) for p in near]
-    said = _verdict(demand, traces, traces, near[:1], near[:1])
+    said = verdict(demand, traces, traces, near[:1], near[:1])
     assert said["quoi"] == "peu" and said["leviers"] == [{"quoi": "grands_axes"}]
     assert said["texte"] == ("Je ne trouve qu'une boucle qui tient ta demande dans cette zone. En acceptant les grands axes, "
                              "il y en a d'autres.")
-    assert _verdict(demand, traces, traces, near[:1], near[:1], again=True) is None      # « Encore » : c'est normal
-    alone = _verdict(demand, traces[:1], traces[:1], near[:1], near[:1])
+    assert verdict(demand, traces, traces, near[:1], near[:1], again=True) is None      # « Encore » : c'est normal
+    alone = verdict(demand, traces[:1], traces[:1], near[:1], near[:1])
     assert alone["leviers"] == [] and "Agrandis-la" in alone["texte"]
 
 
@@ -148,9 +149,9 @@ def test_only_double_passages_the_message_says_so_and_never_more_kilometres():
     """« Pas 10 km de plus » se lisait « 10 km en plus » : la première fois, c'est la demande elle-même qui n'aboutit pas."""
     demand = Demande(depart=CENTRE, zone=ZONE, distance_m=10_000)
     traces = [object()]                              # des boucles de la bonne longueur, mais toutes repassent trop
-    first = _verdict(demand, traces, traces, [], [])
+    first = verdict(demand, traces, traces, [], [])
     assert first["quoi"] == "doubles" and first["texte"].startswith("Je ne trouve pas 10 km sans repasser au même endroit")
-    again = _verdict(demand, traces, traces, [], [], again=True)
+    again = verdict(demand, traces, traces, [], [], again=True)
     assert again["texte"].startswith("Je ne trouve pas d'autre boucle de 10 km sans repasser au même endroit")
 
 

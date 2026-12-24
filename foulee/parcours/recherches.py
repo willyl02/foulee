@@ -9,7 +9,8 @@ import threading
 import time
 from typing import Any
 
-from .generateur import Demande, chercher
+from .demande import Demande
+from .generateur import chercher
 from .moteur import ParcoursError, Trace
 
 AT_ONCE = 2
@@ -45,7 +46,7 @@ def etat(key: str) -> dict:
 def montrer(trace: Trace, **more: Any) -> dict:
     """Un tracé pour la page : 5 décimales (1 m) suffisent, et l'allègent de moitié."""
     return {**more, "points": [[round(a, 5), round(b, 5), z] for a, b, z in trace.points], "sol": trace.sol,
-            "mesures": trace.mesures()}
+            "traits": trace.traits, "mesures": {**trace.mesures(), "pente_max": trace.pente_max}}
 
 
 def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False) -> None:

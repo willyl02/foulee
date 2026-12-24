@@ -2,7 +2,8 @@
 
 La vraie carte ne s'y prête pas : on y verrait où quelqu'un court, et les tuiles d'OpenStreetMap ne se prennent pas en série.
 Ce script part d'un petit extrait d'OpenStreetMap publié avec les essais de GraphHopper (un coin de campagne : des villages,
-des bois, une rivière), lui donne un relief de vallée et des noms inventés, puis sert, sur la machine seulement :
+des bois, une rivière), lui donne un relief de vallée, des noms inventés, et ce que les cartes de brouter.de savent en plus
+(forêt, eau, bruit), puis sert, sur la machine seulement :
 
 - BRouter, la version du serveur (scripts/installer-parcours.sh), sur 127.0.0.1:17779 ;
 - le fond de carte, dans le style d'OpenStreetMap, sur 127.0.0.1:8799.
@@ -99,6 +100,63 @@ def relief(folder: Path) -> None:
         np.round(part).astype(">i2").tofile(folder / f"N{south + k}E0{west}.hgt")
 
 
+def enrich(target: Path) -> None:
+    """La carte du moteur, avec ce qui manque à cet extrait : la forêt, l'eau et le bruit autour des voies (les balises que
+    brouter.de calcule), l'éclairage des villages, et l'état des chemins (au hasard, mais toujours le même)."""
+    south, west, north, east = 49.90, 11.35, 50.15, 11.70
+    high, wide = int((north - south) * 11132), int((east - west) * 7155)          # une case de 10 m
+    at = lambda lon, lat: ((lon - west) / (east - west) * wide, (north - lat) / (north - south) * high)  # noqa: E731
+    masks = {name: Image.new("1", (wide, high)) for name in ("forest", "river", "noise")}
+    pens = {name: ImageDraw.Draw(mask) for name, mask in masks.items()}
+
+    class Areas(osmium.SimpleHandler):
+        def way(self, w):
+            t, points = w.tags, [at(n.lon, n.lat) for n in w.nodes if n.location.valid()]
+            if len(points) < 2:
+                return
+            if t.get("landuse") == "forest" or t.get("natural") == "wood":
+                pens["forest"].polygon(points, fill=1)
+            elif t.get("natural") == "water":
+                pens["river"].polygon(points, fill=1)
+            elif t.get("waterway") == "river":
+                pens["river"].line(points, fill=1, width=3)
+            elif t.get("highway") in ("motorway", "primary", "secondary"):
+                pens["noise"].line(points, fill=1, width=3)
+
+    Areas().apply_file(str(OSM), locations=True)
+    near = {name: distance_transform_edt(~np.array(mask)) * 10 for name, mask in masks.items()}     # en mètres
+    reach = {"forest": 5, "river": 60, "noise": 90}
+
+    def share(name, points):
+        rows = [near[name][min(high - 1, max(0, int(y))), min(wide - 1, max(0, int(x)))] for x, y in points]
+        return sum(d <= reach[name] for d in rows) / len(rows)
+
+    tags = {}
+
+    class Ways(osmium.SimpleHandler):
+        def way(self, w):
+            t = w.tags
+            if "highway" not in t:
+                return
+            points = [at(n.lon, n.lat) for n in w.nodes if n.location.valid()]
+            fine = [(a[0] + (b[0] - a[0]) * k / 5, a[1] + (b[1] - a[1]) * k / 5) for a, b in zip(points, points[1:]) for k in range(5)]
+            if not fine:
+                return
+            extra = {f"estimated_{name}_class": str(1 + round(5 * part)) for name in reach if (part := share(name, fine)) >= 0.1}
+            if t["highway"] in ("residential", "living_street") and "lit" not in t:
+                extra["lit"] = "yes"
+            if t["highway"] == "track" and "tracktype" not in t and "surface" not in t:
+                extra["tracktype"] = ("grade2", "grade2", "grade3", "grade4")[w.id % 4]
+            tags[w.id] = extra
+
+    Ways().apply_file(str(OSM), locations=True)
+    with osmium.SimpleWriter(str(target)) as out:
+        for item in osmium.FileProcessor(str(OSM)):
+            if item.is_way() and tags.get(item.id):
+                item = item.replace(tags={**dict(item.tags), **tags[item.id]})
+            out.add(item)
+
+
 def build() -> None:
     """Les cartes de BRouter, fabriquées comme pour le monde entier (misc/scripts/mapcreation), sur ce petit bout."""
     if list((WORK / "segments").glob("*.rd5")):
@@ -112,9 +170,7 @@ def build() -> None:
     (WORK / "bef").mkdir(exist_ok=True)
     pbf = WORK / "extrait.osm.pbf"
     if not pbf.exists():
-        with osmium.SimpleWriter(str(pbf)) as out:
-            for item in osmium.FileProcessor(str(OSM)):
-                out.add(item)
+        enrich(pbf)
     java("btools.mapcreator.OsmFastCutter", "../lookups.dat", "nodetiles", "waytiles", "nodes55", "waytiles55", "bordernids.dat",
          "relations.dat", "restrictions.dat", "../all.brf", "../trekking.brf", "../softaccess.brf", "../extrait.osm.pbf", cwd=tmp)
     for tile in ("srtm_39_02", "srtm_39_03"):        # le relief, au format de BRouter (des dalles de cinq degrés)

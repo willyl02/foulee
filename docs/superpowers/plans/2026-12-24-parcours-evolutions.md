@@ -5,7 +5,7 @@
 
 Chaque lot : code, tests, navigateur (démo), suite complète, envoi sur `beta`, tests GitHub verts.
 
-- [ ] **Lot 1 — les réglages** (1, 2, 4, 5, 6, 7, 8, 10)
+- [x] **Lot 1 — les réglages** (1, 2, 4, 5, 6, 7, 8, 10)
   `voies.py` (sol et traits), `foulee.brf` (coûts), `moteur.py` (traits, murs), `generateur.py` + `jugement.py` (notes,
   constats), `conditions.py`, `recettes.py`, `page.py`, `api/parcours.py` ; `parcours-panneau.js`.
 - [ ] **Lot 2 — la séance** (14, 11, 12)

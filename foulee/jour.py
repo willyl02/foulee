@@ -89,7 +89,8 @@ def _place(conn: sqlite3.Connection) -> tuple[float, float] | None:
 
 
 def _forecast(lat: float, lon: float) -> dict:
-    params = {"latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 2,
+    # huit jours pour les séances à venir ; trois en arrière, pour savoir si les chemins sont détrempés (« Parcours »)
+    params = {"latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 8, "past_days": 3,
               "hourly": "temperature_2m,apparent_temperature,precipitation_probability,precipitation,wind_speed_10m,"
                         "weather_code,is_day"}
     response = requests.get(FORECAST, params=params, timeout=10)
@@ -101,10 +102,28 @@ def weather(conn: sqlite3.Connection, day: date) -> dict | None:
     """Les heures de la journée (température, pluie, vent, jour ou nuit), ou None sans position ni réseau."""
     if config.is_demo():
         return _demo_weather(day)
+    data = _data(conn)
+    return _hours(data, day) if data else None
+
+
+def rain_before(conn: sqlite3.Connection, day: date, hour: int, days: int = 3) -> float | None:
+    """Les millimètres tombés (ou annoncés) dans les jours d'avant cette heure-là ; None : on ne sait pas."""
+    data = None if config.is_demo() else _data(conn)
+    hourly = (data or {}).get("hourly") or {}
+    end = f"{day.isoformat()}T{hour:02d}:00"
+    start = f"{(day - timedelta(days=days)).isoformat()}T{hour:02d}:00"
+    fallen = [mm for stamp, mm in zip(hourly.get("time") or [], hourly.get("precipitation") or []) if start <= stamp < end]
+    if len(fallen) < 24 * days or any(mm is None for mm in fallen):     # une partie de la période manque : pas de chiffre
+        return None
+    return round(sum(fallen), 1)
+
+
+def _data(conn: sqlite3.Connection) -> dict | None:
+    """La réponse d'Open-Meteo pour le coin où il court, gardée une heure."""
     place = _place(conn)
     if place is None:
         return None
-    key = f"{place[0]},{place[1]}"
+    key = f"{place[0]},{place[1]},8j"                # la prévision de 2 jours gardée d'avant ne se relit pas
     try:
         cached = json.loads(db.get_meta(conn, CACHE_KEY) or "{}")
     except ValueError:
@@ -125,7 +144,7 @@ def weather(conn: sqlite3.Connection, day: date) -> dict | None:
                                                          "donnees": data}))
             except sqlite3.Error:
                 pass
-    return _hours(data, day)
+    return data
 
 
 def _hours(data: dict, day: date) -> dict | None:

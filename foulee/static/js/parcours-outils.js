@@ -1,9 +1,11 @@
 // Les outils communs aux parcours : mesurer un tracé (comme le serveur, foulee/parcours/moteur.py), le dessiner en
-// petit, et son profil d'altitude. Un tracé : des points [latitude, longitude, altitude] et une lettre de sol par
-// segment (c chemin, r route, g grand axe, i inconnu).
+// petit, et son profil d'altitude. Un tracé : des points [latitude, longitude, altitude], une lettre de sol par segment
+// (c chemin, s sentier, r route, g grand axe, i inconnu) et un caractère de traits (éclairé, boueux… : voies.py).
 import * as F from "./format.js";
 
 const M_LAT = 111195;
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const TRAITS = { eclaire: 1, boue: 2, bruit: 4, bois: 8, eau: 16 };
 const STEP = 3;  // une montée ne compte qu'à partir de 3 m
 
 export function metres(a, b) {
@@ -38,14 +40,33 @@ export function heights(points) {
   });
 }
 
-export function mesurer(points, sol) {
-  const by = { c: 0, r: 0, g: 0, i: 0 };
+/** La pente la plus raide (%), lue sur 150 m : la carte est trop grossière pour moins. */
+export function steepest(points, alts = heights(points)) {
+  if (!alts) return null;
+  const z = [alts[0]]; let run = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const d = metres(points[i - 1], points[i]);
+    while (d && z.length * 50 <= run + d) z.push(alts[i - 1] + ((alts[i] - alts[i - 1]) * (z.length * 50 - run)) / d);
+    run += d;
+  }
+  let top = null;
+  for (let i = 3; i < z.length; i += 1) top = Math.max(top ?? 0, Math.abs(z[i] - z[i - 3]) / 1.5);
+  return top;
+}
+
+export function mesurer(points, sol, traits = "") {
+  const by = { c: 0, s: 0, r: 0, g: 0, i: 0 }; const seen = {};
   let total = 0;
-  for (let i = 1; i < points.length; i += 1) { const d = metres(points[i - 1], points[i]); total += d; by[sol[i - 1]] += d; }
+  for (let i = 1; i < points.length; i += 1) {
+    const d = metres(points[i - 1], points[i]); total += d; by[sol[i - 1]] += d;
+    if (traits) seen[traits[i - 1]] = (seen[traits[i - 1]] || 0) + d;
+  }
   const alts = heights(points);
   const [up, down] = alts ? climb(alts) : [null, null];
   const all = total || 1;
-  return { distance_m: total, dplus: up, dmoins: down, chemin: by.c / all, route: (by.r + by.g) / all, inconnu: by.i / all, grand_axe: by.g / all };
+  const share = (flag) => Object.entries(seen).reduce((sum, [x, d]) => sum + (LETTERS.indexOf(x) & flag ? d : 0), 0) / all;
+  return { distance_m: total, dplus: up, dmoins: down, chemin: (by.c + by.s) / all, sentier: by.s / all, route: (by.r + by.g) / all, inconnu: by.i / all,
+    grand_axe: by.g / all, pente_max: steepest(points, alts), ...(traits ? Object.fromEntries(Object.entries(TRAITS).map(([k, flag]) => [k, share(flag)])) : {}) };
 }
 
 export const km = (m) => `${F.dec1(m / 1000)} km`;
@@ -54,7 +75,8 @@ export const dplus = (m) => (F.isNum(m) ? `${F.int(m)} m` : "–");
 /** « 54 % chemin · 43 % route (dont 6 % de grand axe) · 3 % sol inconnu » */
 export function ground(m) {
   const main = m.grand_axe >= 0.005 ? ` (dont ${pct(m.grand_axe)} de grand axe)` : "";
-  return [[m.chemin, "chemin"], [m.route, `route${main}`], [m.inconnu, "sol inconnu"]].filter(([v]) => v >= 0.005)
+  const narrow = m.sentier >= 0.005 && m.sentier < m.chemin - 0.005 ? ` (dont ${pct(m.sentier)} de sentier)` : "";
+  return [[m.chemin, m.chemin && m.sentier >= m.chemin - 0.005 ? "sentier" : `chemin${narrow}`], [m.route, `route${main}`], [m.inconnu, "sol inconnu"]].filter(([v]) => v >= 0.005)
     .map(([v, label]) => `${pct(v)} ${label}`).join(" · ");
 }
 
@@ -104,10 +126,10 @@ export function drawProfile(box, points, sol, onMove) {
   }
   box.innerHTML = `${alts ? `<svg class="pc-alt" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="aire" d="M0 ${H}L${line}L${W} ${H}Z"/><path class="trait" d="M${line}"/></svg>` : ""}
     <svg class="pc-sol" viewBox="0 0 ${W} 5" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>
-    <div class="pc-lu"><span data-lu>${alts ? `${F.int(low)} à ${F.int(high)} m d'altitude` : "Altitude inconnue ici"}</span><span class="pc-legende"><i class="sol-c"></i>chemin<i class="sol-r"></i>route${sol.includes("g") ? `<i class="sol-g"></i>grand axe` : ""}</span></div>`;
+    <div class="pc-lu"><span data-lu>${alts ? `${F.int(low)} à ${F.int(high)} m d'altitude` : "Altitude inconnue ici"}</span><span class="pc-legende"><i class="sol-c"></i>chemin${sol.includes("s") ? `<i class="sol-s"></i>sentier` : ""}<i class="sol-r"></i>route${sol.includes("g") ? `<i class="sol-g"></i>grand axe` : ""}</span></div>`;
   const read = box.querySelector("[data-lu]");
   const idle = read.textContent;
-  const names = { c: "chemin", r: "route", g: "grand axe", i: "sol inconnu" };
+  const names = { c: "chemin", s: "sentier", r: "route", g: "grand axe", i: "sol inconnu" };
   const move = (e) => {
     const rect = box.getBoundingClientRect();
     const d = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * total;

@@ -13,14 +13,15 @@
 .pc-titre { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .pc-titre a { font-size: 14px; color: var(--ink-2); text-underline-offset: 3px; }
 .pc-lab { font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
-.pc-lieu { display: grid; gap: 5px; }
+.pc-lieu { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.pc-lieu select { width: 100%; }
 .pc-champ { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 11px; border: 1px solid var(--hair); border-radius: 9px;
   background: var(--surface); text-align: left; }
 button.pc-champ { cursor: pointer; }
 button.pc-champ:hover { border-color: var(--base); }
 .pc-champ > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-champ i { font-style: normal; font-size: 13px; color: var(--muted); flex: none; }
-.pc-champ select { border: 0; padding: 0; min-height: 0; background: transparent; min-width: 0; max-width: 130px; }
+.pc-champ select { width: auto; border: 0; padding: 0; min-height: 0; background: transparent; min-width: 0; max-width: 130px; }
 .pc-lien { border: 0; padding: 0; background: none; cursor: pointer; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 .pc-lien:hover { color: var(--ink); }
 .pc-ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -43,6 +44,21 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-plus summary { cursor: pointer; font-size: 14px; color: var(--ink-2); padding: 3px 0; }
 .pc-plus[open] summary { margin-bottom: 10px; }
 .pc-plus .check { display: flex; gap: 8px; align-items: center; margin: 0 0 9px; font-size: 14px; }
+.pc-options { display: grid; gap: 14px; }
+.pc-options .check { margin: 0; }
+.pc-options .hint { margin: 0; }
+.pc-nombre { display: inline-grid; place-items: center; min-width: 19px; height: 19px; margin-left: 4px; padding: 0 5px; border-radius: 10px; background: var(--btn-ink); color: var(--btn-text); font-size: 12px; font-weight: 600; }
+.pc-garde { flex-wrap: wrap; margin: 0; }
+.pc-pause { opacity: .55; }
+/* les puces : recettes, lieux, envies */
+.pc-puces { display: flex; flex-wrap: wrap; gap: 6px; }
+.pc-puce { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 5px 11px; border: 0; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink-2); font-size: 13.5px; cursor: pointer; }
+.pc-puce:hover { box-shadow: inset 0 0 0 1px var(--base); color: var(--ink); }
+.pc-puce svg { width: 15px; height: 15px; }
+.pc-puce[aria-pressed="true"] { background: var(--btn-ink); color: var(--btn-text); box-shadow: none; }
+.pc-temps { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--s1) 9%, var(--surface)); font-size: 13.5px; }
+.pc-temps p { margin: 0; line-height: 1.5; }
+.pc-temps select { min-height: 0; padding: 1px 4px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .pc-passage { font-size: 14px; }
 .pc-go { min-height: 46px; font-size: 16px; }
 
@@ -104,6 +120,7 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-alt .trait { fill: none; stroke: var(--gr-red); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .pc-sol { display: block; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; }
 .pc-sol .sol-c, .pc-legende .sol-c { fill: #b07a3d; background: #b07a3d; }
+.pc-sol .sol-s, .pc-legende .sol-s { fill: #6f4418; background: #6f4418; }
 .pc-sol .sol-r, .pc-legende .sol-r { fill: #8a9691; background: #8a9691; }
 .pc-sol .sol-g, .pc-legende .sol-g { fill: var(--z4); background: var(--z4); }
 .pc-sol .sol-i { fill: var(--hair); }
@@ -111,11 +128,14 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-legende { white-space: nowrap; }
 .pc-legende i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 4px 0 9px; }
 @media (min-width: 901px) {  /* trois sols ne tiennent pas à côté de l'altitude */
-  .pc-lu:has(.pc-legende .sol-g) { flex-wrap: wrap; }
-  .pc-legende:has(.sol-g) { flex-basis: 100%; }
-  .pc-legende:has(.sol-g) i:first-child { margin-left: 0; }
+  .pc-lu:has(.pc-legende :is(.sol-g, .sol-s)) { flex-wrap: wrap; }
+  .pc-legende:has(.sol-g, .sol-s) { flex-basis: 100%; }
+  .pc-legende:has(.sol-g, .sol-s) i:first-child { margin-left: 0; }
 }
 .pc-sols { font-size: 13px; color: var(--ink-2); }
+.pc-tenus { display: flex; flex-wrap: wrap; gap: 5px; }
+.pc-tenus span { padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--s3) 16%, var(--surface)); font-size: 12.5px; }
+.pc-tenu { color: var(--ink); }
 .pc-date { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
 .pc-date svg { width: 16px; height: 16px; }
 .pc-frais { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; font-size: 13px; }

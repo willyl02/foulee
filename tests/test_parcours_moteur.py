@@ -26,7 +26,7 @@ LINE = [(49.0, 3.0, 100.0), (49.001, 3.0, 101.0), (49.002, 3.0, 102.0), (49.003,
 
 
 @pytest.mark.parametrize(("tags", "letter"), [
-    ("highway=track", "c"), ("highway=path", "c"), ("reversedirection=yes highway=track tracktype=grade1", "r"),
+    ("highway=track", "c"), ("highway=path", "s"), ("highway=path surface=compacted", "c"), ("highway=track tracktype=grade5", "s"), ("reversedirection=yes highway=track tracktype=grade1", "r"),
     ("highway=track tracktype=grade1 surface=gravel", "c"), ("highway=track surface=asphalt", "r"),
     ("highway=residential", "r"), ("highway=tertiary", "r"), ("highway=unclassified surface=ground", "c"),
     ("highway=primary", "g"), ("highway=secondary surface=asphalt", "g"), ("highway=service", "i"),

@@ -17,9 +17,9 @@ from typing import Any, Iterator
 
 from . import config
 
-SCHEMA_VERSION = 7  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
+SCHEMA_VERSION = 8  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
 # 4 : exercices relus, seulement pour la musculation et le cardio (0.6.0b4) ; 5 : table des séries (exercise_sets) ;
-# 6 : pauses comptées comme des séries (exercise_sets.pauses) ; 7 : tables du générateur de parcours
+# 6 : pauses comptées comme des séries (exercise_sets.pauses) ; 7 : tables du générateur de parcours ; 8 : leurs suites
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -235,8 +235,10 @@ CREATE TABLE IF NOT EXISTS parcours (
     note        TEXT,
     favori      INTEGER NOT NULL DEFAULT 0,
     points      TEXT NOT NULL,            -- JSON : [[latitude, longitude, altitude], …]
-    sol         TEXT NOT NULL,            -- une lettre par segment (parcours/moteur.py)
+    sol         TEXT NOT NULL,            -- une lettre par segment (parcours/voies.py)
+    traits      TEXT,                     -- un caractère par segment : éclairé, boueux… (voies.py) ; vide avant la version 8
     mesures     TEXT NOT NULL,            -- JSON : distance, D+, parts de chemin et de route
+    infos       TEXT,                     -- JSON : d'où il vient (GPX, sortie), la course dont c'est le parcours, ses blocs
     date_prevue TEXT,                     -- jour prévu, AAAA-MM-JJ
     seance      TEXT,                     -- la séance du calendrier à laquelle il est attaché (calendrier.event_key)
     envoi       TEXT,                     -- JSON : son envoi sur la montre
@@ -257,6 +259,36 @@ CREATE TABLE IF NOT EXISTS parcours_cases (
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS parcours_cases_vues (
     activity_id TEXT PRIMARY KEY
+);
+-- Les cases vues un jour ou l'autre, sans limite de temps : la part des chemins de la zone déjà courus
+CREATE TABLE IF NOT EXISTS parcours_decouvertes (
+    cellule INTEGER PRIMARY KEY,
+    jour    TEXT NOT NULL                 -- la première fois
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS parcours_decouvertes_vues (
+    activity_id TEXT PRIMARY KEY
+);
+-- Les départs qui ont un nom, et les réglages gardés sous un nom
+CREATE TABLE IF NOT EXISTS parcours_lieux (
+    id      TEXT PRIMARY KEY,
+    nom     TEXT NOT NULL,
+    lat     REAL NOT NULL,
+    lon     REAL NOT NULL,
+    cree_le TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS parcours_recettes (
+    id       TEXT PRIMARY KEY,
+    nom      TEXT NOT NULL,
+    reglages TEXT NOT NULL,               -- JSON : les réglages de la page (parcours/page.py, KEPT)
+    cree_le  TEXT NOT NULL
+);
+-- Les parcours préparés la veille pour une séance
+CREATE TABLE IF NOT EXISTS parcours_prets (
+    jour    TEXT NOT NULL,
+    seance  TEXT NOT NULL,                -- sa clé (calendrier.event_key)
+    contenu TEXT NOT NULL,                -- JSON : les propositions, comme une recherche les rend
+    cree_le TEXT NOT NULL,
+    PRIMARY KEY (jour, seance)
 );
 """
 
@@ -380,6 +412,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
             if "pauses" not in {r["name"] for r in conn.execute("PRAGMA table_info(exercise_sets)")}:
                 conn.execute("ALTER TABLE exercise_sets ADD COLUMN pauses INTEGER NOT NULL DEFAULT 0")
             conn.execute("DELETE FROM exercise_sets")
+        if version < 8:
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(parcours)")}
+            for name in ("traits", "infos"):
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE parcours ADD COLUMN {name} TEXT")
         conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),))
         conn.commit()
     except BaseException:

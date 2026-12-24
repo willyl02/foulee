@@ -27,12 +27,13 @@ export class Carte {
   dispose() { this.observer.disconnect(); this.map.remove(); }
 
   /** Le contour en pointillé, et le monde autour en gris : on voit d'emblée où l'on ne va pas. */
-  zone(contour, interdits = [], evites = []) {
+  zone(contour, interdits = [], evites = [], cercle = null) {
     const g = this.layers.zone.clearLayers();
     if (contour?.length > 2) {
       L.polygon([WORLD, contour], { stroke: false, fillColor: "#15201b", fillOpacity: 0.26, interactive: false }).addTo(g);
       L.polygon(contour, { color: css("--ink"), weight: 2.2, dashArray: "2 7", fill: false, interactive: false }).addTo(g);
     }
+    if (cercle) L.circle(cercle[0], { radius: cercle[1], color: css("--s1"), weight: 2, dashArray: "6 6", fill: false, interactive: false }).addTo(g);
     interdits.forEach((a) => L.polygon(a, { color: css("--gr-red"), weight: 1.5, dashArray: "4 4", fillColor: css("--gr-red"), fillOpacity: 0.16, interactive: false }).addTo(g));
     evites.forEach((e) => L.marker([e.lat, e.lon], { icon: dot("evite", 16, "×"), interactive: false, keyboard: false }).addTo(g));
   }

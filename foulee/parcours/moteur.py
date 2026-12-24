@@ -16,7 +16,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
-from . import geo
+from . import geo, voies
+from .voies import ground  # noqa: F401 (le sol d'une voie, lu ici depuis toujours)
 
 PROFILE = "foulee"           # foulee.brf, à côté de ce fichier
 TIMEOUT = 20
@@ -27,10 +28,7 @@ HOME_M = 1000                # l'impasse d'où l'on part se refait forcément : 
 KEPT = 256                   # réponses gardées (retoucher un tracé redemande souvent les mêmes bouts)
 NO_ALTITUDE = -8000          # BRouter écrit -8192 là où il n'a pas l'altitude
 
-PAVED = {"asphalt", "paved", "concrete", "paving_stones", "sett", "cobblestone", "wood", "metal"}
-MAIN = {"primary", "primary_link", "secondary", "secondary_link"}
-ROADS = {"tertiary", "tertiary_link", "unclassified", "residential", "living_street", "road"}
-TRAILS = {"track", "path", "bridleway"}
+GENTLE = 1.5                 # la pente (%) à partir de laquelle une montée se compte, pour qui veut du plat
 
 
 class ParcoursError(ValueError):
@@ -60,35 +58,34 @@ class PasDeChemin(ParcoursError):
 @dataclass(frozen=True)
 class Couts:
     """Ce que « coûte » un mètre de petite route, de chemin et de grand axe, ce qu'un mètre de montée vaut de détour, et ce
-    que coûte en plus un mètre dans un rond « déjà pris » : le moteur prend le trajet le moins cher."""
+    que coûte en plus un mètre dans un rond « déjà pris » : le moteur prend le trajet le moins cher.
+
+    Le reste s'ajoute, en part du coût : 2 rend la voie trois fois plus chère. ``sombre`` sans éclairage, ``boue`` boueuse,
+    ``bruit`` bruyante, ``bois`` en forêt, ``clairiere`` hors forêt, ``sec`` loin de l'eau, ``sentier`` étroite, ``piste``
+    large. ``pente`` : la pente à partir de laquelle ``montee`` et ``descente`` se paient."""
     route: float = 1.0
     chemin: float = 1.0
     grand: float = 6.0
     montee: float = 0.0
     repris: float = 0.0
+    sombre: float = 0.0
+    boue: float = 0.0
+    bruit: float = 0.0
+    bois: float = 0.0
+    clairiere: float = 0.0
+    sec: float = 0.0
+    sentier: float = 0.0
+    piste: float = 0.0
+    descente: float = 0.0
+    pente: float = GENTLE
+
+
+EXTRAS = ("sombre", "boue", "bruit", "bois", "clairiere", "sec", "sentier", "piste")
 
 
 def adresse() -> str | None:
     """Où joindre le moteur (/etc/default/foulee, écrit par installer-parcours.sh) ; None : pas installé."""
     return (os.environ.get("FOULEE_PARCOURS") or "").rstrip("/") or None
-
-
-def ground(tags: str) -> str:
-    """Le sol d'une voie d'OpenStreetMap : « c » chemin, « r » route, « g » grand axe, « i » inconnu.
-
-    Le revêtement tranche s'il est écrit ; il l'est rarement, et le type de voie en dit alors assez pour une piste ou une
-    départementale. Pas pour une voie de service ou une allée : on le dit, au lieu de deviner."""
-    known = dict(part.split("=", 1) for part in tags.split() if "=" in part)
-    way, surface = known.get("highway"), known.get("surface")
-    if way in MAIN:
-        return "g"
-    if surface:
-        return "r" if surface in PAVED else "c"
-    if way in ROADS:
-        return "r"
-    if way in TRAILS:
-        return "r" if known.get("tracktype") == "grade1" else "c"
-    return "i"
 
 
 def _key(point: Sequence[float]) -> tuple[int, int]:
@@ -97,25 +94,34 @@ def _key(point: Sequence[float]) -> tuple[int, int]:
 
 @dataclass(eq=True)
 class Trace:
-    """Un tracé : ses points (latitude, longitude, altitude ou None), et le sol de chaque segment (une lettre)."""
+    """Un tracé : ses points (latitude, longitude, altitude ou None), le sol de chaque segment (une lettre), et ses traits
+    (un caractère, voies.py) ; pas de traits : on ne les connaît pas (un tout droit, un parcours gardé d'avant)."""
     points: list[tuple[float, float, float | None]]
     sol: str
+    traits: str = ""
 
     def sans_culs_de_sac(self, garder: Sequence[Sequence[float]] = ()) -> Trace:
         """Sans les allers-retours : un point de passage tombé au bout d'une impasse y envoie, et en ramène. Les lieux à
         ``garder`` sont ceux que le coureur a demandés : on y va, même au bout d'une impasse."""
         kept = {_key(min(self.points, key=lambda p, place=place: geo.metres(p, place))) for place in garder}
-        points, sol = [self.points[0]], []
-        for point, letter in zip(self.points[1:], self.sol):
+        points, parts = [self.points[0]], []
+        for point, letter, trait in zip(self.points[1:], self.sol, self.traits or " " * len(self.sol)):
             if _key(point) == _key(points[-1]):
                 continue
             if len(points) > 1 and _key(points[-2]) == _key(point) and _key(points[-1]) not in kept:
                 points.pop()
-                sol.pop()
+                parts.pop()
             else:
                 points.append(point)
-                sol.append(letter)
-        return Trace(points, "".join(sol))
+                parts.append((letter, trait))
+        return Trace(points, "".join(a for a, _ in parts), "".join(b for _, b in parts) if self.traits else "")
+
+    def inverse(self) -> Trace:
+        """Le même, couru dans l'autre sens : le carrefour qui finissait un segment en finit un autre."""
+        flags = [voies.FLAGS[t] for t in self.traits]
+        cross = [f & voies.CARREFOUR for f in flags]
+        turned = [flags[i] & ~voies.CARREFOUR | (cross[i - 1] if i else cross[-1]) for i in range(len(flags) - 1, -1, -1)]
+        return Trace(self.points[::-1], self.sol[::-1], "".join(voies.LETTERS[f] for f in turned))
 
     @cached_property
     def segments(self) -> dict[tuple, float]:
@@ -135,13 +141,32 @@ class Trace:
     def _mesures(self) -> dict:
         sizes = [geo.metres(a, b) for a, b in zip(self.points, self.points[1:])]
         total = sum(sizes) or 1.0
-        by = {letter: sum(s for s, x in zip(sizes, self.sol) if x == letter) for letter in "crgi"}
+        by = dict.fromkeys("csrgi", 0.0)
+        for size, letter in zip(sizes, self.sol):
+            by[letter] += size
         again = max(0.0, sum(sizes) - sum(self.segments.values()) - min(self._home(), HOME_M))
         altitudes = geo.filled([p[2] for p in self.points])
         up, down = geo.climb(altitudes) if altitudes else (None, None)
-        return {"distance_m": sum(sizes), "dplus": up, "dmoins": down, "chemin": by["c"] / total,
-                "route": (by["r"] + by["g"]) / total, "inconnu": by["i"] / total, "grand_axe": by["g"] / total,
-                "double": again / total}
+        out = {"distance_m": sum(sizes), "dplus": up, "dmoins": down, "chemin": (by["c"] + by["s"]) / total,
+               "sentier": by["s"] / total, "route": (by["r"] + by["g"]) / total, "inconnu": by["i"] / total,
+               "grand_axe": by["g"] / total, "double": again / total}
+        if self.traits:
+            seen: dict[str, float] = {}
+            for size, trait in zip(sizes, self.traits):
+                seen[trait] = seen.get(trait, 0.0) + size
+            for name, flag in voies.NAMES.items():
+                out[name] = sum(size for trait, size in seen.items() if voies.FLAGS[trait] & flag) / total
+            out["carrefours"] = sum(voies.FLAGS[t] & voies.CARREFOUR != 0 for t in self.traits)
+        return out
+
+    @cached_property
+    def pentes(self) -> list[float]:
+        """La pente (%) tout du long, un chiffre tous les 50 m (geo.slopes) ; vide : pas d'altitude."""
+        return geo.slopes(self.points)
+
+    @property
+    def pente_max(self) -> float | None:
+        return max(map(abs, self.pentes), default=None)
 
     def mesures(self) -> dict:
         return dict(self._mesures)
@@ -155,13 +180,17 @@ def read_answer(text: str) -> Trace:
               for lon, lat, *rest in feature["geometry"]["coordinates"]]
     rows = feature["properties"].get("messages") or [[]]
     head = {name: i for i, name in enumerate(rows[0])}
-    ends = [((int(r[head["Latitude"]]), int(r[head["Longitude"]])), ground(r[head["WayTags"]])) for r in rows[1:]]
-    sol, at = [], 0
+    node = head.get("NodeTags")
+    ends = [((int(r[head["Latitude"]]), int(r[head["Longitude"]])),
+             *voies.read(r[head["WayTags"]], r[node] if node is not None else "")) for r in rows[1:]]
+    sol, traits, at = [], [], 0
     for point in points[1:]:
-        sol.append(ends[min(at, len(ends) - 1)][1] if ends else "i")
-        if at < len(ends) and _key(point) == ends[at][0]:
-            at += 1
-    return Trace(points, "".join(sol))
+        letter, flags = ends[min(at, len(ends) - 1)][1:] if ends else ("i", 0)
+        last = at < len(ends) and _key(point) == ends[at][0]
+        sol.append(letter)
+        traits.append(voies.LETTERS[flags if last else flags & ~voies.CARREFOUR])   # le carrefour est au bout de la voie
+        at += last
+    return Trace(points, "".join(sol), "".join(traits))
 
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # sur la machine : jamais par le proxy
@@ -195,16 +224,23 @@ class Moteur:
         self.url, self.timeout = url.rstrip("/"), timeout
         self._kept: OrderedDict[str, Trace] = OrderedDict()
         self._lock = threading.Lock()
+        self.sait: set[str] = set()                  # les balises calculées déjà vues : forest, river, noise
 
-    def _question(self, points, mur, interdits, evites, couts: Couts, pris=()) -> str:
+    def _question(self, points, mur, interdits, evites, couts: Couts, pris=(), cercle=None) -> str:
         costs = [f"profile:route_x={couts.route:.2f}", f"profile:chemin_x={couts.chemin:.2f}",
-                 f"profile:grand_x={couts.grand:.2f}", f"profile:uphillcost={couts.montee:.0f}"]
+                 f"profile:grand_x={couts.grand:.2f}", f"profile:uphillcost={couts.montee:.0f}",
+                 *(f"profile:{name}_x={value:.2f}" for name in EXTRAS if (value := getattr(couts, name)))]
+        if couts.descente:
+            costs.append(f"profile:downhillcost={couts.descente:.0f}")
+        if couts.pente != GENTLE:
+            costs += [f"profile:uphillcutoff={couts.pente:.1f}", f"profile:downhillcutoff={couts.pente:.1f}"]
         # BRouter reconnaît un réglage déjà chargé à la SOMME de ses valeurs : « route 1, chemin 20 » et « route 20,
         # chemin 1 » s'y confondent, et il ressert l'ancien. Cette clé, que le profil ignore, les distingue.
         parts = ["lonlats=" + "|".join(_path([p]) for p in points), f"profile={PROFILE}", "alternativeidx=0",
                  "format=geojson", *costs, f"profile:cle={zlib.crc32('&'.join(costs).encode())}"]
-        if mur:
-            parts.append("polylines=" + _path([*mur, mur[0]]))
+        walls = [ring for ring in (mur, geo.circle(*cercle) if cercle else None) if ring]
+        if walls:
+            parts.append("polylines=" + "|".join(_path([*ring, ring[0]]) for ring in walls))
         if interdits:
             parts.append("polygons=" + "|".join(_path([*p, p[0]]) for p in interdits))
         circles = [f"{_path([p])},{AVOID_M}" for p in evites]
@@ -215,10 +251,12 @@ class Moteur:
         return f"{self.url}/brouter?" + "&".join(parts)
 
     def relier(self, points: Sequence[Sequence[float]], *, mur: Sequence | None = None, interdits: Sequence = (),
-               evites: Sequence = (), pris: Sequence = (), couts: Couts = Couts(), garder: bool = True) -> Trace:
+               evites: Sequence = (), pris: Sequence = (), couts: Couts = Couts(), cercle: tuple | None = None,
+               garder: bool = True) -> Trace:
         """Le tracé qui passe par ``points``, dans l'ordre. ``evites`` : là, jamais ; ``pris`` : là, de préférence ailleurs
-        (Couts.repris). ``garder`` : la réponse resservira (retouche à la main)."""
-        url = self._question(points, mur, interdits, evites, couts, pris)
+        (Couts.repris). ``cercle`` (son centre, son rayon en mètres) : un second mur, pour rester près du départ.
+        ``garder`` : la réponse resservira (retouche à la main)."""
+        url = self._question(points, mur, interdits, evites, couts, pris, cercle)
         if garder:
             with self._lock:
                 if url in self._kept:
@@ -231,6 +269,8 @@ class Moteur:
         if not text.lstrip().startswith("{"):
             raise PasDeChemin(_why(text))
         trace = read_answer(text)
+        if len(self.sait) < 3:
+            self.sait |= voies.estimated(text)
         # loin de tout chemin, le moteur accroche le point à des kilomètres sans rien dire
         if geo.metres(trace.points[0], points[0]) > FAR_M:
             raise PasDeChemin("depart")

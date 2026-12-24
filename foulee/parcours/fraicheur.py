@@ -77,10 +77,18 @@ class Carte:
 
     def __init__(self, conn: sqlite3.Connection, today: date | None = None) -> None:
         since = ((today or date.today()) - timedelta(days=FRESH_DAYS)).isoformat()
+        self.cells = [number for (number,) in conn.execute("SELECT DISTINCT cellule FROM parcours_cases WHERE jour >= ?", (since,))]
         self.known: set[int] = set()
-        for (number,) in conn.execute("SELECT DISTINCT cellule FROM parcours_cases WHERE jour >= ?", (since,)):
+        for number in self.cells:
             for row in (-WIDE, 0, WIDE):
                 self.known.update((number + row - 1, number + row, number + row + 1))
+
+    def connu(self, point) -> bool:
+        return cell(point[0], point[1]) in self.known
+
+    def lieux(self) -> list[tuple[float, float]]:
+        """Où il est passé : de quoi composer des boucles sur ses chemins."""
+        return [place(number) for number in self.cells]
 
     def part(self, trace) -> float:
         """La part du tracé (0 à 1) que le coureur n'a pas prise depuis trois mois."""

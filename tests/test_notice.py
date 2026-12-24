@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from foulee import db, objectifs, partenaire, renfo
-from foulee.parcours import generateur, mes_parcours, page, zones
+from foulee.parcours import demande, generateur, geo, jugement, mes_parcours, page, zones
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAPTERS = sorted((ROOT / "docs/notice/chapitres").glob("*.html"))
@@ -56,30 +56,36 @@ def has(row: str, *values) -> None:
 
 def test_every_setting_of_parcours_has_its_line_in_the_notice():
     """Un réglage de plus dans « Parcours » ? Ajoute sa ligne au tableau de docs/notice/chapitres/16-parcours.html."""
-    asked = {f.name for f in dataclasses.fields(generateur.Demande)} - {"zone", "interdits"}
+    asked = {f.name for f in dataclasses.fields(demande.Demande)} - {"zone", "interdits"}
     known = {*page.KEPT, *asked, "seance", "carte_fond", "zone.nom", "zone.contour", "zone.interdits"}
     assert set(rows("data-p")) == known
 
 
 def test_the_values_of_parcours_in_the_notice_are_those_of_the_code():
-    row, source = rows("data-p"), (ROOT / "foulee/static/js/parcours.js").read_text(encoding="utf-8")
+    row, source = rows("data-p"), "".join((ROOT / f"foulee/static/js/parcours{name}.js").read_text(encoding="utf-8") for name in ("", "-demande", "-panneau"))
     low, high, step = map(int, re.search(r'data-distance min="(\d+)" max="(\d+)" step="(\d+)"', source).groups())
     has(row["distance_m"], low // 1000, high // 1000, step, round(generateur.NEAR * 100))
-    has(row["minutes"], generateur.DISTANCES[0] // 1000, generateur.DISTANCES[1] // 1000)
+    has(row["minutes"], demande.DISTANCES[0] // 1000, demande.DISTANCES[1] // 1000)
     shares = re.findall(r'(?:route|mixte|trail): \["\w+", (0\.\d+)\]', source)
     assert len(shares) == 3
     has(row["terrain"], *(round(float(x) * 100) for x in shares))
-    has(row["part_chemin"], round(generateur.SOL * 100))
-    has(row["eviter_grands_axes"], round(generateur.AXES * 100))
-    has(row["accepter_doubles"], round(generateur.DOUBLE * 100), round(generateur.DOUBLE_OK * 100))
+    has(row["part_chemin"], round(jugement.SOL * 100))
+    has(row["eviter_grands_axes"], round(jugement.AXES * 100))
+    has(row["accepter_doubles"], round(jugement.DOUBLE * 100), round(jugement.DOUBLE_OK * 100))
     has(row["seance"], page.AHEAD_DAYS)
     has(row["evites"], zones.MAX_AVOIDED)
+    panel = (ROOT / "foulee/static/js/parcours-panneau.js").read_text(encoding="utf-8")
+    ranges = {name: tuple(map(int, re.search(rf"const .*{name} = \[(\d+), (\d+)\]", panel).groups())) for name in ("PENTE", "RAYON")}
+    has(row["pente_max"], ranges["PENTE"][0], ranges["PENTE"][1] - 1, round(geo.SLOPE_OVER))   # le dernier cran : « Libre »
+    has(row["rayon_m"], ranges["RAYON"][0], ranges["RAYON"][1] - 1)
+    assert demande.PENTES[0] <= ranges["PENTE"][0] and ranges["PENTE"][1] - 1 <= demande.PENTES[1]
+    assert demande.RAYONS[0] <= ranges["RAYON"][0] * 1000 and (ranges["RAYON"][1] - 1) * 1000 <= demande.RAYONS[1]
     has(row["zone_id"], zones.MAX_ZONES)
     has(row["zone.contour"], zones.MAX_CORNERS, zones.WIDEST_M // 1000)
     has(row["zone.interdits"], zones.MAX_AREAS)
     limits = re.search(r'data-limites="parcours">(.*?)</table>', TEXT["29-limites.html"], re.S)[1]
     has(limits, zones.MAX_ZONES, zones.MAX_CORNERS, zones.MAX_AREAS, zones.MAX_AVOIDED, mes_parcours.MAX_ROUTES,
-        mes_parcours.AHEAD_DAYS // 365, generateur.SIX)
+        mes_parcours.AHEAD_DAYS // 365, jugement.SIX)
 
 
 def test_every_setting_of_foulee_has_its_line_in_the_notice():

@@ -160,6 +160,64 @@ def test_address_search(admin, monkeypatch):
     assert admin.get("/api/parcours/adresse", params={"q": "1 rue du bois"}).status_code == 502
 
 
+def test_places_and_recipes(admin):
+    page = admin.get("/api/parcours").json()
+    assert page["lieux"] == [] and page["recettes"] == []
+    home = {"nom": "Maison", "lat": CENTRE[0], "lon": CENTRE[1]}
+    (kept,) = admin.put("/api/parcours/lieux", json=home).json()
+    assert kept["nom"] == "Maison" and kept["lat"] == round(CENTRE[0], 6)
+    # le même nom remplace, au lieu de doubler
+    assert len(admin.put("/api/parcours/lieux", json={**home, "nom": "maison", "lat": 49.02}).json()) == 1
+    assert admin.put("/api/parcours/lieux", json={"nom": " ", "lat": 49, "lon": 3}).status_code == 400
+    assert admin.put("/api/parcours/lieux", json={"nom": "Club", "lat": "ici", "lon": 3}).status_code == 400
+    settings = {"distance_m": 9000, "ambiance": ["foret"], "chemins": "sentiers", "depart": list(CENTRE), "zone_id": "z1", "autre": 1}
+    (recipe,) = admin.put("/api/parcours/recettes", json={"nom": "Footing en forêt", "reglages": settings}).json()
+    # sans le demander, une recette ne garde pas d'où l'on part ; et rien que la page ne connaisse pas
+    assert recipe["reglages"] == {"distance_m": 9000, "ambiance": ["foret"], "chemins": "sentiers"}
+    (recipe,) = admin.put("/api/parcours/recettes", json={"nom": "Footing en forêt", "reglages": settings, "depart": True}).json()
+    assert recipe["reglages"]["depart"] == list(CENTRE) and recipe["reglages"]["zone_id"] == "z1"
+    assert admin.put("/api/parcours/recettes", json={"nom": "Vide", "reglages": {}}).status_code == 400
+    assert admin.delete(f"/api/parcours/recettes/{recipe['id']}").json() == []
+    (place,) = admin.get("/api/parcours").json()["lieux"]
+    assert admin.delete(f"/api/parcours/lieux/{place['id']}").json() == []
+
+
+def test_the_wishes_reach_the_search(admin, engine):
+    state = search(admin, nuit=True, ambiance=["calme", "inconnue"], nouveaute=5, chemins="roulants", pente_max=12, rayon_m=2700)
+    first = state["propositions"][0]
+    assert len(first["traits"]) == len(first["sol"]) and first["mesures"]["eclaire"] > .5 and first["mesures"]["pente_max"] is not None
+    last = admin.get("/api/parcours").json()["derniere"]
+    assert last["nuit"] is True and last["nouveaute"] == 5 and last["rayon_m"] == 2700
+    for wrong in ({"pente_max": 90}, {"rayon_m": 10}, {"nouveaute": 9}, {"ambiance": ["foret", "sans_bois"]}):
+        assert admin.post("/api/parcours/recherche", json={**WANTED, **wrong}).status_code == 400, wrong
+    # gardé, il garde ce que la carte disait de ses voies
+    kept = admin.post("/api/parcours/mes", json={"nom": "De nuit", "points": first["points"], "sol": first["sol"], "traits": first["traits"],
+                                                 "infos": {"source": "recherche", "autre": 1}}).json()
+    again = admin.get(f"/api/parcours/mes/{kept['id']}").json()
+    assert again["traits"] == first["traits"] and again["infos"] == {"source": "recherche"}
+    assert again["mesures"]["eclaire"] == pytest.approx(first["mesures"]["eclaire"], abs=.02)
+    assert admin.post("/api/parcours/mes", json={"nom": "Faux", "points": first["points"], "sol": first["sol"], "traits": "A"}).status_code == 400
+
+
+def test_the_night_of_yesterday_is_not_the_one_of_today(admin):
+    from datetime import date, timedelta
+
+    from foulee.parcours import page
+
+    search(admin, nuit=True, pluie=True)
+    with espaces.using(account_id(ADMIN)), db.session() as conn:
+        assert page.last(conn)["nuit"] is True
+        tomorrow = page.last(conn, date.today() + timedelta(days=1))
+        assert "nuit" not in tomorrow and "pluie" not in tomorrow and tomorrow["distance_m"] == 8000
+
+
+def test_conditions_of_the_day(admin):
+    said = admin.get("/api/parcours/conditions", params={"jour": "2026-12-24", "heure": 21, "lat": 49, "lon": 3}).json()
+    assert said["heure"] == 21 and said["conseils"][0]["cle"] == "nuit"
+    assert admin.get("/api/parcours/conditions", params={"jour": "demain"}).status_code == 400
+    assert admin.get("/api/parcours/conditions", params={"heure": 40}).status_code == 400
+
+
 def test_nothing_goes_to_the_coach(admin):
     p = search(admin)["propositions"][0]
     admin.put("/api/parcours/zones", json={"nom": "Zone secrète", "contour": OUTLINE})

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import unicodedata
+from datetime import date
 from urllib.parse import quote
 
 import requests
@@ -11,7 +12,7 @@ from fastapi import Body, HTTPException, Request
 from fastapi.responses import Response
 
 from .. import coach, config, db, utilisateurs
-from ..parcours import adresse, fraicheur, mes_parcours, moteur, page, recherches, tracer, zones
+from ..parcours import adresse, conditions, fraicheur, mes_parcours, moteur, page, recettes, recherches, tracer, zones
 from ..parcours.moteur import MoteurArrete, ParcoursError
 from .commun import BUSY_DB, Contexte, coach_call
 
@@ -83,6 +84,36 @@ def install(ctx: Contexte) -> None:
             raise HTTPException(503, str(exc)) from None
         except ParcoursError as exc:
             raise HTTPException(400, str(exc)) from None
+
+    @app.get("/api/parcours/conditions")
+    def parcours_conditions(lat: float | None = None, lon: float | None = None, jour: str = "", heure: int | None = None,
+                            minutes: int | None = None) -> dict:
+        """Nuit, boue, chasse… pour cette sortie-là : ce que la page propose de cocher."""
+        try:
+            day = date.fromisoformat(jour) if jour else None
+        except ValueError:
+            raise HTTPException(400, "Cette date est illisible.") from None
+        if (heure is not None and not 0 <= heure <= 23) or (minutes is not None and not 1 <= minutes <= 1440):
+            raise HTTPException(400, "Cette heure est illisible.")
+        place = (lat, lon) if lat is not None and lon is not None and abs(lat) <= 85 and abs(lon) <= 180 else None
+        return run(lambda conn: conditions.conditions(conn, db.get_settings(conn), place, day, heure, minutes))
+
+    # ---------------------------------------------------------------- mes lieux, mes recettes
+    @app.put("/api/parcours/lieux")
+    def parcours_place_save(payload: dict = Body(...)) -> list[dict]:
+        return run(lambda conn: recettes.garder_lieu(conn, payload))
+
+    @app.delete("/api/parcours/lieux/{place_id}")
+    def parcours_place_delete(place_id: str) -> list[dict]:
+        return run(lambda conn: recettes.enlever_lieu(conn, place_id))
+
+    @app.put("/api/parcours/recettes")
+    def parcours_recipe_save(payload: dict = Body(...)) -> list[dict]:
+        return run(lambda conn: recettes.garder_recette(conn, payload))
+
+    @app.delete("/api/parcours/recettes/{recipe_id}")
+    def parcours_recipe_delete(recipe_id: str) -> list[dict]:
+        return run(lambda conn: recettes.enlever_recette(conn, recipe_id))
 
     # ---------------------------------------------------------------- zones et endroits à éviter
     @app.put("/api/parcours/zones")

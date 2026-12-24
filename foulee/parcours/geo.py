@@ -11,6 +11,7 @@ from collections.abc import Sequence
 
 M_LAT = 111_195.0            # mètres dans un degré de latitude (Terre de 6 371 km de rayon)
 CLIMB_STEP = 3.0             # un relief de moins de 3 m est un bruit de la carte d'altitude, pas une côte
+SLOPE_STEP, SLOPE_OVER = 50.0, 150.0     # la pente se lit tous les 50 m, sur 150 m : la carte est trop grossière pour moins
 
 Point = Sequence[float]
 
@@ -115,6 +116,44 @@ def dense(points: Sequence[Point], step_m: float) -> list[tuple[float, float, fl
             alt = b[2] if t == 1 or a[2] is None or b[2] is None else round(a[2] + (b[2] - a[2]) * t, 1)
             out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, alt))
     return out
+
+
+def circle(center: Point, radius_m: float, corners: int = 36) -> list[tuple[float, float]]:
+    """Un cercle, en ligne brisée tracée juste dehors : aucun point du cercle n'en sort."""
+    reach = radius_m / math.cos(math.pi / corners) / M_LAT
+    kx = math.cos(math.radians(center[0]))
+    return [(center[0] + reach * math.cos(2 * math.pi * k / corners), center[1] + reach * math.sin(2 * math.pi * k / corners) / kx)
+            for k in range(corners)]
+
+
+def bearing(a: Point, b: Point) -> float:
+    """Le cap de a vers b, en degrés : 0 nord, 90 est…"""
+    return math.degrees(math.atan2((b[1] - a[1]) * math.cos(math.radians(a[0])), b[0] - a[0])) % 360
+
+
+def heights(points: Sequence[Point], step_m: float = SLOPE_STEP) -> list[float]:
+    """L'altitude tous les ``step_m`` mètres le long du tracé, départ compris ; vide : la carte ne l'a pas."""
+    levels = filled([p[2] if len(p) > 2 else None for p in points])
+    if levels is None:
+        return []
+    out, run, goal = [levels[0]], 0.0, step_m
+    for i in range(1, len(points)):
+        size = metres(points[i - 1], points[i])
+        while size and goal <= run + size:
+            out.append(levels[i - 1] + (levels[i] - levels[i - 1]) * (goal - run) / size)
+            goal += step_m
+        run += size
+    return out
+
+
+def slopes(points: Sequence[Point]) -> list[float]:
+    """La pente (%) à chaque pas de 50 m : du premier au dernier, sur les 150 m qui l'entourent."""
+    levels = heights(points)
+    reach = round(SLOPE_OVER / SLOPE_STEP)
+    if len(levels) <= reach:
+        return []
+    found = [(levels[i + reach] - levels[i]) / SLOPE_OVER * 100 for i in range(len(levels) - reach)]
+    return [found[max(0, min(len(found) - 1, i - reach // 2))] for i in range(len(levels) - 1)]
 
 
 def filled(altitudes: Sequence[float | None]) -> list[float] | None:
