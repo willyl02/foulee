@@ -135,6 +135,16 @@ def test_captures_leave_a_month_after_the_answer_and_with_the_account(server, mo
         assert conn.execute("SELECT COUNT(*) FROM retours").fetchone()[0] == 0
 
 
+def test_a_restored_server_shows_no_broken_captures(server):  # noqa: F811
+    """La sauvegarde garde les messages, pas les captures (des données de santé, là pour un mois) : remise en place, elle ne
+    montre pas d'images cassées."""
+    lea = member(server)
+    lea.post("/api/en-ligne/retours", json={**BUG, "captures": [picture()]})
+    assert lea.get("/api/en-ligne/retours").json()["retours"][0]["captures"] == 1
+    enligne_retours.erase(account_id("lea"))
+    assert lea.get("/api/en-ligne/retours").json()["retours"][0]["captures"] == 0
+
+
 def test_the_online_form_never_leads_to_github():
     page = (STATIC / "feedback-en-ligne.js").read_text(encoding="utf-8")
     assert not re.search(r"github", page, re.I) and "mailto" not in page

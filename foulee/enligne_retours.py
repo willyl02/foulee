@@ -137,8 +137,10 @@ def create(conn: sqlite3.Connection, account: dict, payload: dict) -> int:
 
 
 def _item(row: sqlite3.Row) -> dict:
+    # la sauvegarde du serveur ne garde pas les captures : après une remise en place, elles n'y sont plus
+    shots = row["captures"] if all(path.exists() for path in _files(row)) else 0
     return {"id": row["id"], "genre": row["genre"], "titre": row["titre"], "message": row["message"], "infos": row["infos"],
-            "captures": row["captures"], "statut": row["statut"], "reponse": row["reponse"], "cree_le": row["cree_le"],
+            "captures": shots, "statut": row["statut"], "reponse": row["reponse"], "cree_le": row["cree_le"],
             "repondu_le": row["repondu_le"], "nouveau": bool(row["repondu_le"] and not row["lu_le"])}
 
 

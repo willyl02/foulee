@@ -917,7 +917,7 @@ aucun jeton ne passe.
 GitHub : le membre écrit et joint jusqu'à cinq captures (réduites et débarrassées du lieu, dans `retours/` à côté de la
 base du relais), l'administrateur est prévenu et répond dans `/admin` → Retours (« Reçu », « Prévu », « Corrigé » ;
 « Copier » prend le message et les informations techniques, sans le nom), et le membre lit la réponse sur la même page.
-Les captures s'effacent un mois après la réponse, tout s'efface avec le compte. La version installée garde le sujet
+Les captures s'effacent un mois après la réponse et ne sont pas dans la sauvegarde du serveur ; tout s'efface avec le compte. La version installée garde le sujet
 GitHub déjà rempli (`feedback.js`).
 
 **Installer Foulée** (Réglages → Application, et la fin de la mise en route) : l'appli web s'installe comme une
