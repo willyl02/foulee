@@ -76,7 +76,7 @@ def todo(relay: sqlite3.Connection, account: sqlite3.Row, conn: sqlite3.Connecti
 
 
 def answered(student_id: int) -> None:
-    """Un coach vient d'accepter ou de refuser : l'espace du coureur suit sans attendre qu'il ouvre Foulée (son rôle, et
+    """Un coach vient d'accepter, de refuser ou de reprendre un groupe : l'espace du coureur suit sans attendre qu'il ouvre Foulée (son rôle, et
     ce qu'il avait choisi de partager part chez son nouveau coach)."""
     def settle() -> None:
         from .enligne_compte import link_relay
@@ -88,6 +88,7 @@ def answered(student_id: int) -> None:
                 row = relay.execute("SELECT * FROM comptes WHERE id = ?", (student_id,)).fetchone()
                 account = store.account_dict(row, relay)
             with espaces.using(student_id), db.session() as conn:
+                unhide(conn, "partage")  # écarté pour l'ancien coach, le rappel vaut pour le nouveau
                 if link_relay(account, conn):
                     coach.exchange_quietly(conn)
         except Exception:  # il se mettra à jour à sa prochaine visite

@@ -856,7 +856,8 @@ externes, club, logos ; les sites, logos et infos du club choisis un par un ; ch
 validation de chaque nouveau compte, durée des codes, codes créés par les coachs, fonctions proposées (clé API
 Garmin, Withings, calendrier), synchro automatique et délai minimal, annonce du club en haut de l'Accueil,
 maintenance (seul l'administrateur entre ; la réception Garmin continue), et montre l'état du serveur, les comptes
-en liste ou en organigramme (chaque coach et ses élèves), et les commandes usuelles de la VM, expliquées et à copier
+en liste ou en organigramme (chaque coach et ses élèves : « Passer coach » ; « Repasser élève » demande qui le suivra et
+qui reprend ses élèves, et défait un « Passer coach » de moins d'une semaine sans rien perdre, `store.demote`), et les commandes usuelles de la VM, expliquées et à copier
 (`foulee/relais/commandes.py` ; la page ne les exécute pas, un test vérifie que le rappel SSH n'en cite aucune
 d'autre).
 

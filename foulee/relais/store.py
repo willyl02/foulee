@@ -300,9 +300,12 @@ COLUMNS = [
     ("comptes", "code_general", "TEXT"),                            # le code général qui a ouvert ce compte
     ("eleves_suivi", "prepa_par", "INTEGER"),                       # le coach qui l'a mis « en prépa spécifique »
     ("mots_de_passe_oublies", "demande", "TEXT"),                   # du jeton : une adresse, parfois deux comptes
+    ("comptes", "ancien_coach", "INTEGER"),                         # celui d'avant « Passer coach », pour le défaire
+    ("comptes", "coach_depuis", "TEXT"),                            # et depuis quand (previous_coach)
 ]
 
 SCHEMA_VERSION = 1
+UNDO_DAYS = 7               # « Passer coach » se défait sans rien perdre pendant une semaine
 INVITATION_DAYS = 7         # par défaut : l'administrateur règle la durée des codes (service.py)
 SESSION_DAYS = 180          # une session non utilisée pendant 6 mois expire
 MIN_PASSWORD = 10
@@ -587,6 +590,20 @@ def transfer_student(conn: sqlite3.Connection, old: sqlite3.Row, new: sqlite3.Ro
     return moved
 
 
+def _forget_sharing(conn: sqlite3.Connection, student_id: int) -> None:
+    """Ce qui valait pour ce coach-là, et pour lui seul : l'accord de l'élève, l'extrait partagé, les notes du coach et
+    leurs conversations."""
+    for table in ("partages", "accords", "eleves_suivi"):
+        conn.execute(f"DELETE FROM {table} WHERE eleve_id = ?", (student_id,))
+    conn.execute("DELETE FROM messages WHERE fil = ? OR fil LIKE ?", (f"eleve-{student_id}", f"seance-{student_id}-%"))
+
+
+def _forget_work(conn: sqlite3.Connection, student_id: int) -> None:
+    """Les séances et les plans faits par son coach ; pas ceux qu'il s'est faits lui-même."""
+    for table in ("propositions", "plans"):
+        conn.execute(f"DELETE FROM {table} WHERE eleve_id = ? AND coach_id != eleve_id", (student_id,))
+
+
 def leave_coach(conn: sqlite3.Connection, account_id: int, *, removed: bool = False) -> None:
     """Il n'a plus de coach, son compte reste : un élève devient un compte sans coach (son espace, sa montre, ses
     propres plans ne bougent pas), un administrateur à double casquette reste coach. Ce qu'il partageait, les séances et
@@ -596,16 +613,82 @@ def leave_coach(conn: sqlite3.Connection, account_id: int, *, removed: bool = Fa
                        "WHERE c.id = ? AND c.role != 'solo'", (account_id,)).fetchone()
     if row is None or not row["coach_id"]:
         return
-    for sql in ("DELETE FROM partages WHERE eleve_id = ?", "DELETE FROM accords WHERE eleve_id = ?",
-                "DELETE FROM eleves_suivi WHERE eleve_id = ?", "DELETE FROM propositions WHERE eleve_id = ?",
-                "DELETE FROM plans WHERE eleve_id = ? AND coach_id != eleve_id"):
-        conn.execute(sql, (account_id,))
-    conn.execute("DELETE FROM messages WHERE fil = ? OR fil LIKE ?", (f"eleve-{account_id}", f"seance-{account_id}-%"))
+    _forget_sharing(conn, account_id)
+    _forget_work(conn, account_id)
     answer = json.dumps({"accepte": False, "retire": True, "nom": row["coach"], "le": now()}, ensure_ascii=False) \
         if removed and row["role"] == "eleve" else None
     conn.execute("UPDATE comptes SET role = CASE role WHEN 'eleve' THEN 'solo' ELSE role END, coach_id = NULL, "
                  "coach_demande = NULL, coach_demande_le = NULL, coach_relance_le = NULL, coach_reponse = ? WHERE id = ?",
                  (answer, account_id))
+
+
+def change_coach(conn: sqlite3.Connection, student_id: int, old: sqlite3.Row, new: sqlite3.Row) -> None:
+    """Un élève passe d'un coach à l'autre. Ses séances et ses plans suivent. Pas les conversations, qui sont privées, ni
+    l'accord : c'est quelqu'un d'autre qui verra ses données, il le redonne."""
+    _forget_sharing(conn, student_id)
+    conn.execute("UPDATE propositions SET coach_id = ? WHERE eleve_id = ? AND coach_id = ?", (new["id"], student_id, old["id"]))
+    conn.execute("UPDATE plans SET coach_id = ?, auteur_id = CASE auteur_id WHEN ? THEN ? ELSE auteur_id END "
+                 "WHERE eleve_id = ? AND coach_id = ?", (new["id"], old["id"], new["id"], student_id, old["id"]))
+    answer = {"accepte": True, "nom": new["nom"], "reprend": old["nom"], "le": now()}
+    conn.execute("UPDATE comptes SET coach_id = ?, coach_reponse = ? WHERE id = ?",
+                 (new["id"], json.dumps(answer, ensure_ascii=False), student_id))
+
+
+def promote(conn: sqlite3.Connection, account_id: int) -> None:
+    """« Passer coach » : il quitte son groupe, mais rien n'est effacé, et son coach est noté. Un clic de travers se
+    défait : « Repasser élève » chez ce coach remet tout comme avant."""
+    conn.execute("UPDATE comptes SET role = 'coach', ancien_coach = coach_id, coach_depuis = ?, coach_id = NULL, "
+                 "coach_demande = NULL, coach_demande_le = NULL, coach_relance_le = NULL, coach_reponse = NULL "
+                 "WHERE id = ? AND role != 'coach'", (now(), account_id))
+
+
+def previous_coach(row: sqlite3.Row) -> int | None:
+    """Son coach d'avant « Passer coach », tant que ça se défait. Passé une semaine, ce n'est plus une erreur : l'accord
+    qu'il avait donné à ce coach ne revient pas tout seul."""
+    recent = (local_now() - timedelta(days=UNDO_DAYS)).replace(microsecond=0).isoformat(sep=" ")
+    return row["ancien_coach"] if row["ancien_coach"] and (row["coach_depuis"] or "") > recent else None
+
+
+def demote(conn: sqlite3.Connection, account_id: int, *, coach_id: int | None, heir_id: int | None) -> dict:
+    """« Repasser élève » : un compte coach redevient celui d'un coureur, suivi par ``coach_id`` ou sans coach. Ses élèves
+    passent chez ``heir_id``, ou n'ont plus de coach. Ses séances, ses plans et ses parcours à lui ne bougent pas."""
+    row = conn.execute("SELECT * FROM comptes WHERE id = ? AND role = 'coach'", (account_id,)).fetchone()
+    if row is None:
+        raise RelayError("Ce compte n'est pas celui d'un coach.")
+    if row["admin"]:
+        raise RelayError("Le compte de l'administrateur reste un compte coach.")
+
+    def open_coach(wanted: int | None) -> sqlite3.Row | None:
+        if wanted is None:
+            return None
+        found = conn.execute("SELECT id, nom FROM comptes WHERE id = ? AND id != ? AND role = 'coach' AND actif = 1",
+                             (wanted, account_id)).fetchone()
+        if found is None:
+            raise RelayError("Choisis un coach de la liste.")
+        return found
+
+    coach, heir = open_coach(coach_id), open_coach(heir_id)
+    group = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE coach_id = ? AND role != 'solo'", (account_id,))]
+    followed = []
+    for student in group:
+        # l'administrateur à double casquette peut être l'un d'eux : il ne devient pas son propre élève
+        if heir is None or heir["id"] == student:
+            leave_coach(conn, student, removed=True)
+        else:
+            change_coach(conn, student, row, heir)
+            followed.append(student)
+    for asking in coach_requests(conn, account_id):
+        answer_coach_request(conn, account_id, asking["id"], False)
+    conn.execute("DELETE FROM messages WHERE coach_id = ?", (account_id,))  # le fil de son groupe
+    conn.execute("DELETE FROM invitations WHERE coach_id = ? AND utilisee_par IS NULL", (account_id,))
+    if coach is None or coach["id"] != previous_coach(row):  # chez son coach d'avant : rien ne s'est passé
+        _forget_sharing(conn, account_id)
+        _forget_work(conn, account_id)
+    answer = {"accepte": coach is not None, "repasse": True, "nom": coach["nom"] if coach else None, "le": now()}
+    conn.execute("UPDATE comptes SET role = ?, coach_id = ?, ancien_coach = NULL, coach_depuis = NULL, coach_reponse = ? "
+                 "WHERE id = ?", ("eleve" if coach else "solo", coach_id, json.dumps(answer, ensure_ascii=False), account_id))
+    return {"nom": row["nom"], "coach": dict(coach) if coach else None, "repreneur": dict(heir) if heir else None,
+            "repris": followed, "libres": [s for s in group if s not in followed]}
 
 
 def create_account(conn: sqlite3.Connection, *, ident: str, name: str, password: str | None, role: str,
@@ -682,6 +765,7 @@ def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
     # avant l'effacement : sinon la cascade de coach_id emporterait les comptes du groupe
     for student in conn.execute("SELECT id FROM comptes WHERE coach_id = ?", (account_id,)).fetchall():
         leave_coach(conn, student["id"], removed=True)
+    conn.execute("UPDATE comptes SET ancien_coach = NULL WHERE ancien_coach = ?", (account_id,))
     garmin.unlink_all(conn, account_id)
     espaces.erase(account_id)  # sa base Foulée sur le serveur, s'il en avait une
     conn.execute("DELETE FROM messages WHERE fil = ? OR fil LIKE ?", (f"eleve-{account_id}", f"seance-{account_id}-%"))

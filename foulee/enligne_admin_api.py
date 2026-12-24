@@ -10,11 +10,13 @@ from datetime import date
 
 from fastapi import FastAPI, HTTPException, Request
 
+from . import enligne_accueil
 from .enligne_admin import server_state
 from .enligne_club import CLUB_FOLDERS, MODES, apply_club, club_material, club_settings, retire_club
 from .enligne_compte import _admin
 from .enligne_pages import origin, service_settings
-from .relais import espaces, service, store
+from .francais import de
+from .relais import espaces, notifs, service, store
 
 log = logging.getLogger("foulee.enligne")
 
@@ -221,7 +223,8 @@ def install(app: FastAPI) -> None:
                 item = store.account_dict(row, conn)
                 link = links.get(row["id"])
                 item.update({"garmin": link is not None, "donnees": bool(link and link["donnees"]),
-                             "parent_en_attente": row["id"] in waiting, "moi": row["id"] == me_["id"]})
+                             "parent_en_attente": row["id"] in waiting, "moi": row["id"] == me_["id"],
+                             "ancien_coach": store.previous_coach(row)})
                 accounts.append(item)
             codes = [{"code": r["code"], "role": r["role"], "coach": r["nom"] if r["role"] == "eleve" else None,
                       "expire_le": r["expire_le"], "lien": signup_link(request, r["code"])}
@@ -284,6 +287,37 @@ def install(app: FastAPI) -> None:
             raise HTTPException(400, "Pas sur ton propre compte.")
         return row
 
+    def demote(conn, row, payload: dict) -> None:
+        """« Repasser élève » : qui le suivra (ou personne), et qui reprend ses élèves s'il en avait."""
+        def chosen(key: str) -> int | None:
+            value = payload.get(key)
+            if value is not None and not isinstance(value, int):
+                raise HTTPException(400, "Choisis un coach de la liste.")
+            return value
+
+        group = conn.execute("SELECT COUNT(*) FROM comptes WHERE coach_id = ? AND role != 'solo'", (row["id"],)).fetchone()[0]
+        if row["role"] == "coach" and group and "eleves" not in payload:
+            raise HTTPException(400, "Dis d'abord qui reprend ses élèves.")
+        try:
+            done = store.demote(conn, row["id"], coach_id=chosen("coach_id"), heir_id=chosen("eleves"))
+        except store.RelayError as exc:
+            raise HTTPException(400, str(exc)) from None
+        old, heir = done["nom"], done["repreneur"]
+        if done["repris"]:
+            notifs.notify(conn, done["repris"], "coach_reponse", f"Foulée : {heir['nom']} est maintenant ton coach",
+                          f"Il reprend le groupe {de(old)}. Tes séances prévues restent. Dis-lui ce que tu partages avec lui, "
+                          "dans « Mon coach ».", "Du nouveau avec ton coach.")
+            count = len(done["repris"])
+            notifs.notify(conn, [heir["id"]], "demande", f"Foulée : tu reprends le groupe {de(old)}",
+                          f"{count} élève{'s' if count > 1 else ''} de plus dans « Mes élèves ». Chacun te dira d'abord ce qu'il "
+                          "partage avec toi.", "Du nouveau dans ton groupe.")
+        if done["libres"]:
+            notifs.notify(conn, done["libres"], "coach_reponse", f"Foulée : tu n'es plus dans le groupe {de(old)}",
+                          "Ton compte et tes données restent. Tu peux choisir un autre coach depuis ton Accueil.",
+                          "Du nouveau avec ton coach.")
+        for account_id in (row["id"], *done["repris"], *done["libres"]):
+            store.after_commit(conn, lambda who=account_id: enligne_accueil.answered(who))
+
     @app.put("/api/en-ligne/admin/comptes/{account_id}")
     def admin_change(request: Request, account_id: int, payload: dict) -> dict:
         me_ = _admin(request)
@@ -297,7 +331,9 @@ def install(app: FastAPI) -> None:
             if "testeur" in payload:
                 store.set_tester(conn, row["id"], payload["testeur"] is True)
             if payload.get("role") == "coach" and row["role"] != "coach":
-                conn.execute("UPDATE comptes SET role = 'coach', coach_id = NULL WHERE id = ?", (row["id"],))
+                store.promote(conn, row["id"])
+            elif payload.get("role") == "eleve":
+                demote(conn, row, payload)
             if payload.get("valider") is True:
                 opened = store.validate(conn, row["id"])
                 return {"ok": True, "ouvert": opened}

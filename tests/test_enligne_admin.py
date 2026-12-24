@@ -393,3 +393,95 @@ def test_deleting_a_coach_keeps_the_students(server, monkeypatch):
     boot = runner.get("/api/bootstrap").json()
     assert boot["en_ligne"]["compte"]["role"] == "solo" and boot["en_ligne"]["coach"]["reponse"]["retire"] is True
     assert note_and_calendar(lea)[0] == 14.2
+
+
+def test_a_wrong_click_on_coach_is_undone(server, monkeypatch):
+    """« Passer coach » cliqué par erreur : « Repasser élève » chez le même coach remet tout comme avant. Il fallait
+    supprimer le compte et en refaire un."""
+    lea = follow_lea(server, monkeypatch)
+    runner, admin = opened(server, "lea"), login(server, ADMIN)
+    before = left_behind(lea)
+    assert before["propositions"] == 1 and before["messages"] == 1 and before["plans"] == 2
+    assert admin.put(f"/api/en-ligne/admin/comptes/{lea}", json={"role": "coach"}).status_code == 200
+    assert runner.get("/api/bootstrap").json()["coach"]["role"] == "coach"
+    row = next(c for c in admin.get("/api/en-ligne/admin").json()["comptes"] if c["id"] == lea)
+    assert row["ancien_coach"] == account_id("simon")  # la fenêtre le propose d'office
+    back = admin.put(f"/api/en-ligne/admin/comptes/{lea}", json={"role": "eleve", "coach_id": account_id("simon")})
+    assert back.status_code == 200, back.text
+    assert left_behind(lea) == before
+    boot = runner.get("/api/bootstrap").json()
+    assert boot["coach"]["role"] == "eleve" and boot["coach"]["coach"] == "Simon C."
+    assert boot["en_ligne"]["coach"]["reponse"]["repasse"] is True and "partage" not in [x["id"] for x in boot["en_ligne"]["a_completer"]]
+    runner.post("/api/coach/echange")
+    assert note_and_calendar(lea)[1] == 1                 # la séance de Simon revient dans son calendrier
+
+
+def test_a_coach_who_stops_hands_over_his_students(server, monkeypatch):
+    """Un autre coach reprend le groupe : les séances et les plans suivent ; pas les conversations, ni l'accord (c'est
+    quelqu'un d'autre qui verra les données)."""
+    from foulee.relais import club
+
+    lea = follow_lea(server, monkeypatch)
+    runner = opened(server, "lea")
+    runner.put("/api/settings", json={"vma_kmh": 14.2})
+    runner.put("/api/en-ligne/a-completer", json={"masquer": "partage"})  # écarté pour Simon, pas pour le suivant
+    runner.post("/api/coach/echange")
+    with store.session() as conn:
+        simon = account_id_in(conn, "simon")
+        paul = store.create_account(conn, ident="paul", name="Paul D.", password=PASSWORD, role="coach")["id"]
+        sam = store.create_account(conn, ident="sam", name="Sam P.", password=PASSWORD, role="solo")["id"]
+        store.ask_coach(conn, sam, simon)
+        code = store.create_invitation(conn, simon)["code"]
+        conn.execute("INSERT INTO messages(coach_id, fil, auteur_id, texte, cree_le) VALUES (?,'groupe',?,?,?)",
+                     (simon, lea, "À dimanche", store.now()))
+        conn.execute("INSERT INTO eleves_suivi(eleve_id, vma_test, modifie_le) VALUES (?, 15.1, ?)", (lea, store.now()))
+        conn.execute("INSERT INTO plans(coach_id, eleve_id, titre, parametres, plan, cree_le, modifie_le, auteur_id) "
+                     "VALUES (?,?,'À lui','{}','{\"semaines\": []}',?,?,?)", (simon, simon, store.now(), store.now(), simon))
+    admin = login(server, ADMIN)
+    url = f"/api/en-ligne/admin/comptes/{simon}"
+    for bad in ({}, {"eleves": 9999}, {"eleves": simon}, {"eleves": lea}, {"eleves": paul, "coach_id": simon}, {"eleves": paul, "coach_id": sam}):
+        res = admin.put(url, json={"role": "eleve", **bad})
+        assert res.status_code == 400, bad
+    assert "qui reprend" in admin.put(url, json={"role": "eleve"}).json()["detail"]
+    assert store_role("simon") == "coach"                  # un refus ne change rien
+    done = admin.put(url, json={"role": "eleve", "coach_id": None, "eleves": paul})
+    assert done.status_code == 200, done.text
+    assert store_role("simon") == "solo" and store_role("lea") == "eleve"
+    # Léa : ses séances et le plan de son coach passent chez Paul ; le reste s'arrête là
+    assert left_behind(lea) == {"accords": 0, "partages": 0, "propositions": 1, "plans": 2, "messages": 0}
+    with store.session() as conn:
+        assert [r["coach_id"] for r in conn.execute("SELECT coach_id FROM propositions WHERE eleve_id = ?", (lea,))] == [paul]
+        assert {r["coach_id"] for r in conn.execute("SELECT coach_id FROM plans WHERE eleve_id = ?", (lea,))} == {paul, lea}
+        assert conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM eleves_suivi").fetchone()[0] == 0
+        assert list(club.students_of(conn, paul)) == [lea] and not club.students_of(conn, simon)
+        # le plan que Simon s'était fait reste à lui ; ses codes ne servent plus ; Sam peut demander quelqu'un d'autre
+        assert conn.execute("SELECT COUNT(*) FROM plans WHERE eleve_id = ?", (simon,)).fetchone()[0] == 1
+        assert conn.execute("SELECT 1 FROM invitations WHERE code = ?", (code,)).fetchone() is None
+        assert store.coach_choice(conn, sam)["reponse"]["accepte"] is False
+    boot = runner.get("/api/bootstrap").json()
+    news = boot["en_ligne"]["coach"]["reponse"]
+    assert boot["coach"]["coach"] == "Paul D." and news["nom"] == "Paul D." and news["reprend"] == "Simon C."
+    assert "partage" in [x["id"] for x in boot["en_ligne"]["a_completer"]]
+    runner.post("/api/coach/echange")
+    assert note_and_calendar(lea) == (14.2, 1)             # la séance prévue est toujours dans son calendrier
+    assert opened(server, "simon").get("/api/bootstrap").json()["coach"] is None
+
+
+def test_a_coach_who_stops_can_leave_his_students_free(server, monkeypatch):
+    lea = follow_lea(server, monkeypatch)
+    admin = login(server, ADMIN)
+    simon = account_id("simon")
+    assert admin.put(f"/api/en-ligne/admin/comptes/{simon}", json={"role": "eleve", "coach_id": account_id(ADMIN), "eleves": None}).status_code == 200
+    assert store_role("simon") == "eleve" and store_role("lea") == "solo" and left_behind(lea)["propositions"] == 0
+    # seul un compte coach se « repasse élève », jamais celui de l'administrateur
+    assert admin.put(f"/api/en-ligne/admin/comptes/{lea}", json={"role": "eleve", "coach_id": None}).status_code == 400
+    with store.session() as conn:
+        conn.execute("UPDATE comptes SET role = 'coach', admin = 1 WHERE id = ?", (lea,))
+    assert admin.put(f"/api/en-ligne/admin/comptes/{lea}", json={"role": "eleve", "coach_id": None}).status_code == 400
+    assert "data-demote" in admin.get("/admin").text
+
+
+def store_role(ident):
+    with store.session() as conn:
+        return store.find(conn, ident)["role"]

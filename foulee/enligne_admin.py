@@ -98,6 +98,41 @@ function showOnce(who, value) {
   d.addEventListener("cancel", (e) => e.preventDefault());   // Échap ne le fait pas disparaître
   document.body.append(d); d.showModal();
 }
+// « Repasser élève » : qui le suivra, et qui reprend ses élèves s'il en a. Rend ce qu'il faut envoyer, ou null.
+function askDemote(c) {
+  const others = state.comptes.filter((x) => x.role === "coach" && x.actif && x.id !== c.id);
+  const count = state.comptes.filter((x) => x.role !== "solo" && x.coach?.identifiant === c.identifiant).length;
+  const options = (known) => others.map((x) => `<option value="${x.id}"${x.id === known ? " selected" : ""}>${esc(x.nom)}${x.id === known ? " (son ancien coach)" : ""}</option>`).join("");
+  const d = document.createElement("dialog"); d.className = "once ask";
+  d.innerHTML = `<form><h2>Repasser ${esc(c.nom)} élève</h2>
+    <p class="hint">Ses séances, ses plans et ses parcours à lui ne bougent pas. Ses codes d'invitation encore ouverts ne marcheront plus.</p>
+    <label>Qui le suivra ?<select name="coach"><option value="">Sans coach</option>${options(c.ancien_coach)}</select></label><p class="hint" data-his></p>
+    ${count ? `<label>Qui reprend ${count > 1 ? `ses ${count} élèves` : "son élève"} ?<select name="eleves" required><option value="">Choisir…</option>${options(null)}<option value="personne">Personne pour l'instant</option></select></label><p class="hint" data-theirs></p>` : ""}
+    <div class="actions"><button type="button" data-no>Annuler</button><button class="primary">Repasser élève</button></div></form>`;
+  const form = d.querySelector("form"), who = esc(c.nom);
+  const explain = () => {
+    const next = form.coach.value;
+    d.querySelector("[data-his]").textContent = !next ? "Il pourra demander un coach depuis son Accueil."
+      : Number(next) === c.ancien_coach ? "Chez son ancien coach, tout revient comme avant : séances, conversation et partage." : "Il dira d'abord ce qu'il partage avec lui.";
+    if (!count) return;
+    const heir = form.eleves.value;
+    d.querySelector("[data-theirs]").innerHTML = !heir ? "" : heir === "personne"
+      ? `Ils gardent leur compte et leurs données, sans coach. Les séances proposées et les conversations avec ${who} sont effacées.`
+      : `Ils gardent les séances déjà proposées. Leurs conversations avec ${who} sont effacées, et chacun redira ce qu'il partage.`;
+  };
+  return new Promise((done) => {
+    const close = (value) => { d.close(); d.remove(); done(value); };
+    form.addEventListener("change", explain);
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const heir = count ? { eleves: form.eleves.value === "personne" ? null : Number(form.eleves.value) } : {};
+      close({ role: "eleve", coach_id: form.coach.value ? Number(form.coach.value) : null, ...heir });
+    });
+    d.querySelector("[data-no]").addEventListener("click", () => close(null));
+    d.addEventListener("cancel", (e) => { e.preventDefault(); close(null); });
+    document.body.append(d); explain(); d.showModal();
+  });
+}
 const bytes = (n) => n == null ? "—" : n >= 1e9 ? `${(n / 1e9).toFixed(1)} Go` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.round(n / 1e3)} ko`;
 const days = (n) => `${n} jour${n > 1 ? "s" : ""}`;
 const dateOnly = (iso) => new Date(iso.slice(0, 10) + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
@@ -167,7 +202,7 @@ async function load() {
     <td class="hint" data-l="Dernière connexion">${esc(day(c.derniere_connexion))}</td>
     <td><div class="actions">${c.moi ? '<span class="hint">toi</span>' : `
       ${c.a_valider ? `<button class="small" data-validate="${c.id}">Valider</button>` : `<button class="small" data-active="${c.id}" data-value="${c.actif ? 0 : 1}">${c.actif ? "Bloquer" : "Rouvrir"}</button>`}
-      ${c.role !== "coach" ? `<button class="small" data-role="${c.id}" data-value="coach">Passer coach</button>` : ""}
+      ${c.role !== "coach" ? `<button class="small" data-role="${c.id}" data-value="coach">Passer coach</button>` : c.admin ? "" : `<button class="small" data-demote="${c.id}">Repasser élève</button>`}
       <button class="small" data-tester="${c.id}" data-value="${c.testeur ? 0 : 1}">${c.testeur ? "Repasser en stable" : "Passer en bêta"}</button>
       <button class="small" data-password="${c.id}">Nouveau mot de passe</button>
       <button class="small danger" data-delete="${c.id}" data-name="${esc(c.nom)}">Supprimer</button>`}</div></td></tr>`).join("");
@@ -279,7 +314,12 @@ document.addEventListener("click", async (e) => {
       await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.active}`, { actif: b.dataset.value === "1" }); say(b.dataset.value === "1" ? "Compte rouvert." : "Compte bloqué.", true);
     }
     else if (b.dataset.tester) { await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.tester}`, { testeur: b.dataset.value === "1" }); say(b.dataset.value === "1" ? "En bêta : il voit les nouveautés en test (il peut changer d\\'avis dans ses Réglages)." : "En stable : il ne voit plus les nouveautés en test.", true); }
-    else if (b.dataset.role) { if (!confirm("En faire un compte coach ? Il quitte son groupe.")) return; await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.role}`, { role: "coach" }); say("C'est un compte coach.", true); }
+    else if (b.dataset.demote) {
+      const c = state.comptes.find((x) => String(x.id) === b.dataset.demote), wanted = await askDemote(c);
+      if (!wanted) return;
+      await call("PUT", `/api/en-ligne/admin/comptes/${c.id}`, wanted); say(`${c.nom} est de nouveau un compte d'élève.`, true);
+    }
+    else if (b.dataset.role) { if (!confirm("En faire un compte coach ? Il quitte son groupe. Une erreur ? « Repasser élève » le remet comme avant, pendant une semaine.")) return; await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.role}`, { role: "coach" }); say("C'est un compte coach.", true); }
     else if (b.dataset.password) { if (!confirm("Lui donner un nouveau mot de passe ? Ses sessions se ferment.")) return; const r = await call("POST", `/api/en-ligne/admin/comptes/${b.dataset.password}/mot-de-passe`);
       showOnce(state.comptes.find((c) => String(c.id) === b.dataset.password)?.nom || "", r.mot_de_passe); }
     else if (b.dataset.delete) { if (!confirm(`Supprimer le compte de ${b.dataset.name} et tout ce qu'il contient ? C'est définitif.`)) return; await call("DELETE", `/api/en-ligne/admin/comptes/${b.dataset.delete}`); say("Compte supprimé.", true); }
@@ -385,6 +425,7 @@ tr.flash td { animation: flash 1.6s ease-out; }
 dialog.once { width: min(440px, calc(100vw - 32px)); padding: 22px; border: 1px solid var(--hair); border-radius: 14px; background: var(--surface); color: var(--ink); }
 dialog.once::backdrop { background: rgba(0, 0, 0, .55); }
 dialog.once h2 { margin: 0 0 6px; } dialog.once code { display: block; padding: 12px; border-radius: 10px; background: var(--surface-2); font-size: 20px; text-align: center; overflow-wrap: anywhere; }
+dialog.ask select { width: 100%; margin-top: 6px; } dialog.ask label { display: block; margin-top: 14px; } dialog.ask .actions { margin-top: 18px; }
 dialog.once .actions { justify-content: flex-end; } dialog.once .actions button { width: auto; margin: 0; }
 @media (max-width: 760px) {  /* au téléphone : un compte (ou un code) l'un sous l'autre, ses boutons dessous */
   #carte-comptes table, #carte-comptes tbody, #carte-codes table, #carte-codes tbody { display: block; }

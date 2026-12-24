@@ -23,6 +23,15 @@ function coachBanner(state) {
   const { demande, reponse } = state || {};
   if (reponse) {
     const name = F.escape(reponse.nom);
+    const close = `<button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button>`;
+    if (reponse.repasse) {  // l'administrateur a « repassé élève » son compte de coach
+      return `<div class="demo-strip coach-news">${icon("info")}<span><b>Ton compte n'est plus celui d'un coach.</b> ${reponse.nom ? `${name} est maintenant ton coach.` : "Tes séances, tes plans et tes réglages restent."}</span>
+          <a class="btn btn-ghost" href="${reponse.nom ? "#/coach" : alone("coach")}" data-coach-seen>${reponse.nom ? "Voir" : "Choisir un coach"}</a>${close}</div>`;
+    }
+    if (reponse.reprend) {
+      return `<div class="demo-strip coach-news">${icon("info")}<span><b>${name} est maintenant ton coach.</b> Il reprend le groupe ${F.de(reponse.reprend)}${F.escape(reponse.reprend)}. Tes séances prévues restent ; dis-lui ce que tu partages avec lui.</span>
+          <a class="btn btn-ghost" href="#/coach/partage" data-coach-seen>Choisir</a>${close}</div>`;
+    }
     if (reponse.retire) {
       return `<div class="demo-strip coach-news">${icon("info")}<span><b>Tu n'es plus dans le groupe ${F.de(name)}${name}.</b> Ton compte et tes données restent ; tu peux choisir un autre coach.</span>
           <a class="btn btn-ghost" href="${alone("coach")}" data-coach-seen>Choisir un autre coach</a><button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button></div>`;
