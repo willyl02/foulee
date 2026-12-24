@@ -64,6 +64,8 @@ def test_dead_ends_are_cut():
     trace = Trace([a, b, tip, b, c], "ccrr")
     clean = trace.sans_culs_de_sac()
     assert clean.points == [a, b, c] and clean.sol == "cr"
+    # … sauf celle où le coureur a demandé à passer
+    assert trace.sans_culs_de_sac(garder=[(49.0011, 3.0021)]).points == trace.points
 
 
 def test_the_way_out_of_home_does_not_count_twice():

@@ -1,0 +1,96 @@
+"""Un faux moteur de chemins : un quadrillage inventé de 6 × 6 km (un carrefour tous les 300 m), des routes un rang sur
+trois et des chemins ailleurs, un grand axe tout au sud, une colline au nord-est. Les mêmes questions que le vrai."""
+from __future__ import annotations
+
+import heapq
+import math
+
+from foulee.parcours import geo
+from foulee.parcours.moteur import AVOID_M, FAR_M, Couts, MoteurArrete, PasDeChemin, Trace
+
+LAT0, LON0, STEP, SIZE = 49.0, 3.0, 300, 21
+D_LAT = STEP / geo.M_LAT
+D_LON = STEP / (geo.M_LAT * math.cos(math.radians(LAT0)))
+
+
+def spot(i: float, j: float) -> tuple[float, float]:
+    """Le carrefour de la colonne i (vers l'est) et du rang j (vers le nord)."""
+    return LAT0 + j * D_LAT, LON0 + i * D_LON
+
+
+ZONE = [spot(1.5, 1.5), spot(18.5, 1.5), spot(18.5, 18.5), spot(1.5, 18.5)]
+CENTRE = spot(10, 10)
+
+
+class FauxMoteur:
+    def __init__(self, arrete: bool = False, chemins: bool = True) -> None:
+        self.arrete, self.chemins, self.appels, self.maps = arrete, chemins, 0, {}
+        self.nodes = {}
+        for i in range(SIZE):
+            for j in range(SIZE):
+                lat, lon = spot(i + 0.18 * math.sin(3 * i + 5 * j), j + 0.18 * math.cos(4 * i + j))
+                self.nodes[i, j] = (lat, lon, 100 + 120 * math.exp(-((i - 15) ** 2 + (j - 15) ** 2) / 20))
+
+    def ground(self, a, b) -> str:
+        if a[1] == b[1] == 3:
+            return "g"
+        line = a[1] if a[1] == b[1] else a[0]
+        return "r" if line % 3 == 1 or not self.chemins else "c"
+
+    def _near(self, point, why):
+        node = min(self.nodes, key=lambda n: geo.metres(self.nodes[n], point))
+        if geo.metres(self.nodes[node], point) > FAR_M:
+            raise PasDeChemin(why)
+        return node
+
+    def _free(self, a, b, mur, interdits, evites) -> bool:
+        p, q = self.nodes[a], self.nodes[b]
+        if mur and any(geo.crosses(p, q, mur[k - 1], mur[k]) for k in range(len(mur))):
+            return False
+        middle = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+        if any(geo.inside(x, zone) for zone in interdits for x in (p, middle, q)):
+            return False
+        return all(min(geo.metres(x, e) for x in geo.resample([p, q], 10)) > AVOID_M for e in evites)
+
+    def _map(self, mur, interdits, evites) -> dict:
+        """Les voisins de chaque carrefour, une fois les murs posés (le même mur sert à toute une recherche)."""
+        key = repr((mur, interdits, evites))
+        if key not in self.maps:
+            self.maps[key] = {a: [(b, self.ground(a, b), geo.metres(self.nodes[a], self.nodes[b])) for b in
+                                  ((a[0] + 1, a[1]), (a[0] - 1, a[1]), (a[0], a[1] + 1), (a[0], a[1] - 1))
+                                  if b in self.nodes and self._free(a, b, mur, interdits, evites)] for a in self.nodes}
+        return self.maps[key]
+
+    def relier(self, points, *, mur=None, interdits=(), evites=(), couts=Couts(), garder=True) -> Trace:
+        self.appels += 1
+        if self.arrete:
+            raise MoteurArrete()
+        stops = [self._near(p, "depart" if k == 0 else "arrivee") for k, p in enumerate(points)]
+        ways = self._map(mur, interdits, evites)
+        price = {"c": couts.chemin, "r": couts.route, "g": couts.grand}
+        path, sol = [stops[0]], []
+        for start, end in zip(stops, stops[1:]):
+            best, came, todo = {start: 0.0}, {}, [(0.0, start)]
+            while todo:
+                cost, node = heapq.heappop(todo)
+                if node == end:
+                    break
+                if cost > best[node]:
+                    continue
+                for near, ground, size in ways[node]:
+                    total = cost + price[ground] * size
+                    if total < best.get(near, 1e12):
+                        best[near], came[near] = total, node
+                        heapq.heappush(todo, (total, near))
+            if end not in best:
+                raise PasDeChemin("chemin")
+            leg = [end]
+            while leg[-1] != start:
+                leg.append(came[leg[-1]])
+            for a, b in zip(leg[::-1], leg[::-1][1:]):
+                path.append(b)
+                sol.append(self.ground(a, b))
+        return Trace([self.nodes[n] for n in path], "".join(sol))
+
+    def repond(self) -> bool:
+        return not self.arrete

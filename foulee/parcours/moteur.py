@@ -96,13 +96,15 @@ class Trace:
     points: list[tuple[float, float, float | None]]
     sol: str
 
-    def sans_culs_de_sac(self) -> Trace:
-        """Sans les allers-retours : un point de passage tombé au bout d'une impasse y envoie, et en ramène."""
+    def sans_culs_de_sac(self, garder: Sequence[Sequence[float]] = ()) -> Trace:
+        """Sans les allers-retours : un point de passage tombé au bout d'une impasse y envoie, et en ramène. Les lieux à
+        ``garder`` sont ceux que le coureur a demandés : on y va, même au bout d'une impasse."""
+        kept = {_key(min(self.points, key=lambda p, place=place: geo.metres(p, place))) for place in garder}
         points, sol = [self.points[0]], []
         for point, letter in zip(self.points[1:], self.sol):
             if _key(point) == _key(points[-1]):
                 continue
-            if len(points) > 1 and _key(points[-2]) == _key(point):
+            if len(points) > 1 and _key(points[-2]) == _key(point) and _key(points[-1]) not in kept:
                 points.pop()
                 sol.pop()
             else:
@@ -157,11 +159,13 @@ def read_answer(text: str) -> Trace:
     return Trace(points, "".join(sol))
 
 
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # sur la machine : jamais par le proxy
+
+
 def fetch(url: str, timeout: float) -> str:
-    """Le moteur est sur la machine : jamais par le proxy. Ses refus (400) disent pourquoi, en anglais."""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    """Une question au moteur. Ses refus (400) disent pourquoi, en anglais."""
     try:
-        with opener.open(url, timeout=timeout) as answer:
+        with _OPENER.open(url, timeout=timeout) as answer:
             return answer.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         return exc.read().decode("utf-8", "replace")
