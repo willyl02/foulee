@@ -1,0 +1,87 @@
+// L'aide de Foulée en ligne : ce qui diffère des réponses écrites pour la version installée (faq.js), question par
+// question (« thème-question »). null : la question ne concerne pas la version en ligne ; une fonction : la réponse de
+// faq.js, retouchée ; un objet : la réponse (et la question, si elle change). Un test (tests/test_faq.py) refuse, en
+// ligne, une réponse qui parle encore du PC, de Tailscale ou de Claude Desktop.
+const lien = (section, label) => `<a href="#/reglages?section=${section}">${label}</a>`;
+const remplace = (...pairs) => (html) => pairs.reduce((out, [from, to]) => out.replace(from, to), html);
+
+export const TITRES = { profils: "Plusieurs comptes", mobile: "Ordinateur et téléphone", installation: "Mises à jour" };
+
+export const EN_LIGNE = {
+  "debut-quoi": { r: () => `<p>Foulée rassemble ce que mesure ta montre Garmin (séances, sommeil, VFC, FC de repos, Body Battery…) et te le montre dans des tableaux de bord que tu composes. Tu y prépares aussi tes séances, ton renfo et tes plans, et ton coach peut t'y suivre.</p>` },
+  "debut-abonnement": { q: "Foulée est-il gratuit ?", r: () => `<p>Oui : pas d'abonnement, pas de publicité. Il te faut un compte Foulée (avec un code du club ou de ton coach) et un compte Garmin Connect.</p>` },
+  "debut-demo": null,
+
+  "profils-ajouter": { q: "Comment utiliser Foulée à plusieurs sur le même appareil ?", r: () => `<p>Chacun a son compte. Sur l'Accueil, clique sur ton prénom, en haut à droite, puis « Ajouter un compte », et connecte-toi avec l'identifiant de l'autre personne. Vous passez ensuite de l'un à l'autre d'un clic, sans mot de passe : 8 comptes au plus par navigateur.</p>` },
+  "profils-changer": { q: "Comment passer d'un compte à l'autre ?", r: () => `<p>Clique sur le prénom affiché en haut à droite de l'Accueil, puis sur le compte voulu. Sur un nouvel appareil, connecte-toi d'abord à chacun.</p>` },
+  "profils-separe": { q: "Qu'est-ce qui est propre à chaque compte ?", r: () => `<p>Tout : les données, la montre, les vues, les réglages, le club, le coach, les messages. Seule exception, si tu le coches : une séance de l'Atelier « Visible depuis mes autres comptes de ce navigateur ».</p>` },
+  "profils-code": { q: "Comment empêcher quelqu'un d'ouvrir mon compte sur cet appareil ?", r: () => `<p>${lien("en-ligne", "Réglages → Connexions → Mon compte en ligne")} → « Déconnexion » : il faudra ton mot de passe pour y revenir. Les autres comptes ouverts dans ce navigateur ne bougent pas.</p>` },
+  "profils-claude": null,
+  "profils-synchro": null,
+  "profils-supprimer": { q: "Comment supprimer mon compte ?", r: () => `<p>Demande-le à l'administrateur de Foulée, avec <a href="#/retours">la bulle rouge</a> : ton compte et toutes tes données dans Foulée sont effacés. Celles de Garmin Connect ne bougent pas.</p>` },
+
+  "cle-trouver": (html) => `<p>Elle est facultative : ta montre reliée envoie déjà tes nouvelles données. La clé sert à récupérer ton historique.</p>${html}`,
+  "cle-securite": { r: () => `<p>Chiffrée, dans ton espace sur le serveur. Ni l'interface, ni ton coach, ni Claude, ni les messages d'erreur ne la montrent jamais. Tu peux la retirer quand tu veux, par exemple une fois ton historique importé.</p>` },
+  "cle-deux": null,
+  "cle-telephone": null,
+
+  "synchro-quand": { r: () => `<p>Ta montre reliée, Garmin envoie tes séances, tes nuits et tes mesures du jour juste après chaque synchro de la montre avec l'appli Garmin Connect de ton téléphone (ouverte, Bluetooth actif). Tu n'as rien à faire dans Foulée.</p><p>Withings, ton calendrier et ta clé Garmin, si tu en as mis une, sont relus tout seuls, toutes les 3 heures par défaut ; « Synchroniser », dans la colonne de gauche, les relit tout de suite.</p>` },
+  "synchro-vo2max": { q: "D'où vient la VO2max ?", r: () => `<p>De Garmin, qui l'estime d'après tes courses à pied (ou tes sorties à vélo avec un capteur de puissance). Ta montre l'écrit aussi dans le fichier de chaque séance où elle l'estime. Il faut quelques courses avec la fréquence cardiaque pour qu'elle apparaisse.</p>` },
+  "synchro-rythme": (html) => `${html}<p>Ce que ta montre envoie n'attend pas ce délai.</p>`,
+  "synchro-seance-absente": { r: () => `<p>Regarde d'abord dans l'appli Garmin Connect de ton téléphone. Elle n'y est pas ? Synchronise ta montre. Elle y est, mais pas ici ? Clique sur la pastille « Garmin », en haut à droite : elle dit si ta montre est bien reliée et si « Recevoir mes données Garmin » est coché.</p>` },
+  "synchro-historique": { r: () => `<p>Garmin n'envoie que ce qui suit la liaison de ta montre. Pour le reste, mets ta clé API personnelle et choisis jusqu'où remonter (2 ans conseillés) : <a href="#/mise-en-route?seule=historique">Tes anciennes séances</a>. Les données déjà présentes ne sont pas dupliquées.</p>` },
+  "synchro-journee": { r: () => `<p>De Garmin : FC minute par minute, phases du sommeil, VFC de la nuit et Body Battery. Une courbe vide ? Ta montre n'a pas mesuré cette donnée ce jour-là, ou elle n'est pas encore arrivée.</p>` },
+  "synchro-dossier": { q: "Où sont mes données ?", r: () => `<p>Sur le serveur de Foulée, dans un espace à toi, séparé de celui des autres membres. Une sauvegarde est faite chaque nuit. Tes réglages et tes vues s'exportent aussi dans un fichier : ${lien("sauvegarde", "Réglages → Application → Sauvegarde des réglages")}.</p>` },
+
+  "entrainement-atelier": remplace([/, par le relais Foulée : avec ton compte élève.*?ne partage rien\./, ", une fois ta montre reliée, avec ou sans coach."]),
+  "renfo-corrections": { r: () => `<p>Oui : c'est la version de Garmin Connect qui fait foi (exercice changé, répétitions ou poids ajustés). Garmin renvoie la séance corrigée, et avec ta clé Garmin, chaque synchro relit celles des 7 derniers jours.</p>` },
+  "renfo-seance-renfo": remplace([/, si tu es relié au relais Foulée, avec ton compte élève ou un compte « sans coach » \(la première fois, Garmin te demande d'accepter\)/, ", une fois ta montre reliée"]),
+  "renfo-ou": remplace(["Claude Desktop les voit aussi", "Claude les voit aussi, si tu l'as relié"]),
+  "club-logo": remplace(["le garde sur ta machine", "le garde dans ton espace"]),
+  "club-retirer": remplace(["Chaque profil", "Chaque compte"]),
+
+  "withings-appli": remplace(["ton Secret reste sur ta machine, rien ne passe par un service de Foulée, et", "la liaison est à ton nom, ton Secret est gardé dans ton espace, et"]),
+  "withings-relais": { r: () => `<p>Après « Autoriser », Withings renvoie ton navigateur vers une adresse fixée à l'avance. Cette petite page le renvoie aussitôt vers Foulée, avec un code valable 30 secondes. Elle ne garde rien et ne contacte aucun service.</p>` },
+  "withings-donnees": remplace(["Claude Desktop les voit", "Claude les voit si tu l'as relié"]),
+  "withings-deconnecter": remplace(["Chaque profil", "Chaque compte"]),
+
+  "strava-pourquoi": { q: "Puis-je relier Strava à Foulée en ligne ?", r: () => `<p>Non. Avec une montre Garmin, tu n'en as pas besoin : Garmin Connect envoie déjà tes séances à Strava, et à Foulée. Pour ton renfo, « Copier pour Strava », dans la vue « Séance », prépare la description.</p>` },
+  "strava-relier": null, "strava-lecture": null, "strava-doublons": null, "strava-48h": null, "strava-claude": null, "strava-muscu": null, "strava-sources": null,
+
+  "calendrier-secret": remplace([" Il ne se colle que depuis la machine elle-même ou par Tailscale.", ""]),
+
+  "coach-principe": { r: () => `<p>Chacun a son compte et son espace. Le coach voit seulement ce que chaque élève choisit de partager, sur les 4 dernières semaines ; l'élève reçoit ses séances dans son calendrier et sur sa montre, et vous vous écrivez dans « Messages ». L'élève rejoint son coach avec son code d'invitation, ou en le choisissant dans la liste ; le coach accepte alors sa demande.</p>` },
+  "coach-envoi": { q: "Quand mon coach voit-il mes nouvelles séances ?", r: () => `<p>Après chaque synchro, quand tu changes ce que tu partages, et quand tu ouvres « Mon coach » si le dernier envoi date de plus de 10 minutes. « Envoyer maintenant » le fait à la demande. Chaque envoi remplace le précédent : jamais plus de 4 semaines.</p>` },
+  "coach-montre-securite": { r: () => `<p>Recevoir ce que ta montre mesure (séances, journée, sommeil…), si tu coches « Recevoir mes données Garmin », et déposer des séances dans ton calendrier Garmin Connect. Tu te connectes chez Garmin, sur le site de Garmin : Foulée ne voit jamais ton mot de passe, et ton autorisation est gardée chiffrée.</p><p>Dans « Mon coach », tu choisis si ton coach peut envoyer lui-même ses séances sur ta montre. « Délier ma montre » (${lien("en-ligne", "Réglages → Connexions")}) retire l'autorisation et efface les données que Garmin a envoyées.</p>` },
+  "coach-montre-relais": null,
+  "coach-notifications": remplace(["C'est le relais du club qui envoie : pas besoin que Foulée soit ouvert.", "Pas besoin que Foulée soit ouvert."],
+    ["L'e-mail se règle au même endroit.", "Tu préfères l'e-mail ? Il se règle au même endroit, avec les mêmes choix."]),
+  "renfo-plans-moi": remplace(["Relie ta propre montre Garmin dans Réglages → Coach et élèves (en ligne : Mon compte en ligne)", "Relie ta propre montre Garmin dans Réglages → Connexions"], [/<p>L'administrateur du relais peut aussi.*?<\/p>/, ""]),
+  "coach-demo": null,
+  "coach-quitter": { q: "Comment changer de coach, ou retirer un élève ?", r: () => `<p>L'élève : ${lien("coach", "Réglages → Club et coach → Coach et élèves")} → « Quitter mon coach ». Le coach : « Mes élèves » → « Gérer les comptes du groupe » → « Retirer ».</p><p>Dans les deux cas, l'élève <b>garde son compte et ses données</b>. Ce qu'il partageait, les séances et les plans de ce coach et leur conversation sont effacés ; les séances déjà dans son calendrier Garmin y restent. Il peut ensuite choisir un autre coach, ou continuer sans.</p>` },
+
+  "mobile-telephone": { r: () => `<p>Oui : ouvre <b>app.foulee-coach.com</b> dans son navigateur et connecte-toi. Tout y est, sur une colonne ; le menu est derrière ☰.</p>` },
+  "mobile-https-tailscale": null, "mobile-appli": null, "mobile-reglages-differents": null, "mobile-injoignable": null,
+
+  "installation-mac": null, "installation-mac-bloque": null, "installation-mac-icone": null, "installation-alerte-maj": null,
+  "installation-windows-protege": null, "installation-fenetre": null, "installation-demarrage": null, "installation-quitter": null,
+  "installation-rien": null, "installation-adresse": null, "installation-desinstaller": null,
+  "installation-maj": { r: () => `<p>Rien à faire : Foulée en ligne se met à jour tout seul, le plus souvent la nuit. Une page te semble bizarre ? Recharge-la.</p>` },
+  "installation-beta": { q: "Comment voir les nouveautés avant les autres ?", r: () => `<p>${lien("beta", "Réglages → Application → Version bêta")} : coche la case pour recevoir les nouveautés en test. Elles peuvent encore bouger : dis-nous ce que tu en penses.</p>` },
+
+  "vie-privee-internet": { q: "Qui reçoit mes données ?", r: () => `<p>Personne d'autre que Foulée, et ton coach pour ce que tu as coché. Garmin ne reçoit que les séances que tu envoies sur ta montre ; la météo, une position arrondie à une dizaine de kilomètres ; Claude, rien tant que tu ne l'as pas autorisé. Le détail est dans la <a href="https://www.foulee-coach.com/confidentialite" target="_blank" rel="noopener">politique de confidentialité</a>.</p>` },
+  "vie-privee-acces": { r: () => `<p>Toi, avec ton identifiant et ton mot de passe. Ton coach voit seulement ce que tu partages, sur sa page à lui. Sur un appareil qui n'est pas à toi, pense à « Déconnexion ».</p>` },
+  "vie-privee-export": { r: () => `<p>Tes réglages (VMA, FC, objectif, horaires, zones…), tes vues et ta photo si tu la joins. Jamais ta clé Garmin, ni un mot de passe, ni le lien de ton calendrier.</p>` },
+};
+
+/** L'aide telle que ce Foulée la montre : les thèmes, avec leurs questions, réponses comprises. */
+export function adapte(faq, online) {
+  if (!online) return faq;
+  return faq.map((cat) => ({ ...cat, titre: TITRES[cat.id] || cat.titre,
+    questions: cat.questions.flatMap((item) => {
+      const other = EN_LIGNE[`${cat.id}-${item.id}`];
+      if (other === undefined) return [item];
+      if (other === null) return [];
+      return [typeof other === "function" ? { ...item, r: (boot) => other(item.r(boot)) } : { ...item, ...other }];
+    }) })).filter((cat) => cat.questions.length);
+}

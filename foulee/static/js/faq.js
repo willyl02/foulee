@@ -1,6 +1,7 @@
 // Page « Aide » : les questions fréquentes, rangées par thème, avec une recherche.
 // Chaque réponse est un petit bout de HTML écrit ici (aucune donnée extérieure) ;
 // les liens « réglages(…) » mènent droit à la bonne rubrique.
+import { adapte } from "./faq-en-ligne.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 
@@ -197,7 +198,7 @@ export const FAQ = [
       { id: "bibliotheque", q: "Où retrouver les séances que le coach a déjà créées ?", r: () => `<p>Dans la <b>bibliothèque de séances</b>, page «&nbsp;Groupes et séances types&nbsp;» : chaque séance type avec son esquisse et sa durée. <b>Proposer</b> l'ouvre dans l'éditeur (il reste à choisir les élèves et la date), <b>Modifier</b> change la séance type elle-même, <b>Renommer</b> se fait sur place, <b>Dupliquer</b> en fait une variante. «&nbsp;Nouvelle séance type&nbsp;» en compose une sans l'envoyer, et «&nbsp;Enregistrer comme modèle&nbsp;», en proposant une séance, la range aussi ici. Modifier ou supprimer une séance type ne touche pas aux séances déjà proposées.</p>` },
       { id: "lap", q: "Une répétition « libre », sans temps ni distance ?", r: () => `<p>Dans l'éditeur de séance (coach), choisis <b>«&nbsp;libre (Lap)&nbsp;»</b> à la place de min, s, m ou km, pour l'effort comme pour la récup. Sur la montre, l'étape dure jusqu'à ce que l'élève appuie sur la touche <b>Lap</b> (tour) : pratique sur piste, de ligne à ligne, ou pour des gammes. Ça marche avec «&nbsp;Envoyer sur ma montre&nbsp;» comme avec le fichier .fit.</p>` },
       { id: "analyse", q: "Que montre « Analyse fraction par fraction » ?", r: () => `<p>Sur chaque séance qui a plusieurs tours : une colonne par tour, aussi large que sa durée, avec son <b>temps</b>, son <b>allure</b> (en bleu), sa <b>FC moyenne</b> (en orange), la <b>zone</b> de cette FC et la <b>part du tour passée dans cette zone</b> (en violet), au-dessus des courbes d'allure et de FC. Survole les courbes pour lire l'allure et la FC à chaque instant. Les tours sont ceux de ta montre (touche Lap, ou les étapes d'un entraînement structuré).</p><p>Le coach voit la même analyse sur les séances que tu partages : il reçoit pour cela une courbe allégée d'allure et de FC (jamais ta position).</p>` },
-      { id: "notifications", q: "Être prévenu sur mon téléphone d'une séance ou d'un message ?", r: () => `<p>Oui, avec <b>ntfy</b>, une appli gratuite (Android, iPhone) sans compte : Réglages → Club et coach → <b>Notifications</b>. Installe ntfy, scanne le QR code (ou colle ton sujet dans ntfy), active, puis «&nbsp;Envoyer une notification d'essai&nbsp;». C'est le relais du club qui envoie : pas besoin que Foulée soit ouvert.</p><p>Élève : quand ton coach t'envoie une séance, la modifie ou l'annule, et quand il t'écrit. Coach : quand un élève t'écrit. Pendant tes <b>heures calmes</b> (22 h – 7 h par défaut), la notification attend leur fin. «&nbsp;Afficher le détail&nbsp;» décoché, elle dit seulement «&nbsp;Nouvelle séance de ton coach&nbsp;». L'e-mail viendra ensuite.</p>` },
+      { id: "notifications", q: "Être prévenu sur mon téléphone d'une séance ou d'un message ?", r: () => `<p>Oui, avec <b>ntfy</b>, une appli gratuite (Android, iPhone) sans compte : Réglages → Club et coach → <b>Notifications</b>. Installe ntfy, scanne le QR code (ou colle ton sujet dans ntfy), active, puis «&nbsp;Envoyer une notification d'essai&nbsp;». C'est le relais du club qui envoie : pas besoin que Foulée soit ouvert.</p><p>Élève : quand ton coach t'envoie une séance, la modifie ou l'annule, et quand il t'écrit. Coach : quand un élève t'écrit. Pendant tes <b>heures calmes</b> (22 h – 7 h par défaut), la notification attend leur fin. «&nbsp;Afficher le détail&nbsp;» décoché, elle dit seulement «&nbsp;Nouvelle séance de ton coach&nbsp;». L'e-mail se règle au même endroit.</p>` },
       { id: "replier", q: "Le grand calendrier prend de la place : peut-on le replier ?", r: () => `<p>Oui : clique sur son titre (ou sur le chevron à droite) pour le replier ou le déplier, dans «&nbsp;Mon coach&nbsp;» comme sur la fiche d'un élève. Foulée retient ton choix sur cet appareil.</p>` },
       { id: "esquisse", q: "Que sont les petites barres sous les séances prévues du calendrier ?", r: () => `<p>L'<b>esquisse</b> de la séance : une barre par étape, aussi large que sa durée et aussi haute que son intensité, aux couleurs des allures VMA (vert pour l'endurance, jaune au seuil, rouge à la VMA). Foulée la lit dans la séance du coach, ou dans le texte de la séance de ton calendrier Garmin («&nbsp;3 × 10 min à 85 % VMA&nbsp;»). Quand le texte ne donne aucun chiffre, Foulée dessine une séance type devinée de son nom («&nbsp;VMA courte&nbsp;», «&nbsp;Endurance fondamentale&nbsp;») : elle est alors en pâle.</p>` },
       { id: "montre-relais", q: "« L'envoi vers les montres n'est pas encore branché sur ce relais » ?", r: () => `<p>Le relais du club doit être inscrit chez Garmin (une fois, par son administrateur) : appli «&nbsp;Foulée&nbsp;» du programme développeur de Garmin, puis, sur la machine du relais, <code>sudo foulee relais garmin</code> pour y enregistrer son Client ID, son Client Secret et l'adresse publique du relais. En attendant, le fichier .fit marche toujours.</p>` },
@@ -286,8 +287,9 @@ const terms = (text) => fold(text).split(/[^a-z0-9]+/).filter((w) => w.length >=
 const words = (text) => fold(text).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !STOP.has(w)).map(stem);
 
 /** Toutes les questions à plat : { cat, item, id, html, texte }. */
-function entries(boot) {
-  return FAQ.flatMap((cat) => cat.questions.map((item) => {
+export const themes = (boot) => adapte(FAQ, boot?.machine === "en_ligne");
+export function entries(boot, list = themes(boot)) {
+  return list.flatMap((cat) => cat.questions.map((item) => {
     const html = item.r(boot);
     return { cat, item, id: `${cat.id}-${item.id}`, html, question: fold(item.q), texte: fold(`${item.q} ${plain(html)} ${cat.titre}`) };
   }));
@@ -307,7 +309,8 @@ export function suggest(text, boot, limit = 3) {
 
 /** Page d'aide : thèmes, questions dépliables, recherche ; #/aide?q=…, ?theme=…, ?question=… */
 export function renderHelp(page, boot, { query = "", theme = "", question = "" } = {}) {
-  const all = entries(boot);
+  const list = themes(boot);
+  const all = entries(boot, list);
   page.innerHTML = `
     <header class="head"><div><h1>Aide et questions fréquentes</h1>
       <div class="head-sub">${all.length} questions rangées par thème : clique sur une question pour lire la réponse, ou cherche un mot.</div></div>
@@ -317,9 +320,9 @@ export function renderHelp(page, boot, { query = "", theme = "", question = "" }
         <label class="search-field">${icon("search")}<input type="search" data-search placeholder="Chercher : clé, synchro, zones, VMA, téléphone…" aria-label="Chercher dans l'aide" value="${F.escape(query)}"></label>
         <button class="btn btn-ghost" type="button" data-all aria-pressed="false">${icon("list")}<span>Tout déplier</span></button>
       </div>
-      <nav class="faq-cats" aria-label="Thèmes">${FAQ.map((c) => `<a href="#/aide?theme=${c.id}" data-cat="${c.id}">${icon(c.icone)}<span>${F.escape(c.titre)}</span></a>`).join("")}</nav>
+      <nav class="faq-cats" aria-label="Thèmes">${list.map((c) => `<a href="#/aide?theme=${c.id}" data-cat="${c.id}">${icon(c.icone)}<span>${F.escape(c.titre)}</span></a>`).join("")}</nav>
       <p class="faq-count" data-count aria-live="polite"></p>
-      ${FAQ.map((c) => `<section class="faq-cat" id="faq-${c.id}" data-cat-section="${c.id}">
+      ${list.map((c) => `<section class="faq-cat" id="faq-${c.id}" data-cat-section="${c.id}">
         <h2>${icon(c.icone)}${F.escape(c.titre)}</h2>
         ${all.filter((e) => e.cat === c).map((e) => `<details class="faq-item" id="faq-${e.id}" data-text="${F.escape(e.texte)}">
             <summary><span>${F.escape(e.item.q)}</span>${icon("chevron")}</summary><div class="faq-answer">${e.html}</div></details>`).join("")}

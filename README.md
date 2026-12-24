@@ -749,8 +749,9 @@ notée dans `DONNEES/maj/refusee` pour que la nuit suivante ne la reprenne pas.
   « Mes élèves » s'ajoute à la colonne, où il crée des **codes d'invitation** (une seule fois, 7 jours) ;
 - un élève rejoint son coach avec ce code (« J'ai un code d'invitation ») et choisit son identifiant et son
   mot de passe, puis **ce qu'il partage, case par case** (rien ne part avant) ; une page « Mon coach »
-  s'ajoute à sa colonne. Il peut quitter le groupe à tout moment : son compte et tout ce qu'il a partagé sont
-  alors effacés du relais ;
+  s'ajoute à sa colonne. Il peut quitter le groupe à tout moment : en ligne, il garde son compte et ses données,
+  sans coach (« Quitter mon coach » ; pareil si le coach le retire, ou si le compte du coach est supprimé) ; depuis la
+  version installée, son compte est effacé du relais ;
 - sans coach (« Sans coach »), n'importe qui crée un compte qui sert à une seule chose : envoyer les séances de
   son Atelier dans son calendrier Garmin Connect. Il ne voit rien d'autre sur le relais et ne partage rien ; le
   code d'invitation d'un coach en fait plus tard un compte élève (« J'ai maintenant un coach »). L'administrateur
@@ -835,7 +836,7 @@ le changement), accord d'un parent par e-mail avant 15 ans, page `/admin` pour l
 reste réservé à celle-ci) : clé API Garmin facultative (historique, synchro complète), Withings, calendrier, bouton
 « Synchroniser » et synchro automatique (trois espaces à la fois) de chaque espace au rythme choisi dans ses Réglages, coach et élèves
 (« Mes élèves », « Mon coach », messages, séances sur la montre) et notifications : le compte en ligne est le compte
-du relais, son espace y est relié d'office (sans se déconnecter ni quitter son coach : c'est l'affaire de
+du relais, son espace y est relié d'office (sans s'en déconnecter : c'est l'affaire de
 l'administrateur), et ses appels au relais restent sur la machine. Plusieurs comptes dans un même navigateur (la
 famille) : « Ajouter un compte », puis le menu en haut à droite de l'Accueil passe de l'un à l'autre sans mot de
 passe, comme les profils de la version installée (cookie « foulee_autres »). La page `/admin` est bâtie comme l'appli :

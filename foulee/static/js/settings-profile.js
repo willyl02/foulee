@@ -139,7 +139,7 @@ export function transferPanel(box, boot, { toast, onImported }) {
       <div class="inline-actions"><button class="btn btn-primary" type="button" data-go>${icon("check")}Importer</button>
         <button class="btn btn-ghost" type="button" data-cancel>Annuler</button><span class="hint" data-file-name></span></div>
     </fieldset>
-    <p class="hint">Le fichier ne contient ni ta clé Garmin, ni tes mots de passe ou jetons. Le dossier des données et le canal de mises à jour restent propres à chaque installation.</p>`;
+    <p class="hint">Le fichier ne contient ni ta clé Garmin, ni tes mots de passe ou jetons.${boot.machine === "en_ligne" ? " Tes séances n'y sont pas : elles restent dans ton compte." : " Le dossier des données et le canal de mises à jour restent propres à chaque installation."}</p>`;
   let data = null;
   const parts = box.querySelector("[data-parts]");
   box.querySelector("[data-import]").addEventListener("click", () => box.querySelector("[data-file]").click());

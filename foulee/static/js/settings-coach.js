@@ -36,6 +36,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         ${info.local ? `<button class="btn btn-ghost" type="button" data-pw>${icon("lock")}Changer le mot de passe</button>` : ""}
         ${info.en_ligne ? "" : `<button class="btn btn-ghost" type="button" data-logout>${icon("power")}Se déconnecter</button>`}
         ${a.role === "eleve" && info.local && !info.en_ligne ? `<button class="btn btn-ghost btn-danger" type="button" data-leave>${icon("trash")}Quitter le groupe</button>` : ""}
+        ${a.role === "eleve" && info.en_ligne ? `<button class="btn btn-ghost btn-danger" type="button" data-leave-coach>${icon("close")}Quitter mon coach</button>` : ""}
       </div>
       ${a.role === "eleve" ? sameClub() : ""}
       ${a.role === "coach" && a.admin ? doubleHat(a) : ""}
@@ -72,7 +73,8 @@ export async function coachPanel(box, boot, { toast, onChange }) {
       <div class="co-solo-watch" data-watch-state><p class="hint">Lecture du lien avec Garmin…</p></div>
       <div class="inline-actions">
         <a class="btn" href="#/atelier">${icon("atelier")}Ouvrir l'Atelier</a>
-        <button class="btn btn-ghost" type="button" data-attach>${icon("club")}J'ai maintenant un coach</button>
+        ${info.en_ligne ? `<a class="btn btn-ghost" href="#/mise-en-route?seule=coach">${icon("club")}Choisir un coach</a>` : ""}
+        <button class="btn btn-ghost" type="button" data-attach>${icon("club")}${info.en_ligne ? "J'ai le code d'un coach" : "J'ai maintenant un coach"}</button>
         ${info.local ? `<button class="btn btn-ghost" type="button" data-pw>${icon("lock")}Changer le mot de passe</button>` : ""}
         ${info.en_ligne ? "" : `<button class="btn btn-ghost" type="button" data-logout>${icon("power")}Se déconnecter</button>`}
         ${info.local && !info.en_ligne ? `<button class="btn btn-ghost btn-danger" type="button" data-leave>${icon("trash")}Supprimer mon compte</button>` : ""}
@@ -210,6 +212,24 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         render("compte");
         onChange?.();
       } catch (err) { status.textContent = err.message; }
+    });
+    box.querySelector("[data-leave-coach]")?.addEventListener("click", () => {
+      const name = info.compte.coach?.nom || "ton coach";
+      extra.innerHTML = `<div class="coach-form">
+          <p class="computed warn">${icon("warning")}<span><b>Quitter ${F.escape(name)} ?</b> Il ne voit plus rien de toi. Ses séances, ses plans et votre conversation sont effacés. Ton compte, tes données, ta montre et tes propres plans restent ; les séances déjà dans ton calendrier Garmin aussi.</span></p>
+          <div class="inline-actions"><button class="btn btn-danger" type="button" data-leave-ok>${icon("close")}Quitter mon coach</button><button class="btn btn-ghost" type="button" data-cancel>Annuler</button></div>
+        </div>`;
+      extra.querySelector("[data-cancel]").addEventListener("click", () => { extra.innerHTML = ""; });
+      extra.querySelector("[data-leave-ok]").addEventListener("click", async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        try {
+          info = { ...info, ...await api.del("/api/coach/mon-coach") };
+          toast(`Tu n'es plus l'élève de ${name}. Tu peux en choisir un autre quand tu veux.`);
+          render();
+          onChange?.();
+        } catch (err) { status.textContent = err.message; button.disabled = false; }
+      });
     });
     box.querySelector("[data-leave]")?.addEventListener("click", () => {
       extra.innerHTML = `<form class="coach-form" data-leave-form novalidate>

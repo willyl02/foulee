@@ -47,8 +47,8 @@ EVENTS = {  # clé : (pour qui, libellé dans les réglages)
     "seance_modifiee": ("eleve", "Ton coach modifie une séance"),
     "seance_annulee": ("eleve", "Ton coach annule une séance"),
     "message": ("tous", "Un nouveau message"),
-    "demande": ("coach", "Un coureur demande à rejoindre ton groupe"),
-    "coach_reponse": ("eleve", "Un coach répond à ta demande"),
+    "demande": ("coach", "Un coureur demande à rejoindre ton groupe, ou le quitte"),
+    "coach_reponse": ("eleve", "Un coach répond à ta demande, ou te retire de son groupe"),
 }
 TIMEOUT = 10
 CODE_MINUTES = 30

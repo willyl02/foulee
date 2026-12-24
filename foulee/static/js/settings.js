@@ -37,7 +37,7 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
     <div class="settings settings-system">
       <section data-section="profil">
         <h2>Profil et logo</h2>
-        <p class="intro">Ton prénom et ta photo s'affichent sur l'accueil ; le logo choisi s'affiche à côté de « Foulée », en haut de la colonne (l'icône de la fenêtre et de la barre des tâches reste celle de Foulée). Chaque choix s'enregistre tout de suite.</p>
+        <p class="intro">Ton prénom et ta photo s'affichent sur l'accueil ; le logo choisi s'affiche à côté de « Foulée », en haut de la colonne (l'icône de l'application reste celle de Foulée). Chaque choix s'enregistre tout de suite.</p>
         <div data-profile></div>
         <div class="access" data-access></div>
       </section>
@@ -139,7 +139,7 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
     <div class="settings settings-system" id="settings-system">
       <section data-section="sauvegarde">
         <h2>Sauvegarde des réglages</h2>
-        <p class="intro">Chaque installation (ce PC, ton serveur) garde ses propres réglages. Exporte-les dans un fichier pour les reprendre ailleurs, ou les mettre de côté.</p>
+        <p class="intro">${boot.machine === "en_ligne" ? "Tes réglages et tes vues dans un fichier : pour les mettre de côté, ou les reprendre dans un autre compte." : "Chaque installation (ce PC, ton serveur) garde ses propres réglages. Exporte-les dans un fichier pour les reprendre ailleurs, ou les mettre de côté."}</p>
         <div data-transfer></div>
       </section>
       ${systemSections(boot)}
@@ -295,9 +295,10 @@ function rhythmSelect(name, label, minutes) {
 /** Un délai par source branchée (Garmin, Withings, Strava), avec le conseil des 3 heures. */
 function syncRhythm(s, boot) {
   const chosen = s.synchro_auto || {};
-  const where = boot.machine === "serveur" ? "sur le serveur, jour et nuit" : "sur ce PC, tant que Foulée est ouvert (son icône près de l'horloge)";
+  const online = boot.machine === "en_ligne";
+  const where = online || boot.machine === "serveur" ? "sur le serveur, jour et nuit" : "sur ce PC, tant que Foulée est ouvert (son icône près de l'horloge)";
   return `<h3>Synchro automatique</h3>
-    <p class="intro">Foulée récupère tout seul tes nouvelles données, au rythme choisi pour chaque source : ${where}.</p>
+    <p class="intro">Foulée récupère tout seul tes nouvelles données, au rythme choisi pour chaque source : ${where}.${online ? " Ce que Garmin envoie de ta montre n'attend pas ce délai." : ""}</p>
     <div class="form-grid rhythm-grid">
       ${boot.cle || !(boot.withings?.connecte || boot.strava?.connecte) ? rhythmSelect("synchro_garmin", "Garmin", chosen.garmin) : ""}
       ${boot.withings?.connecte ? rhythmSelect("synchro_withings", "Withings", chosen.withings) : ""}

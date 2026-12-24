@@ -22,6 +22,10 @@ function coachBanner(state) {
   const { demande, reponse } = state || {};
   if (reponse) {
     const name = F.escape(reponse.nom);
+    if (reponse.retire) {
+      return `<div class="demo-strip coach-news">${icon("info")}<span><b>Tu n'es plus dans le groupe de ${name}.</b> Ton compte et tes données restent ; tu peux choisir un autre coach.</span>
+          <a class="btn btn-ghost" href="${alone("coach")}" data-coach-seen>Choisir un autre coach</a><button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button></div>`;
+    }
     return reponse.accepte
       ? `<div class="demo-strip coach-news good">${icon("check")}<span><b>${name} est maintenant ton coach.</b> Ses séances arriveront dans « Mon coach » et dans ton calendrier.</span>
           <a class="btn btn-ghost" href="#/coach" data-coach-seen>Voir</a><button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button></div>`

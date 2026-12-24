@@ -551,10 +551,13 @@ def transfer_student(conn: sqlite3.Connection, old: sqlite3.Row, new: sqlite3.Ro
     return moved
 
 
-def leave_coach(conn: sqlite3.Connection, account_id: int) -> None:
-    """La double casquette s'arrête : le compte reste coach, sans coach à lui. Ce qu'il partageait comme élève, les
-    séances et les plans de son ancien coach et leurs conversations sont effacés ; ses propres plans restent."""
-    row = conn.execute("SELECT coach_id FROM comptes WHERE id = ? AND role = 'coach'", (account_id,)).fetchone()
+def leave_coach(conn: sqlite3.Connection, account_id: int, *, removed: bool = False) -> None:
+    """Il n'a plus de coach, son compte reste : un élève devient un compte sans coach (son espace, sa montre, ses
+    propres plans ne bougent pas), un administrateur à double casquette reste coach. Ce qu'il partageait, les séances et
+    les plans de son ancien coach et leurs conversations sont effacés. ``removed`` : c'est le coach qui le retire ; son
+    accueil le lui dit."""
+    row = conn.execute("SELECT c.role, c.coach_id, k.nom AS coach FROM comptes c LEFT JOIN comptes k ON k.id = c.coach_id "
+                       "WHERE c.id = ? AND c.role != 'solo'", (account_id,)).fetchone()
     if row is None or not row["coach_id"]:
         return
     for sql in ("DELETE FROM partages WHERE eleve_id = ?", "DELETE FROM accords WHERE eleve_id = ?",
@@ -562,7 +565,11 @@ def leave_coach(conn: sqlite3.Connection, account_id: int) -> None:
                 "DELETE FROM plans WHERE eleve_id = ? AND coach_id != eleve_id"):
         conn.execute(sql, (account_id,))
     conn.execute("DELETE FROM messages WHERE fil = ? OR fil LIKE ?", (f"eleve-{account_id}", f"seance-{account_id}-%"))
-    conn.execute("UPDATE comptes SET coach_id = NULL WHERE id = ?", (account_id,))
+    answer = json.dumps({"accepte": False, "retire": True, "nom": row["coach"], "le": now()}, ensure_ascii=False) \
+        if removed and row["role"] == "eleve" else None
+    conn.execute("UPDATE comptes SET role = CASE role WHEN 'eleve' THEN 'solo' ELSE role END, coach_id = NULL, "
+                 "coach_demande = NULL, coach_demande_le = NULL, coach_relance_le = NULL, coach_reponse = ? WHERE id = ?",
+                 (answer, account_id))
 
 
 def create_account(conn: sqlite3.Connection, *, ident: str, name: str, password: str | None, role: str,
@@ -617,18 +624,15 @@ def set_active(conn: sqlite3.Connection, account_id: int, active: bool) -> None:
 
 
 def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
-    """Efface le compte et tout ce qui s'y rattache (sessions, invitations, ce qu'il a partagé, ses conversations ;
-    pour un coach, ses élèves et tout son groupe). Chacun est d'abord délié de Garmin, chez Garmin aussi."""
+    """Efface le compte et tout ce qui s'y rattache (sessions, invitations, ce qu'il a partagé, ses conversations),
+    délié d'abord de Garmin, chez Garmin aussi. Les élèves d'un coach gardent leur compte : ils n'ont plus de coach."""
     from . import espaces, garmin
 
-    # un administrateur à double casquette dans ce groupe garde son compte : il en sort seulement (sinon la cascade
-    # de coach_id l'effacerait avec le groupe)
-    for double in conn.execute("SELECT id FROM comptes WHERE coach_id = ? AND role = 'coach'", (account_id,)).fetchall():
-        leave_coach(conn, double["id"])
-    students = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE coach_id = ?", (account_id,))]
+    # avant l'effacement : sinon la cascade de coach_id emporterait les comptes du groupe
+    for student in conn.execute("SELECT id FROM comptes WHERE coach_id = ?", (account_id,)).fetchall():
+        leave_coach(conn, student["id"], removed=True)
     garmin.unlink_all(conn, account_id)
-    for gone in [account_id, *students]:
-        espaces.erase(gone)  # sa base Foulée sur le serveur, s'il en avait une
+    espaces.erase(account_id)  # sa base Foulée sur le serveur, s'il en avait une
     conn.execute("DELETE FROM messages WHERE fil = ? OR fil LIKE ?", (f"eleve-{account_id}", f"seance-{account_id}-%"))
     conn.execute("DELETE FROM comptes WHERE id = ?", (account_id,))
 

@@ -46,7 +46,7 @@ OPEN = {
     # le relais du club : le compte en ligne y est relié d'office (coach, élèves, messages, notifications, montre)
     "GET /api/coach", "POST /api/coach/actualiser", "PUT /api/coach/meme-club", "POST /api/coach/mot-de-passe",
     "POST /api/coach/rejoindre", "GET /api/coach/groupe", "POST /api/coach/invitations",
-    "DELETE /api/coach/invitations/{code}", "GET /api/coach/moi", "DELETE /api/coach/eleves/{student_id}",
+    "DELETE /api/coach/invitations/{code}", "GET /api/coach/moi", "DELETE /api/coach/eleves/{student_id}", "DELETE /api/coach/mon-coach",
     "GET /api/coach/accord", "PUT /api/coach/accord", "POST /api/coach/echange", "GET /api/coach/r/{path:path}",
     "POST /api/coach/r/{path:path}", "PUT /api/coach/r/{path:path}", "DELETE /api/coach/r/{path:path}",
     "GET /api/coach/re/{path:path}", "POST /api/coach/re/{path:path}", "PUT /api/coach/re/{path:path}",

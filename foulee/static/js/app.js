@@ -388,7 +388,7 @@ function renderNav() {
     + `<div class="nav-sep" role="separator"></div><a class="nav-item nav-atelier" href="#/atelier" ${location.hash.startsWith("#/atelier") ? 'aria-current="page"' : ""}>${icon("atelier")}<span>Atelier</span></a>`
     // mes plans d'entraînement : élève, compte sans coach, et coach pour lui-même (ceux de ses élèves sont dans
     // « Mes élèves »)
-    + (coach ? `<a class="nav-item nav-plans" href="#/plans" ${location.hash.startsWith("#/plans") ? 'aria-current="page"' : ""}>${icon("flag")}<span>${coach.role === "coach" ? "Mes plans" : "Plans"}</span></a>` : "")
+    + (coach || isOnline(state.boot) ? `<a class="nav-item nav-plans" href="#/plans" ${location.hash.startsWith("#/plans") ? 'aria-current="page"' : ""}>${icon("flag")}<span>${coach?.role === "coach" ? "Mes plans" : "Plans"}</span></a>` : "")
     + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin">${icon("settings")}<span>Administration</span></a>` : "")
     + (coach ? `<a class="nav-item nav-coach" href="#/coach" ${location.hash.startsWith("#/coach") && !(coach.double && onStudentSide()) ? 'aria-current="page"' : ""}>${icon(coach.role === "coach" ? "club" : "user")}<span>${coachPageLabel(coach)}</span><span class="co-badge nav-badge" data-coach-unread ${coachUnread() ? "" : "hidden"}>${coachUnread()}</span></a>` : "")
     // la double casquette (l'administrateur, aussi élève d'un coach) : « Mon coach » en plus de « Mes élèves »
@@ -486,6 +486,11 @@ function route() {
   if (path === "/partenaire") { showPartner(); return; }
   if (path === "/atelier") { showAtelier(params); return; }
   if (path === "/plans") { showPlans(params); return; }
+  if (path === "/objectifs") {  // la vue qui a le centre des objectifs, sinon les Réglages (vue supprimée)
+    const goals = state.views.find((v) => v.spec.tuiles.some((t) => t.type === "objectifs"));
+    location.replace(goals ? `#/vue/${encodeURIComponent(goals.id)}` : "#/reglages?section=objectif");
+    return;
+  }
   const siteMatch = path.match(/^\/site\/([^/]+)/);
   if (siteMatch) { showPartner(decodeURIComponent(siteMatch[1])); return; }
   const match = path.match(/^\/vue\/([^/]+)/);

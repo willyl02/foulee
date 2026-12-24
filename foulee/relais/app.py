@@ -297,6 +297,20 @@ def create_relay_app() -> FastAPI:
             log.info("%s rejoint un coach", account["identifiant"])
             return {"compte": done}
 
+    @app.delete("/api/v1/moi/coach")
+    def leave_my_coach(request: Request) -> dict:
+        """Un élève quitte son coach et garde son compte (en ligne, son compte est aussi son espace)."""
+        with store.session() as conn:
+            account, _ = current(request, conn, role="eleve")
+            coach_id = account["coach_id"]
+            store.leave_coach(conn, account["id"])
+            if coach_id:
+                notifs.notify(conn, [coach_id], "demande", f"Foulée : {account['nom']} a quitté ton groupe",
+                              "Ses séances proposées et votre conversation sont effacées.", "Du nouveau dans ton groupe.")
+            log.info("%s a quitté son coach", account["identifiant"])
+            return {"compte": store.account_dict(conn.execute("SELECT * FROM comptes WHERE id = ?",
+                                                              (account["id"],)).fetchone(), conn)}
+
     # -------------------------------------------------------------- coach
     @app.get("/api/v1/eleves")
     def list_students(request: Request) -> dict:
@@ -306,16 +320,20 @@ def create_relay_app() -> FastAPI:
 
     @app.delete("/api/v1/eleves/{student_id}")
     def remove_student(student_id: int, request: Request) -> dict:
+        """Le coach retire un élève de son groupe : l'élève garde son compte et ses données, sans coach."""
+        from .. import enligne_accueil
+
         with store.session() as conn:
             account, _ = current(request, conn, role="coach")
             row = conn.execute("SELECT id, role FROM comptes WHERE id = ? AND role != 'solo' AND coach_id = ?",
                                (student_id, account["id"])).fetchone()
             if row is None:
                 raise HTTPException(404, "Élève introuvable dans ton groupe.")
-            if row["role"] == "coach":  # un administrateur à double casquette : il sort du groupe, son compte reste
-                store.leave_coach(conn, student_id)
-            else:
-                store.delete_account(conn, student_id)
+            store.leave_coach(conn, student_id, removed=True)
+            notifs.notify(conn, [student_id], "coach_reponse", f"Foulée : tu n'es plus dans le groupe de {account['nom']}",
+                          "Ton compte et tes données restent. Tu peux choisir un autre coach depuis ton Accueil.",
+                          "Du nouveau avec ton coach.")
+            store.after_commit(conn, lambda: enligne_accueil.answered(student_id))
             return {"eleves": store.students(conn, account["id"])}
 
     @app.get("/api/v1/invitations")

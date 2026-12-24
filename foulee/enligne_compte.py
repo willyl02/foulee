@@ -192,8 +192,7 @@ def link_relay(account: dict, conn) -> bool:
         known = json_.loads(raw) if raw else {}
         if coach.linked() and db.get_meta(conn, coach.META_URL) == url and known.get("id") == account["id"]:
             if known != info:  # rôle changé par l'administrateur, nouveau coach…
-                db.set_meta(conn, coach.META_ACCOUNT, json_.dumps(info, ensure_ascii=False))
-                coach.calendar_view(conn, info.get("role") != "solo")
+                coach.follow_account(conn, info)
                 conn.commit()
             return True
         token = store.open_session(relay, account["id"], SPACE_DEVICE)

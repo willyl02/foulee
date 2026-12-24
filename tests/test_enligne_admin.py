@@ -291,3 +291,105 @@ def test_server_version_chosen_by_the_admin(server):
     assert state["canal"] == "stable" and state["canal_choisi"] is True
     admin.put("/api/en-ligne/admin/service", json={"canal": ""})
     assert not target.exists() and admin.get("/api/en-ligne/admin").json()["etat"]["canal_choisi"] is False
+
+
+def follow_lea(server, monkeypatch):
+    """Léa, élève de Simon, avec tout ce qui la lie à lui : partage, séance proposée, conversation, plan de son coach et
+    un plan à elle. Renvoie son identifiant et l'en-tête de Simon au relais."""
+    from foulee import coach, enligne_accueil
+    from foulee.relais import club
+
+    relay = browser(server, "relais.foulee.test")  # l'espace parle au relais, dans le même processus
+
+    def through_relay(method, url, *, headers, payload):
+        res = relay.request(method, url, headers=headers, json=payload)
+        return res.status_code, res.json()
+
+    monkeypatch.setattr(coach, "transport", through_relay)
+    monkeypatch.setattr(enligne_accueil, "SYNC", True)
+    with store.session() as conn:
+        lea = store.create_account(conn, ident="lea", name="Léa M.", password=PASSWORD, role="eleve",
+                                   coach_id=account_id_in(conn, "simon"))["id"]
+        simon = account_id_in(conn, "simon")
+        club.set_accord(conn, lea, {"seances": True})
+        club.create_proposals(conn, simon, {"eleves": [lea], "date": club._today().isoformat(), "titre": "Seuil", "sport": "course",
+                                            "blocs": [{"nom": "Seuil", "duree_min": 20, "pct_vma": 88}]})
+        conn.execute("INSERT INTO messages(coach_id, fil, auteur_id, texte, cree_le) VALUES (?,?,?,?,?)",
+                     (simon, f"eleve-{lea}", simon, "Bravo", store.now()))
+        for coach_id in (simon, lea):
+            conn.execute("INSERT INTO plans(coach_id, eleve_id, titre, parametres, plan, cree_le, modifie_le) VALUES (?,?,?,?,?,?,?)",
+                         (coach_id, lea, "Semi", "{}", '{"semaines": []}', store.now(), store.now()))
+    return lea
+
+
+def opened(app, ident):
+    """Connecté, avec l'interface ouverte (c'est elle qui relie l'espace au relais)."""
+    client = login(app, ident)
+    client.get("/api/bootstrap")
+    return client
+
+
+def left_behind(lea):
+    with store.session() as conn:
+        count = {t: conn.execute(f"SELECT COUNT(*) AS n FROM {t} WHERE eleve_id = ?", (lea,)).fetchone()["n"]
+                 for t in ("accords", "partages", "propositions", "plans")}
+        talk = conn.execute("SELECT COUNT(*) AS n FROM messages WHERE fil = ?", (f"eleve-{lea}",)).fetchone()["n"]
+    return {**count, "messages": talk}
+
+
+def note_and_calendar(lea):
+    """Dans son espace : un réglage à elle, et la séance de son coach dans son calendrier."""
+    from foulee import db
+
+    with espaces.using(lea), db.session() as conn:
+        rows = conn.execute("SELECT COUNT(*) AS n FROM calendar_events WHERE uid LIKE 'coach:%'").fetchone()["n"]
+        return db.get_settings(conn).get("vma_kmh"), rows
+
+
+def test_a_removed_student_keeps_the_account_and_the_data(server, monkeypatch):
+    lea = follow_lea(server, monkeypatch)
+    runner = opened(server, "lea")
+    assert runner.get("/api/bootstrap").json()["coach"]["coach"] == "Simon C."
+    assert runner.put("/api/settings", json={"vma_kmh": 14.2}).status_code == 200
+    assert runner.post("/api/coach/echange").status_code == 200
+    assert note_and_calendar(lea) == (14.2, 1)
+    simon = opened(server, "simon")
+    gone = simon.delete(f"/api/coach/eleves/{lea}")
+    assert gone.status_code == 200, gone.text
+    assert gone.json()["eleves"] == []
+    # son compte, sa session, son espace et son plan restent ; ce qui la liait à Simon est parti
+    boot = runner.get("/api/bootstrap").json()
+    assert boot["en_ligne"]["compte"]["role"] == "solo" and boot["coach"] is None
+    assert note_and_calendar(lea) == (14.2, 0)
+    assert left_behind(lea) == {"accords": 0, "partages": 0, "propositions": 0, "plans": 1, "messages": 0}
+    # son accueil le lui dit, et elle peut demander un autre coach (ou le même)
+    assert boot["en_ligne"]["coach"]["reponse"]["retire"] is True and boot["en_ligne"]["coach"]["reponse"]["nom"] == "Simon C."
+    assert "coach" in [x["id"] for x in boot["en_ligne"]["a_completer"]]
+    asked = runner.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id("simon")}).json()
+    assert asked["demande"]["nom"] == "Simon C." and asked["reponse"] is None
+
+
+def test_a_student_leaves_the_coach_and_keeps_the_account(server, monkeypatch):
+    lea = follow_lea(server, monkeypatch)
+    runner = opened(server, "lea")
+    runner.put("/api/settings", json={"vma_kmh": 14.2})
+    runner.post("/api/coach/echange")
+    done = runner.delete("/api/coach/mon-coach")
+    assert done.status_code == 200, done.text
+    assert done.json()["compte"]["role"] == "solo"
+    assert note_and_calendar(lea) == (14.2, 0)
+    assert left_behind(lea) == {"accords": 0, "partages": 0, "propositions": 0, "plans": 1, "messages": 0}
+    boot = runner.get("/api/bootstrap").json()
+    assert boot["en_ligne"]["coach"]["reponse"] is None                       # c'est elle qui part : rien à lui annoncer
+    assert runner.delete("/api/coach/mon-coach").status_code == 403           # plus de coach à quitter
+    assert opened(server, "simon").delete("/api/coach/mon-coach").status_code == 403
+
+
+def test_deleting_a_coach_keeps_the_students(server, monkeypatch):
+    lea = follow_lea(server, monkeypatch)
+    runner = opened(server, "lea")
+    runner.put("/api/settings", json={"vma_kmh": 14.2})
+    assert login(server, ADMIN).delete(f"/api/en-ligne/admin/comptes/{account_id('simon')}").status_code == 200
+    boot = runner.get("/api/bootstrap").json()
+    assert boot["en_ligne"]["compte"]["role"] == "solo" and boot["en_ligne"]["coach"]["reponse"]["retire"] is True
+    assert note_and_calendar(lea)[0] == 14.2

@@ -93,9 +93,11 @@ def test_invitation_join_and_group(relay):
     # Un élève n'a pas accès aux pages du coach
     student_token = res.json()["jeton"]
     assert relay.get("/api/v1/eleves", headers=auth(student_token)).status_code == 403
-    # Le coach retire l'élève : son compte et ses sessions disparaissent
-    relay.delete(f"/api/v1/eleves/{student['id']}", headers=auth(coach_token))
-    assert relay.get("/api/v1/moi", headers=auth(student_token)).status_code == 401
+    # Le coach retire l'élève : il garde son compte et sa session, sans coach
+    assert relay.delete(f"/api/v1/eleves/{student['id']}", headers=auth(coach_token)).json()["eleves"] == []
+    me = relay.get("/api/v1/moi", headers=auth(student_token)).json()["compte"]
+    assert me["role"] == "solo" and "coach" not in me
+    assert relay.delete(f"/api/v1/eleves/{student['id']}", headers=auth(coach_token)).status_code == 404
 
 
 def test_join_validations(relay):

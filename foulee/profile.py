@@ -32,7 +32,7 @@ LOGOS = {
     "photo": "Ma photo de profil",
 }
 RULES = (f"JPEG, PNG ou WebP, {MAX_UPLOAD // (1024 * 1024)} Mo au plus. L'image est recadrée en carré et "
-         f"réduite à {PHOTO_SIZE} × {PHOTO_SIZE} pixels ; elle reste sur ta machine.")
+         f"réduite à {PHOTO_SIZE} × {PHOTO_SIZE} pixels ; elle reste dans ton Foulée.")
 
 
 class PhotoError(ValueError):

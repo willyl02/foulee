@@ -345,7 +345,7 @@ def _alert(muscles: list[dict], key_run: dict | None, session: Any, day: date) -
     if key_run and key_run["jours"] <= 1 and legs >= 6:
         when = "aujourd'hui" if key_run["jours"] == 0 else "demain"
         what = "ta course" if key_run["course"] else f"« {key_run['titre']} »"
-        return (f"{what[0].upper()}{what[1:]} {when} : cette séance charge les jambes ({legs:g} séries). Garde-les "
+        return (f"{what[0].upper()}{what[1:]} {when} : cette séance charge les jambes ({_fmt(legs)} séries). Garde-les "
                 "légères (gainage, haut du corps, mobilité), ou place ce renfo après la séance clé.")
     if tired_legs and legs >= 6:
         return (f"Tes {', '.join(tired_legs)} sont encore fatigués : allège le bas du corps, ou décale ce renfo "

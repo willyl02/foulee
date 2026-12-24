@@ -178,12 +178,34 @@ def _public(account: dict) -> dict:
     return {key: account.get(key) for key in keys if key in account}
 
 
-def forget(conn: sqlite3.Connection) -> None:
-    vault.delete_secret("relais")
-    for key in (META_ACCOUNT, META_SINCE, META_SAME_CLUB, "relais_accord", "relais_envoye_le", "relais_propositions"):
+def drop_coach(conn: sqlite3.Connection) -> None:
+    """Plus de coach : ses séances quittent le calendrier, et ce qui était partagé avec lui ne vaut pas pour le suivant."""
+    for key in (META_SAME_CLUB, "relais_accord", "relais_envoye_le", "relais_propositions"):
         db.delete_meta(conn, key)
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'calendar_events'").fetchone():
-        conn.execute("DELETE FROM calendar_events WHERE uid LIKE 'coach:%'")  # séances proposées par le coach
+        conn.execute("DELETE FROM calendar_events WHERE uid LIKE 'coach:%'")
+
+
+def follow_account(conn: sqlite3.Connection, info: dict) -> None:
+    """Le compte a changé sur le relais (nom, rôle, coach) : ce profil suit. Un élève sans coach, ou passé chez un
+    autre, laisse ce qui venait de l'ancien."""
+    raw = db.get_meta(conn, META_ACCOUNT)
+    known = json.loads(raw) if raw else {}
+    before, after = ((x.get("coach") or {}).get("identifiant") for x in (known, info))
+    db.set_meta(conn, META_ACCOUNT, json.dumps(info, ensure_ascii=False))
+    if before and before != after:
+        drop_coach(conn)
+    if info.get("role") != "solo":
+        calendar_view(conn, True)  # aussi pour les profils reliés avant que la vue vienne avec ce mode
+    elif before and not conn.execute("SELECT 1 FROM calendar_events LIMIT 1").fetchone():
+        calendar_view(conn, False)  # sans coach ni séance d'un plan à lui, la vue serait vide
+
+
+def forget(conn: sqlite3.Connection) -> None:
+    vault.delete_secret("relais")
+    for key in (META_ACCOUNT, META_SINCE):
+        db.delete_meta(conn, key)
+    drop_coach(conn)
     calendar_view(conn, False)
     conn.commit()  # l'adresse reste : on la repropose à la prochaine connexion
 
@@ -268,11 +290,15 @@ def join_double(conn: sqlite3.Connection, code: str) -> dict:
 def leave_double(conn: sqlite3.Connection) -> dict:
     """Fin de la double casquette : il reste coach ; ce qui venait de son coach repart de son calendrier."""
     data = _authed(conn, "DELETE", "/api/v1/moi/double")
-    db.set_meta(conn, META_ACCOUNT, json.dumps(_public(data["compte"]), ensure_ascii=False))
-    for key in (META_SAME_CLUB, "relais_accord", "relais_envoye_le", "relais_propositions"):
-        db.delete_meta(conn, key)
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'calendar_events'").fetchone():
-        conn.execute("DELETE FROM calendar_events WHERE uid LIKE 'coach:%'")  # les séances proposées par son coach
+    follow_account(conn, _public(data["compte"]))
+    conn.commit()
+    return status(conn)
+
+
+def leave_my_coach(conn: sqlite3.Connection) -> dict:
+    """L'élève quitte son coach ; son compte reste, sans coach."""
+    data = _authed(conn, "DELETE", "/api/v1/moi/coach")
+    follow_account(conn, _public(data["compte"]))
     conn.commit()
     return status(conn)
 
@@ -280,9 +306,7 @@ def leave_double(conn: sqlite3.Connection) -> dict:
 def refresh(conn: sqlite3.Connection) -> dict:
     """Relit le compte sur le relais (nom du coach, rôle) ; une session fermée délie le profil."""
     data = _authed(conn, "GET", "/api/v1/moi")
-    db.set_meta(conn, META_ACCOUNT, json.dumps(_public(data["compte"]), ensure_ascii=False))
-    if data["compte"].get("role") != "solo":
-        calendar_view(conn, True)  # profils reliés avant que la vue vienne avec le mode coach ou élève
+    follow_account(conn, _public(data["compte"]))
     conn.commit()
     return status(conn)
 

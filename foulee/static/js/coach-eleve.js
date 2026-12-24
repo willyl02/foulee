@@ -289,7 +289,7 @@ export async function renderAccord(ctx) {
       <div class="co-page">
         <section class="coach-card"><h2>${icon("lock")}Jamais partagé</h2>
           <div class="co-never"><span class="co-chip red">Séances venues de Strava</span><span class="co-chip red">Tes clés et mots de passe</span><span class="co-chip red">Ton historique au-delà de 4 semaines</span><span class="co-chip red">Tes autres profils</span></div>
-          <p>Le relais ne garde que les 4 dernières semaines, remplacées à chaque envoi. Quitter le groupe efface aussitôt ton compte et tout ce que tu as partagé.</p></section>
+          <p>Le relais ne garde que les 4 dernières semaines, remplacées à chaque envoi. Quitter ton coach (Réglages → Coach et élèves) efface aussitôt tout ce que tu as partagé.</p></section>
         <section class="coach-card"><h2>${icon("user")}Récapitulatif</h2>
           <dl class="co-dl"><dt>Coach</dt><dd>${F.escape(coachName)}</dd><dt>Relais</dt><dd>${F.escape(host)}</dd><dt>Identifiant</dt><dd>${F.escape(me.identifiant)}</dd>
             ${data.envoye_le ? `<dt>Dernier envoi</dt><dd>${F.escape(F.relative(data.envoye_le))}</dd>` : ""}</dl>

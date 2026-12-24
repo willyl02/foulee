@@ -71,7 +71,7 @@ ONLINE_CLOSED = ("/api/utilisateurs", "/api/connexion", "/api/deconnexion", "/ap
                  "/api/telephone", "/api/maj", "/api/github-jeton", "/api/strava", "/strava/", "/api/dossier", "/api/claude", "/api/app",
                  "/api/demo", "/connexion", "/api/garmin/champs",
                  # en ligne, le compte EST le compte du relais (enligne_compte.link_relay) : pas d'autre relais, pas de
-                 # déconnexion ; quitter son coach effacerait le compte en ligne (c'est l'affaire de l'administrateur)
+                 # déconnexion ; « quitter » efface le compte : en ligne, on quitte son coach par /api/coach/mon-coach
                  "/api/coach/connexion", "/api/coach/inscription", "/api/coach/solo", "/api/coach/quitter")
 
 

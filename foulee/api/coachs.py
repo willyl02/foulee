@@ -103,6 +103,12 @@ def install(ctx: Contexte) -> None:
         return coach_call(lambda conn: {**coach.leave(conn, str(payload.get("mot_de_passe") or "")),
                                         "local": True})
 
+    @app.delete("/api/coach/mon-coach")
+    def coach_leave_mine(request: Request) -> dict:
+        """« Quitter mon coach » : le compte reste, sans coach (en ligne ; la version installée a /api/coach/quitter)."""
+        require_local(request)
+        return coach_call(lambda conn: {**coach.leave_my_coach(conn), "local": True})
+
     @app.get("/api/coach/groupe")
     def coach_group(request: Request) -> dict:
         """Page « Mes élèves » : les élèves et les codes d'invitation en attente."""

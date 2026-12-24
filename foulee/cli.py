@@ -1001,7 +1001,7 @@ def cmd_relais(args: argparse.Namespace) -> int:
             store.set_active(conn, row["id"], action == "reactiver")
             _say(f"Compte « {row['identifiant']} » {'réactivé' if action == 'reactiver' else 'désactivé'}.")
         elif action == "supprimer":
-            extra = " et ses élèves" if row["role"] == "coach" else ""
+            extra = " (ses élèves gardent leur compte, sans coach)" if row["role"] == "coach" else ""
             if _ask(f"Supprimer « {row['identifiant']} »{extra}, définitivement ? (oui/non)", "non").lower() != "oui":
                 _say("Rien n'a été supprimé.")
                 return 1

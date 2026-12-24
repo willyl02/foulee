@@ -209,11 +209,11 @@ export async function renderGroup(ctx) {
     accountsBox.innerHTML = list.length ? `<table class="coach-table"><thead><tr><th>Élève</th><th>Identifiant</th><th>Inscrit</th><th>Dernière connexion</th><th></th></tr></thead><tbody>
       ${list.map((s) => `<tr><td><b>${F.escape(s.nom)}</b>${s.actif ? "" : ' <span class="muted">(désactivé)</span>'}</td><td><code>${F.escape(s.identifiant)}</code></td>
         <td>${F.escape(F.dateTime(s.inscrit_le))}</td><td>${F.escape(F.relative(s.derniere_connexion))}</td>
-        <td><button class="btn btn-ghost btn-danger btn-small" type="button" data-remove="${s.id}" data-name="${F.escape(s.nom)}">${icon("trash")}Retirer</button></td></tr>`).join("")}
-      </tbody></table><p class="hint">Retirer un élève efface son compte du relais, ce qu'il a partagé et vos messages. Il lui faudra un nouveau code pour revenir.</p>`
+        <td><button class="btn btn-ghost btn-danger btn-small" type="button" data-remove="${s.id}" data-name="${F.escape(s.nom)}">${icon("close")}Retirer</button></td></tr>`).join("")}
+      </tbody></table><p class="hint">Retirer un élève : il garde son compte et ses données, sans coach. Ce qu'il partageait, tes séances proposées et vos messages sont effacés. Pour revenir, il lui faudra un nouveau code, ou te choisir de nouveau.</p>`
       : `<p class="computed">Aucun compte élève.</p>`;
     accountsBox.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", async () => {
-      if (!window.confirm(`Retirer ${b.dataset.name} du groupe ? Son compte, ce qu'il a partagé et vos messages sont effacés du relais.`)) return;
+      if (!window.confirm(`Retirer ${b.dataset.name} du groupe ? Son compte et ses données restent. Ce qu'il partageait avec toi, tes séances proposées et vos messages sont effacés. Il sera prévenu.`)) return;
       try { await api.del(`/api/coach/eleves/${b.dataset.remove}`); toast("Élève retiré du groupe."); await load(); }
       catch (err) { toast(err.message); }
     }));

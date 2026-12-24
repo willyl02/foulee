@@ -35,7 +35,7 @@ MAX_UPLOAD = 5 * 1024 * 1024  # 5 Mo à l'envoi
 MAX_SIDE = 6000               # au-delà, on refuse d'ouvrir l'image (fichier piégé ou démesuré)
 FORMATS = {"PNG", "WEBP", "JPEG"}
 RULES = (f"PNG à fond transparent de préférence ({SIDE} × {SIDE} pixels conseillés), WebP ou JPEG, "
-         f"{MAX_UPLOAD // (1024 * 1024)} Mo au plus. Il reste sur ta machine.")
+         f"{MAX_UPLOAD // (1024 * 1024)} Mo au plus. Il reste dans ton Foulée.")
 MAX_IMPORTED = 30
 MAX_NAME = 40
 USES = ("club", "partenaire")
