@@ -238,3 +238,12 @@ class Moteur:
         except (OSError, urllib.error.URLError):
             return False
         return True
+
+
+_ENGINES: dict[str, Moteur] = {}
+
+
+def actuel() -> Moteur | None:
+    """Le moteur de ce serveur (le même objet d'une requête à l'autre, pour ses réponses gardées) ; None : pas installé."""
+    url = adresse()
+    return _ENGINES.setdefault(url, Moteur(url)) if url else None

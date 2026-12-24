@@ -529,7 +529,7 @@ def admin_page(account: dict) -> HTMLResponse:
         ("sites_externes", "Les sites externes", "La FFA, la ligue, un site de course… avec leur place dans la colonne."),
         ("club", "Le club", "Nom, adresse, contacts du club (« Mon club ») ; la licence de chacun ne bouge pas."),
         ("logos", "Les logos", "La logothèque : logos importés et choix du club, de l'application partenaire et des sites.")))
-    levels = [("non", "Fermée"), ("testeurs", "Comptes en bêta seulement"), ("tous", "Ouverte à tous")]
+    levels = [("non", "Fermée"), ("admin", "Toi seulement"), ("testeurs", "Comptes en bêta seulement"), ("tous", "Ouverte à tous")]
     configured = os.environ.get("FOULEE_CANAL") if os.environ.get("FOULEE_CANAL") in service.CHANNELS else "stable"
     channels = [("", f"Selon le serveur ({'bêta' if configured == 'beta' else 'stable'})"), ("beta", "Bêta"),
                 ("stable", "Stable")]

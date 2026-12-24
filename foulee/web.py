@@ -28,7 +28,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from . import __version__, access, config, db, profile, telephone, utilisateurs, vault
-from .api import coachs, machine, profils, services, tableau
+from .api import coachs, machine, parcours, profils, services, tableau
 from .api.commun import Contexte, SyncJobs
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "testserver")
@@ -187,6 +187,6 @@ def create_app(online=None) -> FastAPI:
 
     # Les adresses, par sujet (dossier api/)
     ctx = Contexte(app=app, online=online, jobs=jobs)
-    for part in (tableau, profils, machine, services, coachs):
+    for part in (tableau, profils, machine, services, coachs, parcours):
         part.install(ctx)
     return app

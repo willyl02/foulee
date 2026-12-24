@@ -33,7 +33,7 @@ def account_of(request: Request) -> dict | None:
         account = store.account_dict(row, conn)
     account["profil"] = espaces.profile(account["id"])
     account["autres"] = others_of(request)
-    account["ferme"] = lambda method, path: service.closed_path(service_settings(), path)
+    account["ferme"] = lambda method, path: service.closed_path(service_settings(), path, account)
     account["boot"] = lambda conn: boot(account, conn)
     account["prepare"] = lambda conn: prepare(account, conn)
     account["pastilles"] = lambda items: pills(account, items)
@@ -239,7 +239,7 @@ def boot(account: dict, conn) -> dict:
                      "canal": service.server_channel(settings)[0],
                      "en_test": [PREVIEW_LABELS.get(name, (name,))[0] for name in service.PREVIEWS
                                  if settings.get(name) == "testeurs"],
-                     "nouveautes": {name: service.open_to(settings, name, account) for name in service.PREVIEWS},
+                     "nouveautes": previews(settings, account),
                      "maintenance": bool(settings["maintenance"])},
     }
 
@@ -292,4 +292,17 @@ def _cookie(response, token: str) -> None:
 
 
 # Les nouveautés en test de la carte du même nom (relais/service.py, PREVIEWS) : (titre, explication)
-PREVIEW_LABELS: dict[str, tuple[str, str]] = {}
+PREVIEW_LABELS: dict[str, tuple[str, str]] = {
+    "parcours": ("Parcours", "La page « Parcours » : des boucles variées dans la zone de chacun, à garder et à courir. Il "
+                             "faut d'abord installer son moteur sur le serveur (rubrique « Commandes »)."),
+}
+
+
+def previews(settings: dict, account: dict) -> dict[str, bool]:
+    """Les nouveautés ouvertes à ce compte. Sans le moteur des parcours, un membre ne voit pas une page morte ;
+    l'administrateur si, avec la commande qui l'installe."""
+    from .parcours import moteur
+
+    out = {name: service.open_to(settings, name, account) for name in service.PREVIEWS}
+    out["parcours"] = out["parcours"] and bool(account.get("admin") or moteur.actuel())
+    return out

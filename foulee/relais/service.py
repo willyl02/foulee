@@ -12,10 +12,10 @@ et relue avec ses valeurs par défaut (un réglage absent ou illisible reprend l
 - Version du serveur : bêta ou stable (canal des mises à jour automatiques, scripts/maj_serveur.py), ou celle de
   /etc/default/foulee (FOULEE_CANAL) tant que l'administrateur n'a rien choisi. Le choix est aussi écrit dans
   DONNEES/canal-maj, que la mise à jour (root) lit sans ouvrir la base.
-- Nouveautés en test (la bêta légère) : chacune fermée, réservée aux testeurs ou ouverte à tous. Testeur : chaque
+- Nouveautés en test (la bêta légère) : chacune fermée, à l'administrateur seul, aux testeurs ou ouverte à tous. Testeur : chaque
   compte le choisit dans ses Réglages (« Version bêta »), l'administrateur le voit et peut le changer ; il l'est
   toujours lui-même. Une nouveauté validée passe dans les fonctions (le connecteur
-  Claude, claude_en_ligne.py, le 30 novembre 2026). Aucune en test pour l'instant.
+  Claude, claude_en_ligne.py, le 30 novembre 2026). En test : les parcours (dossier parcours/).
 - Annonce du club : un bandeau en haut de l'Accueil de tous, jusqu'à une date.
 - Maintenance : seul l'administrateur entre ; les autres voient un message (la réception Garmin continue).
 """
@@ -37,8 +37,8 @@ from urllib.parse import urlsplit
 KEY = "service"
 SHARED = ("partenaire", "sites_externes", "club", "logos")   # ce que « Diffuser » peut envoyer
 FEATURES = ("cle_garmin", "withings", "calendrier", "claude")  # fonctions que l'administrateur peut retirer
-PREVIEWS: tuple[str, ...] = ()                              # nouveautés en test : "non", "testeurs" ou "tous"
-PREVIEW_LEVELS = ("non", "testeurs", "tous")
+PREVIEWS: tuple[str, ...] = ("parcours",)                   # nouveautés en test, et à qui elles sont ouvertes
+PREVIEW_LEVELS = ("non", "admin", "testeurs", "tous")
 SYNC_FLOOR = (30, 720)                                       # délai minimal choisi : de 30 minutes à 12 heures
 CODE_DAYS = (1, 30)
 MAX_TEXT = 300
@@ -60,6 +60,7 @@ DEFAULTS: dict[str, Any] = {
     "maintenance": False,
     "message_maintenance": "",
     "claude": True,
+    "parcours": "admin",
     "canal": "",          # version du serveur : "beta", "stable", ou "" (celle de /etc/default/foulee)
 }
 CHANNELS = ("beta", "stable")
@@ -203,7 +204,7 @@ def _clean(key: str, value: Any) -> Any:
         return value
     if key in PREVIEWS:
         if value not in PREVIEW_LEVELS:
-            raise ServiceError("Nouveauté en test : fermée (non), réservée aux testeurs (testeurs) ou ouverte à tous (tous).")
+            raise ServiceError("Nouveauté en test : fermée (non), à toi seul (admin), aux testeurs (testeurs) ou à tous (tous).")
         return value
     return _bool(value, {"inscriptions": "Inscriptions ouvertes", "validation": "Validation des nouveaux comptes",
                          "coachs_invitent": "Codes créés par les coachs", "cle_garmin": "Clé API Garmin personnelle",
@@ -265,6 +266,8 @@ def is_tester(account: dict | None) -> bool:
 def open_to(settings: dict, feature: str, account: dict | None) -> bool:
     """Une nouveauté en test est-elle ouverte à ce compte ? (« testeurs » : les testeurs et l'administrateur)"""
     level = settings.get(feature, DEFAULTS.get(feature))
+    if level == "admin":
+        return bool(account and account.get("admin"))
     return level == "tous" or (level == "testeurs" and is_tester(account))
 
 
@@ -274,10 +277,13 @@ FEATURE_PATHS = {
     "withings": ("/api/withings", "/withings/"),
     "calendrier": ("/api/calendrier",),
 }
+PREVIEW_PATHS = {"parcours": ("/api/parcours",)}             # … et celles d'une nouveauté pas encore ouverte à ce compte
 FEATURE_SOURCES = {"cle_garmin": "garmin", "withings": "withings", "calendrier": "calendrier"}
 
 
-def closed_path(settings: dict, path: str) -> bool:
+def closed_path(settings: dict, path: str, account: dict | None = None) -> bool:
+    if any(path.startswith(prefixes) and not open_to(settings, name, account) for name, prefixes in PREVIEW_PATHS.items()):
+        return True
     return any(path.startswith(prefix) for feature, prefixes in FEATURE_PATHS.items()
                if not enabled(settings, feature) for prefix in prefixes)
 

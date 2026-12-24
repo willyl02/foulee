@@ -73,6 +73,15 @@ def isolated(tmp_path, monkeypatch):
         raise AssertionError("Appel au vrai Garmin pendant les tests")
 
     monkeypatch.setattr(relay_garmin, "transport", no_garmin)
+    # Les parcours : jamais le vrai moteur de chemins, ni la recherche d'adresse de l'IGN
+    from foulee.parcours import adresse, moteur
+
+    def no_service(*args, **kwargs):
+        raise AssertionError("Appel à un vrai service de parcours pendant les tests")
+
+    monkeypatch.delenv("FOULEE_PARCOURS", raising=False)
+    monkeypatch.setattr(moteur, "fetch", no_service)
+    monkeypatch.setattr(adresse, "ask", no_service)
     # La politesse envers le vrai Garmin (0,4 s entre deux appels) ne sert à rien face au faux Garmin des tests
     from foulee.garmin import client as garmin_client
 

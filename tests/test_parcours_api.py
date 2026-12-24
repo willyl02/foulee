@@ -1,0 +1,171 @@
+"""Le générateur de parcours par l'interface : ouverture progressive, recherche suivie, zones et parcours gardés, et rien
+pour le coach."""
+from __future__ import annotations
+
+import time
+
+import pytest
+from faux_moteur import CENTRE, ZONE, FauxMoteur, spot
+from test_enligne import ADMIN, account_id, login, server  # noqa: F401 — server : le serveur de test
+
+from foulee import coach, db
+from foulee.parcours import adresse, moteur, recherches
+from foulee.relais import espaces, service
+
+OUTLINE = [list(p) for p in ZONE]
+WANTED = {"zone": {"contour": OUTLINE}, "depart": list(CENTRE), "distance_m": 8000}
+
+
+@pytest.fixture()
+def engine(monkeypatch):
+    fake = FauxMoteur()
+    monkeypatch.setattr(moteur, "actuel", lambda: fake)
+    recherches.oublier()
+    yield fake
+    recherches.oublier()
+
+
+@pytest.fixture()
+def admin(server, engine):  # noqa: F811
+    client = login(server, ADMIN)
+    client.get("/api/bootstrap")
+    return client
+
+
+def level(client, value):
+    assert client.put("/api/en-ligne/admin/service", json={"parcours": value}).status_code == 200
+
+
+def wait(client):
+    for _ in range(200):
+        state = client.get("/api/parcours/recherche").json()
+        if not state["en_cours"]:
+            return state
+        time.sleep(0.05)
+    raise AssertionError("recherche sans fin")
+
+
+def search(client, **wanted):
+    res = client.post("/api/parcours/recherche", json={**WANTED, **wanted})
+    assert res.status_code == 200, res.text
+    return wait(client)
+
+
+def test_opened_step_by_step(server, admin):  # noqa: F811
+    simon = login(server, "simon")
+    opened = lambda c: c.get("/api/bootstrap").json()["en_ligne"]["nouveautes"]["parcours"]  # noqa: E731
+    # d'office : l'administrateur seul
+    assert opened(admin) and not opened(simon)
+    assert admin.get("/api/parcours").status_code == 200 and simon.get("/api/parcours").status_code == 403
+    level(admin, "testeurs")
+    assert not opened(simon)
+    simon.put("/api/en-ligne/beta", json={"beta": True})
+    assert opened(simon) and simon.get("/api/parcours").status_code == 200
+    level(admin, "non")
+    assert not opened(admin) and admin.get("/api/parcours").status_code == 403
+    level(admin, "tous")
+    assert opened(simon)
+    assert "Parcours" in admin.get("/admin").text
+
+
+def test_without_the_engine(server, admin, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(moteur, "actuel", lambda: None)
+    level(admin, "tous")
+    # pas installé : l'administrateur voit la page, avec quoi faire ; un membre ne voit pas une page morte
+    assert admin.get("/api/bootstrap").json()["en_ligne"]["nouveautes"]["parcours"] is True
+    assert login(server, "simon").get("/api/bootstrap").json()["en_ligne"]["nouveautes"]["parcours"] is False
+    assert admin.get("/api/parcours").json()["moteur"] == {"installe": False, "repond": False}
+    res = admin.post("/api/parcours/recherche", json=WANTED)
+    assert res.status_code == 503 and "arrêté" in res.json()["detail"]
+
+
+def test_search_then_again(admin):
+    state = search(admin)
+    assert len(state["propositions"]) == 6 and state["constat"] is None and state["progression"] == 1
+    first = state["propositions"][0]
+    assert len(first["sol"]) == len(first["points"]) - 1 and first["fraicheur"] == 1
+    assert 7600 <= first["mesures"]["distance_m"] <= 8400
+    ids = {p["id"] for p in state["propositions"]}
+    shapes = {str(p["points"]) for p in state["propositions"]}
+    more = search(admin, encore=True)
+    assert not ids & {p["id"] for p in more["propositions"]} and not shapes & {str(p["points"]) for p in more["propositions"]}
+    # la page rouvre sur les derniers réglages, et sur les dernières propositions
+    page = admin.get("/api/parcours").json()
+    assert page["derniere"]["distance_m"] == 8000 and page["derniere"]["depart"] == list(CENTRE)
+    assert admin.get("/api/parcours/recherche").json()["propositions"] == more["propositions"]
+
+
+def test_one_search_at_a_time_and_each_his_own(server, admin, engine, monkeypatch):  # noqa: F811
+    level(admin, "tous")
+    slow = engine.relier
+    monkeypatch.setattr(engine, "relier", lambda *a, **k: (time.sleep(0.02), slow(*a, **k))[1])
+    assert admin.post("/api/parcours/recherche", json=WANTED).status_code == 200
+    assert admin.post("/api/parcours/recherche", json=WANTED).status_code == 409
+    simon = login(server, "simon")
+    assert simon.get("/api/parcours/recherche").json()["propositions"] == []
+    wait(admin)
+
+
+def test_wrong_requests_are_explained(admin, engine):
+    for wanted in ({"depart": list(spot(0, 0))}, {"distance_m": 100}, {"distance_m": "loin"}, {"zone": {}}, {"depart": None}):
+        res = admin.post("/api/parcours/recherche", json={**WANTED, **wanted})
+        assert res.status_code == 400 and len(res.json()["detail"]) > 15, wanted
+    engine.arrete = True
+    state = search(admin)
+    assert "arrêté" in state["erreur"] and state["propositions"] == []
+
+
+def test_zones_and_avoided_places(admin):
+    zone = admin.put("/api/parcours/zones", json={"nom": "Maison", "contour": OUTLINE, "depart": list(CENTRE)}).json()
+    assert [z["nom"] for z in admin.get("/api/parcours").json()["zones"]] == ["Maison"]
+    assert admin.put("/api/parcours/zones", json={"nom": "X", "contour": OUTLINE[:2]}).status_code == 400
+    place = admin.post("/api/parcours/evites", json={"lat": spot(10, 11.5)[0], "lon": spot(10, 11.5)[1]}).json()
+    assert len(admin.get("/api/parcours").json()["evites"]) == 1
+    assert admin.delete(f"/api/parcours/evites/{place['id']}").status_code == 200
+    assert admin.delete(f"/api/parcours/zones/{zone['id']}").status_code == 200
+    page = admin.get("/api/parcours").json()
+    assert page["zones"] == [] and page["evites"] == []
+
+
+def test_keep_star_export_and_delete(admin):
+    p = search(admin)["propositions"][0]
+    kept = admin.post("/api/parcours/mes", json={"nom": "Le grand tour", "points": p["points"], "sol": p["sol"]}).json()
+    assert admin.get("/api/parcours").json()["parcours"][0]["nom"] == "Le grand tour"
+    assert admin.put(f"/api/parcours/mes/{kept['id']}", json={"favori": True}).json()["favori"] is True
+    file = admin.get(f"/api/parcours/mes/{kept['id']}/gpx")
+    assert file.status_code == 200 and "<trkpt" in file.text and "Le grand tour.gpx" in file.headers["content-disposition"]
+    file = admin.post("/api/parcours/gpx", json={"nom": "Pas gardé", "points": p["points"], "sol": p["sol"]})
+    assert file.status_code == 200 and "<trkpt" in file.text
+    assert admin.delete(f"/api/parcours/mes/{kept['id']}").status_code == 200
+    assert admin.get(f"/api/parcours/mes/{kept['id']}").status_code == 404
+
+
+def test_address_search(admin, monkeypatch):
+    seen = []
+
+    def ign(q, near):
+        seen.append((q, near))
+        return {"features": [{"geometry": {"coordinates": [3.4, 49.04]}, "properties": {"label": "1 Rue du Bois 02400 Exempleville"}}]}
+
+    monkeypatch.setattr(adresse, "ask", ign)
+    assert admin.get("/api/parcours/adresse", params={"q": "1 rue du bois"}).json() == [
+        {"nom": "1 Rue du Bois 02400 Exempleville", "lat": 49.04, "lon": 3.4}]
+    assert admin.get("/api/parcours/adresse", params={"q": "ab"}).json() == [] and len(seen) == 1
+    monkeypatch.setattr(adresse, "ask", lambda q, near: (_ for _ in ()).throw(OSError("coupé")))
+    assert admin.get("/api/parcours/adresse", params={"q": "1 rue du bois"}).status_code == 502
+
+
+def test_nothing_goes_to_the_coach(admin):
+    p = search(admin)["propositions"][0]
+    admin.put("/api/parcours/zones", json={"nom": "Zone secrète", "contour": OUTLINE})
+    admin.post("/api/parcours/mes", json={"nom": "Parcours secret", "points": p["points"], "sol": p["sol"]})
+    with espaces.using(account_id(ADMIN)), db.session() as conn:
+        shared = str(coach.snapshot(conn, {k: True for k in coach.ACCORD_DEFAULT}))
+    assert "secret" not in shared and "secrète" not in shared
+
+
+def test_levels():
+    boss, tester, member = {"admin": True}, {"testeur": True}, {}
+    assert [service.open_to({"parcours": "admin"}, "parcours", a) for a in (boss, tester, member)] == [True, False, False]
+    assert [service.open_to({"parcours": "testeurs"}, "parcours", a) for a in (boss, tester, member)] == [True, True, False]
+    assert service.DEFAULTS["parcours"] == "admin"
