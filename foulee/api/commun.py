@@ -17,7 +17,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 
-from .. import access, analysis, coach, config, db, metrics, utilisateurs
+from .. import access, analysis, coach, config, db, metrics, profile, utilisateurs
 from .. import sync as sync_module
 
 STARTED_AT = time.time()  # permet à l'interface de voir que le serveur a redémarré
@@ -114,6 +114,14 @@ class Contexte:
 
             return espaces.profile(int(str(profile_id)[7:]))
         return utilisateurs.get(profile_id)
+
+    def first_name(self, request: Request, conn: sqlite3.Connection, settings: dict) -> str | None:
+        """Le prénom affiché. En ligne, à défaut, celui du compte : on peut passer l'étape de la mise en route où il se
+        choisit, et un coach sans montre ne la voit pas."""
+        name = profile.first_name(conn, settings)
+        if name or self.online is None:
+            return name
+        return next(iter(request.state.compte["nom"].split()), None)
 
     def pills(self, request: Request, items: list[dict]) -> list[dict]:
         return request.state.compte["pastilles"](items) if self.online is not None else items

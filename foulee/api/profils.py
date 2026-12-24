@@ -267,22 +267,22 @@ def install(ctx: Contexte) -> None:
         return {"horaires": settings["horaires"], "jours": [plan.day(d) for d in analysis.days_between(a, b)]}
 
     # ---------------------------------------------------------------- profil
-    def _profile_state(conn) -> dict:
+    def _profile_state(request: Request, conn) -> dict:
         settings = db.get_settings(conn)
-        return {**(settings.get("profil") or {}), "prenom_affiche": profile.first_name(conn, settings),
+        return {**(settings.get("profil") or {}), "prenom_affiche": ctx.first_name(request, conn, settings),
                 **profile.info(), "garmin": profile.garmin_identity(conn)["photo_url"] is not None}
 
     @app.get("/api/profil")
-    def get_profile() -> dict:
+    def get_profile(request: Request) -> dict:
         with db.session(readonly=True) as conn:
-            return _profile_state(conn)
+            return _profile_state(request, conn)
 
     @app.put("/api/profil")
-    def put_profile(payload: dict = Body(...)) -> dict:
+    def put_profile(request: Request, payload: dict = Body(...)) -> dict:
         with db.session() as conn:
             current = db.get_settings(conn).get("profil") or {}
             reglages.apply(conn, {"profil": {**current, **payload}})
-            return _profile_state(conn)
+            return _profile_state(request, conn)
 
     @app.get("/api/profil/photo")
     def get_photo():
@@ -302,19 +302,19 @@ def install(ctx: Contexte) -> None:
         except profile.PhotoError as exc:
             raise HTTPException(400, str(exc)) from exc
         with db.session() as conn:
-            return _profile_state(conn)
+            return _profile_state(request, conn)
 
     @app.delete("/api/profil/photo")
-    def delete_photo() -> dict:
+    def delete_photo(request: Request) -> dict:
         profile.delete_photo()
         with db.session() as conn:
             current = db.get_settings(conn).get("profil") or {}
             if current.get("logo") == "photo":
                 reglages.apply(conn, {"profil": {**current, "logo": "foulee"}})
-            return _profile_state(conn)
+            return _profile_state(request, conn)
 
     @app.post("/api/profil/photo/garmin")
-    def garmin_photo() -> dict:
+    def garmin_photo(request: Request) -> dict:
         if config.is_demo():
             raise HTTPException(400, "Pas de photo Garmin en mode démo.")
         with db.session() as conn:
@@ -322,7 +322,7 @@ def install(ctx: Contexte) -> None:
                 profile.fetch_garmin_photo(conn)
             except profile.PhotoError as exc:
                 raise HTTPException(400, str(exc)) from exc
-            return _profile_state(conn)
+            return _profile_state(request, conn)
 
     # ------------------------------------------------------- export / import
     @app.get("/api/reglages/export")

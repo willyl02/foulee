@@ -153,6 +153,10 @@ def test_login_bootstrap_and_closed_doors(server):
     boot = simon.get("/api/bootstrap").json()
     assert boot["machine"] == "en_ligne" and boot["en_ligne"]["compte"]["identifiant"] == "simon"
     assert [u["prenom"] for u in boot["utilisateurs"]] == ["Simon"]   # les comptes ouverts dans ce navigateur
+    # « Bonjour Simon », même sans être passé par l'étape de la mise en route où le prénom se choisit
+    assert boot["profil"]["prenom_affiche"] == "Simon" and not simon.get("/api/profil").json()["prenom"]
+    assert simon.put("/api/profil", json={"prenom": "Sim"}).json()["prenom_affiche"] == "Sim"
+    assert simon.put("/api/profil", json={"prenom": ""}).json()["prenom_affiche"] == "Simon"
     assert boot["dossier_donnees"] == "" and boot["en_ligne"]["appareil"] == "Garmin"
     assert simon.get("/api/views").status_code == 200
     assert espaces.exists(account_id("simon"))                  # son espace, créé à la première requête

@@ -83,7 +83,7 @@ def install(ctx: Contexte) -> None:
                 "garmin_profil": analysis.garmin_profile(conn),
                 "planning": schedule.describe(settings["horaires"]),
                 "modeles_horaires": schedule.MODELES,
-                "profil": {**(settings.get("profil") or {}), "prenom_affiche": profile.first_name(conn, settings),
+                "profil": {**(settings.get("profil") or {}), "prenom_affiche": ctx.first_name(request, conn, settings),
                            **profile.info(), "garmin": profile.garmin_identity(conn)["photo_url"] is not None},
                 "synchro": sync_module.last_sync_info(conn), "cle": vault.has_key() or config.is_demo(),
                 "connexions": pills(request, sync_module.connections(conn)),
