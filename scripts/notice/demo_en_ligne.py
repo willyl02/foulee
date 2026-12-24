@@ -184,7 +184,7 @@ def seed_routes(account_id: int) -> None:
     """« Parcours » : une année de sorties sur les chemins de la carte d'exemple, une séance prévue sans durée, et des
     parcours gardés."""
     from foulee import calendrier, fitfile
-    from foulee.parcours import geo, mes_parcours
+    from foulee.parcours import geo, mes_parcours, page, prets, zones
     from foulee.parcours.generateur import Demande, chercher
     from foulee.parcours.moteur import actuel
     from foulee.relais import service
@@ -229,6 +229,11 @@ def seed_routes(account_id: int) -> None:
         mes_parcours.sent(conn, kept[0]["id"], {"envoye_le": store.now()})
         day = (today + timedelta(days=3)).isoformat()      # la séance de la coach, ce jour-là : le parcours s'y attache
         mes_parcours.plan(conn, kept[2]["id"], day, next((x["cle"] for x in mes_parcours.sessions(conn, day)), None))
+        home = zones.save(conn, {"nom": "Autour de Saint-Aubin", "contour": [list(p) for p in zone], "depart": list(HOME)})
+        page.read_request(conn, {"zone": home, "zone_id": home["id"], "depart": list(HOME), "depart_nom": "Départ habituel",
+                                 "distance_m": 10_000, "part_chemin": 0.5, "terrain": "mixte"})
+        for ahead in (0, 1):                               # « Parcours déjà prêts », comme le serveur les cherche la veille au soir
+            prets.preparer(conn, actuel(), today + timedelta(days=ahead), random.Random(5))
 
 
 if os.environ.get("FOULEE_PARCOURS"):

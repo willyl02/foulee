@@ -125,8 +125,10 @@ class Trace:
 
     @cached_property
     def segments(self) -> dict[tuple, float]:
-        """Chaque segment (dans un sens ou l'autre) et sa longueur : ce que deux parcours ont en commun."""
-        return {tuple(sorted((_key(a), _key(b)))): geo.metres(a, b) for a, b in zip(self.points, self.points[1:])}
+        """Chaque segment (dans un sens ou l'autre) et sa longueur : ce que deux parcours ont en commun. Au mètre près, comme un
+        tracé montré ou gardé : il se reconnaît ainsi quand il revient de la page."""
+        keys = [(round(round(p[0], 5) * 1e5), round(round(p[1], 5) * 1e5)) for p in self.points]
+        return {(a, b) if a <= b else (b, a): geo.metres(p, q) for a, b, p, q in zip(keys, keys[1:], self.points, self.points[1:])}
 
     def _home(self) -> float:
         """La longueur d'impasse au départ, refaite au retour."""

@@ -12,7 +12,7 @@ from fastapi import Body, HTTPException, Request
 from fastapi.responses import Response
 
 from .. import coach, config, db, utilisateurs
-from ..parcours import adresse, conditions, fraicheur, mes_parcours, moteur, page, recettes, recherches, tracer, zones
+from ..parcours import adresse, conditions, fraicheur, mes_parcours, moteur, page, prets, recettes, recherches, tracer, zones
 from ..parcours.moteur import MoteurArrete, ParcoursError
 from .commun import BUSY_DB, Contexte, coach_call
 
@@ -29,6 +29,13 @@ def run(action, readonly: bool = False):
         raise HTTPException(400, str(exc)) from None
     except sqlite3.OperationalError:
         raise HTTPException(503, BUSY_DB) from None
+
+
+def day_of(raw) -> date:
+    try:
+        return date.fromisoformat(str(raw))
+    except ValueError:
+        raise HTTPException(400, "Cette date est illisible.") from None
 
 
 def gpx_file(trace: moteur.Trace, name: str) -> Response:
@@ -48,7 +55,11 @@ def install(ctx: Contexte) -> None:
     @app.get("/api/parcours")
     def parcours_page() -> dict:
         engine = moteur.actuel()
-        return {**run(page.page), "moteur": {"installe": engine is not None, "repond": bool(engine and engine.repond())}}
+
+        def action(conn):
+            out = page.page(conn)
+            return {**out, "prets": prets.liste(conn, out["seances"]), "preparer": db.get_settings(conn).get(prets.SETTING) is not False}
+        return {**run(action), "moteur": {"installe": engine is not None, "repond": bool(engine and engine.repond())}}
 
     # ---------------------------------------------------------------- la recherche
     @app.post("/api/parcours/recherche")
@@ -59,7 +70,10 @@ def install(ctx: Contexte) -> None:
             if engine is None:
                 raise MoteurArrete()
             fraicheur.update(conn)
-            recherches.lancer(owner(), wanted, engine, fraicheur.Carte(conn), encore=payload.get("encore") is True)
+            again = payload.get("encore") is True
+            ready = payload.get("pret") if again else None               # « Encore », sur ceux préparés la veille
+            seen = prets.traces(conn, day_of(ready.get("jour")), ready.get("seance")) if isinstance(ready, dict) else ()
+            recherches.lancer(owner(), wanted, engine, fraicheur.Carte(conn), encore=again, montres=seen)
         run(action)
         return recherches.etat(owner())
 
@@ -89,14 +103,19 @@ def install(ctx: Contexte) -> None:
     def parcours_conditions(lat: float | None = None, lon: float | None = None, jour: str = "", heure: int | None = None,
                             minutes: int | None = None) -> dict:
         """Nuit, boue, chasse… pour cette sortie-là : ce que la page propose de cocher."""
-        try:
-            day = date.fromisoformat(jour) if jour else None
-        except ValueError:
-            raise HTTPException(400, "Cette date est illisible.") from None
+        day = day_of(jour) if jour else None
         if (heure is not None and not 0 <= heure <= 23) or (minutes is not None and not 1 <= minutes <= 1440):
             raise HTTPException(400, "Cette heure est illisible.")
         place = (lat, lon) if lat is not None and lon is not None and abs(lat) <= 85 and abs(lon) <= 180 else None
         return run(lambda conn: conditions.conditions(conn, db.get_settings(conn), place, day, heure, minutes))
+
+    @app.get("/api/parcours/prets/{jour}")
+    def parcours_ready(jour: str, seance: str = "") -> dict:
+        """Les parcours préparés la veille pour la séance de ce jour-là."""
+        found = run(lambda conn: prets.ouvrir(conn, day_of(jour), seance), readonly=True)
+        if found is None:
+            raise HTTPException(404, "Rien n'est prêt pour ce jour-là.")
+        return found
 
     # ---------------------------------------------------------------- mes lieux, mes recettes
     @app.put("/api/parcours/lieux")

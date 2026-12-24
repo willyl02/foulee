@@ -11,7 +11,7 @@ from typing import Any
 
 from .. import appariement, calendrier, db, esquisse
 from ..garmin import seances
-from . import fraicheur, mes_parcours, recettes, zones
+from . import allure, calage, fraicheur, mes_parcours, recettes, zones
 from .demande import AMBIANCES, CHEMINS, PENTES, RAYONS, Demande
 from .moteur import ParcoursError
 
@@ -20,7 +20,9 @@ LAST = "parcours_derniere"           # la dernière recherche, gardée pour rouv
 KEPT = ("zone_id", "depart", "depart_nom", "arrivee", "arrivee_nom", "distance_m", "minutes", "allure_s", "terrain",
         "part_chemin", "cran_dplus", "dplus_m", "passages", "direction", "eviter_grands_axes", "accepter_doubles",
         "nuit", "pluie", "ambiance", "nouveaute", "chemins", "pente_max", "rayon_m")
+SESSION = ("seance", "caler", "avant_min", "apres_min")      # propres à la séance choisie : rien à en garder pour la fois d'après
 AHEAD_DAYS = 14
+USUAL_PACE = 330                     # 5:30 au km, tant qu'aucune sortie ne dit mieux
 ALIKE_DAYS = 60                      # jusqu'où chercher une séance du même nom déjà faite
 SLOT = re.compile(r"-s\d+-(\d+)-", re.I)   # « 21KM-S8-5-… » : la 5e séance de la semaine
 
@@ -56,9 +58,22 @@ def _alike(conn: sqlite3.Connection, title: str, today: date) -> dict | None:
     return {"minutes": round((followed or best["duration_s"]) / 60), "date": best["date"]}
 
 
+def _blocks(item: dict, vma: float | None, pace_s: float | None) -> dict | None:
+    """Les efforts de la séance, à placer sur le parcours ; None : un footing, ou des blocs devinés d'après le seul nom."""
+    s = None if item.get("esquisse_approchee") else calage.seance(item["titre"], item.get("blocs"), vma, pace_s)
+    if s is None:
+        return None
+    full = calage.speed_of(vma, pace_s)
+    return {"texte": calage.texte(item["blocs"]), "avant_m": round(s.avant), "coeur_m": round(s.longueur), "apres_m": round(s.apres),
+            "cote": s.cote, "complete": s.complete, "avant_min": round(s.avant / (full * calage.EASY / 100)),
+            "apres_min": round(s.apres / (full * calage.JOG * 1.1 / 100)),
+            "m_par_min": [round(full * calage.EASY / 100), round(full * calage.JOG * 1.1 / 100)]}
+
+
 def planned(conn: sqlite3.Connection, today: date) -> list[dict]:
     """Les séances de course à venir : leur clé (pour y attacher un parcours), leur durée ou leur distance si le calendrier
-    la donne, sinon un repère."""
+    la donne, sinon un repère ; et leurs efforts, s'il y en a à placer."""
+    vma, pace_s = db.get_settings(conn).get("vma_kmh"), paces(conn)["course"]
     end = today + timedelta(days=AHEAD_DAYS)
     keys = {r["id"]: calendrier.event_key(r) for r in conn.execute("SELECT * FROM calendar_events WHERE date BETWEEN ? AND ?",
                                                                    (today.isoformat(), end.isoformat()))}
@@ -68,6 +83,7 @@ def planned(conn: sqlite3.Connection, today: date) -> list[dict]:
                 or p.get("sortie") or p["id"] not in keys):
             continue
         out.append({"cle": keys[p["id"]], **{k: p[k] for k in ("date", "titre", "minutes", "distance_m")},
+                    "efforts": _blocks(p, vma, pace_s),
                     "repere": None if p["minutes"] or p["distance_m"] else _alike(conn, p["titre"], today)})
     return out
 
@@ -88,10 +104,12 @@ def last(conn: sqlite3.Connection, today: date | None = None) -> dict | None:
 def page(conn: sqlite3.Connection, today: date | None = None) -> dict:
     today = today or date.today()
     fraicheur.update(conn, today)
+    allure.update(conn, today)
     kept = zones.liste(conn)
     return {"zones": kept, "habituelle": None if kept else zones.habitual(conn, today), "evites": zones.avoided(conn),
             "lieux": recettes.lieux(conn), "recettes": recettes.recettes(conn),
             "parcours": mes_parcours.liste(conn), "derniere": last(conn, today), "allures": paces(conn),
+            "pentes": allure.courbe(conn),
             "seances": planned(conn, today),
             "traces": conn.execute("SELECT COUNT(*) FROM parcours_cases_vues").fetchone()[0]}
 
@@ -110,8 +128,30 @@ def _choices(raw: Any, allowed: tuple) -> tuple:
     return tuple(x for x in allowed if x in raw) if isinstance(raw, list) else ()
 
 
+def _session(conn: sqlite3.Connection, raw: dict) -> calage.Seance | None:
+    """La séance choisie, si ses efforts sont à placer sur le parcours : ses blocs se relisent dans le calendrier."""
+    if not raw.get("seance") or raw.get("caler") is False:
+        return None
+    today = date.today()
+    keys = {r["id"]: calendrier.event_key(r) for r in conn.execute("SELECT * FROM calendar_events WHERE date BETWEEN ? AND ?", (
+        today.isoformat(), (today + timedelta(days=AHEAD_DAYS)).isoformat()))}
+    item = next((p for p in calendrier.plan(conn, today, today + timedelta(days=AHEAD_DAYS), today) if keys.get(p["id"]) == raw["seance"]), None)
+    if item is None or item.get("esquisse_approchee"):
+        return None
+    ends = {k: _number(raw[k], 0, 120, what) if raw.get(k) is not None else None
+            for k, what in (("avant_min", "Échauffement"), ("apres_min", "Retour au calme"))}
+    return calage.seance(item["titre"], item.get("blocs"), db.get_settings(conn).get("vma_kmh"), paces(conn)["course"], minutes=item["minutes"], **ends)
+
+
 def read_request(conn: sqlite3.Connection, raw: dict) -> Demande:
     """La demande qu'envoie la page, contrôlée ; et gardée, pour rouvrir la page avec."""
+    wanted = demande(conn, raw)
+    kept = {"le": date.today().isoformat(), **{k: raw.get(k) for k in KEPT if raw.get(k) is not None}}
+    db.set_meta(conn, LAST, json.dumps(kept, ensure_ascii=False)[:8000])
+    return wanted
+
+
+def demande(conn: sqlite3.Connection, raw: dict) -> Demande:
     zone = zones.clean(raw.get("zone"))
     if not raw.get("depart"):
         raise ParcoursError("Choisis d'abord un point de départ.")
@@ -119,11 +159,16 @@ def read_request(conn: sqlite3.Connection, raw: dict) -> Demande:
     stops = raw.get("passages") or []
     if not isinstance(stops, list) or len(stops) > 5:
         raise ParcoursError("Cinq lieux où passer au plus.")
+    distance = _number(raw.get("distance_m"), 0, 1e6, "Distance")
+    minutes = _number(raw["minutes"], 1, 1440, "Temps") if raw.get("minutes") is not None else None
     wanted = Demande(
         depart=one(raw["depart"]), arrivee=one(raw["arrivee"]) if raw.get("arrivee") else None,
         zone=[tuple(p) for p in zone["contour"]], interdits=[[tuple(p) for p in a] for a in zone["interdits"]],
         evites=[(e["lat"], e["lon"]) for e in zones.avoided(conn)],
-        distance_m=_number(raw.get("distance_m"), 0, 1e6, "Distance"),
+        distance_m=distance, seance=_session(conn, raw),
+        # en mode « Temps », la page envoie la distance qu'il ferait à plat : la pente s'y ajoute ici
+        allure_s=minutes * 60 / (distance / 1000) if minutes and distance else None,
+        courbe=allure.courbe(conn) if minutes else None,
         part_chemin=_number(raw.get("part_chemin", 0.5), 0, 1, "Part de chemin"),
         cran_dplus=int(_number(raw.get("cran_dplus", 3), 1, 5, "Dénivelé")),
         dplus_m=_number(raw["dplus_m"], 0, 5000, "D+ en mètres") if raw.get("dplus_m") is not None else None,
@@ -136,6 +181,4 @@ def read_request(conn: sqlite3.Connection, raw: dict) -> Demande:
         pente_max=_number(raw["pente_max"], *PENTES, "Pente maximale") if raw.get("pente_max") is not None else None,
         rayon_m=_number(raw["rayon_m"], *RAYONS, "Rester près") if raw.get("rayon_m") is not None else None)
     wanted.check()
-    kept = {"le": date.today().isoformat(), **{k: raw.get(k) for k in KEPT if raw.get(k) is not None}}
-    db.set_meta(conn, LAST, json.dumps(kept, ensure_ascii=False)[:8000])
     return wanted

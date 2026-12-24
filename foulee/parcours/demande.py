@@ -41,6 +41,9 @@ class Demande:
     chemins: str = "tous"                            # CHEMINS
     pente_max: float | None = None                   # en %, sur 150 m
     rayon_m: float | None = None                     # jamais plus loin du départ, à vol d'oiseau
+    allure_s: float | None = None                    # en mode « Temps » : l'allure à plat, en secondes au km…
+    courbe: Sequence[tuple[float, float]] | None = None   # … et ce que la pente y change (allure.py) ; distance_m est alors à plat
+    seance: object | None = None                     # les blocs à placer (calage.Seance)
 
     def check(self) -> None:
         if len(self.zone) < 3:
@@ -66,6 +69,11 @@ class Demande:
         if "foret" in self.ambiance and ("sans_bois" in self.ambiance or self.nuit):
             other = "Sans les bois" if "sans_bois" in self.ambiance else "De nuit"
             raise DemandeImpossible(f"« En forêt » et « {other} » ne vont pas ensemble : choisis.")
+
+    @property
+    def minutes(self) -> float | None:
+        """Le temps demandé ; None : c'est une distance qu'il a demandée."""
+        return self.distance_m / 1000 * self.allure_s / 60 if self.courbe and self.allure_s else None
 
     @property
     def bouts(self) -> list:

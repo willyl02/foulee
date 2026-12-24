@@ -27,6 +27,7 @@ OPEN = {
     "PUT /api/parcours/mes/{route_id}/date", "POST /api/parcours/mes/{route_id}/montre",
     "DELETE /api/parcours/mes/{route_id}/montre", "GET /api/parcours/conditions", "PUT /api/parcours/lieux",
     "DELETE /api/parcours/lieux/{place_id}", "PUT /api/parcours/recettes", "DELETE /api/parcours/recettes/{recipe_id}",
+    "GET /api/parcours/prets/{jour}",
     "DELETE /api/club/logo", "DELETE /api/logos/{logo_id}", "DELETE /api/objectifs/{goal_id}", "DELETE /api/profil/photo",
     "DELETE /api/sites/{site_id}/logo", "DELETE /api/views/{view_id}", "GET /", "GET /api/activities",
     "GET /api/activities/{activity_id}", "GET /api/activities/{activity_id}/streams", "GET /api/allures", "GET /api/allures/estimation",

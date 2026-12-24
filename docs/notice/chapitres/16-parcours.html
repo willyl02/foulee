@@ -30,11 +30,15 @@
       <td><b>L'endroit d'où tu pars le plus souvent</b></td></tr>
     <tr data-p="seance"><td>Pour une séance prévue</td><td>Une séance de course de ton calendrier. Sa durée ou sa distance est reprise si elle y est écrite ; sinon, Foulée propose celle de la dernière séance du même nom.
       « Prévoir une date » y attachera le parcours.</td><td><b>Aucune</b>, ou une séance des 14 jours qui viennent</td></tr>
+    <tr data-p="caler"><td>Placer les efforts</td><td>S'affiche quand la séance a des efforts (<a href="#parcours-seance" data-r></a>) : ils tombent sur du plat, sans carrefour ; une séance de côtes, elle, trouve sa montée.</td>
+      <td><b>Coché</b> ou non</td></tr>
+    <tr data-p="avant_min apres_min"><td>Échauffement, retour au calme</td><td>Demandés seulement si ton calendrier ne les donne pas. Ils disent où commence le premier effort, et la longueur de la boucle.</td><td>De 0 à 120 minutes ;
+      <b>20</b> et <b>10</b></td></tr>
     <tr data-p="arrivee arrivee_nom"><td>Boucle, De A à B</td><td>Une boucle te ramène au départ. « De A à B » te demande aussi une <b>arrivée</b>, choisie comme le départ.</td><td><b>Boucle</b>, De A à B</td></tr>
     <tr data-p="distance_m"><td>Distance</td><td>La longueur voulue. Les propositions y sont à 5 % près : de 9,5 à 10,5 km pour 10 km.</td><td>De 2 à 42 km, par 500 m ; <b>10 km</b></td></tr>
-    <tr data-p="minutes"><td>Temps</td><td>À la place de la distance : ta durée, que Foulée convertit en kilomètres à ton allure (« Soit 9,2 km »).</td><td>« 45 min », « 1 h 05 »… 5 min au moins, pour un parcours de 1 à 60 km ;
+    <tr data-p="minutes"><td>Temps</td><td>À la place de la distance : ta durée. Foulée la convertit en kilomètres à ton allure, puis compte le relief : une heure vallonnée fait moins de kilomètres (<a href="#parcours-temps" data-r></a>).</td><td>« 45 min », « 1 h 05 »… 5 min au moins, pour un parcours de 1 à 60 km ;
       <b>1 h</b></td></tr>
-    <tr data-p="allure_s"><td>Allure</td><td>S'affiche avec « Temps ». Elle donne aussi la durée écrite sur la fiche de chaque parcours. Changer de terrain la remet à ton allure habituelle.</td><td>De 2:30 à 15:00 au km ; <b>la tienne</b>,
+    <tr data-p="allure_s"><td>Allure</td><td>S'affiche avec « Temps » : ton allure <b>sur le plat</b>. Elle donne aussi la durée écrite sur la fiche de chaque parcours. Changer de terrain la remet à ton allure habituelle.</td><td>De 2:30 à 15:00 au km ; <b>la tienne</b>,
       la médiane de tes 10 dernières sorties (ou trails) ; 5:30 sans sortie</td></tr>
     <tr data-p="terrain"><td>Terrain</td><td>Un raccourci pour la part de chemin, que tu ajustes ensuite. « Trail » prend aussi ton allure de trail.</td><td>Route (10 % de chemin), <b>Mixte</b> (50 %), Trail (80 %)</td></tr>
     <tr data-p="part_chemin"><td>Part de chemin</td><td>Ce que tu veux courir hors du goudron. Foulée s'en tient à 15 points près quand ta zone le permet ; sinon, il te le dit (<a href="#parcours-messages" data-r></a>).</td><td>De 0 à 100 %,
@@ -61,6 +65,7 @@
       petite zone.</td><td>Coché ou <b>non</b></td></tr>
     <tr data-p="evites"><td>Endroits où ne plus passer</td><td>La liste de tes « Ne plus passer ici » (<a href="#parcours-eviter" data-r></a>) : « Voir » en montre un, « Y repasser » le retire. La ligne n'apparaît que s'il y en a.</td>
       <td>200 au plus ; <b>aucun</b></td></tr>
+    <tr data-p="parcours_prets"><td>Préparer trois parcours la veille de chaque séance</td><td>Le soir, pour la séance de course du lendemain, avec tes derniers réglages (<a href="#parcours-prets" data-r></a>).</td><td><b>Coché</b> ou non</td></tr>
     <tr class="sub"><td colspan="3">Dans l'éditeur de zone</td></tr>
     <tr data-p="zone.nom"><td>Nom de la zone</td><td>Pour la reconnaître dans la liste.</td><td>40 caractères ; <b>Ma zone</b></td></tr>
     <tr data-p="zone.contour"><td>Contour</td><td>Des coins à tirer. « Repartir d'un cercle… » recommence autour de ton départ.</td><td>De 3 à 60 coins, 60 km de large au plus ; un cercle de 2, 3, 5, 8 ou 12 km</td></tr>
@@ -69,6 +74,17 @@
     <tr data-p="carte_fond"><td>Fond de carte</td><td>Le dessin de la carte, ici et sur tes séances (<a href="#synchro" data-r></a>). Les chemins, eux, viennent toujours d'OpenStreetMap.</td><td><b>OpenStreetMap</b>, Plan IGN, aucun</td></tr>
   </table>
   <p>Foulée retient les réglages de ta dernière recherche : la page se rouvre avec. Les propositions restent là une heure ; celles que tu enregistres, pour de bon.</p>
+
+  <h2 id="parcours-seance" data-ix="séance (parcours pour une)">Un parcours fait pour ta séance</h2>
+  <p>Choisis la séance dans « Pour » : la boucle prend sa taille, et ses efforts tombent où l'on court vite. Pour <b>3 × 10 min</b>, Foulée cherche du plat, sans carrefour ni boue, juste après l'échauffement ; il l'allonge ou le raccourcit d'un quart
+    au plus, et choisit le sens de la boucle. Pour des <b>côtes</b>, il cherche une montée de la bonne longueur, entre 3 et 14 %, l'idéal autour de 7 : la boucle fait l'échauffement et le retour, les montées se courent sur place.</p>
+  <p>Les efforts sont en <b>jaune</b> sur la carte et le profil, et la fiche dit ce qu'il en est : « 3 × 10 min, du km 3,4 au km 10,6 : pente 0,9 %, sans carrefour ». Leur longueur vient de ta VMA.</p>
+  <h2 id="parcours-prets" data-ix="parcours déjà prêts">Des parcours déjà prêts</h2>
+  <p>La veille d'une séance de course, à partir de 19 h, Foulée te prépare trois parcours : la taille de la séance, tes derniers réglages (terrain, envies, départ) et les conditions du lendemain (nuit, pluie, chasse). Ils t'attendent
+    sur <b>Aujourd'hui</b>, sous la séance, et en haut de <b>Parcours</b>. Il te faut une zone enregistrée. Une séance qui a déjà son parcours n'en reçoit pas.</p>
+  <h2 id="parcours-temps" data-ix="temps d'un parcours;allure et relief">Le temps d'un parcours</h2>
+  <p>La fiche donne ton temps <b>relief compris</b> : ton allure sur le plat, ralentie dans les montées et à peine accélérée dans les descentes. De combien ? Foulée le lit dans <b>tes sorties de l'année</b> : ce que tu perds, toi, à 5 % ou à 10 %.
+    Tant qu'il en a peu, il part d'un coureur moyen (30 % de temps en plus à 7 %). Les séances fractionnées ne comptent pas, ni les pauses.</p>
 
   <h2 id="parcours-zone" data-ix="zone (Parcours);secteur à éviter">Ta zone</h2>
   <div class="side">

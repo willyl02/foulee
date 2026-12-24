@@ -1,5 +1,6 @@
 // La carte des parcours : le fond, la zone (tout le reste est grisé), les tracés proposés, le départ, et les poignées pour
 // corriger un contour. Leaflet, comme la carte d'une séance.
+import { between } from "./parcours-outils.js";
 import { TILES } from "./tiles-activity.js";
 
 const WORLD = [[-85, -360], [85, -360], [85, 360], [-85, 360]];
@@ -73,6 +74,8 @@ export class Carte {
       L.polyline(r.points, { color: "#000", opacity: 0, weight: 24 }).addTo(g)
         .on("click", (e) => { L.DomEvent.stop(e); onTouch([e.latlng.lat, e.latlng.lng]); });
     }
+    // les efforts de la séance, par-dessus : on voit d'emblée où ça accélère
+    (r.calage?.blocs || []).forEach(([from, to]) => L.polyline(between(r.points, from, to), { color: css("--s4"), weight: 7, lineJoin: "round", interactive: false }).addTo(g));
     this.arrows(r.points, g);
   }
 

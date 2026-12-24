@@ -24,6 +24,12 @@ export function panneau(ctx, panel) {
     return `<div class="pc-puces" role="group" aria-label="Mes recettes">${data.recettes.map((r) => `<button type="button" class="pc-puce" data-recette="${r.id}" aria-pressed="${S.recette === r.id}">${F.escape(r.nom)}</button>`).join("")}</div>`;
   }
 
+  /** Les parcours préparés la veille, pour la séance d'aujourd'hui ou de demain : en haut, prêts à choisir. */
+  function ready() {
+    const today = F.isoDate(new Date());
+    return data.prets.map((x, i) => `<button type="button" class="pc-pret" data-pret="${i}" aria-pressed="${S.pret?.jour === x.jour && S.pret.seance === x.seance}">${icon("check")}<span><b>${x.nombre > 1 ? `${x.nombre} parcours prêts` : "Un parcours prêt"} pour ${x.jour === today ? "aujourd'hui" : "demain"}</b><small>${F.escape(x.titre)}</small></span></button>`).join("");
+  }
+
   function place(key, label) {
     const p = f[key]; const name = f[`${key}_nom`];
     const known = p && data.lieux.some((x) => metres([x.lat, x.lon], p) < 30);
@@ -50,7 +56,23 @@ export function panneau(ctx, panel) {
       : like ? `Ton calendrier ne donne pas sa durée. La précédente du même nom, ${F.dateLong(like.date).toLowerCase()}, faisait ${minutes(like.minutes)}.`
         : "Ton calendrier ne donne pas sa durée : écris-la plus bas, dans « Temps ».";
     return `<div class="pc-lieu"><label class="pc-lieu"><span class="pc-lab">Pour</span><select data-seance><option value="">Une sortie libre</option>${data.seances.map((x, i) => `<option value="${i}" ${i === S.seance ? "selected" : ""}>${F.escape(`${F.dateLong(x.date)} : ${x.titre}${size(x) ? ` (${size(x)})` : ""}`)}</option>`).join("")}</select></label>
-      ${like && !(f.temps && f.minutes === like.minutes) ? `<p class="hint">${F.escape(text)}</p><button type="button" class="btn btn-small" data-repere>Prendre ${minutes(like.minutes)}</button>` : s ? `<p class="hint">${F.escape(like ? `Durée reprise de la précédente du même nom, ${F.dateLong(like.date).toLowerCase()}.` : text)}</p>` : ""}</div>`;
+      ${s?.efforts ? efforts(s.efforts) : like && !(f.temps && f.minutes === like.minutes) ? `<p class="hint">${F.escape(text)}</p><button type="button" class="btn btn-small" data-repere>Prendre ${minutes(like.minutes)}</button>` : s ? `<p class="hint">${F.escape(like ? `Durée reprise de la précédente du même nom, ${F.dateLong(like.date).toLowerCase()}.` : text)}</p>` : ""}</div>`;
+  }
+
+  /** Les efforts de la séance : où ils iront, et l'échauffement quand le calendrier ne le dit pas (à lui de le corriger). */
+  function efforts(e) {
+    const c = S.caler;
+    return `<label class="check pc-caler"><input type="checkbox" data-caler ${c.actif ? "checked" : ""}><span>${e.cote ? `Trouver une côte pour <b>${F.escape(e.texte)}</b> <small>la boucle fait l'échauffement et le retour, les montées se font sur place</small>`
+      : `Placer <b>${F.escape(e.texte)}</b> sur du plat, sans carrefour`}</span></label>
+      ${c.actif && !e.complete ? `<div class="pc-deux"><label class="field"><span>Échauffement (min)</span><input type="number" data-bout="avant_min" min="0" max="120" value="${c.avant_min}"></label>
+        <label class="field"><span>Retour au calme (min)</span><input type="number" data-bout="apres_min" min="0" max="120" value="${c.apres_min}"></label></div><p class="hint">Ton calendrier ne les donne pas : corrige-les.</p>` : ""}`;
+  }
+  const usual = (e) => { S.caler = { actif: true, avant_min: e.avant_min, apres_min: e.apres_min }; };
+  /** La boucle qu'il faut pour cette séance, à 100 m près. */
+  function sized(e) {
+    const c = S.caler;
+    const before = e.complete ? e.avant_m : c.avant_min * e.m_par_min[0]; const after = e.complete ? e.apres_m : c.apres_min * e.m_par_min[1];
+    f.temps = false; f.distance_m = Math.max(1000, Math.round((before + (e.cote ? 0 : e.coeur_m) + after) / 100) * 100);
   }
 
   function zone() {
@@ -91,6 +113,7 @@ export function panneau(ctx, panel) {
           ${f.passages.length < 5 ? `<button type="button" class="btn btn-small" data-viser="passage">${icon("plus")}Un lieu sur la carte</button>` : ""}</div>
         <label class="check"><input type="checkbox" data-axes ${f.eviter_grands_axes ? "checked" : ""}><span>Éviter les grands axes <small>(en orange et en jaune sur la carte)</small></span></label>
         <label class="check"><input type="checkbox" data-doubles ${f.accepter_doubles ? "checked" : ""}>Accepter de repasser au même endroit</label>
+        ${data.seances.length ? `<label class="check"><input type="checkbox" data-preparer ${data.preparer ? "checked" : ""}><span>Préparer trois parcours la veille de chaque séance <small>(avec tes derniers réglages)</small></span></label>` : ""}
         ${data.evites.length ? `<p class="hint">${data.evites.length} endroit${data.evites.length > 1 ? "s" : ""} où ne plus passer. <button type="button" class="pc-lien" data-evites-voir>Voir la liste</button></p>` : ""}
         <p class="pc-ligne pc-garde"><button type="button" class="pc-lien" data-garder-recette>Garder ces réglages en recette</button>${data.recettes.length ? `<button type="button" class="pc-lien" data-ranger="recettes">Ranger mes recettes</button>` : ""}</p>
       </div></details>`;
@@ -99,6 +122,7 @@ export function panneau(ctx, panel) {
   function draw() {
     panel.innerHTML = `
       <header class="pc-titre"><h1>Parcours</h1><a href="#/parcours/mes">Mes parcours${data.parcours.length ? ` (${data.parcours.length})` : ""}</a></header>
+      ${ready()}
       ${recipes()}
       ${S.zone ? zone() : ""}
       ${place("depart", "Départ")}
@@ -109,7 +133,7 @@ export function panneau(ctx, panel) {
       <div class="pc-bloc">${seg("mode", f.temps ? "temps" : "distance", [["distance", "Distance"], ["temps", "Temps"]])}
         ${f.temps ? `<div class="pc-deux"><label><span class="sr-only">Durée</span><input type="text" data-minutes value="${minutes(f.minutes)}" inputmode="text"></label>
           <label class="pc-unite"><span class="sr-only">Allure</span><input type="text" data-allure value="${F.pace(1000 / ctx.pace())}" inputmode="numeric"><i>min/km</i></label></div>
-          <p class="hint" data-soit>Soit ${km(ctx.distance())}${f.allure_s ? "" : ", à ton allure habituelle"}</p>`
+          <p class="hint" data-soit>Soit ${km(ctx.distance())} à plat${f.allure_s ? "" : ", à ton allure habituelle"} ; un peu moins s'il y a des côtes.</p>`
     : `<label class="pc-glisse"><span class="pc-lab">Distance</span><b data-vu="distance">${km(f.distance_m)}</b><input type="range" data-distance min="2000" max="42000" step="500" value="${Math.min(42000, f.distance_m)}"></label>`}</div>
       <div class="pc-bloc"><span class="pc-lab">Terrain</span>${seg("terrain", f.terrain, Object.entries(TERRAINS).map(([k, [label]]) => [k, label]))}
         <label class="pc-glisse ${f.nuit ? "pc-pause" : ""}"><span class="pc-lab">Part de chemin</span><b data-vu="chemin">${f.nuit ? "Rues éclairées" : pct(f.part_chemin)}</b><input type="range" data-chemin min="0" max="100" step="5" value="${Math.round(f.part_chemin * 100)}" ${f.nuit ? "disabled" : ""}></label>
@@ -159,6 +183,11 @@ export function panneau(ctx, panel) {
   panel.addEventListener("change", (e) => {
     const t = e.target;
     if (t.matches("[data-heure]")) { conditions(Number(t.value)); return; }
+    if (t.matches("[data-preparer]")) {
+      data.preparer = t.checked;
+      api.put("/api/settings", { parcours_prets: t.checked }).then(() => toast(t.checked ? "Trois parcours t'attendront la veille de chaque séance." : "D'accord, plus de parcours préparés d'avance.")).catch(say);
+      return;
+    }
     if (t.matches("[data-nouveau], [data-pente], [data-rayon]")) { S.plus = true; draw(); return; }
     touched();
     if (t.matches("[data-minutes]")) {
@@ -174,9 +203,12 @@ export function panneau(ctx, panel) {
     } else if (t.matches("[data-seance]")) {
       S.seance = t.value === "" ? null : Number(t.value);
       const s = data.seances[S.seance];
-      if (s?.distance_m) { f.temps = false; f.distance_m = s.distance_m; } else if (s?.minutes) { f.temps = true; f.minutes = s.minutes; }
+      if (s?.efforts) { usual(s.efforts); sized(s.efforts); }
+      else if (s?.distance_m) { f.temps = false; f.distance_m = s.distance_m; } else if (s?.minutes) { f.temps = true; f.minutes = s.minutes; }
       draw(); conditions();
-    } else if (t.matches("[data-dplus]")) { f.dplus_m = t.value === "" ? null : Math.max(0, Math.min(5000, Number(t.value) || 0)); S.plus = true; draw(); } else if (t.matches("[data-cap]")) { f.direction = t.value === "" ? null : Number(t.value); draw(); }
+    } else if (t.matches("[data-caler]")) { S.caler.actif = t.checked; draw(); }
+    else if (t.matches("[data-bout]")) { S.caler[t.dataset.bout] = Math.max(0, Math.min(120, Number(t.value) || 0)); sized(data.seances[S.seance].efforts); draw(); }
+    else if (t.matches("[data-dplus]")) { f.dplus_m = t.value === "" ? null : Math.max(0, Math.min(5000, Number(t.value) || 0)); S.plus = true; draw(); } else if (t.matches("[data-cap]")) { f.direction = t.value === "" ? null : Number(t.value); draw(); }
     else if (t.matches("[data-axes]")) { f.eviter_grands_axes = t.checked; draw(); }
     else if (t.matches("[data-doubles]")) { f.accepter_doubles = t.checked; draw(); }
   });
@@ -186,6 +218,7 @@ export function panneau(ctx, panel) {
     if (!b) return;
     const d = b.dataset;
     if ("go" in d) ctx.search();
+    else if (d.pret) ctx.ready(data.prets[Number(d.pret)]);
     else if (d.recette) apply(data.recettes.find((r) => r.id === d.recette));
     else if (d.envie) { touched(); toggle(f, d.envie); draw(); }
     else if ("adapter" in d) { touched(); S.conditions.conseils.forEach((c) => toggle(f, c.cle, true)); draw(); }
@@ -293,5 +326,14 @@ export function panneau(ctx, panel) {
     });
   }
 
-  return { draw, conditions, setPlace };
+  /** Reprend des réglages gardés (ceux qui ont fait les parcours de la veille), pour la séance ``rank``. */
+  function adopt(settings, rank) {
+    Object.assign(f, formOf(settings));
+    S.recette = null; S.seance = rank >= 0 ? rank : null;
+    const s = data.seances[S.seance];
+    if (s?.efforts) usual(s.efforts);
+    S.zone = data.zones.find((z) => z.id === settings.zone_id) || S.zone;
+  }
+
+  return { draw, conditions, setPlace, adopt };
 }

@@ -18,6 +18,7 @@ import json
 import logging
 import threading
 import time
+from datetime import datetime
 
 from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -752,4 +753,36 @@ def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> Non
     from .relais import sauvegarde
 
     sauvegarde.start_ticker()  # chaque nuit à 4 h 30
+    threading.Thread(target=_routes_loop, name="parcours-prets", daemon=True).start()
+
+
+def prepare_routes(now: datetime | None = None) -> int:
+    """« Parcours déjà prêts » : le soir, trois boucles pour la séance du lendemain de chaque membre qui a une zone. Un
+    compte après l'autre, et jamais plus d'une recherche à la fois : ceux qui cherchent en ce moment passent avant."""
+    from .parcours import moteur, prets, recherches
+
+    day, engine = prets.day_to_prepare(now or datetime.now()), moteur.actuel()
+    if day is None or engine is None or not engine.repond():
+        return 0
+    settings, done = service_settings(), 0
+    with store.session() as conn:
+        accounts = [dict(row) for row in conn.execute("SELECT * FROM comptes WHERE actif = 1 ORDER BY id")]
+    for account in accounts:
+        if not (service.open_to(settings, "parcours", account) and espaces.exists(account["id"])):
+            continue
+        try:                                         # un espace en défaut ne prive pas les autres de leurs parcours
+            with recherches.a_son_tour(), espaces.using(account["id"]), db.session() as conn:
+                done += prets.preparer(conn, engine, day)
+        except Exception:
+            log.exception("Parcours de la veille impossibles pour le compte %s", account["id"])
+    return done
+
+
+def _routes_loop(every: int = 600) -> None:
+    while True:
+        time.sleep(every)
+        try:
+            prepare_routes()
+        except Exception:
+            log.exception("Parcours de la veille")
 

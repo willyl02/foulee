@@ -8,7 +8,7 @@ Chaque lot : code, tests, navigateur (démo), suite complète, envoi sur `beta`,
 - [x] **Lot 1 — les réglages** (1, 2, 4, 5, 6, 7, 8, 10)
   `voies.py` (sol et traits), `foulee.brf` (coûts), `moteur.py` (traits, murs), `generateur.py` + `jugement.py` (notes,
   constats), `conditions.py`, `recettes.py`, `page.py`, `api/parcours.py` ; `parcours-panneau.js`.
-- [ ] **Lot 2 — la séance** (14, 11, 12)
+- [x] **Lot 2 — la séance** (14, 11, 12)
   `allure.py` (facteur de pente, plan d'allure), `calage.py` (blocs sur le tracé), `prets.py` (la veille).
 - [ ] **Lot 3 — autour d'un parcours** (13, 15, 16)
   `importer.py` (GPX, sortie), `passages.py`, « Celui-là, mais… ».
@@ -18,3 +18,11 @@ Chaque lot : code, tests, navigateur (démo), suite complète, envoi sur `beta`,
 
 ## Décisions prises en route
 
+- **Lot 1.** BRouter ne rend que les balises dont son profil se sert : « En forêt », « Bord de l'eau »… ne se vérifient donc pas en
+  lisant la carte de l'extérieur. Si la carte du serveur n'en sait rien, la page le dit, et l'envie ne change rien.
+- **Lot 2.** Une boucle se court dans le sens où les efforts tombent le mieux ; un parcours de A vers B, jamais à l'envers.
+- **Lot 2.** Échauffement ou retour au calme absents du calendrier : proposés (20 et 10 minutes) dans des champs à corriger,
+  jamais dans le dos du coureur.
+- **Lot 2.** Les parcours de la veille demandent une zone enregistrée, et se cherchent un compte après l'autre, à leur tour parmi
+  les recherches du serveur. Une séance changée depuis est refaite ; une séance qui a son parcours, non.
+- **Lot 2.** Deux tracés se comparent au mètre près (cinq décimales) : un parcours revenu de la page se reconnaît.

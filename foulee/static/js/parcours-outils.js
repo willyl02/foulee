@@ -40,18 +40,32 @@ export function heights(points) {
   });
 }
 
-/** La pente la plus raide (%), lue sur 150 m : la carte est trop grossière pour moins. */
-export function steepest(points, alts = heights(points)) {
-  if (!alts) return null;
+/** La pente (%) à chaque pas de 50 m, lue sur 150 m : la carte est trop grossière pour moins (geo.slopes, sur le serveur). */
+export function slopes(points, alts = heights(points)) {
+  if (!alts) return [];
   const z = [alts[0]]; let run = 0;
   for (let i = 1; i < points.length; i += 1) {
     const d = metres(points[i - 1], points[i]);
     while (d && z.length * 50 <= run + d) z.push(alts[i - 1] + ((alts[i] - alts[i - 1]) * (z.length * 50 - run)) / d);
     run += d;
   }
-  let top = null;
-  for (let i = 3; i < z.length; i += 1) top = Math.max(top ?? 0, Math.abs(z[i] - z[i - 3]) / 1.5);
-  return top;
+  const found = z.slice(3).map((x, i) => (x - z[i]) / 1.5);
+  return found.length ? z.slice(1).map((_, i) => found[Math.max(0, Math.min(found.length - 1, i - 1))]) : [];
+}
+const steepest = (list) => (list.length ? Math.max(...list.map(Math.abs)) : null);
+
+/** Ce que la pente change au temps (courbe : [[pente, facteur], …], allure.py). */
+export function factor(curve, slope) {
+  if (slope <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i += 1) if (slope <= curve[i][0]) { const [a, x] = curve[i - 1]; const [b, y] = curve[i]; return x + ((y - x) * (slope - a)) / (b - a); }
+  return curve[curve.length - 1][1];
+}
+/** La distance à plat qui prendrait le même temps. */
+export function effort(points, curve) {
+  let total = 0;
+  for (let i = 1; i < points.length; i += 1) total += metres(points[i - 1], points[i]);
+  const list = slopes(points);
+  return list.reduce((sum, p) => sum + 50 * factor(curve, p), 0) + Math.max(0, total - 50 * list.length);
 }
 
 export function mesurer(points, sol, traits = "") {
@@ -66,7 +80,7 @@ export function mesurer(points, sol, traits = "") {
   const all = total || 1;
   const share = (flag) => Object.entries(seen).reduce((sum, [x, d]) => sum + (LETTERS.indexOf(x) & flag ? d : 0), 0) / all;
   return { distance_m: total, dplus: up, dmoins: down, chemin: (by.c + by.s) / all, sentier: by.s / all, route: (by.r + by.g) / all, inconnu: by.i / all,
-    grand_axe: by.g / all, pente_max: steepest(points, alts), ...(traits ? Object.fromEntries(Object.entries(TRAITS).map(([k, flag]) => [k, share(flag)])) : {}) };
+    grand_axe: by.g / all, pente_max: steepest(slopes(points, alts)), ...(traits ? Object.fromEntries(Object.entries(TRAITS).map(([k, flag]) => [k, share(flag)])) : {}) };
 }
 
 export const km = (m) => `${F.dec1(m / 1000)} km`;
@@ -105,8 +119,21 @@ export function shape(points, size = 56) {
   return `<svg class="pc-forme" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true"><path d="M${line}"/><circle cx="${cx}" cy="${cy}" r="2.6"/></svg>`;
 }
 
-/** Le profil d'altitude, avec la nature du sol en dessous ; ``onMove(point ou null)`` suit le doigt ou la souris. */
-export function drawProfile(box, points, sol, onMove) {
+/** Le bout du tracé entre deux distances (en mètres). */
+export function between(points, from, to) {
+  const out = []; let run = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const [a, b] = [points[i - 1], points[i]]; const d = metres(a, b);
+    const at = (m) => { const t = d ? (m - run) / d : 0; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+    if (run + d > from && run < to) { if (!out.length) out.push(run >= from ? a.slice(0, 2) : at(from)); out.push(run + d <= to ? b.slice(0, 2) : at(to)); }
+    run += d;
+  }
+  return out;
+}
+
+/** Le profil d'altitude, avec la nature du sol en dessous ; ``onMove(point ou null)`` suit le doigt ou la souris ; ``blocs`` :
+ *  où tombent les efforts d'une séance ([[de, à], …] en mètres). */
+export function drawProfile(box, points, sol, onMove, blocs = []) {
   const alts = heights(points);
   const dist = [0];
   for (let i = 1; i < points.length; i += 1) dist.push(dist[i - 1] + metres(points[i - 1], points[i]));
@@ -124,7 +151,8 @@ export function drawProfile(box, points, sol, onMove) {
       from = i;
     }
   }
-  box.innerHTML = `${alts ? `<svg class="pc-alt" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="aire" d="M0 ${H}L${line}L${W} ${H}Z"/><path class="trait" d="M${line}"/></svg>` : ""}
+  const efforts = blocs.map(([a, b]) => `<rect class="effort" x="${x(a).toFixed(1)}" y="0" width="${Math.max(1.5, x(b) - x(a)).toFixed(1)}" height="${H}"/>`).join("");
+  box.innerHTML = `${alts ? `<svg class="pc-alt" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${efforts}<path class="aire" d="M0 ${H}L${line}L${W} ${H}Z"/><path class="trait" d="M${line}"/></svg>` : ""}
     <svg class="pc-sol" viewBox="0 0 ${W} 5" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>
     <div class="pc-lu"><span data-lu>${alts ? `${F.int(low)} à ${F.int(high)} m d'altitude` : "Altitude inconnue ici"}</span><span class="pc-legende"><i class="sol-c"></i>chemin${sol.includes("s") ? `<i class="sol-s"></i>sentier` : ""}<i class="sol-r"></i>route${sol.includes("g") ? `<i class="sol-g"></i>grand axe` : ""}</span></div>`;
   const read = box.querySelector("[data-lu]");

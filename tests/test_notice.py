@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from foulee import db, objectifs, partenaire, renfo
-from foulee.parcours import demande, generateur, geo, jugement, mes_parcours, page, zones
+from foulee.parcours import calage, demande, generateur, geo, jugement, mes_parcours, page, prets, zones
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAPTERS = sorted((ROOT / "docs/notice/chapitres").glob("*.html"))
@@ -56,8 +56,8 @@ def has(row: str, *values) -> None:
 
 def test_every_setting_of_parcours_has_its_line_in_the_notice():
     """Un réglage de plus dans « Parcours » ? Ajoute sa ligne au tableau de docs/notice/chapitres/16-parcours.html."""
-    asked = {f.name for f in dataclasses.fields(demande.Demande)} - {"zone", "interdits"}
-    known = {*page.KEPT, *asked, "seance", "carte_fond", "zone.nom", "zone.contour", "zone.interdits"}
+    asked = {f.name for f in dataclasses.fields(demande.Demande)} - {"zone", "interdits", "courbe"}     # la courbe se lit dans ses sorties
+    known = {*page.KEPT, *page.SESSION, *asked, "carte_fond", prets.SETTING, "zone.nom", "zone.contour", "zone.interdits"}
     assert set(rows("data-p")) == known
 
 
@@ -73,6 +73,7 @@ def test_the_values_of_parcours_in_the_notice_are_those_of_the_code():
     has(row["eviter_grands_axes"], round(jugement.AXES * 100))
     has(row["accepter_doubles"], round(jugement.DOUBLE * 100), round(jugement.DOUBLE_OK * 100))
     has(row["seance"], page.AHEAD_DAYS)
+    has(row["avant_min"], calage.WARM_MIN, calage.CALM_MIN)
     has(row["evites"], zones.MAX_AVOIDED)
     panel = (ROOT / "foulee/static/js/parcours-panneau.js").read_text(encoding="utf-8")
     ranges = {name: tuple(map(int, re.search(rf"const .*{name} = \[(\d+), (\d+)\]", panel).groups())) for name in ("PENTE", "RAYON")}

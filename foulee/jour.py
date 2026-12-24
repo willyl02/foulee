@@ -52,6 +52,15 @@ def _feel(conn: sqlite3.Connection, activity_id: str) -> dict | None:
     return {"rpe": row["rpe"], "note": row["note"], "envoye_le": row["envoye_le"]} if row else None
 
 
+def _ready(conn: sqlite3.Connection, day: date) -> dict[int, dict]:
+    """{séance prévue : les parcours préparés pour elle la veille, et la clé qui les ouvre}."""
+    from .parcours import prets                      # ici : la page « Parcours » se sert déjà de ce module
+
+    found = prets.apercus(conn, day)
+    rows = conn.execute("SELECT * FROM calendar_events WHERE date = ?", (day.isoformat(),)) if found else []
+    return {r["id"]: {"cle": key, "parcours": found[key]} for r in rows if (key := calendrier.event_key(r)) in found}
+
+
 def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) -> dict:
     day = day or date.today()
     rows = analysis.fetch_activities(conn, day, day)
@@ -71,6 +80,10 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
                      "prevue": next((p["id"] for p in planned if p.get("seance_id") == r["id"]), None),
                      "zones_fc": analysis.zone_tables(hrp, r).get("fc"),  # temps par zone FC (ou None)
                      "ressenti": _feel(conn, r["id"])})
+    ready = _ready(conn, day)
+    for p in planned:
+        if p["statut"] != "fait" and not p.get("parcours"):
+            p["prets"] = ready.get(p["id"])
     plan = schedule.Schedule.of(settings).day(day)
     return {"date": day.isoformat(), "poste": plan, "vma": vma,
             "forme": {"verdict": form.get("verdict"), "resume": form.get("resume")},

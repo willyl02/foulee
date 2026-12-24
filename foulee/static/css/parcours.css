@@ -46,6 +46,8 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-plus .check { display: flex; gap: 8px; align-items: center; margin: 0 0 9px; font-size: 14px; }
 .pc-options { display: grid; gap: 14px; }
 .pc-options .check { margin: 0; }
+.pc-caler { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.pc-caler small { display: block; color: var(--muted); }
 .pc-options .hint { margin: 0; }
 .pc-nombre { display: inline-grid; place-items: center; min-width: 19px; height: 19px; margin-left: 4px; padding: 0 5px; border-radius: 10px; background: var(--btn-ink); color: var(--btn-text); font-size: 12px; font-weight: 600; }
 .pc-garde { flex-wrap: wrap; margin: 0; }
@@ -56,6 +58,12 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-puce:hover { box-shadow: inset 0 0 0 1px var(--base); color: var(--ink); }
 .pc-puce svg { width: 15px; height: 15px; }
 .pc-puce[aria-pressed="true"] { background: var(--btn-ink); color: var(--btn-text); box-shadow: none; }
+.pc-pret { display: flex; gap: 10px; align-items: center; width: 100%; padding: 10px 12px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--s3) 12%, var(--surface)); color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.pc-pret:hover, .pc-pret[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--s3); }
+.pc-pret svg { flex: none; width: 18px; height: 18px; color: var(--s3); }
+.pc-pret span { display: grid; min-width: 0; }
+.pc-pret b { font-size: 14px; }
+.pc-pret small { overflow: hidden; color: var(--ink-2); text-overflow: ellipsis; white-space: nowrap; }
 .pc-temps { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--s1) 9%, var(--surface)); font-size: 13.5px; }
 .pc-temps p { margin: 0; line-height: 1.5; }
 .pc-temps select { min-height: 0; padding: 1px 4px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
@@ -116,6 +124,7 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-stats span { font-size: 12.5px; color: var(--ink-2); }
 .pc-profil { touch-action: none; cursor: crosshair; }
 .pc-alt { display: block; width: 100%; height: 58px; }
+.pc-alt .effort { fill: var(--s4); opacity: .38; }
 .pc-alt .aire { fill: var(--gr-red); opacity: .13; }
 .pc-alt .trait { fill: none; stroke: var(--gr-red); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .pc-sol { display: block; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; }
@@ -136,6 +145,9 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-tenus { display: flex; flex-wrap: wrap; gap: 5px; }
 .pc-tenus span { padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--s3) 16%, var(--surface)); font-size: 12.5px; }
 .pc-tenu { color: var(--ink); }
+.pc-blocs { display: flex; align-items: baseline; gap: 7px; font-size: 13px; color: var(--ink-2); }
+.pc-blocs::before { content: ""; flex: none; width: 12px; height: 8px; border-radius: 3px; background: var(--s4); }
+.pc-blocs b { color: var(--ink); font-weight: 600; }
 .pc-date { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
 .pc-date svg { width: 16px; height: 16px; }
 .pc-frais { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; font-size: 13px; }
@@ -218,3 +230,10 @@ button.pc-champ:hover { border-color: var(--base); }
   .pm-liste { grid-template-columns: minmax(0, 1fr); }
 }
 .sj-parcours { justify-self: start; }
+.sj-prets { display: grid; gap: 8px; font-size: 13px; }
+.sj-prets > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.sj-prets a { display: flex; gap: 8px; align-items: center; padding: 6px 10px 6px 6px; border-radius: 10px; color: inherit; text-decoration: none; background: var(--surface-2); box-shadow: 0 0 0 1px var(--hair); }
+.sj-prets a:hover { box-shadow: 0 0 0 1px var(--base); }
+.sj-prets a span { display: grid; min-width: 0; }
+.sj-prets a b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.sj-prets small { color: var(--ink-2); font-size: 12px; }

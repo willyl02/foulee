@@ -86,7 +86,10 @@ def save(conn: sqlite3.Connection, raw: Any) -> dict:
         raise ParcoursError("Donne un nom à ton parcours.")
     note = str(raw["note"] if "note" in raw else (old or {}).get("note") or "").strip()[:1000]
     star = bool(raw["favori"] if "favori" in raw else (old or {}).get("favori"))
-    infos = json.dumps(_infos(raw.get("infos"), (old or {}).get("infos") or {}), ensure_ascii=False)
+    before = dict((old or {}).get("infos") or {})
+    if "points" in raw:                              # un tracé retouché : les blocs d'avant ne tombent plus au même endroit
+        before.pop("blocs", None)
+    infos = json.dumps(_infos(raw.get("infos"), before), ensure_ascii=False)
     if old and "points" not in raw:
         conn.execute("UPDATE parcours SET nom = ?, note = ?, favori = ?, infos = ?, modifie_le = ? WHERE id = ?",
                      (name, note, star, infos, now, old["id"]))

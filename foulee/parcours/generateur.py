@@ -24,7 +24,7 @@ from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from . import geo
+from . import allure, calage, geo
 from .demande import BALANCED, NEW, USUAL, Demande
 from .jugement import DOUBLE, DOUBLE_OK, SIX, Proposition, fideles, score, verdict
 from .moteur import HOME_M, TAKEN_M, Couts, PasDeChemin, Trace
@@ -59,7 +59,7 @@ def commun(a: Trace, b: Trace, bouts: Iterable[Sequence[float]], loin: dict | No
     def far(trace: Trace) -> tuple[dict, float]:
         if id(trace) not in loin:
             kept = {k: size for k, size in trace.segments.items()
-                    if all(geo.metres((k[0][0] / 1e6, k[0][1] / 1e6), p) > HOME_M for p in bouts)}
+                    if all(geo.metres((k[0][0] / 1e5, k[0][1] / 1e5), p) > HOME_M for p in bouts)}
             loin[id(trace)] = kept, sum(kept.values())
         return loin[id(trace)]
 
@@ -151,6 +151,14 @@ class _Recherche:
         good = [stops for gap, _, stops in found if gap <= 0.06]
         return good[:count] if len(good) >= count else [stops for _, _, stops in sorted(found)[:count]]
 
+    def size(self, trace: Trace) -> float:
+        """Ce qui doit tomber juste : la distance ou, en mode « Temps », la distance à plat qui prend le même temps."""
+        if not self.d.courbe:
+            return trace.mesures()["distance_m"]
+        if "effort_m" not in trace.__dict__:         # calculé une fois : chaque boucle est relue à chaque lot
+            trace.__dict__["effort_m"] = allure.equivalent(trace, self.d.courbe)
+        return trace.__dict__["effort_m"]
+
     # -------------------------------------------------- un essai
     def _costs(self) -> Couts:
         """Les coûts d'un essai : autour de ce qu'on a appris, mais jamais tout à fait les mêmes, pour varier les boucles."""
@@ -230,7 +238,7 @@ class _Recherche:
             while len(marks) < count and run >= goals[len(marks)]:
                 marks.append(b[:2])
         middle = statistics.mean(p[0] for p in marks), statistics.mean(p[1] for p in marks)
-        push = (d.distance_m - size) / self.ratio / 2 * rng.uniform(0.6, 1.2)
+        push = (d.distance_m - self.size(trace)) / self.ratio / 2 * rng.uniform(0.6, 1.2)
         side = rng.randrange(len(marks) - 1)
         for k in (side, side + 1):
             away = geo.metres(middle, marks[k]) or 1.0
@@ -245,7 +253,7 @@ class _Recherche:
             moved = self._side(trace, rng)
         else:
             fixed = {tuple(p) for p in d.passages}
-            factor = d.distance_m / trace.mesures()["distance_m"]
+            factor = d.distance_m / self.size(trace)
             moved = [p if tuple(p) in fixed else self._pull(p, factor) for p in stops]
         return [p for p in moved if d.permis(p)]
 
@@ -269,7 +277,7 @@ class _Recherche:
                 trace = trace.sans_culs_de_sac(garder=d.passages)
             if len(trace.points) < 4:
                 break
-            size = trace.mesures()["distance_m"]
+            size = self.size(trace)
             out.append((trace, size / (geo.length(self._route(stops)) or 1.0)))
             if abs(d.distance_m / size - 1) <= NEAR * 0.8:
                 break
@@ -305,7 +313,7 @@ class _Recherche:
                 picked = choix(near)
                 shown = max(shown, len(picked))
                 suivi(min(0.99, max((batch + 1) / BATCHES, (time.monotonic() - began) / LONG_S, 0.9 * shown / SIX)))
-                size = max((t.mesures()["distance_m"] for t in found), default=0.0)
+                size = max(map(self.size, found), default=0.0)
                 if size > longest * 1.02:
                     longest, better = size, batch
                 if not near and size < d.distance_m:
@@ -318,7 +326,7 @@ class _Recherche:
         return found
 
     def near(self, trace: Trace) -> bool:
-        return abs(trace.mesures()["distance_m"] / self.d.distance_m - 1) <= NEAR
+        return abs(self.size(trace) / self.d.distance_m - 1) <= NEAR
 
 
 class _Choix:
@@ -347,7 +355,8 @@ class _Choix:
                 measures = t.mesures()
                 if self.d.pente_max:
                     measures["pente_max"] = t.pente_max
-                self.kept[id(t)] = Proposition(t, measures, self.frais.part(t) if self.frais else None)
+                self.kept[id(t)] = Proposition(t, measures, self.frais.part(t) if self.frais else None,
+                                               calage=calage.placer(t, self.d.seance, self.d.arrivee is None) if self.d.seance else None)
         good = [self.kept[id(t)] for t in near if id(t) in self.kept]
         score(good, self.d)
         return fideles(good, self.d)
@@ -378,6 +387,10 @@ def chercher(demande: Demande, moteur, *, rng: random.Random | None = None, frai
         return Resultat([], {"quoi": "fini", "valeur": None,
                              "texte": "J'ai fait le tour pour ces réglages : change la distance, la part de chemin ou la zone "
                                       "pour en voir d'autres."})
+    said = verdict(demande, traces, near, fair, chosen, bool(deja), getattr(moteur, "sait", None), search.size)
     for p in chosen:
+        if p.calage and p.calage["sens"] < 0:        # les blocs tombent mieux dans l'autre sens : la boucle se court ainsi
+            p.trace = p.trace.inverse()
+            p.mesures = p.trace.mesures()
         p.mesures["pente_max"] = p.trace.pente_max   # montrée sur la fiche, demandée ou non
-    return Resultat(chosen, verdict(demande, traces, near, fair, chosen, bool(deja), getattr(moteur, "sait", None)))
+    return Resultat(chosen, said)

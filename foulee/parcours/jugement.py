@@ -21,6 +21,7 @@ SLOPE = 10.0                 # moins de 10 m de D+ par km entre ces deux-là : l
 FEW = 3                      # moins de trois propositions : on dit ce qui en donnerait d'autres
 SHORE = 0.4                  # au bord de l'eau : 40 % du parcours suffisent, on n'en trouve guère plus
 STEEP_OK = 1.0               # la pente se lit à un point près
+BLOCKS_OK, NO_ROOM = 0.35, 2.0   # des blocs bien placés ; et la note d'une boucle où la séance ne tient pas
 
 
 @dataclass
@@ -29,6 +30,7 @@ class Proposition:
     mesures: dict
     fraicheur: float | None = None
     note: float = 0.0
+    calage: dict | None = None                       # où tombent les efforts de la séance (calage.placer)
 
 
 @dataclass(frozen=True)
@@ -110,6 +112,11 @@ def steep_gap(p: Proposition, d: Demande) -> float:
     return max(0.0, (p.mesures.get("pente_max") or 0.0) - d.pente_max) if d.pente_max else 0.0
 
 
+def block_gap(p: Proposition, d: Demande) -> float:
+    """À quel point les efforts de la séance tombent mal ; 0 : du plat, sans carrefour (ou une belle côte)."""
+    return (min(NO_ROOM, p.calage["note"]) if p.calage else NO_ROOM) if d.seance else 0.0
+
+
 def newness(fresh: float | None, level: int) -> float:
     """Au milieu, la fraîcheur ne fait que départager. Vers un bout ou l'autre, elle pèse autant que le reste."""
     if fresh is None:
@@ -124,7 +131,7 @@ def score(good: list[Proposition], d: Demande) -> None:
         m = p.mesures
         p.note = (4 * max(0.0, ground_gap(m, d) - 0.03) + 1.5 * climb(p) + 3 * m["double"] + 0.4 * m["inconnu"]
                   + (4 * m["grand_axe"] if d.eviter_grands_axes else 0) + 0.25 * min(12.0, steep_gap(p, d))
-                  + sum(w.poids * w.ecart(m) for w in wishes) + newness(p.fraicheur, d.nouveaute))
+                  + sum(w.poids * w.ecart(m) for w in wishes) + newness(p.fraicheur, d.nouveaute) + 3 * block_gap(p, d))
 
 
 def fideles(good: list[Proposition], d: Demande) -> list[Proposition]:
@@ -133,7 +140,7 @@ def fideles(good: list[Proposition], d: Demande) -> list[Proposition]:
     gaps = [(lambda p: p.mesures["grand_axe"] if d.eviter_grands_axes else 0.0, AXES, 0.05),
             # après la pluie, moins de chemin vaut mieux que de la boue : on est moins strict sur la part
             (lambda p: ground_gap(p.mesures, d), *((2 * SOL, 0.20) if d.pluie else (SOL, 0.10))), (climb_gap(good, d), RELIEF, 0.20),
-            (lambda p: steep_gap(p, d), STEEP_OK, 1.0)]
+            (lambda p: steep_gap(p, d), STEEP_OK, 1.0), (lambda p: block_gap(p, d), BLOCKS_OK, 0.25)]
     gaps += [(lambda p, w=w: w.ecart(p.mesures), w.fin, w.marge) for w in envies(d)]
     if d.nouveaute in (USUAL, NEW) and all(p.fraicheur is not None for p in good):
         gaps.append((lambda p: p.fraicheur if d.nouveaute == USUAL else 1 - p.fraicheur, 0.3, 0.2))
@@ -182,6 +189,15 @@ UNKNOWN = {"forest": "où est la forêt", "river": "où est l'eau"}
 def _wishes(d: Demande, shown: list[Proposition], known: set[str] | None) -> str:
     """Les envies que même la meilleure boucle montrée tient mal ; et celles dont la carte du serveur ne sait rien."""
     said = []
+    if d.seance:
+        best = min(shown, key=lambda p: block_gap(p, d))
+        if best.calage is None:
+            said.append("Je n'ai pas trouvé de vraie côte à portée d'échauffement." if d.seance.cote
+                        else "Tes blocs ne tiennent pas dans une boucle de cette longueur.")
+        elif not d.seance.cote and block_gap(best, d) > 2 * BLOCKS_OK:
+            cross = best.calage["carrefours"]
+            said.append(f"Au mieux, tes blocs rapides tombent sur {best.calage['pente']:.0f} % de pente"
+                        + (f" et {cross} carrefour{'s' if cross > 1 else ''}." if cross else "."))
     for w in envies(d):
         if known is not None and w.balise and w.balise not in known:
             said.append(f"La carte du serveur ne dit pas {UNKNOWN[w.balise]} : cette envie ne change rien ici.")
@@ -192,12 +208,21 @@ def _wishes(d: Demande, shown: list[Proposition], known: set[str] | None) -> str
     return " ".join(dict.fromkeys(said))
 
 
+def lasting(minutes: float) -> str:
+    whole = round(minutes)
+    return f"{whole // 60} h {whole % 60:02d}" if whole >= 60 else f"{whole} min"
+
+
 def verdict(d: Demande, traces: list[Trace], near: list[Trace], fair: list[Proposition], chosen: list[Proposition],
-            again: bool = False, known: set[str] | None = None) -> dict | None:
+            again: bool = False, known: set[str] | None = None, size: Callable[[Trace], float] | None = None) -> dict | None:
     """Ce que la zone ne permet pas, avec le mieux trouvé et ce qui le permettrait : jamais une exigence baissée sans le
     dire. ``fair`` : toutes les boucles fidèles, déjà montrées ou non ; ``again`` : c'est un « Encore » ; ``known`` : les
     balises calculées que la carte du serveur connaît (None : on ne sait pas)."""
     kind = "boucle" if d.arrivee is None else "parcours"
+    size = size or (lambda t: t.mesures()["distance_m"])
+    # en mode « Temps », on parle en temps : une distance à plat ne dirait rien
+    told = (lambda metres: lasting(metres / 1000 * d.allure_s / 60)) if d.minutes else km
+    wanted = told(d.distance_m)
     where = f"à {d.rayon_m / 1000:g} km au plus de ton départ".replace(".", ",") if d.rayon_m else "dans cette zone"
     if not near:
         if not traces:
@@ -205,17 +230,18 @@ def verdict(d: Demande, traces: list[Trace], near: list[Trace], fair: list[Propo
                     "texte": f"Je ne trouve aucun {kind} ici sans sortir de la zone : agrandis-la, ou déplace le départ."
                     if kind == "parcours" else "Je ne trouve aucune boucle ici sans sortir de la zone : agrandis-la, ou "
                                                "déplace le départ."}
-        best = min((t.mesures()["distance_m"] for t in traces), key=lambda size: abs(size - d.distance_m))
+        best = min(map(size, traces), key=lambda x: abs(x - d.distance_m))
         word = "Le plus long" if best < d.distance_m else "Le plus court"
         if kind == "boucle":
             word = "La plus longue" if best < d.distance_m else "La plus courte"
-        return {"quoi": "distance", "valeur": round(best),
-                "texte": f"{where[0].upper()}{where[1:]}, je ne trouve pas de {kind} de {km(d.distance_m)}. {word} que je trouve : "
-                         f"{km(best)}."}
+        return {"quoi": "temps" if d.minutes else "distance",
+                "valeur": round(best / 1000 * d.allure_s / 60) if d.minutes else round(best),
+                "texte": f"{where[0].upper()}{where[1:]}, je ne trouve pas de {kind} de {wanted}. {word} que je trouve : "
+                         f"{told(best)}."}
     if not chosen:
         other = ("d'autre boucle de " if kind == "boucle" else "d'autre parcours de ") if again else ""
         return {"quoi": "doubles", "valeur": None,
-                "texte": f"Je ne trouve pas {other}{km(d.distance_m)} sans repasser au même endroit : accepte les passages en "
+                "texte": f"Je ne trouve pas {other}{wanted} sans repasser au même endroit : accepte les passages en "
                          "double, ou agrandis la zone."}
     said = _wishes(d, chosen, known)
     share = min((_stable(p.mesures, d) for p in fair), key=lambda x: abs(x - d.part_chemin))
@@ -225,19 +251,19 @@ def verdict(d: Demande, traces: list[Trace], near: list[Trace], fair: list[Propo
         few, best = ("seulement ", "Le moins") if share > d.part_chemin else ("", "Le mieux")
         ground = "chemin sans boue" if d.pluie and share <= d.part_chemin else "chemin"
         return {"quoi": "chemin", "valeur": round(share, 2), "leviers": levers,
-                "texte": f"Dans cette zone, je ne trouve pas {km(d.distance_m)} avec {few}{round(d.part_chemin * 100)} % de "
+                "texte": f"Dans cette zone, je ne trouve pas {wanted} avec {few}{round(d.part_chemin * 100)} % de "
                          f"{ground}. {best} : {round(share * 100)} %."
                          + "".join(f" {LEVERS[x['quoi']]} : {round(x['valeur'] * 100)} %." for x in levers)}
     if d.dplus_m is not None:
         up = min((p.mesures["dplus"] or 0 for p in fair), key=lambda x: abs(x - d.dplus_m))
         if abs(up - d.dplus_m) > max(20.0, 0.25 * d.dplus_m):
             return {"quoi": "dplus", "valeur": round(up),
-                    "texte": f"Dans cette zone, je ne trouve pas {km(d.distance_m)} avec {round(d.dplus_m)} m de D+. "
+                    "texte": f"Dans cette zone, je ne trouve pas {wanted} avec {round(d.dplus_m)} m de D+. "
                              f"Le mieux : {round(up)} m."}
     if d.pente_max and min(steep_gap(p, d) for p in fair) > STEEP_OK:
         best = round(min(p.mesures["pente_max"] for p in fair))
         return {"quoi": "pente", "valeur": best,
-                "texte": f"Dans cette zone, je ne trouve pas {km(d.distance_m)} sans pente à plus de {round(d.pente_max)} %. "
+                "texte": f"Dans cette zone, je ne trouve pas {wanted} sans pente à plus de {round(d.pente_max)} %. "
                          f"La moins raide monte à {best} %."}
     if said:
         more = _others(d, near) if len(chosen) < FEW and not again else []

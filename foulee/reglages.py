@@ -152,6 +152,8 @@ def clean(key: str, value: Any) -> Any:
         raise SettingsError("Formule du TRIMP : « H » ou « F ».")
     if key == "charge_source" and value not in ("garmin", "trimp"):
         raise SettingsError("Charge d'une séance : « garmin » ou « trimp ».")
+    if key == "parcours_prets":
+        return value is not False
     if key == "carte_fond" and value not in ("osm", "ign", "aucun"):
         raise SettingsError("Fond de carte : « osm », « ign » ou « aucun ».")
     return value

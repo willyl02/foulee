@@ -8,7 +8,7 @@ import { icon } from "./icons.js";
 import { Carte, inside } from "./parcours-carte.js";
 import { formOf, kept as keptWishes, request } from "./parcours-demande.js";
 import { renderMesParcours } from "./parcours-mes.js";
-import { dplus, drawProfile, ground, km, mesurer, pct, shape } from "./parcours-outils.js";
+import { dplus, drawProfile, effort, ground, km, mesurer, minutes, pct, shape } from "./parcours-outils.js";
 import { panneau } from "./parcours-panneau.js";
 import { Tracer } from "./parcours-tracer.js";
 import { zoneEditor } from "./parcours-zones.js";
@@ -37,7 +37,9 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     zone: data.zones.find((z) => z.id === last.zone_id) || data.zones[0] || (usual?.contour ? { ...usual } : null),
     props: [], manuel: null, sel: 0, constat: null, tracer: null, cancel: null, plus: false,
     seance: null,  // le parcours est pour cette séance du calendrier (son rang dans data.seances)
+    caler: { actif: true, avant_min: 20, apres_min: 10 },  // placer ses efforts au bon endroit
     recette: null, conditions: null, ouvert: null,  // la recette suivie, le temps qu'il fera, le départ en train d'être choisi
+    pret: null,  // la séance ({ jour, seance }) dont on regarde les parcours préparés la veille
     form: formOf(last),
   };
   const f = S.form;
@@ -125,7 +127,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   // =============================================================== les réglages
   const ctx = {
     S, data, toast, say, phone, pace, distance, alive: () => alive, drawMap: () => drawMap(), frame: () => frame(), clear: () => clear(),
-    search: () => search(), trace: () => trace(), editZone: (z) => editZone(z), aim: (key) => aim(key), avoided: () => avoided(),
+    search: () => search(), ready: (which) => ready(which), trace: () => trace(), editZone: (z) => editZone(z), aim: (key) => aim(key), avoided: () => avoided(),
     look: (p) => carte.map.setView(p, 14), center: () => { const c = carte.map.getCenter(); return [c.lat, c.lng]; },
     useZone(zone) {
       S.zone = zone;
@@ -198,7 +200,23 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   // =============================================================== la recherche
-  function clear() { S.props = []; S.constat = null; S.sel = 0; drawSheet(); drawStrip(); }
+  function clear() { S.props = []; S.constat = null; S.sel = 0; S.pret = null; drawSheet(); drawStrip(); }
+
+  /** Les parcours préparés la veille, avec les réglages qui les ont faits : « Encore » en cherche d'autres du même genre. */
+  async function ready({ jour, seance }, n = 0) {
+    S.cancel?.(); stopTrace();
+    try {
+      const found = await api.get(`/api/parcours/prets/${encodeURIComponent(jour)}`, { seance: seance || "" }, { fresh: true });
+      if (!alive) return;
+      settings.adopt(found.reglages, data.seances.findIndex((s) => s.cle === found.seance));
+      if (S.manuel && !S.manuel.change) S.manuel = null;
+      state = { ...found, en_cours: false };
+      show("carte"); receive();
+      S.pret = { jour, seance: found.seance };
+      if (S.props[n]) select(items().indexOf(S.props[n]));
+      drawPanel(); settings.conditions();
+    } catch (err) { say(err); }
+  }
 
   async function search(again = false) {
     if (S.search) return;
@@ -210,11 +228,18 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       if (!S.zone.id) S.zone = await keepZone({ ...S.zone, depart: S.zone.depart && inside(S.zone.depart, S.zone.contour) ? S.zone.depart : null });  // chercher dedans, c'est l'accepter
       S.search = true; if (again !== true) clear(); drawMap(); drawPanel(); drawStrip();
       state = await api.post("/api/parcours/recherche", {
-        ...request(f, S.zone, distance()), zone: { contour: S.zone.contour, interdits: S.zone.interdits }, encore: again });
+        ...request(f, S.zone, distance()), ...forSession(), zone: { contour: S.zone.contour, interdits: S.zone.interdits }, encore: again, ...(again === true && S.pret ? { pret: S.pret } : {}) });
       if (!alive) return;
       show("carte");
       await follow();
     } catch (err) { say(err); } finally { S.search = false; if (alive) { $(".pc-avance").hidden = true; drawPanel(); drawStrip(); } }
+  }
+
+  /** La séance choisie, et ses efforts à placer. L'échauffement n'est envoyé que si le calendrier ne le donne pas. */
+  function forSession() {
+    const s = data.seances[S.seance];
+    if (!s) return {};
+    return { seance: s.cle, caler: S.caler.actif, ...(s.efforts && !s.efforts.complete ? { avant_min: S.caler.avant_min, apres_min: S.caler.apres_min } : {}) };
   }
 
   async function follow() {
@@ -245,13 +270,13 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   function verdict() {
     const c = S.constat;
     if (!c) return "";
-    const accept = { distance: () => `Accepter ${km(c.valeur)}`, chemin: () => `Accepter ${pct(c.valeur)}`, dplus: () => `Accepter ${c.valeur} m`, pente: () => `Accepter ${c.valeur} %`, doubles: () => "Accepter les passages en double" }[c.quoi];
+    const accept = { temps: () => `Accepter ${minutes(c.valeur)}`, distance: () => `Accepter ${km(c.valeur)}`, chemin: () => `Accepter ${pct(c.valeur)}`, dplus: () => `Accepter ${c.valeur} m`, pente: () => `Accepter ${c.valeur} %`, doubles: () => "Accepter les passages en double" }[c.quoi];
     const enough = c.quoi === "distance" && c.valeur < 1000;
     const levers = c.leviers || [];  // ce qui bloque vraiment : le proposer avant de baisser la demande
     return `<div class="pc-constat" role="status"><p>${icon("info")}<span>${F.escape(c.texte)}</span></p><span class="pc-ligne">
       ${levers.map((x, i) => `<button type="button" class="btn btn-small ${i ? "" : "btn-primary"}" data-levier="${x.quoi}">${LEVERS[x.quoi]}</button>`).join("")}
       ${accept && !enough ? `<button type="button" class="btn btn-small ${levers.length ? "" : "btn-primary"}" data-accepter>${accept()}</button>` : ""}
-      ${c.quoi === "fini" ? "" : f.rayon_m && c.quoi === "distance" ? `<button type="button" class="btn btn-small" data-loin>Aller plus loin</button>` : `<button type="button" class="btn btn-small" data-agrandir>Agrandir la zone</button>`}</span></div>`;
+      ${c.quoi === "fini" ? "" : f.rayon_m && ["distance", "temps"].includes(c.quoi) ? `<button type="button" class="btn btn-small" data-loin>Aller plus loin</button>` : `<button type="button" class="btn btn-small" data-agrandir>Agrandir la zone</button>`}</span></div>`;
   }
 
   function drawStrip() {
@@ -280,10 +305,22 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     }
     else if ("accepter" in b.dataset) {
       const c = S.constat;
-      if (c.quoi === "distance") { f.temps = false; f.distance_m = Math.max(1000, Math.floor(c.valeur / 100) * 100); } else if (c.quoi === "chemin") f.part_chemin = c.valeur; else if (c.quoi === "dplus") f.dplus_m = c.valeur; else if (c.quoi === "pente") f.pente_max = c.valeur > 15 ? null : c.valeur; else f.accepter_doubles = true;
+      if (c.quoi === "temps") f.minutes = Math.max(5, c.valeur); else if (c.quoi === "distance") { f.temps = false; f.distance_m = Math.max(1000, Math.floor(c.valeur / 100) * 100); } else if (c.quoi === "chemin") f.part_chemin = c.valeur; else if (c.quoi === "dplus") f.dplus_m = c.valeur; else if (c.quoi === "pente") f.pente_max = c.valeur > 15 ? null : c.valeur; else f.accepter_doubles = true;
       search();
     }
   });
+
+  /** « 3 × 10 min, du km 2,9 au km 8,1 : pente 1 %, sans carrefour » */
+  function blocks(c) {
+    if (!c) return "";
+    const [from, to] = [c.blocs[0][0], c.blocs[c.blocs.length - 1][1]];
+    const cross = c.carrefours ? `${c.carrefours} carrefour${c.carrefours > 1 ? "s" : ""}` : "sans carrefour";
+    return `<p class="pc-blocs"><span>${c.cote ? `<b>${c.montees} montées</b> de ${Math.round(to - from)} m à ${F.dec1(c.pente)} %, au km ${F.dec1(from / 1000)}` : `<b>${F.escape(c.texte || c.titre)}</b>, du km ${F.dec1(from / 1000)} au km ${F.dec1(to / 1000)} : pente ${F.dec1(c.pente)} %, ${cross}`}</span></p>`;
+  }
+
+  /** Le temps qu'il faudra : celui de la séance s'il est écrit ; sinon l'allure à plat, corrigée de la pente. */
+  const time = (item) => (item.calage?.minutes ? [F.duration(item.calage.minutes * 60, { short: true }), "ta séance"]
+    : [F.duration((effort(item.points, data.pentes) / 1000) * pace(), { short: true }), `à ${F.pace(1000 / pace())} à plat`]);
 
   const stat = (value, label) => `<div><b>${value}</b><span>${label}</span></div>`;
   function drawSheet() {
@@ -295,8 +332,9 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     sheet.innerHTML = `
       ${n > 1 ? `<div class="pc-ligne pc-pages"><button type="button" class="btn btn-ghost icon-btn" data-avant aria-label="Parcours précédent">${icon("left")}</button><b>Parcours ${S.sel + 1} sur ${n}</b><button type="button" class="btn btn-ghost icon-btn" data-apres aria-label="Parcours suivant">${icon("right")}</button></div>` : ""}
       ${k ? `<div class="pc-ligne pc-nom"><b>${F.escape(k.nom)}</b><button type="button" class="btn btn-ghost icon-btn pc-etoile" data-etoile aria-pressed="${k.favori}" aria-label="Favori">${icon("star")}</button></div>` : ""}
-      <div class="pc-stats">${stat(km(m.distance_m), "distance")}${stat(dplus(m.dplus), "D+")}${stat(pct(m.chemin), "chemin")}${stat(F.duration((m.distance_m / 1000) * pace(), { short: true }), `à ${F.pace(1000 / pace())}`)}</div>
+      <div class="pc-stats">${stat(km(m.distance_m), "distance")}${stat(dplus(m.dplus), "D+")}${stat(pct(m.chemin), "chemin")}${stat(...time(item))}</div>
       <div class="pc-profil"></div>
+      ${blocks(item.calage)}
       <p class="pc-sols">${[ground(m), F.isNum(m.pente_max) ? `pente ${Math.round(m.pente_max)} % au plus` : ""].filter(Boolean).join(" · ")}</p>
       ${keptWishes(f, m).length ? `<p class="pc-tenus">${keptWishes(f, m).map((x) => `<span>${x}</span>`).join("")}</p>` : ""}
       ${item.fraicheur != null ? `<div class="pc-frais"><em>Fraîcheur ${pct(item.fraicheur)}</em><small>pas pris depuis 3 mois</small><i><u style="width:${Math.round(item.fraicheur * 100)}%"></u></i></div>` : ""}
@@ -307,7 +345,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
         <button type="button" class="btn" data-retoucher>${icon("edit")}Retoucher</button>
         <button type="button" class="btn" data-date>${icon("calendar")}${k?.date_prevue ? "Changer la date" : "Prévoir une date"}</button>
       </div>`;
-    drawProfile(sheet.querySelector(".pc-profil"), item.points, item.sol, (p) => carte.follow(p));
+    drawProfile(sheet.querySelector(".pc-profil"), item.points, item.sol, (p) => carte.follow(p), item.calage?.blocs);
   }
   sheet.addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
@@ -325,7 +363,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   });
 
   // =============================================================== garder, prévoir, envoyer
-  const body = (item) => ({ points: item.points, sol: item.sol, traits: item.traits || "" });
+  const body = (item) => ({ points: item.points, sol: item.sol, traits: item.traits || "", infos: { source: item.source || "recherche", ...(item.calage ? { blocs: item.calage } : {}) } });
   const wasKept = (item, kept) => {
     item.kept = kept; item.change = false;
     data.parcours = [kept, ...data.parcours.filter((p) => p.id !== kept.id)];
@@ -454,7 +492,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       if (what === "undo") t.undo(); else if (what === "redo") t.redo(); else if (what === "droit") { t.droit = !t.droit; drawBar(); if (t.droit) toast("Le prochain point se relie tout droit : pour un chemin que la carte ne connaît pas."); } else if (what === "remove") t.run(() => t.remove(t.sel)); else if (what === "home") t.run(() => t.home()); else if (what === "back") t.run(() => t.back()); else if (what === "reverse") t.run(() => t.reverse());
       else if (what === "quit") { stopTrace(); drawMap(); drawSheet(); frame(); if (phone() && !items().length) show("reglages"); } else if (what === "done") {
         const { points, sol, traits } = t.trace();
-        S.manuel = { points, sol, traits, mesures: mesurer(points, sol, traits), fraicheur: null, kept: item?.kept || null, change: Boolean(item?.kept) };
+        S.manuel = { points, sol, traits, mesures: mesurer(points, sol, traits), fraicheur: null, source: "main", kept: item?.kept || null, change: Boolean(item?.kept) };
         stopTrace(); S.sel = 0; drawMap(); drawSheet(); drawStrip(); frame();
       }
     };
@@ -465,12 +503,13 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   // =============================================================== l'ouverture
   drawPanel(); drawMap(); drawStrip(); frame();
   settings.conditions();
+  if (params.get("pret")) { await ready({ jour: params.get("pret"), seance: params.get("seance") }, Number(params.get("n")) || 0); return; }
   const wanted = params.get("id");
   if (wanted) {
     try {
       const kept = await api.get(`/api/parcours/mes/${encodeURIComponent(wanted)}`, null, { fresh: true });
       if (!alive) return;
-      S.manuel = { points: kept.points, sol: kept.sol, traits: kept.traits, mesures: kept.mesures, fraicheur: null, kept };
+      S.manuel = { points: kept.points, sol: kept.sol, traits: kept.traits, mesures: kept.mesures, fraicheur: null, calage: kept.infos?.blocs || null, kept };
       show("carte"); drawMap(); drawSheet(); drawStrip(); frame();
       if (params.get("retoucher")) trace(S.manuel);
       return;

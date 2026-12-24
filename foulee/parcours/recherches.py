@@ -7,6 +7,7 @@ import logging
 import secrets
 import threading
 import time
+from collections.abc import Sequence
 from typing import Any
 
 from .demande import Demande
@@ -26,6 +27,11 @@ _JOBS: dict[str, dict] = {}
 class DejaEnCours(ParcoursError):
     def __init__(self) -> None:
         super().__init__("Une recherche est déjà en cours : attends qu'elle finisse.")
+
+
+def a_son_tour() -> threading.Semaphore:
+    """Une place parmi les recherches du serveur : ce qui tourne en tâche de fond attend la sienne, comme tout le monde."""
+    return _TURN
 
 
 def _blank() -> dict[str, Any]:
@@ -49,8 +55,8 @@ def montrer(trace: Trace, **more: Any) -> dict:
             "traits": trace.traits, "mesures": {**trace.mesures(), "pente_max": trace.pente_max}}
 
 
-def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False) -> None:
-    """``encore`` : sans remontrer ce qui l'a déjà été."""
+def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False, montres: Sequence[Trace] = ()) -> None:
+    """``encore`` : sans remontrer ce qui l'a déjà été, ni ``montres`` (les parcours préparés la veille)."""
     demande.check()                                  # une demande impossible se dit tout de suite
     now = time.time()
     with _LOCK:
@@ -59,7 +65,7 @@ def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False) -> N
         job = _JOBS.get(key)
         if job and job["etat"]["en_cours"]:
             raise DejaEnCours()
-        shown = job["montres"] if job and encore else []
+        shown = [*(job["montres"] if job and encore else ()), *montres]
         job = _JOBS[key] = {"le": now, "montres": shown, "etat": {**_blank(), "en_cours": True}}
 
     def tell(**values: Any) -> None:
@@ -74,7 +80,7 @@ def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False) -> N
             del shown[:-SHOWN]
             batch = secrets.token_hex(3)
             tell(constat=found.constat, propositions=[
-                montrer(p.trace, id=f"{batch}-{n}", fraicheur=p.fraicheur) for n, p in enumerate(found.propositions)])
+                montrer(p.trace, id=f"{batch}-{n}", fraicheur=p.fraicheur, calage=p.calage) for n, p in enumerate(found.propositions)])
         except ParcoursError as exc:
             tell(erreur=str(exc))
         except Exception:  # noqa: BLE001 — une panne d'ici ne doit pas laisser la page tourner sans fin
