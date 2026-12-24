@@ -310,8 +310,11 @@ export const calendrier = {
     const lo = sorted[Math.floor(sorted.length * 0.05)];
     const hi = sorted[Math.floor(sorted.length * 0.95)];
     cleanup(C.mountSized(el, (w, h) => {
-      const weeks = Math.ceil((end - start) / (7 * 86400000)) + 1;
-      const cell = Math.max(8, Math.min(22, Math.floor((w - 40) / weeks), Math.floor((h - 50) / 7)));
+      // Écran étroit : les dernières semaines seulement, avec des cases assez grandes pour être vues et touchées
+      const room = Math.floor((w - 40) / 16);
+      const from = (end - start) / (7 * 86400000) + 1 > room ? F.addDays(F.mondayOf(end), -7 * (room - 1)) : start;
+      const weeks = Math.ceil((end - from) / (7 * 86400000)) + 1;
+      const cell = Math.max(8, Math.min(24, Math.floor((w - 40) / weeks), Math.floor((h - 50) / 7)));
       return {
         ...C.baseOption(P),
         tooltip: { ...C.tooltipBase(P, "item"), formatter: (it) => C.tooltipHTML(F.dateLong(it.value[0], { year: true }), [{ label: meta.label, value: F.value(meta, it.value[1]) }]) },
@@ -321,7 +324,7 @@ export const calendrier = {
           textGap: 8,
         },
         calendar: {
-          range: [F.isoDate(start), F.isoDate(end)], cellSize: [cell, cell], top: 22, left: 30, right: 6,
+          range: [F.isoDate(from), F.isoDate(end)], cellSize: [cell, cell], top: 22, left: 30, right: 6,
           orient: "horizontal", splitLine: { show: false }, itemStyle: { color: P.surface, borderColor: P.surface, borderWidth: 2 },
           yearLabel: { show: false },
           dayLabel: { firstDay: 1, nameMap: ["D", "L", "M", "M", "J", "V", "S"], color: P.muted, fontSize: 11 },

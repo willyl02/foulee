@@ -1,7 +1,6 @@
 // Foulée : service worker minimal, pour installer l'interface comme une appli sur le téléphone.
-// Il ne garde rien en cache : tes données restent sur ton serveur. Quand le serveur est
-// injoignable (Tailscale déconnecté, serveur arrêté), il affiche une explication au lieu
-// de la page d'erreur du navigateur.
+// Il ne garde rien en cache : tes données restent sur le serveur. Quand il est injoignable (réseau coupé,
+// mise à jour), il affiche une explication au lieu de la page d'erreur du navigateur.
 
 const OFFLINE_PAGE = `<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
@@ -20,8 +19,8 @@ const OFFLINE_PAGE = `<!doctype html>
 <body><main>
   <svg viewBox="0 0 32 32" width="48" height="48" class="logo" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#182020"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" fill="#d3263a"/></svg>
   <h1 style="font-size:20px;margin:0 0 8px">Foulée est injoignable</h1>
-  <p style="margin:0">Vérifie ta connexion à Internet (ou Tailscale, si Foulée tourne sur ton propre
-  serveur), puis réessaie. Si c'est déjà le cas, le serveur est peut-être arrêté.</p>
+  <p style="margin:0">Vérifie ta connexion à Internet, puis réessaie. Si elle marche, Foulée redémarre peut-être :
+  attends une minute.</p>
   <button onclick="location.reload()">Réessayer</button>
 </main></body></html>`;
 

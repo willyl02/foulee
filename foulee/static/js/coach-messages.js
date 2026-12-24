@@ -25,7 +25,7 @@ export async function renderMessages(ctx) {
   const pane = page.querySelector("[data-pane]");
   let threads = [];
   let current = params.get("fil");
-  let draft = coachSide ? (params.get("brouillon") || "").slice(0, 4000) : "";  // proposé par la fiche élève, une fois
+  let draft = coachSide ? (params.get("brouillon") || "") : "";  // proposé par la fiche élève, une fois
   let mounted = null;
 
   const drawList = () => {

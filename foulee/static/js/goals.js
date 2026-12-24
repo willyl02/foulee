@@ -4,6 +4,7 @@ import * as api from "./api.js";
 import { openDialog } from "./editor.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { ask } from "./fenetres.js";
 
 export const SEMI = 21.0975;
 export const DISTANCES = [["5", "5 km"], ["10", "10 km"], [String(SEMI), "Semi-marathon"], ["42.195", "Marathon"], ["autre", "Autre distance"]];
@@ -24,6 +25,8 @@ export function targetSecs(text, km) {
   if (!secs) return null;
   return String(text).trim().split(":").length === 2 && km && (km * 3600) / secs > 26 ? secs * 60 : secs;
 }
+
+const isPast = (iso) => Boolean(iso) && iso < F.isoDate(new Date());
 
 const plural = (n, word) => `${n} ${word}${Math.abs(n) > 1 ? "s" : ""}`;
 
@@ -147,9 +150,10 @@ export function editGoal(goal = null, { vma = null, canPrincipal = false, isPrin
           <label class="field" data-custom ${presetValue === "autre" ? "" : "hidden"}><span>Distance (km)</span><input type="number" step="0.001" min="0.1" max="1000" name="distance" value="${F.escape(g.distance_km ?? "")}" placeholder="25"></label>
           <label class="field"><span>Dénivelé positif (m)</span><input type="number" step="10" min="0" max="30000" name="dplus" value="${F.escape(g.d_plus_m ?? "")}" placeholder="facultatif"></label>
           <label class="field"><span>Temps visé (h:mm:ss)</span><input type="text" name="temps" inputmode="numeric" value="${F.escape(g.temps_cible || "")}" placeholder="1:25:00 ou 38:30"></label>
+          <p class="hint gm-wide" data-past hidden>Cette date est passée : la course ira dans « Passés », avec ton temps si Foulée retrouve la séance.</p>
           <label class="field gm-wide"><span>Note</span><input type="text" name="note" maxlength="200" value="${F.escape(g.note || "")}" placeholder="facultatif : dossard, objectif de chrono, partir prudemment…"></label>
         </div>
-        ${canPrincipal ? `<label class="check gm-principal"><input type="checkbox" name="principal">En faire mon objectif principal <small>(l'actuel rejoint les objectifs secondaires)</small></label>` : ""}
+        ${canPrincipal ? `<label class="check gm-principal"><input type="checkbox" name="principal"><span>En faire mon objectif principal <small>(l'actuel rejoint les objectifs secondaires)</small></span></label>` : ""}
         <p class="computed" data-computed></p>
         <p class="form-error" data-error hidden></p>
       </div>
@@ -160,6 +164,7 @@ export function editGoal(goal = null, { vma = null, canPrincipal = false, isPrin
     const distance = () => (field("preset").value === "autre" ? Number(String(field("distance").value).replace(",", ".")) || null : Number(field("preset").value));
     const refresh = () => {
       form.querySelector("[data-custom]").hidden = field("preset").value !== "autre";
+      form.querySelector("[data-past]").hidden = !isPast(field("date").value);
       const km = distance();
       const secs = targetSecs(field("temps").value, km);
       const out = form.querySelector("[data-computed]");
@@ -327,6 +332,12 @@ export async function goalManager(box, { toast, onChange, openActivity, vma } = 
     </div>`;
   };
 
+  // une course passée quitte la liste des objectifs : la dire « ajoutée » sans montrer où elle est la ferait croire perdue
+  const saved = (goal, message) => {
+    if (!isPast(goal.date) || goal.principal) return message;
+    pastOpen = true;
+    return `Course passée : « ${goal.nom} » est rangée dans « Passés ».`;
+  };
   const find = (id) => (id === "principal" ? (d.principal || d.principal_passe) : [...d.secondaires, ...d.passes].find((g) => g.id === id));
   const apply = async (call, message, principalChanged) => {
     try {
@@ -350,18 +361,18 @@ export async function goalManager(box, { toast, onChange, openActivity, vma } = 
       const goal = await editGoal(null, { vma: vmaNow, canPrincipal: act === "add", isPrincipal: act === "add-principal" });
       if (!goal) return;
       if (act === "add-principal") goal.principal = true;
-      await apply(() => api.post("/api/objectifs", goal), goal.principal ? "Objectif principal enregistré." : "Objectif ajouté.", goal.principal);
+      await apply(() => api.post("/api/objectifs", goal), saved(goal, goal.principal ? "Objectif principal enregistré." : "Objectif ajouté."), goal.principal);
     } else if (act === "edit") {
       const current = find(id);
       const goal = await editGoal(current, { vma: vmaNow, isPrincipal: id === "principal" });
       if (!goal) return;
-      await apply(() => api.put(`/api/objectifs/${encodeURIComponent(id)}`, goal), "Objectif enregistré.", id === "principal");
+      await apply(() => api.put(`/api/objectifs/${encodeURIComponent(id)}`, goal), id === "principal" ? "Objectif enregistré." : saved(goal, "Objectif enregistré."), id === "principal");
     } else if (act === "delete") {
       const current = find(id);
       const text = id === "principal"
         ? `Retirer « ${current?.nom} » de ton objectif principal ? Tu pourras en choisir un autre, ou promouvoir un objectif secondaire.`
         : `Supprimer l'objectif « ${current?.nom} » ?`;
-      if (!window.confirm(text)) return;
+      if (!(await ask(text, id === "principal" ? "Retirer" : "Supprimer"))) return;
       await apply(() => api.del(`/api/objectifs/${encodeURIComponent(id)}`), id === "principal" ? "Objectif principal retiré." : "Objectif supprimé.", id === "principal");
     } else if (act === "promote") {
       const current = find(id);

@@ -6,6 +6,7 @@ import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { hour } from "./tiles-agenda.js";
 import { CALENDAR_STEPS, tutorial, wireTutorials } from "./tuto.js";
+import { ask } from "./fenetres.js";
 
 const fail = (text) => `<p class="computed warn">${icon("warning")}<span>${F.escape(text)}</span></p>`;
 
@@ -103,7 +104,7 @@ export async function calendarPanel(box, boot, { toast, onChange, guide = true }
       try {
         const res = await api.post("/api/calendrier/actualiser");
         info = res;
-        toast(`Calendrier relu : ${res.lu.a_venir} séance(s) ou course(s) à venir.`);
+        toast(`Calendrier relu : ${F.count(res.lu.a_venir || 0, "séance ou course", "séances ou courses")} à venir.`);
         render(false);
         onChange?.();
       } catch (err) {
@@ -114,7 +115,7 @@ export async function calendarPanel(box, boot, { toast, onChange, guide = true }
       }
     });
     box.querySelector("[data-cal-forget]")?.addEventListener("click", async () => {
-      if (!window.confirm("Retirer le calendrier ? La vue « Calendrier » et les séances prévues disparaissent de Foulée (tes séances faites restent). Le lien est effacé du coffre.")) return;
+      if (!(await ask("Retirer le calendrier ? La vue « Calendrier » et les séances prévues disparaissent de Foulée (tes séances faites restent). Le lien est effacé du coffre.", "Retirer"))) return;
       try {
         info = await api.del("/api/calendrier");
         toast("Calendrier retiré.");
@@ -143,7 +144,7 @@ export async function calendarPanel(box, boot, { toast, onChange, guide = true }
         input.value = "";  // vidé tout de suite : le lien ne reste pas dans la page
         info = res;
         const read = res.lu || {};
-        toast(`Calendrier relié : ${read.a_venir || 0} séance(s) ou course(s) à venir. La vue « Calendrier » est dans la colonne.`);
+        toast(`Calendrier relié : ${F.count(read.a_venir || 0, "séance ou course", "séances ou courses")} à venir. La vue « Calendrier » est dans la colonne.`);
         render(false);
         onChange?.();
       } catch (err) {

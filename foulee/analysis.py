@@ -1241,7 +1241,12 @@ def zone_tables(hrp: dict, row: sqlite3.Row | dict) -> dict:
 
     hr = seconds(row["hr_zones"])
     if hr:
-        out["fc"] = {"noms": list(hrp["noms"]), "bornes": list(hrp["bornes"]), "secondes": hr, "total": sum(hr),
+        # Le temps passé sous la zone 1 (repos entre les séries, départ tranquille) : sans lui, un renfo de 37 min
+        # disait « 2 s au total, 100 % d'échauffement ». Quelques secondes d'écart ne sont que des arrondis.
+        under = round((row["duration_s"] or 0) - sum(hr))
+        under = under if under >= max(60, 0.02 * sum(hr)) else 0
+        out["fc"] = {"noms": list(hrp["noms"]), "bornes": list(hrp["bornes"]), "secondes": hr, "total": sum(hr) + under,
+                     "sous": {"secondes": under, "borne": f"< {round(hrp['floors'][0])} bpm, ou FC absente"} if under and hrp["floors"][0] else None,
                      "methode": hrp["methode"]}
     pace = seconds(row["pace_zones"]) if row["sport"] in metrics.RUNNING_SPORTS else None
     if pace and hrp["allure"]["vitesses"]:

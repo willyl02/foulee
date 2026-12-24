@@ -10,9 +10,11 @@ import * as F from "./format.js";
 import { icon, retour } from "./icons.js";
 import { B, blockForm, clone, EXAMPLES, readBlock, SPORTS } from "./bloc-editor.js";
 import {
-  avatar, blockIntensity, blockRest, blockSize, blocksHtml, fail, loading, paceFor, rdel, rget, rpost, rput, totalMinutes,
+  avatar, blockIntensity, blockRest, blockSize, blocksHtml, dayStillAhead, fail, loading, paceFor, rdel, rget, rpost, rput, totalMinutes,
   watchSummary,
 } from "./coach-ui.js";
+import { ask } from "./fenetres.js";
+import { guard, release } from "./garde.js";
 
 // Sous les onglets : une séance de course (en blocs) ou de renfo (exercice par exercice). Les élèves cochés, le
 // groupe et la date suivent d'un choix à l'autre.
@@ -258,6 +260,16 @@ export async function renderEditor(ctx) {
     drawSide();
   }
 
+  // la séance telle qu'elle s'est ouverte (ou le modèle qu'on vient de charger) : au-delà, il y a du travail à perdre
+  const shot = () => JSON.stringify((multi ? tabs : [state]).map((t) => [t.titre, t.sport, t.blocs, t.consigne]));
+  let opened = "";
+  const mark = () => { collect(); opened = shot(); };
+  guard(() => {
+    if (!blocksBox.isConnected) return null;
+    collect();
+    return shot() !== opened && { titre: tplMode ? "Quitter sans enregistrer la séance type ?" : "Quitter sans envoyer la séance ?", texte: "Ce que tu as composé sera perdu." };
+  });
+
   const drawTemplates = () => {
     if (!$("[data-templates]")) return;
     const row = (t, i, mine) => `<div class="co-tpl"><span class="co-ico">${icon(t.sport === "renfo" ? "dumbbell" : "run")}</span>
@@ -271,12 +283,13 @@ export async function renderEditor(ctx) {
       const t = id[0] === "m" ? templates[Number(id.slice(1))] : EXAMPLES[Number(id.slice(1))];
       Object.assign(state, { titre: t.titre, sport: t.sport || "course", blocs: clone(t.blocs), consigne: t.consigne || "" });
       fill();
+      mark();
       toast(`Modèle « ${t.titre} » chargé : ajuste-le si besoin.`);
       page.querySelector("[data-blocks]").scrollIntoView({ behavior: "smooth", block: "center" });
     }));
     $("[data-templates]").querySelectorAll("[data-drop-tpl]").forEach((btn) => btn.addEventListener("click", async () => {
-      if (!window.confirm("Supprimer ce modèle ?")) return;
-      try { templates = (await rdel(`modeles/${btn.dataset.dropTpl}`)).modeles; drawTemplates(); } catch (err) { toast(err.message); }
+      if (!(await ask("Supprimer ce modèle ?", "Supprimer"))) return;
+      try { templates = (await rdel(`modeles/${btn.dataset.dropTpl}`)).modeles; drawTemplates(); } catch (err) { toast(err.message, { error: true }); }
     }));
   };
 
@@ -319,12 +332,13 @@ export async function renderEditor(ctx) {
     try {
       if (tplMode === "edit") await rput(`modeles/${startTpl.id}`, body);
       else {
-        if (templates.some((t) => t.titre === state.titre) && !window.confirm(`Tu as déjà une séance type « ${state.titre} » : la remplacer ?`)) return;
+        if (templates.some((t) => t.titre === state.titre) && !(await ask(`Remplacer « ${state.titre} » ? Tu as déjà une séance type de ce nom.`, "Remplacer"))) return;
         await rpost("modeles", body);
       }
       toast(`Séance type « ${state.titre} » enregistrée.`);
+      release();
       location.hash = "#/coach/reglages";
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err.message, { error: true }); }
   });
 
   $("[data-save-tpl]")?.addEventListener("click", async () => {
@@ -333,8 +347,9 @@ export async function renderEditor(ctx) {
     try {
       templates = (await rpost("modeles", { titre: state.titre, sport: state.sport, blocs: state.blocs, consigne: state.consigne })).modeles;
       drawTemplates();
+      mark();
       toast(`Modèle « ${state.titre} » enregistré.`);
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err.message, { error: true }); }
   });
 
   const sendGroups = async () => {
@@ -343,6 +358,7 @@ export async function renderEditor(ctx) {
     if (!sending.length) { toast("Aucun élève coché dans aucun groupe."); return; }
     const untitled = sending.find((t) => !t.titre);
     if (untitled) { showTab(tabs.indexOf(untitled)); toast(`Donne un titre à la séance de « ${untitled.level.nom} ».`); field("titre").focus(); return; }
+    if (!(await dayStillAhead(state.date))) return;
     const button = $("[data-send]");
     button.disabled = true;
     const ids = [];
@@ -354,7 +370,7 @@ export async function renderEditor(ctx) {
         done.push(`${t.level.nom} (${t.eleves.size})`);
       }
     } catch (err) {
-      toast(done.length ? `Envoyées : ${done.join(", ")}. Puis : ${err.message}` : err.message);
+      toast(done.length ? `Envoyées : ${done.join(", ")}. Puis : ${err.message}` : err.message, { error: true });
       button.disabled = false;
       return;
     }
@@ -364,6 +380,7 @@ export async function renderEditor(ctx) {
       catch (err) { watched = ` Montres : ${err.message}`; }
     }
     toast(`${done.length} séance${done.length > 1 ? "s" : ""} envoyée${done.length > 1 ? "s" : ""} : ${done.join(", ")}.${watched}`);
+    release();
     location.hash = "#/coach";
   };
 
@@ -373,6 +390,7 @@ export async function renderEditor(ctx) {
     const list = chosen();
     if (!list.length) { toast("Choisis au moins un élève."); return; }
     if (!state.titre) { toast("Donne un titre à la séance."); field("titre").focus(); return; }
+    if (!editId && !(await dayStillAhead(state.date))) return;
     const button = $("[data-send]");
     button.disabled = true;
     const body = { eleves: list.map((s) => s.id), date: state.date, titre: state.titre, sport: state.sport, blocs: state.blocs, consigne: state.consigne };
@@ -387,14 +405,16 @@ export async function renderEditor(ctx) {
         catch (err) { watched = ` Montres : ${err.message}`; }
       }
       toast((editId ? "Séance modifiée." : `Séance envoyée à ${names.length > 2 ? `${names.length} élèves` : names.join(" et ")} : elle arrive dans ${names.length > 1 ? "leur" : "son"} calendrier.`) + watched);
+      release();
       location.hash = list.length === 1 ? `#/coach/eleve/${list[0].id}` : "#/coach";
     } catch (err) {
-      toast(err.message);
+      toast(err.message, { error: true });
       button.disabled = false;
     }
   });
 
   fill();
+  mark();
   if (multi) { drawPick(); drawTabs(); }
   drawTemplates();
 }

@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse
 from . import __version__, statique
 from .enligne_compte import PREVIEW_LABELS
 from .enligne_pages import LOGO, STYLE, esc
+from .francais import spaces
 from .relais import service, store
 
 
@@ -67,6 +68,8 @@ ADMIN_SCRIPT = """<script>
 const H = { "X-Foulee": "1", "Content-Type": "application/json" };
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
+// « d'Alex Moreau », « de Camille Roux » (francais.py fait de même pour les textes du serveur)
+const of = (name) => `${/^(?:[aeiou]|y[^aeiouy])/.test(String(name).toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")) ? "d'" : "de "}${esc(name)}`;
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 async function call(method, url, body) {
   const res = await fetch(url, { method, headers: H, body: body ? JSON.stringify(body) : undefined });
@@ -81,7 +84,23 @@ function say(text, ok) {
   clearTimeout(sayTimer); if (text) sayTimer = setTimeout(() => { m.hidden = true; }, ok ? 5000 : 10000);
 }
 document.addEventListener("click", (e) => { if (e.target.id === "msg") e.target.hidden = true; });
+// Un mot de passe ne se montre qu'une fois : une fenêtre qui attend qu'on l'ait noté, pas un message qui s'efface.
+function showOnce(who, value) {
+  const d = document.createElement("dialog"); d.className = "once";
+  d.innerHTML = `<h2>Nouveau mot de passe${who ? ` pour ${esc(who)}` : ""}</h2><p class="hint">Transmets-le-lui : il ne s'affichera plus. Il pourra le changer dans ses Réglages.</p>
+    <p><code>${esc(value)}</code></p><div class="actions"><button type="button" data-once="copier">Copier</button><button type="button" class="primary" data-once="ok">C'est noté</button></div>`;
+  d.addEventListener("click", async (e) => {
+    const act = e.target.closest("button")?.dataset.once; if (!act) return;
+    e.stopPropagation();
+    if (act === "ok") { d.close(); d.remove(); return; }
+    try { await navigator.clipboard.writeText(value); e.target.textContent = "Copié"; } catch (err) { e.target.textContent = "Copie-le à la main"; }
+  });
+  d.addEventListener("cancel", (e) => e.preventDefault());   // Échap ne le fait pas disparaître
+  document.body.append(d); d.showModal();
+}
 const bytes = (n) => n == null ? "—" : n >= 1e9 ? `${(n / 1e9).toFixed(1)} Go` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.round(n / 1e3)} ko`;
+const days = (n) => `${n} jour${n > 1 ? "s" : ""}`;
+const dateOnly = (iso) => new Date(iso.slice(0, 10) + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 const day = (iso) => iso ? new Date(iso.replace(" ", "T")).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "jamais";
 let state = null;
 function paintService(sv) {
@@ -96,10 +115,10 @@ function paintService(sv) {
   if (document.activeElement?.closest?.("#annonce") == null) {
     $("#an-texte").value = a?.texte || ""; $("#an-lien").value = a?.lien || ""; $("#an-fin").value = a?.jusqu_au || "";
   }
-  $("#an-etat").innerHTML = a ? `<span class="chip good">publiée</span> ${a.jusqu_au ? `jusqu'au ${esc(a.jusqu_au)}` : "sans date de fin"}` : '<span class="chip">aucune annonce</span>';
+  $("#an-etat").innerHTML = a ? `<span class="chip good">publiée</span> ${a.jusqu_au ? `jusqu'au ${esc(dateOnly(a.jusqu_au))}` : "sans date de fin"}` : '<span class="chip">aucune annonce</span>';
   $("#an-retirer").hidden = !a;
   $("#mt-etat").innerHTML = sv.maintenance ? '<span class="chip bad">maintenance en cours : seul l\\'administrateur entre</span>' : "";
-  $("#days").textContent = sv.codes_jours;
+  $("#days").textContent = days(sv.codes_jours);
 }
 function paintState(e) {
   const c = e.comptes, w = e.montres, d = e.disque;
@@ -135,17 +154,17 @@ async function load() {
   const coachs = state.comptes.filter((c) => c.role === "coach");
   $("#coach").innerHTML = coachs.map((c) => `<option value="${c.id}">${esc(c.nom)} (${esc(c.identifiant)})</option>`).join("");
   $("#codes").innerHTML = state.codes.length ? state.codes.map((c) => `<tr><td><code>${esc(c.code)}</code></td>
-    <td>${c.role === "coach" ? '<span class="chip warn">coach</span>' : c.role === "solo" ? "coureur, choisira son coach" : `élève de ${esc(c.coach || "?")}`}</td>
-    <td>${esc(c.expire_le.slice(0, 10))}</td><td><div class="actions"><button class="small" data-copy="${esc(c.lien)}">Copier le lien</button>
+    <td>${c.role === "coach" ? '<span class="chip warn">coach</span>' : c.role === "solo" ? "coureur, choisira son coach" : `élève ${of(c.coach || "?")}`}</td>
+    <td data-l="Jusqu'au">${esc(dateOnly(c.expire_le))}</td><td><div class="actions"><button class="small" data-copy="${esc(c.lien)}">Copier le lien</button>
     <button class="small danger" data-drop="${esc(c.code)}">Annuler</button></div></td></tr>`).join("")
     : `<tr><td colspan="4" class="hint">Aucun code en attente.</td></tr>`;
   paintGeneral(state.code_general);
   $("#comptes").innerHTML = state.comptes.map((c) => `<tr id="compte-${c.id}"><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
-    <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br><span class="hint">de ${esc(c.coach.nom)}</span>` : ""}</td>
+    <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br> <span class="hint">${of(c.coach.nom)}</span>` : ""}</td>
     <td>${c.actif ? '<span class="chip good">actif</span>' : c.a_valider ? '<span class="chip warn">à valider</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}${c.a_valider && c.parent_en_attente ? '<br><span class="chip warn">accord parental attendu</span>' : ""}</td>
-    <td>${c.garmin ? `<span class="chip good">montre reliée</span>${c.donnees ? ' <span class="chip good">données reçues</span>' : ""}` : '<span class="hint">—</span>'}</td>
+    <td${c.garmin ? "" : ' class="none"'}>${c.garmin ? `<span class="chip good">montre reliée</span>${c.donnees ? ' <span class="chip good">données reçues</span>' : ""}` : '<span class="hint">—</span>'}</td>
     <td>${c.admin ? '<span class="chip good">bêta</span><br><span class="hint">toujours</span>' : c.testeur ? '<span class="chip good">bêta</span>' : '<span class="hint">stable</span>'}</td>
-    <td class="hint">${esc((c.derniere_connexion || "jamais").slice(0, 16))}</td>
+    <td class="hint" data-l="Dernière connexion">${esc(day(c.derniere_connexion))}</td>
     <td><div class="actions">${c.moi ? '<span class="hint">toi</span>' : `
       ${c.a_valider ? `<button class="small" data-validate="${c.id}">Valider</button>` : `<button class="small" data-active="${c.id}" data-value="${c.actif ? 0 : 1}">${c.actif ? "Bloquer" : "Rouvrir"}</button>`}
       ${c.role !== "coach" ? `<button class="small" data-role="${c.id}" data-value="coach">Passer coach</button>` : ""}
@@ -169,7 +188,7 @@ function paintOrg(list) {
     const [cls, label] = status(c);
     const tags = [c.admin ? '<span class="chip warn">admin</span>' : "", c.testeur || c.admin ? '<span class="chip good">bêta</span>' : "",
       c.garmin ? `<span class="chip good" title="${c.donnees ? "montre reliée, données reçues" : "montre reliée"}">montre</span>` : ""].join("");
-    return `<button type="button" class="node ${kind} ${cls}" data-goto="${c.id}" title="${esc(label)} · dernière connexion : ${esc((c.derniere_connexion || "jamais").slice(0, 16))}">
+    return `<button type="button" class="node ${kind} ${cls}" data-goto="${c.id}" title="${esc(label)} · dernière connexion : ${esc(day(c.derniere_connexion))}">
       <i class="dot"></i><span><b>${esc(c.nom)}</b><small>${esc(c.identifiant)}${c.moi ? " · toi" : ""}</small>${tags ? `<em>${tags}</em>` : ""}</span></button>`;
   };
   const column = (head, members, empty) => `<div class="org-col">${head}
@@ -250,14 +269,19 @@ document.addEventListener("click", async (e) => {
     else if (b.id === "new-code") {
       const role = $("#kind").value;
       const res = await call("POST", "/api/en-ligne/admin/codes", { role, coach_id: role === "eleve" ? Number($("#coach").value) : null });
-      say(`Code ${res.code} créé : valable ${state.service.codes_jours} jour(s), une seule fois. Lien d'inscription : ${res.lien}`, true);
+      say(`Code ${res.code} créé : valable ${days(state.service.codes_jours)}, une seule fois. Lien d'inscription : ${res.lien}`, true);
     } else if (b.dataset.copy) { await navigator.clipboard.writeText(b.dataset.copy); say("Lien copié.", true); return; }
     else if (b.dataset.drop) { await call("DELETE", `/api/en-ligne/admin/codes/${b.dataset.drop}`); say("Code annulé.", true); }
     else if (b.dataset.validate) { const r = await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.validate}`, { valider: true }); say(r.ouvert ? "Compte validé et ouvert." : "Compte validé : il s'ouvrira avec l'accord de son parent.", true); }
-    else if (b.dataset.active) { await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.active}`, { actif: b.dataset.value === "1" }); say("C'est fait.", true); }
+    else if (b.dataset.active) {
+      const who = state.comptes.find((c) => String(c.id) === b.dataset.active)?.nom || "ce compte";
+      if (b.dataset.value === "0" && !confirm(`Bloquer ${who} ? Ses sessions se ferment et il ne peut plus entrer. Ses données restent ; « Rouvrir » le remet comme avant.`)) return;
+      await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.active}`, { actif: b.dataset.value === "1" }); say(b.dataset.value === "1" ? "Compte rouvert." : "Compte bloqué.", true);
+    }
     else if (b.dataset.tester) { await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.tester}`, { testeur: b.dataset.value === "1" }); say(b.dataset.value === "1" ? "En bêta : il voit les nouveautés en test (il peut changer d\\'avis dans ses Réglages)." : "En stable : il ne voit plus les nouveautés en test.", true); }
     else if (b.dataset.role) { if (!confirm("En faire un compte coach ? Il quitte son groupe.")) return; await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.role}`, { role: "coach" }); say("C'est un compte coach.", true); }
-    else if (b.dataset.password) { if (!confirm("Lui donner un nouveau mot de passe ? Ses sessions se ferment.")) return; const r = await call("POST", `/api/en-ligne/admin/comptes/${b.dataset.password}/mot-de-passe`); say(`Nouveau mot de passe, à lui transmettre (il ne s'affichera plus) : ${r.mot_de_passe}`, true); }
+    else if (b.dataset.password) { if (!confirm("Lui donner un nouveau mot de passe ? Ses sessions se ferment.")) return; const r = await call("POST", `/api/en-ligne/admin/comptes/${b.dataset.password}/mot-de-passe`);
+      showOnce(state.comptes.find((c) => String(c.id) === b.dataset.password)?.nom || "", r.mot_de_passe); }
     else if (b.dataset.delete) { if (!confirm(`Supprimer le compte de ${b.dataset.name} et tout ce qu'il contient ? C'est définitif.`)) return; await call("DELETE", `/api/en-ligne/admin/comptes/${b.dataset.delete}`); say("Compte supprimé.", true); }
     else return;
     await load();
@@ -357,6 +381,21 @@ tr.flash td { animation: flash 1.6s ease-out; }
   .org-col::after, .org-cols.single .org-col::after { left: -19px; top: 22px; bottom: -14px; height: auto; }
   .org-col:last-child::after { display: none; }
 }
+/* un mot de passe montré une seule fois */
+dialog.once { width: min(440px, calc(100vw - 32px)); padding: 22px; border: 1px solid var(--hair); border-radius: 14px; background: var(--surface); color: var(--ink); }
+dialog.once::backdrop { background: rgba(0, 0, 0, .55); }
+dialog.once h2 { margin: 0 0 6px; } dialog.once code { display: block; padding: 12px; border-radius: 10px; background: var(--surface-2); font-size: 20px; text-align: center; overflow-wrap: anywhere; }
+dialog.once .actions { justify-content: flex-end; } dialog.once .actions button { width: auto; margin: 0; }
+@media (max-width: 760px) {  /* au téléphone : un compte (ou un code) l'un sous l'autre, ses boutons dessous */
+  #carte-comptes table, #carte-comptes tbody, #carte-codes table, #carte-codes tbody { display: block; }
+  #carte-comptes thead, #carte-codes thead { display: none; }
+  #carte-comptes tr, #carte-codes tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 14px 0; border-top: 1px solid var(--hair); }
+  #carte-comptes td, #carte-codes td { padding: 0; border: 0; }
+  #carte-comptes td:first-child, #carte-comptes td:last-child, #carte-codes td:last-child { flex: 1 1 100%; }
+  #carte-comptes td.none { display: none; }
+  #carte-comptes td br { display: none; } #carte-comptes td:first-child br { display: inline; }
+  td[data-l]::before { content: attr(data-l) " : "; color: var(--muted); }
+}
 /* commandes du serveur */
 .term { background: #0b0f0e; border: 1px solid var(--hair); border-radius: 12px; padding: 4px 0; margin-top: 10px;
   font-family: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", monospace; }
@@ -397,8 +436,8 @@ def _commands_card() -> str:
 {''.join(f'<div class="cmd"><code data-cmd="{esc(c["commande"])}">{esc(c["commande"])}</code><button type="button" data-copy-cmd>Copier</button><p><b>{esc(c["titre"])}.</b>{(" " + esc(c["aide"])) if c["aide"] else ""}</p></div>' for c in g['commandes'])}</details>"""
                      for i, g in enumerate(commandes.groups()))
     return f"""<div class="card" id="carte-commandes"><h2>Commandes du serveur</h2>
-<p class="hint">Les commandes usuelles de la VM du relais, à taper dans une session SSH (ou la console de la VM dans
-Proxmox). La page ne les exécute pas : un terminal dans le navigateur donnerait la main sur le serveur à quiconque
+<p class="hint">Les commandes usuelles de la VM du relais, à taper dans une session SSH (ou la console de la VM chez
+Oracle Cloud). La page ne les exécute pas : un terminal dans le navigateur donnerait la main sur le serveur à quiconque
 volerait ta session. « Copier », puis colle dans ta session (clic droit, ou Ctrl+Maj+V).</p>
 <div class="cmd-for"><label for="cmd-compte" class="hint" style="margin:0">Pour le compte :</label><select id="cmd-compte"></select></div>
 <div class="term">{groups}</div></div>"""
@@ -515,7 +554,7 @@ aria-label="Les rubriques">{_icon('<path d="M4 7h16M4 12h16M4 17h16"/>')}</butto
 <main class="adm-main"><p id="msg" class="msg" hidden></p>
 {body}
 </main></div>{ADMIN_NAV_SCRIPT}{script}</body></html>"""
-    response = HTMLResponse(text)
+    response = HTMLResponse(spaces(text))
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
@@ -565,7 +604,7 @@ plutôt un code dans « Mes élèves » : l'élève arrive directement dans son 
 <option value="coach">Coach</option></select></label>
 <label id="coach-field">Groupe du coach<select id="coach"></select></label>
 <div><button class="primary" id="new-code" type="button">Créer le code</button></div></div>
-<p class="hint">Un code sert une seule fois, pendant <span id="days">7</span> jour(s). La personne l'utilise sur la page
+<p class="hint">Un code sert une seule fois, pendant <span id="days">7 jours</span>. La personne l'utilise sur la page
 d'inscription (le lien copié l'y emmène, code rempli).</p>
 <div class="scroll"><table><thead><tr><th>Code</th><th>Pour</th><th>Jusqu'au</th><th></th></tr></thead>
 <tbody id="codes"></tbody></table></div></div>

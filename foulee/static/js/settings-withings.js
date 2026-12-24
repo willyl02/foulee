@@ -4,6 +4,7 @@ import * as api from "./api.js";
 import { copyText } from "./feedback.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { ask } from "./fenetres.js";
 
 const DEVICES = { corps: ["scale", "Balance"], tension: ["heart", "Tensiomètre"], sommeil: ["moon", "Sommeil"], activite: ["activity", "Activité"] };
 const POLL = 1500;
@@ -99,7 +100,7 @@ export async function withingsPanel(box, boot, { toast, onChange, startSync }) {
               Le logo est facultatif.</li>
             <li>Valide : Withings affiche ton <b>ClientID</b> et ton <b>Secret</b>. Laisse cette page ouverte pour l'étape 2.</li>
           </ol>
-          <p class="hint">L'adresse à coller est celle d'une petite page relais de Foulée, sur le relais Foulée (relais.foulee-coach.com) : après « Autoriser », Withings y renvoie ton navigateur, et elle le renvoie aussitôt vers ton Foulée. Withings n'accepte pas l'adresse de ton PC directement. La page ne garde rien et ne transmet rien ailleurs.</p>
+          <p class="hint">L'adresse à coller est celle d'une petite page de Foulée (relais.foulee-coach.com) : après « Autoriser », Withings y renvoie ton navigateur, et elle le renvoie aussitôt vers ton Foulée. Withings n'accepte pas l'adresse de ton PC directement. La page ne garde rien et ne transmet rien ailleurs.</p>
           <p class="hint">Ton appli Withings date d'avant la 0.8.3 ? Elle a encore l'ancienne adresse (<code>willyl02.github.io/foulee/withings/</code>). Ta connexion actuelle continue de marcher ; pour pouvoir la refaire un jour, ajoute la nouvelle dans « Registered URLs » (Withings accepte plusieurs adresses, séparées par une virgule).</p>
         </div>
       </li>
@@ -134,7 +135,7 @@ export async function withingsPanel(box, boot, { toast, onChange, startSync }) {
             <li>Clique sur le bouton ci-dessous : la page de Withings s'ouvre à la place de Foulée.</li>
             <li>Connecte-toi si besoin. Si ton compte Withings réunit plusieurs personnes (toute la famille, par exemple), choisis ton profil.</li>
             <li>Clique sur <b>Allow this app</b> (autoriser).</li>
-            <li>Tu reviens tout seul ici, en passant un instant par la page relais de Foulée.</li>
+            <li>Tu reviens tout seul ici, en passant un instant par une petite page de Foulée.</li>
           </ol>
           <div class="inline-actions">
             <button class="btn btn-primary" type="button" data-connect ${appSaved ? "" : "disabled"}>${icon("scale")}${connected ? "Reconnecter mon compte Withings" : "Connecter mon compte Withings"}</button>
@@ -291,7 +292,7 @@ export async function withingsPanel(box, boot, { toast, onChange, startSync }) {
       follow();
     });
     box.querySelector("[data-disconnect]")?.addEventListener("click", async () => {
-      if (!window.confirm("Déconnecter Withings ? La synchro de tes mesures Withings s'arrête et la vue « Withings » s'en va. Les mesures déjà importées restent dans Foulée, et ton appli Withings reste enregistrée pour te reconnecter en un clic.")) return;
+      if (!(await ask("Déconnecter Withings ? La synchro de tes mesures Withings s'arrête et la vue « Withings » s'en va. Les mesures déjà importées restent dans Foulée, et ton appli Withings reste enregistrée pour te reconnecter en un clic.", "Déconnecter"))) return;
       try {
         info = { ...info, ...(await api.del("/api/withings")) };
         showSteps = false;

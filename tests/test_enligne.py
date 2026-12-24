@@ -107,6 +107,11 @@ def test_three_addresses_on_one_relay(server):
     for path in ("/confidentialite", "/conditions"):
         page = browser(server, "www.foulee.test").get(path)
         assert page.status_code == 200 and "{{" not in page.text and "Garmin" in page.text
+        assert "style=" not in page.text
+    # la règle de sécurité du site refuse tout style écrit dans la page : une couleur posée là ne se verrait jamais
+    assert "style=" not in home.text and "style-src 'self'" in home.headers["content-security-policy"]
+    lost = browser(server, "www.foulee.test").get("/nulle-part")
+    assert lost.status_code == 404 and "Page introuvable" in lost.text and "/site.css" in lost.text and "{{" not in lost.text
     assert browser(server, "foulee.test").get("/polices/barlow-latin-600-normal.woff2").status_code == 200
     assert browser(server, "foulee.test").get("/polices/../app.css").status_code == 404
     assert browser(server, "foulee.test").get("/logo.svg").headers["content-type"].startswith("image/svg")
@@ -208,6 +213,8 @@ def test_admin_codes_signup_and_accounts(server, monkeypatch):
     assert visitor.post("/inscription", data={**form, "code": student_code, "conditions": "1", "email": "pas-une-adresse"}
                         ).status_code == 400                                     # e-mail obligatoire
     assert visitor.post("/inscription", data={**form, "code": student_code}).status_code == 400   # conditions
+    again = visitor.post("/inscription", data={**form, "code": student_code, "conditions": "1", "mot_de_passe2": "autre-chose"})
+    assert again.status_code == 400 and 'name="conditions" value="1" checked' in again.text   # déjà accepté : on ne le redemande pas
     res = visitor.post("/inscription", data={**form, "code": student_code, "conditions": "1"})
     assert res.status_code == 303 and COOKIE in res.cookies
     assert res.headers["location"] == "/#/mise-en-route"  # la mise en route, pas les Réglages

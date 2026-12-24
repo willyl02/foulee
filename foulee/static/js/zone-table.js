@@ -5,11 +5,13 @@ import * as F from "./format.js";
 
 const TITLES = { fc: "Zones de fréquence cardiaque", allure: "Zones d'allure" };
 
-/** table : {noms, bornes, secondes, total} (analysis.zone_tables) ; kind : « fc » ou « allure ». */
+/** table : {noms, bornes, secondes, total, sous} (analysis.zone_tables ; « sous » : le temps passé sous la zone 1) ;
+ *  kind : « fc » ou « allure ». */
 export function zoneTableHTML(table, kind, { title = TITLES[kind], sub = "" } = {}) {
   if (!table) return "";
   const total = table.total || table.secondes.reduce((a, b) => a + b, 0);
-  const top = Math.max(...table.secondes, 1);
+  const under = table.sous?.secondes || 0;
+  const top = Math.max(...table.secondes, under, 1);
   const colors = C.palette().zones;  // pour l'encre du numéro : foncée sur le gris et l'orange, blanche ailleurs
   const rows = [4, 3, 2, 1, 0].map((i) => {
     const sec = table.secondes[i] || 0;
@@ -21,8 +23,12 @@ export function zoneTableHTML(table, kind, { title = TITLES[kind], sub = "" } = 
       <span class="zt-time">${F.escape(F.duration(sec))}</span>
       <span class="zt-pct">${pct} %</span>
     </li>`;
-  }).join("");
-  const label = `${title} : ${[4, 3, 2, 1, 0].map((i) => `zone ${i + 1}, ${F.duration(table.secondes[i] || 0)}`).join(" ; ")}`;
+  }).join("") + (under ? `<li class="zt-row zt-under">
+      <span class="zt-z">–</span><span class="zt-name"><b>Sous la zone 1</b><small>${F.escape(table.sous.borne || "")}</small></span>
+      <span class="zt-bar" aria-hidden="true"><i style="width:${Math.max(1.5, (under / top) * 100)}%"></i></span>
+      <span class="zt-time">${F.escape(F.duration(under))}</span><span class="zt-pct">${total ? Math.round((under / total) * 100) : 0} %</span>
+    </li>` : "");
+  const label = `${title} : ${[4, 3, 2, 1, 0].map((i) => `zone ${i + 1}, ${F.duration(table.secondes[i] || 0)}`).join(" ; ")}${under ? ` ; sous la zone 1, ${F.duration(under)}` : ""}`;
   return `<section class="zt" aria-label="${F.escape(label)}">
     <header class="zt-head"><h4>${F.escape(title)}</h4><span>${F.escape(sub || `${F.duration(total)} au total`)}</span></header>
     <ol class="zt-rows">${rows}</ol>

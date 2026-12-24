@@ -40,6 +40,11 @@ def test_session_zone_tables():
         fc, pace = detail["temps_zones"]["fc"], detail["temps_zones"]["allure"]
         assert fc["secondes"] == [600, 1800, 900, 300, 60] and fc["total"] == 3660 and len(fc["noms"]) == len(fc["bornes"]) == 5
         assert pace["secondes"][:2] == [1200, 1500] and "/km" in pace["bornes"][0]
+        assert fc["sous"] is None   # à quelques secondes près, tout est dans une zone
+        # un renfo : presque tout son temps sous la zone 1 (il disait « 2 s au total, 100 % d'échauffement »)
+        _activity(conn, "garmin:4", sport="renfo", hr=(2, 0, 0, 0, 0), pace=None)
+        gym = analysis.activity_detail(conn, "garmin:4", settings)["temps_zones"]["fc"]
+        assert gym["total"] == 3660 and gym["sous"]["secondes"] == 3658 and gym["sous"]["borne"].startswith("< ")
         bike = analysis.activity_detail(conn, "garmin:2", settings)["temps_zones"]
         assert "fc" in bike and "allure" not in bike   # l'allure : course à pied seulement
         assert analysis.activity_detail(conn, "garmin:3", settings)["temps_zones"] == {}
@@ -147,8 +152,8 @@ def test_next_renfo_day():
 
 def test_templates_follow_level_and_gear():
     out = renfo_seances.templates({"renfo": {"niveau": "confirme", "materiel": []}})
-    express = next(t for t in out if t["id"] == "tpl-express")
-    assert {e["series"] for e in express["exercices"]} == {4} and express["materiel_manquant"] == []
+    core = next(t for t in out if t["id"] == "tpl-gainage")
+    assert {e["series"] for e in core["exercices"]} == {4} and core["materiel_manquant"] == []
     weights = next(t for t in out if t["id"] == "tpl-halteres")
     assert "Soulevé de terre roumain" in weights["materiel_manquant"]
     # chaque séance toute faite se range bien devant / derrière (pas d'exercice « perdu »)
@@ -157,6 +162,18 @@ def test_templates_follow_level_and_gear():
         assert bal["zone"] != "vide", t["titre"]
     gainage = renfo_seances.composed_balance(next(t for t in renfo_seances.TEMPLATES if t["id"] == "tpl-express"))
     assert gainage["equilibre"]["ratio_texte"] == "1 : 1,5" and gainage["muscles"]
+
+
+def test_template_durations_count_everything():
+    """« ≈ 20 min » dans la liste, « ≈ 33 min » une fois ouverte : la durée écrite à la main oubliait l'échauffement,
+    les étirements et le niveau."""
+    express = next(t for t in renfo_seances.templates() if t["id"] == "tpl-express")
+    assert express["duree_min"] == 20 and express["etirements"] is False and "20 minutes" in express["pour"]
+    by_level = {level: {t["id"]: t["duree_min"] for t in renfo_seances.templates({"renfo": {"niveau": level}})}
+                for level in ("debutant", "intermediaire", "confirme")}
+    assert by_level["debutant"]["tpl-trail"] < by_level["intermediaire"]["tpl-trail"] < by_level["confirme"]["tpl-trail"]
+    bare = {t["id"]: t["duree_min"] for t in renfo_seances.templates({"renfo": {"echauffement": False, "etirements": False}})}
+    assert bare["tpl-trail"] == by_level["intermediaire"]["tpl-trail"] - 10 and bare["tpl-express"] == 15
 
 
 def test_atelier_api_and_fit_file():

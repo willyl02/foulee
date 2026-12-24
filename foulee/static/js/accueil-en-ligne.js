@@ -23,7 +23,7 @@ function coachBanner(state) {
   if (reponse) {
     const name = F.escape(reponse.nom);
     if (reponse.retire) {
-      return `<div class="demo-strip coach-news">${icon("info")}<span><b>Tu n'es plus dans le groupe de ${name}.</b> Ton compte et tes données restent ; tu peux choisir un autre coach.</span>
+      return `<div class="demo-strip coach-news">${icon("info")}<span><b>Tu n'es plus dans le groupe ${F.de(name)}${name}.</b> Ton compte et tes données restent ; tu peux choisir un autre coach.</span>
           <a class="btn btn-ghost" href="${alone("coach")}" data-coach-seen>Choisir un autre coach</a><button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button></div>`;
     }
     return reponse.accepte
@@ -33,7 +33,7 @@ function coachBanner(state) {
           <a class="btn btn-ghost" href="${alone("coach")}" data-coach-seen>Choisir un autre coach</a><button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button></div>`;
   }
   if (!demande) return "";
-  return `<div class="demo-strip coach-news only-home">${icon("clock")}<span><b>En attente de la réponse de ${F.escape(demande.nom)}.</b> Ta demande est partie ${F.escape(F.relative(demande.le))} ; en attendant, tout le reste marche.</span>
+  return `<div class="demo-strip coach-news only-home">${icon("clock")}<span><b>En attente de la réponse ${F.de(demande.nom)}${F.escape(demande.nom)}.</b> Ta demande est partie ${F.escape(F.relative(demande.le))} ; en attendant, tout le reste marche.</span>
     ${demande.relancable ? `<button class="btn btn-ghost" type="button" data-coach-remind>Relancer</button>` : ""}
     <button class="btn btn-ghost" type="button" data-coach-cancel>Annuler</button></div>`;
 }

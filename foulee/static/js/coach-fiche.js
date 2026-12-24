@@ -11,11 +11,12 @@ import {
   watchLine, watchSummary, zoneProfilesHTML, myCoachHome, prepButton, rput,
 } from "./coach-ui.js";
 import { beam, headline, pairs } from "./tiles-renfo.js";
+import { ask } from "./fenetres.js";
 
 const DOW = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 
 function shareSummary(accord) {
-  if (!accord) return "rien encore : il n'a pas choisi ce qu'il partage";
+  if (!accord) return "rien encore : le choix n'est pas fait";
   const items = [accord.seances && "séances", accord.objectif && "objectif et VMA", accord.seances && accord.gps && (accord.masquer ? "tracés (départ et arrivée masqués)" : "tracés"),
     accord.sante && "sommeil et VFC", accord.poids && "poids", accord.zones && "zones cardio"].filter(Boolean);
   return items.length ? items.join(", ") : "rien";
@@ -24,7 +25,7 @@ function shareSummary(accord) {
 function zonesCard(list, profil, accord, name) {
   if (!accord?.zones) return "";
   if (!list?.length) {
-    return `<section class="coach-card"><h2>${icon("heart")}Zones cardio</h2><p class="co-empty">${F.escape(name)} partage ses zones, mais rien n'est encore arrivé (une synchro Garmin de son côté suffit).</p></section>`;
+    return `<section class="coach-card"><h2>${icon("heart")}Zones cardio</h2><p class="co-empty">${F.escape(name)} partage ses zones, mais Garmin ne les a pas données : il faut pour ça sa clé d'API Garmin (chez ${F.escape(name.split(" ")[0])} : Réglages → Connexions).</p></section>`;
   }
   return `<section class="coach-card co-zones"><h2>${icon("heart")}Zones cardio <span class="co-sub">réglages Garmin Connect</span></h2>
     ${zoneProfilesHTML(list, { fcMax: profil?.fc_max })}</section>`;
@@ -182,7 +183,7 @@ export async function renderStudent(ctx, sid) {
           <div class="inline-actions" style="margin:10px 0 0"><a class="btn btn-small" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a><a class="btn btn-small" href="#/coach/proposer?type=renfo&eleves=${sid}">${icon("dumbbell")}Proposer du renfo</a></div></section>
         ${health.length ? `<section class="coach-card"><h2>${icon("heart")}Forme</h2><div class="co-health">${health.map(([key, label, fmt, color]) => `<div>
             <small>${label}</small><b>${fmt(lastOf(key))}</b>${spark(metric(key), { color })}</div>`).join("")}</div>
-          <p class="hint" style="margin:8px 0 0">Les 4 dernières semaines, telles qu'il les partage.</p></section>` : ""}
+          <p class="hint" style="margin:8px 0 0">Les 4 dernières semaines.</p></section>` : ""}
       </div>
     </div>`;
 
@@ -205,12 +206,12 @@ export async function renderStudent(ctx, sid) {
       const res = await api.post("/api/coach/montres", { propositions: [Number(btn.dataset.watch)] });
       toast(watchSummary(res));
       renderStudent(ctx, sid);
-    } catch (err) { toast(err.message); btn.disabled = false; }
+    } catch (err) { toast(err.message, { error: true }); btn.disabled = false; }
   }));
   page.querySelectorAll("[data-drop]").forEach((btn) => btn.addEventListener("click", async () => {
-    if (!window.confirm("Supprimer cette séance proposée ? Elle disparaît aussi du calendrier de l'élève.")) return;
+    if (!(await ask("Supprimer cette séance proposée ? Elle disparaît aussi du calendrier de l'élève.", "Supprimer"))) return;
     try { await rdel(`propositions/${btn.dataset.drop}`); toast("Séance supprimée."); renderStudent(ctx, sid); }
-    catch (err) { toast(err.message); }
+    catch (err) { toast(err.message, { error: true }); }
   }));
 }
 

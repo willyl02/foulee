@@ -4,8 +4,9 @@
 // Tailscale) ; le jeton va dans le coffre, comme la clé Garmin.
 import * as api from "./api.js";
 import * as F from "./format.js";
-import { CHANGE_GARMIN, confirmErase } from "./en-ligne.js";
+import { CHANGE_GARMIN } from "./en-ligne.js";
 import { icon } from "./icons.js";
+import { ask, askErase } from "./fenetres.js";
 
 const fail = (text) => `<p class="computed warn">${icon("warning")}<span>${F.escape(text)}</span></p>`;
 
@@ -19,7 +20,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
   try {
     info = await api.get("/api/coach", null, { fresh: true });
   } catch (err) {
-    box.innerHTML = fail(`État du lien avec le relais indisponible : ${err.message}`);
+    box.innerHTML = fail(`État de ton compte indisponible : ${err.message}`);
     return;
   }
   const where = boot.machine === "pc" ? "le PC" : "le serveur";
@@ -27,8 +28,9 @@ export async function coachPanel(box, boot, { toast, onChange }) {
   const linked = () => {
     const a = info.compte;
     if (a.role === "solo") return soloLinked(a);
-    const role = a.role === "coach" ? `coach${a.admin ? " et administrateur du relais" : ""}` : `élève de <b>${F.escape(a.coach?.nom || "?")}</b>`;
-    return `<p class="computed ok">${icon("check")}<span>Relié au relais <b>${F.escape(info.adresse.replace(/^https?:\/\//, ""))}</b> en tant que ${role} : <b>${F.escape(a.nom)}</b> (identifiant <code>${F.escape(a.identifiant)}</code>).</span></p>
+    const coach = a.coach?.nom || "?";
+    const role = a.role === "coach" ? `Coach${a.admin ? " et administrateur" : ""}` : `Élève ${F.de(coach)}<b>${F.escape(coach)}</b>`;
+    return `<p class="computed ok">${icon("check")}<span>${role} : <b>${F.escape(a.nom)}</b> (identifiant <code>${F.escape(a.identifiant)}</code>).</span></p>
       ${a.role === "coach" && !info.en_ligne ? `<div class="co-solo-watch" data-watch-state><p class="hint">Lecture du lien avec Garmin…</p></div>` : ""}
       <div class="inline-actions">
         <a class="btn" href="#/coach">${icon(a.role === "coach" ? "club" : "user")}${coachPageLabel(a)}</a>
@@ -49,12 +51,12 @@ export async function coachPanel(box, boot, { toast, onChange }) {
   const doubleHat = (a) => `<div class="co-double">
       <h3>${icon("user")}Aussi élève d'un coach</h3>
       ${a.double
-        ? `<p class="computed ok">${icon("check")}<span>Tu es aussi l'élève de <b>${F.escape(a.coach?.nom || "?")}</b> : « Mon coach » s'ajoute à « Mes élèves » dans la colonne de gauche.</span></p>
+        ? `<p class="computed ok">${icon("check")}<span>Tu es aussi l'élève ${F.de(a.coach?.nom)}<b>${F.escape(a.coach?.nom || "?")}</b> : « Mon coach » s'ajoute à « Mes élèves » dans la colonne de gauche.</span></p>
           <div class="inline-actions"><a class="btn" href="#/moncoach">${icon("user")}Mon coach</a><a class="btn btn-ghost" href="#/moncoach/partage">${icon("edit")}Ce que je partage</a>
           <button class="btn btn-ghost" type="button" data-push>${icon("sync")}Envoyer maintenant</button>
-          <button class="btn btn-ghost btn-danger" type="button" data-double-leave>${icon("close")}Quitter le groupe de ${F.escape((a.coach?.nom || "ton coach").split(" ")[0])}</button></div>
+          <button class="btn btn-ghost btn-danger" type="button" data-double-leave>${icon("close")}Quitter le groupe ${F.de(a.coach?.nom || "ton")}${F.escape((a.coach?.nom || "ton coach").split(" ")[0])}</button></div>
           ${sameClub()}`
-        : `<p class="hint">Réservé à l'administrateur du relais : sur ce même compte, deviens l'élève d'un autre coach avec un code d'invitation élève qu'il te donne (ou que tu crées pour lui dans Administration). Tu gardes ton groupe ; « Mon coach » s'ajoute à la colonne de gauche.</p>
+        : `<p class="hint">Réservé à l'administrateur : sur ce même compte, deviens l'élève d'un autre coach avec un code d'invitation élève qu'il te donne (ou que tu crées pour lui dans Administration). Tu gardes ton groupe ; « Mon coach » s'ajoute à la colonne de gauche.</p>
           <div class="inline-actions"><button class="btn btn-ghost" type="button" data-double>${icon("club")}Rejoindre un coach</button></div>`}
     </div>`;
 
@@ -69,7 +71,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
     </div>`;
 
   // Sans coach : le compte sert à envoyer les séances de l'Atelier sur la montre, rien d'autre
-  const soloLinked = (a) => `<p class="computed ok">${icon("check")}<span>Relié au relais <b>${F.escape(info.adresse.replace(/^https?:\/\//, ""))}</b> sans coach : <b>${F.escape(a.nom)}</b> (identifiant <code>${F.escape(a.identifiant)}</code>). Les séances de l'Atelier partent dans ton calendrier Garmin Connect, au jour choisi. Rien d'autre n'est partagé.</span></p>
+  const soloLinked = (a) => `<p class="computed ok">${icon("check")}<span>Sans coach : <b>${F.escape(a.nom)}</b> (identifiant <code>${F.escape(a.identifiant)}</code>). Les séances de l'Atelier partent dans ton calendrier Garmin Connect, au jour choisi. Rien d'autre n'est partagé.</span></p>
       <div class="co-solo-watch" data-watch-state><p class="hint">Lecture du lien avec Garmin…</p></div>
       <div class="inline-actions">
         <a class="btn" href="#/atelier">${icon("atelier")}Ouvrir l'Atelier</a>
@@ -111,7 +113,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
       box.innerHTML = linked();
       wireLinked();
     } else if (info.en_ligne) {
-      box.innerHTML = `<p class="computed">Ton compte en ligne se relie tout seul au relais du club : recharge la page dans un instant.</p>`;
+      box.innerHTML = `<p class="computed">Ton compte se prépare : recharge la page dans un instant.</p>`;
     } else if (!info.local) {
       box.innerHTML = `<p class="computed">Pas encore relié. La connexion au relais se fait depuis ${where} où tourne Foulée, ou par Tailscale : un mot de passe ne doit pas circuler en clair sur le réseau de la maison.</p>`;
     } else {
@@ -142,7 +144,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
             : await api.post("/api/coach/connexion", body);
         toast(info.compte.role === "coach" ? "Relié au relais en tant que coach."
           : info.compte.role === "solo" ? "Compte créé : envoie tes séances de l'Atelier sur ta montre."
-            : `Bienvenue dans le groupe de ${info.compte.coach?.nom || "ton coach"} !`);
+            : `Bienvenue dans le groupe ${F.de(info.compte.coach?.nom)}${info.compte.coach?.nom || "ton coach"} !`);
         render();
         await onChange?.();
         if (info.compte.role === "eleve" && mode === "eleve") location.hash = "#/coach/partage";
@@ -159,7 +161,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
     box.querySelector("[data-push]")?.addEventListener("click", async (e) => {
       const button = e.currentTarget;
       button.disabled = true;
-      status.textContent = "Envoi au relais…";
+      status.textContent = "Envoi…";
       try {
         const res = await api.post("/api/coach/echange");
         status.textContent = res.envoi ? `Envoyé : ${res.envoi.seances} séance${res.envoi.seances > 1 ? "s" : ""} partagée${res.envoi.seances > 1 ? "s" : ""}, ${res.propositions} séance${res.propositions > 1 ? "s" : ""} proposée${res.propositions > 1 ? "s" : ""} par ton coach.` : "Choisis d'abord ce que tu partages (« Ce que je partage »).";
@@ -177,7 +179,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         e.preventDefault();
         try {
           info = await api.post("/api/coach/double", { code: form.elements.code.value.trim() });
-          toast(`Tu es aussi l'élève de ${info.compte.coach?.nom || "ce coach"} : choisis ce que tu partages.`);
+          toast(`Tu es aussi l'élève ${F.de(info.compte.coach?.nom)}${info.compte.coach?.nom || "ce coach"} : choisis ce que tu partages.`);
           render();
           await onChange?.();
           location.hash = "#/moncoach/partage";
@@ -186,10 +188,10 @@ export async function coachPanel(box, boot, { toast, onChange }) {
     });
     box.querySelector("[data-double-leave]")?.addEventListener("click", async () => {
       const name = info.compte.coach?.nom || "ton coach";
-      if (!window.confirm(`Quitter le groupe de ${name} ? Ce que tu lui partageais et ses séances sont effacés du relais. Ton compte de coach et ton groupe restent.`)) return;
+      if (!(await ask(`Quitter le groupe ${F.de(name)}${name} ? Ce que tu lui partageais et ses séances sont effacés. Ton compte de coach et ton groupe restent.`, "Quitter"))) return;
       try {
         info = await api.del("/api/coach/double");
-        toast(`Tu n'es plus l'élève de ${name}.`);
+        toast(`Tu n'es plus l'élève ${F.de(name)}${name}.`);
         render();
         onChange?.();
       } catch (err) { status.textContent = err.message; }
@@ -206,7 +208,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
       } catch (err) { status.textContent = err.message; }
     }));
     box.querySelector("[data-logout]")?.addEventListener("click", async () => {
-      if (!window.confirm("Se déconnecter du relais ? Tu pourras te reconnecter avec ton identifiant et ton mot de passe.")) return;
+      if (!(await ask("Se déconnecter ? Tu pourras te reconnecter avec ton identifiant et ton mot de passe.", "Se déconnecter"))) return;
       try {
         info = await api.del("/api/coach");
         render("compte");
@@ -225,7 +227,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         button.disabled = true;
         try {
           info = { ...info, ...await api.del("/api/coach/mon-coach") };
-          toast(`Tu n'es plus l'élève de ${name}. Tu peux en choisir un autre quand tu veux.`);
+          toast(`Tu n'es plus l'élève ${F.de(name)}${name}. Tu peux en choisir un autre quand tu veux.`);
           render();
           onChange?.();
         } catch (err) { status.textContent = err.message; button.disabled = false; }
@@ -262,7 +264,8 @@ export async function coachPanel(box, boot, { toast, onChange }) {
           : `<p class="computed">${icon("watch")}<span>Ta montre n'est pas encore reliée : la première séance envoyée depuis l'Atelier te le propose, ou relie-la maintenant (chez Garmin, une seule fois).</span></p>
              <div class="inline-actions"><button class="btn btn-small" type="button" data-link-garmin>${icon("watch")}Relier ma montre Garmin</button></div>`;
         watch.querySelector("[data-link-garmin]")?.addEventListener("click", async (e) => {
-          if (e.currentTarget.dataset.linkGarmin === "change" && !window.confirm(CHANGE_GARMIN)) return;
+          const change = e.currentTarget.dataset.linkGarmin === "change";
+          if (change && !(await ask(CHANGE_GARMIN, "Changer de compte"))) return;
           try {
             const res = await api.post("/api/coach/garmin/relier", {});
             window.open(res.adresse, "_blank", "noopener");
@@ -270,8 +273,8 @@ export async function coachPanel(box, boot, { toast, onChange }) {
           } catch (err) { status.textContent = err.message; }
         });
         watch.querySelector("[data-unlink]")?.addEventListener("click", async () => {
-          const ask = "Délier ta montre Garmin ? Les séances déjà envoyées restent dans ton calendrier Garmin. Pour un autre compte Garmin, choisis plutôt « Changer de compte Garmin ».";
-          if (!(info.en_ligne ? confirmErase(ask) : window.confirm(ask))) return;
+          const text = "Délier ta montre Garmin ? Les séances déjà envoyées restent dans ton calendrier Garmin. Pour un autre compte Garmin, choisis plutôt « Changer de compte Garmin ».";
+          if (!(await (info.en_ligne ? askErase(text) : ask(text, "Délier")))) return;
           try { await api.del("/api/coach/garmin"); paintWatch(); } catch (err) { status.textContent = err.message; }
         });
       } catch (err) { watch.innerHTML = `<p class="hint">${F.escape(err.message)}</p>`; }
@@ -280,7 +283,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
     box.querySelector("[data-attach]")?.addEventListener("click", () => {
       extra.innerHTML = `<form class="coach-form" data-attach-form novalidate>
           <label class="field narrow"><span>Code d'invitation de ton coach</span><input type="text" name="code" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="ABCD-EFGH"></label>
-          <p class="hint">Ton compte devient un compte élève sur le même relais : même identifiant, même mot de passe, ta montre reste reliée. Ensuite, tu choisis ce que tu partages avec ton coach.</p>
+          <p class="hint">Ton compte devient un compte élève : même identifiant, même mot de passe, ta montre reste reliée. Ensuite, tu choisis ce que tu partages avec ton coach.</p>
           <div class="inline-actions"><button class="btn btn-primary" type="submit">${icon("check")}Rejoindre mon coach</button><button class="btn btn-ghost" type="button" data-cancel>Annuler</button></div>
         </form>`;
       const form = extra.querySelector("form");
@@ -289,7 +292,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         e.preventDefault();
         try {
           info = await api.post("/api/coach/rejoindre", { code: form.elements.code.value.trim() });
-          toast(`Bienvenue dans le groupe de ${info.compte.coach?.nom || "ton coach"} !`);
+          toast(`Bienvenue dans le groupe ${F.de(info.compte.coach?.nom)}${info.compte.coach?.nom || "ton coach"} !`);
           render();
           await onChange?.();
           location.hash = "#/coach/partage";

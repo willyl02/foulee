@@ -12,6 +12,7 @@ async function call(method, url, body) {
   if (!res.ok) throw new Error(data.detail || res.statusText);
   return data;
 }
+const count = (n, one, many = `${one}s`) => `${n} ${n >= 2 ? many : one}`;
 const say = (text, ok) => (typeof window.say === "function" ? window.say(text, ok) : alert(text));
 
 let m = null;                         // ce que l'administrateur peut diffuser, et les comptes
@@ -90,7 +91,7 @@ function render() {
       </div></section>
     <section class="cd-sec"><h3>À qui</h3>
       <div class="cd-modes">
-        <label class="cd-mode"><input type="radio" name="cd-who" value="tous" ${who === "tous" ? "checked" : ""}><span><b>Tous les comptes</b><small>${m.comptes.length} compte(s), coachs et élèves.</small></span></label>
+        <label class="cd-mode"><input type="radio" name="cd-who" value="tous" ${who === "tous" ? "checked" : ""}><span><b>Tous les comptes</b><small>${count(m.comptes.length, "compte")}, coachs et élèves.</small></span></label>
         <label class="cd-mode"><input type="radio" name="cd-who" value="choix" ${who === "choix" ? "checked" : ""}><span><b>Certains comptes</b><small>Un seul, plusieurs, un groupe d'élèves…</small></span></label>
       </div>
       ${accountsList()}</section>
@@ -152,15 +153,15 @@ async function send(part = null, action = "diffuser") {
   }
   const what = part ? selectionText(part) : $$("[data-part]").filter((x) => x.checked).map((x) => x.dataset.label).join(", ");
   const question = action === "retirer"
-    ? `Retirer ${what} de ${n} compte(s) ? Ce que chacun a ajouté lui-même reste.`
-    : mode === "ecraser" ? `Remplacer ${what} de ${n} compte(s) par les tiens ?` : `Ajouter ${what} aux réglages de ${n} compte(s) ?`;
+    ? `Retirer ${what} de ${count(n, "compte")} ? Ce que chacun a ajouté lui-même reste.`
+    : mode === "ecraser" ? `Remplacer ${what} de ${count(n, "compte")} par les tiens ?` : `Ajouter ${what} aux réglages de ${count(n, "compte")} ?`;
   if (!confirm(question)) return;
   try {
     const body = { action, mode, comptes: ids, sites: picked("sites"), logos: picked("logos"), champs: picked("champs") };
     if (part) body.partie = part; else body.quoi = parts();
     const res = await call("POST", "/api/en-ligne/admin/club", body);
-    say(action === "retirer" ? `Retiré chez ${res.changes} compte(s) sur ${res.comptes}.`
-      : `Réglages du club ${res.mode === "ecraser" ? "remplacés" : "ajoutés"} chez ${res.comptes} compte(s).`, true);
+    say(action === "retirer" ? `Retiré chez ${count(res.changes, "compte")} sur ${res.comptes}.`
+      : `Réglages du club ${res.mode === "ecraser" ? "remplacés" : "ajoutés"} chez ${count(res.comptes, "compte")}.`, true);
   } catch (err) { say(err.message); }
 }
 

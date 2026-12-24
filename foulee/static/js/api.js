@@ -17,6 +17,33 @@ function url(path, params) {
   return text ? `${path}?${text}` : path;
 }
 
+/** Une panne qui ne vient pas de ce qu'on a demandé (réseau coupé, serveur qui redémarre, maintenance) : la page le dit
+ *  une fois, avec « Réessayer », au lieu de le répéter dans chaque tuile (app.js). */
+function outage(text) { return Object.assign(new Error(text), { panne: true }); }
+
+async function reach(path, options) {
+  try { return await fetch(path, options); }
+  catch (err) { throw outage(navigator.onLine === false ? "Pas de connexion à Internet." : "Foulée est injoignable : vérifie ta connexion à Internet."); }
+}
+
+/** La phrase à montrer quand le serveur dit non : la sienne si c'en est une, jamais son erreur brute. */
+async function failure(response) {
+  let data = null;
+  try { data = await response.json(); } catch (e) { /* réponse non JSON */ }
+  // Le profil de ce navigateur n'est plus valable (code changé ailleurs…) : retour à « Qui es-tu ? »
+  if (response.status === 409 && data?.profil_requis) setTimeout(() => location.reload(), 30);
+  // Foulée en ligne : session expirée ou fermée, retour à la page de connexion
+  if (response.status === 401 && data?.connexion) location.href = data.connexion;
+  const detail = typeof data?.detail === "string" && !/^(Not Found|Method Not Allowed)$/.test(data.detail) ? data.detail : "";
+  if (response.status === 503 && data?.maintenance) return outage(detail);
+  if ([502, 503, 504].includes(response.status) && !detail) return outage("Foulée redémarre ou ne répond pas : réessaie dans une minute.");
+  if (detail) return new Error(detail);
+  if (response.status === 422 || Array.isArray(data?.detail)) return new Error("Il manque une information, ou une valeur n'est pas valable.");
+  if (response.status === 413) return new Error("Ce fichier est trop lourd.");
+  if (response.status === 429) return new Error("Trop de demandes à la fois : attends une minute.");
+  return new Error(response.status >= 500 ? "Foulée a rencontré une erreur : réessaie dans un moment." : `Foulée n'a pas pu répondre (erreur ${response.status}).`);
+}
+
 async function request(method, path, body) {
   const options = { method, headers: { Accept: "application/json" } };
   if (profileId) options.headers["X-Foulee-Profil"] = profileId;
@@ -27,17 +54,8 @@ async function request(method, path, body) {
       options.body = JSON.stringify(body);
     }
   }
-  const response = await fetch(path, options);
-  if (!response.ok) {
-    let data = null;
-    try { data = await response.json(); } catch (e) { /* réponse non JSON */ }
-    // Le profil de ce navigateur n'est plus valable (code changé ailleurs…) : retour à « Qui es-tu ? »
-    if (response.status === 409 && data?.profil_requis) setTimeout(() => location.reload(), 30);
-    // Foulée en ligne : session expirée ou fermée, retour à la page de connexion
-    if (response.status === 401 && data?.connexion) location.href = data.connexion;
-    const detail = data?.detail || `${response.status}`;
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-  }
+  const response = await reach(path, options);
+  if (!response.ok) throw await failure(response);
   return response.status === 204 ? null : response.json();
 }
 
@@ -60,15 +78,8 @@ export async function putBlob(path, blob) {
   clearCache();
   const headers = { "X-Foulee": "1", "Content-Type": blob.type || "application/octet-stream", Accept: "application/json" };
   if (profileId) headers["X-Foulee-Profil"] = profileId;
-  const response = await fetch(path, { method: "PUT", headers, body: blob });
-  if (!response.ok) {
-    let data = null;
-    try { data = await response.json(); } catch (e) { /* réponse non JSON */ }
-    if (response.status === 409 && data?.profil_requis) setTimeout(() => location.reload(), 30);
-    // Foulée en ligne : session expirée ou fermée, retour à la page de connexion
-    if (response.status === 401 && data?.connexion) location.href = data.connexion;
-    throw new Error(data?.detail || `${response.status}`);
-  }
+  const response = await reach(path, { method: "PUT", headers, body: blob });
+  if (!response.ok) throw await failure(response);
   return response.json();
 }
 
@@ -76,12 +87,8 @@ export async function putBlob(path, blob) {
 export async function postForFile(path, body) {
   const headers = { "X-Foulee": "1", "Content-Type": "application/json" };
   if (profileId) headers["X-Foulee-Profil"] = profileId;
-  const response = await fetch(path, { method: "POST", headers, body: JSON.stringify(body ?? {}) });
-  if (!response.ok) {
-    let data = null;
-    try { data = await response.json(); } catch (e) { /* réponse non JSON */ }
-    throw new Error(data?.detail || `${response.status}`);
-  }
+  const response = await reach(path, { method: "POST", headers, body: JSON.stringify(body ?? {}) });
+  if (!response.ok) throw await failure(response);
   const match = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "");
   return { blob: await response.blob(), name: match ? match[1] : "seance.fit" };
 }

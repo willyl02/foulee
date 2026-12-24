@@ -747,8 +747,8 @@ def _renfo_session(p: dict, week: int, minutes: int) -> tuple[dict, str]:
         entry = renfo_catalogue.by_key(e.get("garmin")) or renfo_catalogue.by_name(e["nom"]) or {}
         e["anim"] = renfo_catalogue.anim_of(e.get("garmin"), e["nom"])
         e["muscles"] = entry.get("muscles") or {}
-    return {"exercices": got["exercices"], "echauffement": True, "etirements": True, "circuit": None,
-            "consigne": got["consigne"]}, got["titre"]
+    return {"exercices": got["exercices"], "echauffement": got["echauffement"], "etirements": got["etirements"],
+            "circuit": None, "consigne": got["consigne"]}, got["titre"]
 
 
 def _recovery(p: dict, k: int, monday: date, race: date, target: float) -> tuple[list[dict], list[int], list[int]]:

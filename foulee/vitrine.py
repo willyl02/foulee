@@ -132,7 +132,6 @@ def create_site_app() -> FastAPI:
 
     @app.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"], include_in_schema=False)
     def missing(path: str) -> HTMLResponse:
-        return HTMLResponse('<!doctype html><meta charset="utf-8"><title>Foulée</title><p>Page introuvable. '
-                            '<a href="/">Accueil de Foulée</a></p>', status_code=404, headers=HEADERS)
+        return HTMLResponse(render("introuvable.html"), status_code=404, headers=HEADERS)
 
     return app

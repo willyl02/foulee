@@ -123,7 +123,7 @@ def conseilles() -> str:
 
 def modeles_renfo() -> str:
     out = ['<table class="ref"><tr><th>Séance</th><th>Durée</th><th>Pour quoi</th><th>Exercices</th></tr>']
-    for t in renfo_seances.TEMPLATES:
+    for t in renfo_seances.templates():  # la durée, au niveau « intermédiaire » des réglages d'origine
         moves = ", ".join(f"{e['nom']} ({e['reps']})" for e in t["exercices"])
         out.append(f"<tr><td>{fr(t['titre'])}</td><td>{t['duree_min']}{NB}min</td><td>{fr(t['pour'])}</td><td>{fr(moves)}</td></tr>")
     return "".join(out) + "</table>"

@@ -6,7 +6,7 @@
 // qui » en tête, « Ce que l'élève verra » à droite, la même bibliothèque que pour soi, et « Envoyer à … ».
 import * as api from "./api.js";
 import { B, blockForm, clone, EXAMPLES, readBlock, SPORTS } from "./bloc-editor.js";
-import { avatar, blocksHtml, renfoHtml, rpost, rput, sportIcon, totalMinutes, watchSummary } from "./coach-ui.js";
+import { avatar, blocksHtml, dayStillAhead, renfoHtml, rpost, rput, sportIcon, totalMinutes, watchSummary } from "./coach-ui.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { allMuscles, avoided, drawPicker, entryOf, gearDialog, limitsSummary, loadCatalogue, RUNNER_MUSCLES } from "./atelier-renfo.js";
@@ -18,6 +18,8 @@ import { gearOk, gearSummary, gearText } from "./renfo-materiel.js";
 import { takePending } from "./renfo-seance.js";
 import { sketchSVG } from "./sketch.js";
 import { beam, headline, targetLabel } from "./tiles-renfo.js";
+import { ask, askText } from "./fenetres.js";
+import { guard, release } from "./garde.js";
 
 const RUN_SPORTS = SPORTS.filter(([k]) => k !== "renfo");
 const RUN_EXAMPLES = EXAMPLES.filter((e) => e.sport !== "renfo");
@@ -35,7 +37,8 @@ const blankRun = () => ({ id: "", titre: "", sport: "course", consigne: "", bloc
 const blankRenfo = (conf) => ({ id: "", titre: "", consigne: "", echauffement: conf.echauffement !== false, etirements: conf.etirements !== false, exercices: [], circuit: null });
 const setsOf = (s) => s.exercices.reduce((a, e) => a + (s.circuit ? s.circuit.tours : e.series), 0);
 
-/** Durée estimée d'une séance de renfo : 40 s par série (ou la durée écrite), la récup, 30 s entre deux exercices. */
+/** Durée estimée d'une séance de renfo : 40 s par série (ou la durée écrite), la récup, 30 s entre deux exercices.
+ *  La même règle que renfo_catalogue.py (seconds_of), qui propose des séances de la durée demandée. */
 function renfoMinutes(s) {
   let sec = (s.echauffement ? 300 : 0) + (s.etirements ? 300 : 0);
   if (s.circuit) {  // en circuit : une série de chaque exercice par tour, la transition, puis le repos du tour
@@ -146,7 +149,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         ${mine.length ? mine.map((s) => `<div class="at-mine">${item(`data-mine="${F.escape(s.id)}"`, course ? sportIcon(s.sport) : icon("dumbbell"), s.titre,
           course ? `${s.blocs.length} bloc${s.blocs.length > 1 ? "s" : ""} · ≈ ${F.duration(totalMinutes(s.blocs, data.vma).minutes * 60, { short: true })}`
             : `${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""} · ≈ ${renfoMinutes(s)} min`, s.id === current.id, s.exercices)}<button type="button" class="co-mini at-mine-del" data-drop="${F.escape(s.id)}" title="Supprimer « ${F.escape(s.titre)} »" aria-label="Supprimer « ${F.escape(s.titre)} »">${icon("trash")}</button></div>`).join("")
-          : `<p class="hint">Pas encore de séance à toi : pars d'une séance toute faite, ajuste-la, puis « Enregistrer ».</p>`}
+          : `<p class="hint">Pas encore de séance à toi : pars d'une séance toute faite, ajuste-la, puis « Garder dans mes séances ».</p>`}
       </section>
       ${(data.partagees?.[S.tab] || []).length ? `<section class="at-box"><div class="at-box-h"><h2>Partagées avec moi</h2></div>
         ${data.partagees[S.tab].map((s, i) => item(`data-shared="${i}"`, course ? sportIcon(s.sport) : icon("dumbbell"), s.titre,
@@ -155,7 +158,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       <section class="at-box"><div class="at-box-h"><h2>Toutes faites</h2></div>
         ${course ? RUN_EXAMPLES.map((e, i) => item(`data-example="${i}"`, sportIcon(e.sport), e.titre, `≈ ${F.duration(totalMinutes(e.blocs, data.vma).minutes * 60, { short: true })}`)).join("")
           : data.modeles_renfo.map((t, i) => item(`data-template="${i}"`, icon("dumbbell"), t.titre,
-            `≈ ${t.duree_min} min${(CAT ? missingOf(t) : t.materiel_manquant).length ? " · matériel à prévoir" : ""}${CAT && avoidedOf(t).length ? " · à adapter" : ""}`, false, t.exercices)).join("")}
+            `≈ ${renfoMinutes(t)} min${(CAT ? missingOf(t) : t.materiel_manquant).length ? " · matériel à prévoir" : ""}${CAT && avoidedOf(t).length ? " · à adapter" : ""}`, false, t.exercices)).join("")}
       </section>
       ${!course ? `<section class="at-box"><div class="at-box-h"><h2>D'après une séance faite</h2></div>
         ${data.faites.length ? data.faites.slice(0, 8).map((f, i) => item(`data-done="${i}"`, icon("activity"), f.nom,
@@ -226,7 +229,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
           <option value="__libre">Un autre exercice (à écrire)</option></select>`}</div>
         <div class="xp" data-xp ${S.xp.open && CAT ? "" : "hidden"}></div>
         <div class="rs-circuit${s.circuit ? " on" : ""}">
-          <label class="check"><input type="checkbox" data-f="circuit" ${s.circuit ? "checked" : ""}> <b>En circuit</b> : les exercices s'enchaînent, une série chacun, puis le tour recommence</label>
+          <label class="check"><input type="checkbox" data-f="circuit" ${s.circuit ? "checked" : ""}><span><b>En circuit</b> : les exercices s'enchaînent, une série chacun, puis le tour recommence</span></label>
           ${s.circuit ? `<div class="rs-circuit-f"><label class="field"><span>Tours</span><input type="number" data-f="tours" min="2" max="10" value="${s.circuit.tours}"></label>
             <label class="field"><span>Repos entre les tours (s)</span><input type="number" data-f="repos_tours" min="0" max="600" step="15" value="${s.circuit.repos_s}"></label>
             <p class="hint">La « récup » de chaque exercice devient la transition vers le suivant (15 s suffisent).</p></div>` : ""}
@@ -567,14 +570,16 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   side.addEventListener("mouseleave", () => $("[data-list]")?.querySelectorAll(".rs-hl").forEach((r) => r.classList.remove("rs-hl")));
 
   async function propose(button) {
+    if (!(await mayReplace())) return;
     button.disabled = true;
     try {
       const r = await api.post("/api/renfo/proposer", { focus: S.prop.focus, duree: S.prop.duree, graine: Date.now() % 1000003 });
-      S.renfo = { ...blankRenfo(conf), titre: r.titre, consigne: r.consigne, exercices: r.exercices };
+      S.renfo = { ...blankRenfo(conf), titre: r.titre, consigne: r.consigne, exercices: r.exercices, echauffement: r.echauffement, etirements: r.etirements };
       S.prop.faite = true;
       S.link = null;
       drawLib();
       drawEdit();
+      mark();
       toast(`${r.exercices.length} exercices proposés : ajuste-les, puis garde la séance si elle te plaît.`);
       if (window.innerWidth < 900) $("[data-edit]").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
@@ -652,7 +657,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
           ${avatar(x.nom, { size: "sm" })}<span>${F.escape(x.nom)}${x.montre?.relie && x.montre.coach_peut_envoyer ? `<i class="co-watchmini" title="Montre Garmin reliée">${icon("watch")}</i>` : ""}<small>${x.niveau ? F.escape(x.niveau.nom) : "sans groupe"}</small></span></label>`).join("")}</div>
         <div class="at-who-foot">
           <label class="field"><span>Date de la séance</span><input type="date" data-who-date value="${who.date}"></label>
-          ${!edit && students.length > 1 ? `<button type="button" class="btn btn-ghost btn-small" data-who-all>Tout le groupe</button><button type="button" class="btn btn-ghost btn-small" data-who-none>Personne</button>` : ""}
+          ${!edit && students.length > 1 ? `<span class="at-who-all"><button type="button" class="btn btn-ghost btn-small" data-who-all>Tout le groupe</button><button type="button" class="btn btn-ghost btn-small" data-who-none>Personne</button></span>` : ""}
           ${watchers.length && !edit?.montre ? `<label class="co-check"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi sur leur montre Garmin (élèves qui l'ont reliée : ${F.escape(watchers.map((w) => w.nom.split(" ")[0]).join(", "))})</span></label>` : ""}
           ${edit?.montre ? `<p class="hint">${icon("watch")} Déjà sur sa montre : elle y sera remplacée par la version modifiée.</p>` : ""}
         </div>` : `<p class="co-empty">Ton groupe est vide : <a href="#/coach">invite un élève</a> d'abord.</p>`}`;
@@ -695,6 +700,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     if (!s.titre) { toast("Donne un titre à la séance."); $('[data-f="titre"]').focus(); return; }
     if (!s.exercices.length) { toast("Ajoute au moins un exercice."); return; }
     if (!who.date) { toast("Choisis la date de la séance."); return; }
+    if (!pour.edit && !(await dayStillAhead(who.date))) return;
     const body = { eleves: ids, date: who.date, titre: s.titre, sport: "renfo",
       renfo: { exercices: s.exercices, echauffement: s.echauffement !== false, etirements: s.etirements !== false, circuit: s.circuit || null, consigne: s.consigne || "" } };
     button.disabled = true;
@@ -709,6 +715,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         catch (err) { watched = ` Montres : ${err.message}`; }
       }
       toast((pour.edit ? "Séance modifiée." : `Séance envoyée à ${names.length > 2 ? `${names.length} élèves` : names.join(" et ")} : elle arrive dans ${names.length > 1 ? "leur" : "son"} calendrier.`) + watched);
+      release();
       location.hash = ids.length === 1 ? `#/coach/eleve/${ids[0]}` : "#/coach";
     } catch (err) {
       toast(err.message, { error: true });
@@ -763,6 +770,23 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   // ------------------------------------------------------------ actions
   const current = () => (S.tab === "course" ? S.course : S.renfo);
   const read = () => (S.tab === "course" ? readRun() : readRenfo());
+
+  // Chaque séance telle qu'elle s'est ouverte, a été gardée ou envoyée : au-delà, il y a du travail à perdre
+  const opened = {};
+  const mark = () => { read(); opened[S.tab] = JSON.stringify(current()); };
+  const changed = (tab) => tab in opened && JSON.stringify(tab === "course" ? S.course : S.renfo) !== opened[tab];
+  guard(() => {
+    if (!$("[data-edit]")?.isConnected) return null;
+    read();
+    if (!TABS.some(([tab]) => changed(tab))) return null;
+    return pour ? { titre: "Quitter sans envoyer la séance ?", texte: "Ce que tu as composé sera perdu." }
+      : { titre: "Quitter sans garder ta séance ?", texte: "Tes changements seront perdus. « Garder dans mes séances » les enregistre." };
+  });
+  /** Une autre séance prend la place de celle qu'on compose : on demande si elle a changé. */
+  async function mayReplace() {
+    read();
+    return !changed(S.tab) || ask("Remplacer la séance en cours ? Tes changements ne sont pas gardés.", "Remplacer");
+  }
   const valid = () => {
     read();
     const s = current();
@@ -782,12 +806,12 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const mine = S.tab === "course" ? data.seances : data.renfo;
     let target = { ...clone(s) };
     if (asNew) {
-      const name = window.prompt("Nom de la nouvelle séance :", `${s.titre} (2)`);
-      if (!name || !name.trim()) return;
-      target = { ...target, id: "", titre: name.trim().slice(0, 80) };
+      const name = await askText("Nom de la nouvelle séance", { value: `${s.titre} (2)` });
+      if (!name) return;
+      target = { ...target, id: "", titre: name.slice(0, 80) };
     }
     const same = mine.find((x) => x.titre.toLowerCase() === target.titre.toLowerCase() && x.id !== target.id);
-    if (same && !window.confirm(`Tu as déjà une séance « ${same.titre} » : la remplacer ?`)) return;
+    if (same && !(await ask(`Remplacer « ${same.titre} » ? Tu as déjà une séance de ce nom.`, "Remplacer"))) return;
     if (same) target.id = same.id;
     const known = mine.some((x) => x.id === target.id);
     const list = known ? mine.map((x) => (x.id === target.id ? target : x)) : [...mine, target];
@@ -798,13 +822,14 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       toast(`« ${kept.titre} » est dans tes séances.`);
       drawLib();
       drawEdit();
+      mark();
     } catch (err) { toast(err.message, { error: true }); }
   }
   async function drop(id = current().id) {
     const mine = S.tab === "course" ? data.seances : data.renfo;
     const s = mine.find((x) => x.id === id) || current();
     const open = current().id === s.id;
-    if (!window.confirm(`Supprimer « ${s.titre} » de tes séances ?`)) return;
+    if (!(await ask(`Supprimer « ${s.titre} » de tes séances ?`, "Supprimer"))) return;
     try {
       await store(mine.filter((x) => x.id !== s.id));
       if (open) { if (S.tab === "course") S.course = { ...clone(S.course), id: "" }; else S.renfo = { ...clone(S.renfo), id: "" }; }
@@ -821,6 +846,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     try {
       const res = await api.post(S.tab === "course" ? "/api/atelier/seance/montre" : "/api/renfo/seance/montre", { seance: s, date: day });
       if (res.envoi) {
+        mark();
         S.link = null;
         const when = F.dateLong(res.envoi.date, { weekday: true });
         // « confirme » : Foulée a relu la planification chez Garmin (true), ne l'y a pas trouvée (false), ne sait pas
@@ -841,6 +867,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     if (!valid()) return;
     try {
       download(await api.postForFile(S.tab === "course" ? "/api/atelier/seance.fit" : "/api/renfo/seance.fit", { seance: current() }));
+      mark();
       toast("Fichier .fit téléchargé : montre branchée en USB, copie-le dans le dossier GARMIN\\NewFiles.");
     } catch (err) { toast(err.message, { error: true }); }
   }
@@ -953,7 +980,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   $("[data-lib]").addEventListener("change", (e) => {
     if (e.target.matches("[data-prop-focus]")) { S.prop.focus = e.target.value; S.prop.faite = false; drawLib(); }
   });
-  $("[data-lib]").addEventListener("click", (e) => {
+  $("[data-lib]").addEventListener("click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.gearEdit !== undefined) {
@@ -996,11 +1023,12 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       next = { ...blankRenfo(conf), titre: `${f.nom}`.slice(0, 80), exercices: clone(f.exercices) };
       note = `Les exercices de ta séance du ${F.dateLong(f.date, { weekday: false })} : ajuste-les, puis garde-la sous un nom à toi.`;
     }
-    if (!next) return;
+    if (!next || !(await mayReplace())) return;
     if (course) S.course = next; else S.renfo = next;
     S.link = null;
     drawLib();
     drawEdit();
+    mark();
     if (note) toast(note);
     if (window.innerWidth < 900) $("[data-edit]").scrollIntoView({ behavior: "smooth", block: "start" });
   });
@@ -1014,10 +1042,12 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     history.replaceState(null, "", `#/atelier${S.tab === "renfo" ? "?onglet=renfo" : ""}`);
     drawLib();
     drawEdit();
+    if (!(S.tab in opened)) mark();
   }));
 
   drawLib();
   drawEdit();
+  mark();
   drawWho();
 }
 

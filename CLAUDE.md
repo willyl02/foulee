@@ -15,6 +15,9 @@ des versions. Lis la partie du README qui touche à ce que tu modifies.
   (`sites_externes`, `actif`, `onglet`) : garde leur langue.
 - Un ton simple, tutoiement, sans jargon dans tout ce que voit un membre du club.
 - Des commentaires qui disent **pourquoi**, pas ce que fait la ligne.
+- Dans l'interface : une question passe par `fenetres.js` (jamais `window.confirm`), une erreur par `toast(texte, { error: true })`,
+  un nom par `F.de` / `F.que` (« d'Alex ») et un nombre par `F.count` (« 1 séance », « 3 séances ») ; une page où l'on peut
+  perdre du travail le dit à `garde.js`. `tests/test_js_pieges.py` en vérifie une partie.
 - Python ≥ 3.12, `uv` pour tout (`uv run --frozen …`) ; JavaScript en modules ES sans framework ni étape de build
   (`foulee/static/js/*.js`), CSS dans `foulee/static/css/`.
 
@@ -26,6 +29,7 @@ des versions. Lis la partie du README qui touche à ce que tu modifies.
 | `foulee/enligne_*.py` | Autour : `_compte` (la session, l'espace du compte), `_pages` (HTML des pages sans connexion), `_club` (réglages du club diffusés), `_accueil` (la demande au coach et « À compléter » sur l'accueil), `_admin` (la page `/admin`), `_admin_api` (`/api/en-ligne/admin/...`) |
 | `foulee/web.py` | L'entrée de l'interface, commune à la version en ligne et à la version installée : contrôle des requêtes, profil visé |
 | `foulee/api/` | L'API de l'interface (`/api/...`), par sujet : `tableau`, `profils`, `machine`, `services`, `coachs` ; `commun.py` pour ce qu'elles partagent. Une nouvelle adresse va dans la partie de son sujet, et se classe dans `tests/test_enligne.py` |
+| `foulee/francais.py`, `foulee/saisie.py` | L'élision et les espaces insécables des textes écrits en Python ; une demande mal remplie : la réponse en français |
 | `foulee/statique.py`, `foulee/reseau.py` | Le cache des fichiers de l'interface ; les adresses données par les membres (Internet seulement) |
 | `foulee/relais/` | Le relais : `store.py` (base `relais.db`, schéma et migrations), `service.py` (réglages du service), `espaces.py` (un espace par compte), `garmin.py` / `garmin_recus.py` (appli Garmin du club, données reçues), `notifs.py`, `courriel.py`, `hotes.py` (aiguillage relais./app./www.), `supervision.py`, `sauvegarde.py`, `commandes.py` |
 | `foulee/parcours/`, `foulee/api/parcours.py`, `static/js/parcours*.js` | Le générateur de parcours : `moteur.py` (BRouter, un programme à part, sur le serveur), `generateur.py` (composer) et `jugement.py` (noter, choisir), `voies.py`, `zones.py`, `fraicheur.py`, `mes_parcours.py` ; autour : `calage.py` (la séance), `allure.py` (la pente), `prets.py` (la veille), `variantes.py`, `importer.py`, `passages.py`, `alentours.py` et `explorer.py` (OpenStreetMap) |
@@ -33,7 +37,7 @@ des versions. Lis la partie du README qui touche à ce que tu modifies.
 | `foulee/db.py`, `foulee/sync.py`, `foulee/metrics.py` | La base de chaque membre, la synchro, le catalogue des métriques |
 | `foulee/calendrier.py`, `foulee/esquisse.py`, `foulee/appariement.py` | Le calendrier relié ; une séance lue dans son texte (ses blocs, et sa durée seulement si elle est écrite) ; le prévu face au fait |
 | `foulee/mcp_server.py`, `foulee/claude_en_ligne.py` | Le connecteur Claude (outils MCP) |
-| `foulee/static/js/` | L'interface : `app.js` (coquille, menu, bandeaux), `settings-*.js`, `coach-*.js`, `tiles-*.js`, `admin-serveur.js` (schéma, supervision, sauvegardes de `/admin`) |
+| `foulee/static/js/` | L'interface : `app.js` (coquille, menu, bandeaux, panne de réseau), `settings-*.js`, `coach-*.js`, `tiles-*.js`, `admin-serveur.js` (schéma, supervision, sauvegardes de `/admin`) ; et partout : `fenetres.js` (poser une question), `garde.js` (quitter sans enregistrer), `typographie.js` (les espaces insécables, posées toutes seules), `format.js` (dates, durées, `F.de` / `F.count`) |
 | `foulee/site/` | Le site vitrine (www.) et les PDF publiés |
 | `docs/notice/`, `docs/presentation-acct/` | La notice et la présentation (HTML → PDF avec `scripts/notice/pdf.py`) |
 | `scripts/` | Installation et mise à jour du serveur (`installer-relais.sh`, `mettre-a-jour-serveur.sh`, `maj_serveur.py`), captures (`scripts/notice/`) |

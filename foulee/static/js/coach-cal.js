@@ -1,7 +1,7 @@
 // Le calendrier des pages coach et élève, à la semaine, au mois ou à l'année (au choix, retenu dans ce
 // navigateur), avec des flèches pour passer d'une période à l'autre. Une case par jour : les séances prévues (son
 // plan, celles du coach) et leur esquisse, les séances faites (un clic ouvre la séance) et les courses visées. À
-// l'année, de simples pastilles : un clic sur un jour ouvre sa semaine, un clic sur un mois ouvre ce mois.
+// l'année, de simples pastilles ; un clic sur un jour ouvre sa semaine, un clic sur un mois ouvre ce mois.
 // Les neuf semaines autour d'aujourd'hui arrivent avec la page ; le reste se demande au relais, période par période.
 import * as F from "./format.js";
 import { icon } from "./icons.js";
@@ -38,7 +38,7 @@ function dayCell(day, ctx, { out = false, week = false } = {}) {
   if (race || races2.length) cls.push("race");
   const label = week ? `<span class="cc-dname">${DOW[(d.getDay() + 6) % 7]}</span> ${d.getDate()}${d.getDate() === 1 ? ` ${MONTHS[d.getMonth()]}` : ""}`
     : `${d.getDate()}`;
-  return `<div class="${cls.filter(Boolean).join(" ")}"><div class="cc-num">${label}</div>
+  return `<div class="${cls.filter(Boolean).join(" ")}"${week ? "" : ` data-cal-day="${day.date}"`}><div class="cc-num">${label}</div>
     ${race ? `<div class="cc-race">${icon("flag")}${F.escape(race.nom || "Course")}</div>` : ""}${races2.map((p) => `<div class="cc-race">${icon("flag")}${F.escape(p.titre)}</div>`).join("")}${planned}${done}</div>`;
 }
 
@@ -143,7 +143,7 @@ function legend(view, options) {
   }
   return `<div class="cc-legend"><span class="cc-pl next coach">${options.coachSide ? "proposée par toi" : "de ton coach"}</span><span class="cc-pl next">${options.coachSide ? "son plan" : "ton plan"}</span>
       <span class="cc-pl done">${icon("check")}faite</span><span class="cc-pl miss">${icon("close")}manquée</span><span class="cc-done">séance faite</span>
-      <span class="cc-race">${icon("flag")}course visée</span></div>`;
+      <span class="cc-race">${icon("flag")}course visée</span>${view === "mois" ? `<span class="cc-tap">Touche un jour : sa semaine, en toutes lettres.</span>` : ""}</div>`;
 }
 
 // ------------------------------------------------------------------ la carte
@@ -252,7 +252,7 @@ export function wireCalendar(root) {
         } catch (err) {
           note = /not found|inconnue|ne répond pas comme un relais/i.test(err.message || "") // relais d'avant la 0.8.3b5
             ? "Ce relais ne donne que les neuf semaines autour d'aujourd'hui : il faut le mettre à jour pour voir les autres périodes."
-            : `Lecture du relais impossible : ${err.message}`;
+            : `Lecture impossible : ${err.message}`;
         }
         if (mine !== ticket) return;
         box.classList.remove("is-loading");
@@ -262,7 +262,7 @@ export function wireCalendar(root) {
 
     box.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-cal-view], [data-cal-step], [data-cal-today], [data-cal-day], [data-cal-month]");
-      if (!btn) return;
+      if (!btn || e.target.closest("a")) return;  // le lien d'une séance ouvre la séance
       if (btn.dataset.calView) {
         view = btn.dataset.calView;
         store(VIEW_KEY, view);

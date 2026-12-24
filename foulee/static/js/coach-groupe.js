@@ -4,6 +4,7 @@ import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { avatar, dayLabel, fail, prepButton, rdel, rget, rpost, rput, sessionFigures, sportIcon } from "./coach-ui.js";
 import { levelChip, levelRange } from "./coach-reglages.js";
+import { ask } from "./fenetres.js";
 
 const DOW = ["L", "M", "M", "J", "V", "S", "D"];
 const state = { order: null };
@@ -80,7 +81,7 @@ function card(s, plans) {
       <div title="Séances faites cette semaine"><dt>Semaine</dt><dd><b>${week.seances || 0}</b></dd></div>
       <div title="Séances prévues (son plan et les tiennes) faites cette semaine"><dt>Prévues</dt><dd><b>${week.prevues ? `${week.faites}/${week.prevues}` : "–"}</b></dd></div>
       <div title="Charge d'entraînement des 7 derniers jours"><dt>Charge 7 j</dt><dd><b>${s.charge_7j != null ? F.int(s.charge_7j) : "–"}</b></dd></div>
-      <div title="${s.vma_source === "test" ? "VMA de ton test au club" : s.vma_source === "partagee" ? "VMA qu'il partage depuis Foulée" : "VMA inconnue : note-la dans « Groupes et séances types »"}"><dt>VMA${s.vma_source === "test" ? " (test)" : ""}</dt><dd><b>${s.vma_kmh ? F.dec1(s.vma_kmh) : "–"}</b></dd></div>
+      <div title="${s.vma_source === "test" ? "VMA de ton test au club" : s.vma_source === "partagee" ? "VMA partagée depuis Foulée" : "VMA inconnue : note-la dans « Groupes et séances types »"}"><dt>VMA${s.vma_source === "test" ? " (test)" : ""}</dt><dd><b>${s.vma_kmh ? F.dec1(s.vma_kmh) : "–"}</b></dd></div>
     </dl>
     <p class="co-goal">${icon("flag")}${goal ? `<span><b>${F.escape(goal.nom)}</b>${goal.temps_cible ? ` · ${F.escape(goal.temps_cible)}` : ""}</span>${goal.dans_jours != null ? `<span class="co-chip blue">${countdown(goal.dans_jours)}</span>` : ""}`
       : `<span class="muted">pas d'objectif partagé</span>`}${planChip(plan, s)}</p>
@@ -118,7 +119,7 @@ function slide(draw) {
 
 export async function renderGroup(ctx) {
   const { page, me, host, toast } = ctx;
-  page.innerHTML = `${ctx.head(`<h1>Mes élèves</h1>`, `<span>Relais <b>${F.escape(host)}</b> · ${F.escape(me.nom)}${me.admin ? " · administrateur du relais" : ""}</span>`,
+  page.innerHTML = `${ctx.head(`<h1>Mes élèves</h1>`, `<span>Leurs séances, leur semaine et leur prochaine course, d'un coup d'œil.</span>`,
     `<a class="btn" href="#/coach/messages?fil=groupe">${icon("club")}Fil du groupe</a><button class="btn btn-primary" type="button" data-invite-top>${icon("plus")}Inviter un élève</button>`)}
     ${ctx.tabs("eleves")}
     <div class="co-page wide">
@@ -213,9 +214,9 @@ export async function renderGroup(ctx) {
       </tbody></table><p class="hint">Retirer un élève : il garde son compte et ses données, sans coach. Ce qu'il partageait, tes séances proposées et vos messages sont effacés. Pour revenir, il lui faudra un nouveau code, ou te choisir de nouveau.</p>`
       : `<p class="computed">Aucun compte élève.</p>`;
     accountsBox.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", async () => {
-      if (!window.confirm(`Retirer ${b.dataset.name} du groupe ? Son compte et ses données restent. Ce qu'il partageait avec toi, tes séances proposées et vos messages sont effacés. Il sera prévenu.`)) return;
+      if (!(await ask(`Retirer ${b.dataset.name} du groupe ? Son compte et ses données restent. Ce qu'il partageait avec toi, tes séances proposées et vos messages sont effacés. Il sera prévenu.`, "Retirer du groupe"))) return;
       try { await api.del(`/api/coach/eleves/${b.dataset.remove}`); toast("Élève retiré du groupe."); await load(); }
-      catch (err) { toast(err.message); }
+      catch (err) { toast(err.message, { error: true }); }
     }));
   };
 
@@ -236,7 +237,7 @@ export async function renderGroup(ctx) {
     }));
     codesBox.querySelectorAll("[data-cancel]").forEach((b) => b.addEventListener("click", async () => {
       try { drawCodes((await api.del(`/api/coach/invitations/${encodeURIComponent(b.dataset.cancel)}`)).invitations); }
-      catch (err) { toast(err.message); }
+      catch (err) { toast(err.message, { error: true }); }
     }));
   };
 
@@ -246,7 +247,7 @@ export async function renderGroup(ctx) {
     try {
       const res = await api.post("/api/coach/invitations");
       drawCodes(res.invitations, res.invitation.code);
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err.message, { error: true }); }
     invite.disabled = false;
   };
   invite.addEventListener("click", createCode);
@@ -266,12 +267,12 @@ export async function renderGroup(ctx) {
       <p class="hint">Accepté, il rejoint ton groupe, avec ce qu'il a déjà choisi de partager. Refusé, il pourra demander à un autre coach. Foulée le prévient dans les deux cas.</p></section>` : "";
     requestsBox.querySelectorAll("[data-accept]").forEach((b) => b.addEventListener("click", async () => {
       try { const r = await rpost(`demandes/${b.dataset.accept}`); toast(`${r.nom} a rejoint ton groupe.`); await load(); }
-      catch (err) { toast(err.message); }
+      catch (err) { toast(err.message, { error: true }); }
     }));
     requestsBox.querySelectorAll("[data-refuse]").forEach((b) => b.addEventListener("click", async () => {
-      if (!window.confirm(`Refuser la demande de ${b.dataset.name} ?`)) return;
+      if (!(await ask(`Refuser la demande de ${b.dataset.name} ? Il pourra demander à un autre coach.`, "Refuser"))) return;
       try { await rdel(`demandes/${b.dataset.refuse}`); toast("Demande refusée."); await load(); }
-      catch (err) { toast(err.message); }
+      catch (err) { toast(err.message, { error: true }); }
     }));
   };
 

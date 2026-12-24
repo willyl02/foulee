@@ -4,6 +4,7 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { ask } from "./fenetres.js";
 
 const R = (path) => `/api/coach/r/${path}`;
 const STORES = [
@@ -13,7 +14,7 @@ const STORES = [
 ];
 
 export async function notificationsPanel(box, { toast }) {
-  box.innerHTML = `<p class="hint">Lecture des réglages sur le relais…</p>`;
+  box.innerHTML = `<p class="hint">Lecture des réglages…</p>`;
   let data;
   try { data = await api.get(R("notifications"), null, { fresh: true }); } catch (err) {
     box.innerHTML = `<p class="hint">${F.escape(err.message)}</p>`;
@@ -26,7 +27,7 @@ export async function notificationsPanel(box, { toast }) {
     const head = (extra) => `<div class="nf-head">${icon("chat")}<div><b>Par e-mail</b><span>Les mêmes événements et les mêmes heures calmes, dans ta boîte mail.</span></div>${extra}</div>`;
     if (!data.email_pret) {
       return `<div class="nf-card nf-soon">${head(`<span class="nf-tag">Bientôt</span>`)}
-        <p class="hint nf-note">Le relais du club n'envoie pas encore d'e-mails : son administrateur doit d'abord lui brancher un service d'envoi.</p></div>`;
+        <p class="hint nf-note">Foulée n'envoie pas encore d'e-mails : l'administrateur doit d'abord brancher un service d'envoi.</p></div>`;
     }
     const verified = mail.adresse && mail.verifiee_le;
     const last = data.dernier && data.dernier.canal === "email" ? data.dernier : null;
@@ -54,7 +55,7 @@ export async function notificationsPanel(box, { toast }) {
     box.innerHTML = `
       <div class="nf-card">
         <div class="nf-head">${icon("bell")}<div><b>Sur ton téléphone, avec ntfy</b><span>Une appli gratuite, sans compte ni publicité.</span></div>
-          <label class="switch"><input type="checkbox" data-on ${s.ntfy.actif ? "checked" : ""}><span>${s.ntfy.actif ? "Activées" : "Désactivées"}</span></label></div>
+          <label class="switch"><input type="checkbox" data-on ${s.ntfy.actif ? "checked" : ""}><span>Activer</span></label></div>
         <ol class="nf-steps">
           <li><b>Installe ntfy</b> : ${STORES.map(([label, url]) => `<a href="${url}" target="_blank" rel="noopener">${label}</a>`).join(" · ")}.</li>
           <li><b>Abonne-toi à ton sujet</b> : scanne ce code avec ton téléphone, ou, dans ntfy, touche « + » et colle le sujet ci-dessous${s.ntfy.serveur !== "https://ntfy.sh" ? ` (en choisissant le serveur ${F.escape(s.ntfy.serveur)})` : ""}.
@@ -81,7 +82,7 @@ export async function notificationsPanel(box, { toast }) {
       </div>
       <details class="nf-more"><summary>Serveur ntfy</summary>
         <label class="field"><span>Adresse du serveur</span><input type="text" inputmode="url" data-server value="${F.escape(s.ntfy.serveur)}" spellcheck="false"></label>
-        <p class="hint">ntfy.sh par défaut. Un ntfy installé sur la machine du relais se règle ici (sur iPhone, il doit relayer par ntfy.sh pour que les notifications arrivent tout de suite).</p>
+        <p class="hint">ntfy.sh par défaut. Tu as ton propre serveur ntfy ? Donne son adresse ici.</p>
       </details>
       ${emailCard()}`;
     wire();
@@ -107,8 +108,8 @@ export async function notificationsPanel(box, { toast }) {
     $("[data-copy]").addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(data.reglages.ntfy.sujet); toast("Sujet copié."); } catch (err) { toast("Copie impossible : sélectionne le sujet à la main."); }
     });
-    $("[data-new-topic]").addEventListener("click", () => {
-      if (!window.confirm("Changer de sujet ? L'ancien ne recevra plus rien : il faudra t'abonner au nouveau dans ntfy.")) return;
+    $("[data-new-topic]").addEventListener("click", async () => {
+      if (!(await ask("Changer de sujet ? L'ancien ne recevra plus rien : il faudra t'abonner au nouveau dans ntfy.", "Changer"))) return;
       save({ nouveau_sujet: true }, "Nouveau sujet : abonne-toi à lui dans ntfy.");
     });
     wireEmail($);
@@ -175,8 +176,8 @@ export async function notificationsPanel(box, { toast }) {
     const cancel = $("[data-mail-cancel]");
     if (cancel) cancel.addEventListener("click", () => { changing = false; draw(); });
     const remove = $("[data-mail-remove]");
-    if (remove) remove.addEventListener("click", () => {
-      if (!window.confirm("Retirer ton adresse ? Le relais ne t'enverra plus d'e-mails.")) return;
+    if (remove) remove.addEventListener("click", async () => {
+      if (!(await ask("Retirer ton adresse ? Foulée ne t'enverra plus d'e-mails.", "Retirer"))) return;
       save({ email: { retirer: true } }, "Adresse retirée.");
     });
   };

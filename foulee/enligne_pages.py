@@ -12,6 +12,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse
 
 from . import __version__
+from .francais import spaces
 from .relais import service, store
 
 MINOR_AGE = 15
@@ -82,7 +83,7 @@ def page(title: str, body: str, *, wide: bool = False, script: str = "", status:
 {body}
 <footer>Foulée {html.escape(__version__)} · <a href="/notice.pdf" target="_blank">La notice (PDF)</a> · <a href="{site_url('/confidentialite')}">Confidentialité</a> ·
 <a href="{site_url('/conditions')}">Conditions d'utilisation</a></footer></main>{script}</body></html>"""
-    response = HTMLResponse(text, status_code=status)
+    response = HTMLResponse(spaces(text), status_code=status)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
@@ -195,7 +196,7 @@ ajoute, modifie ou annule une séance, et quand il t'écrit (à couper quand tu 
 <span>J'ai moins de {MINOR_AGE} ans</span></label>
 <div id="parent" {'' if checked else 'hidden'}><label>E-mail d'un parent : il recevra un lien pour donner son accord ; ton compte
 s'ouvrira dès qu'il aura cliqué<input type="email" name="parent" value="{esc(v.get('parent'))}"></label></div>
-<label class="check"><input type="checkbox" name="conditions" value="1" required>
+<label class="check"><input type="checkbox" name="conditions" value="1" {"checked" if v.get("conditions") else ""} required>
 <span>J'ai lu et j'accepte les <a href="{site_url('/conditions')}" target="_blank">conditions d'utilisation</a> et la
 <a href="{site_url('/confidentialite')}" target="_blank">politique de confidentialité</a>.</span></label>
 <button class="primary" type="submit">Créer mon compte</button></form></div>

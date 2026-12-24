@@ -27,7 +27,7 @@ import os
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
-from . import __version__, access, config, db, profile, telephone, utilisateurs, vault
+from . import __version__, access, config, db, profile, saisie, telephone, utilisateurs, vault
 from .api import coachs, machine, parcours, profils, services, tableau
 from .api.commun import Contexte, SyncJobs
 
@@ -85,6 +85,7 @@ def create_app(online=None) -> FastAPI:
     """L'interface et l'API de Foulée. ``online`` (version en ligne, enligne.py) : une fonction qui donne le compte
     de la requête (ou None) ; chaque requête vise alors l'espace de ce compte sur le serveur."""
     app = FastAPI(title="Foulée", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    saisie.answer_plainly(app)
     def online_after_sync(forget: bool) -> None:
         """En ligne, après une synchro avec la clé personnelle : la photo du compte Garmin (la première fois), et la
         clé oubliée si le coureur l'a demandé (la suite arrive alors par l'API officielle, relais/garmin_recus.py)."""

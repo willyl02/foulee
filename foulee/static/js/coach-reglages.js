@@ -1,10 +1,12 @@
-// « Réglages coach » : les groupes de niveau (bornes de VMA), la VMA de chaque élève (celle du test du club, ou
+// « Groupes et séances types » : les groupes de niveau (bornes de VMA), la VMA de chaque élève (celle du test du club, ou
 // celle qu'il partage) et son groupe, et la bibliothèque des séances types (renommer, modifier, dupliquer,
 // proposer, supprimer).
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { avatar, blockIntensity, blockRest, blockSize, fail, loading, rdel, rget, rpost, rput, totalMinutes } from "./coach-ui.js";
 import { sketchSVG } from "./sketch.js";
+import { ask } from "./fenetres.js";
+import { guard } from "./garde.js";
 
 export const LEVEL_COLORS = { bleu: "Bleu", vert: "Vert", jaune: "Jaune", orange: "Orange", rouge: "Rouge", violet: "Violet", gris: "Gris" };
 
@@ -57,7 +59,7 @@ const numOrNull = (v) => {
 
 export async function renderCoachSettings(ctx) {
   const { page, toast } = ctx;
-  page.innerHTML = `${ctx.head(`<h1>Réglages coach</h1>`, "<span>Tes groupes de niveau et ta bibliothèque de séances</span>")}${ctx.tabs("reglages")}<div class="co-page wide">${loading()}</div>`;
+  page.innerHTML = `${ctx.head(`<h1>Groupes et séances types</h1>`, "<span>Tes groupes de niveau, la VMA de chaque élève et ta bibliothèque</span>")}${ctx.tabs("reglages")}<div class="co-page wide">${loading()}</div>`;
   let data;
   let templates;
   try {
@@ -68,6 +70,7 @@ export async function renderCoachSettings(ctx) {
   }
   let groups = data.niveaux.map((g) => ({ ...g }));
   let dirty = false;
+  guard(() => dirty && page.querySelector("[data-save-levels]") && { titre: "Quitter sans enregistrer tes groupes ?", texte: "Tes changements de groupes de niveau seront perdus." });
 
   page.querySelector(".co-page").outerHTML = `<div class="co-page wide">
     <section class="coach-card"><div class="co-card-head"><h2>${icon("club")}Groupes de niveau</h2>
@@ -131,8 +134,8 @@ export async function renderCoachSettings(ctx) {
     setDirty();
     drawLevels();
   });
-  $("[data-suggest]").addEventListener("click", () => {
-    if (groups.length && !window.confirm("Remplacer tes groupes par trois groupes calculés d'après les VMA de tes élèves ?")) return;
+  $("[data-suggest]").addEventListener("click", async () => {
+    if (groups.length && !(await ask("Remplacer tes groupes ? Tu en auras trois, calculés d'après les VMA de tes élèves.", "Remplacer"))) return;
     groups = suggest(data.eleves).map((g, i) => ({ ...g, id: groups[i]?.id }));
     setDirty();
     drawLevels();
@@ -147,7 +150,7 @@ export async function renderCoachSettings(ctx) {
       drawLevels();
       drawStudents();
       toast("Groupes enregistrés.");
-    } catch (err) { toast(err.message); button.disabled = false; }
+    } catch (err) { toast(err.message, { error: true }); button.disabled = false; }
   });
 
   // ---------------------------------------------------------------- élèves
@@ -157,10 +160,10 @@ export async function renderCoachSettings(ctx) {
       ${data.eleves.map((s) => `<tr data-sid="${s.id}">
         <td><a href="#/coach/eleve/${s.id}" class="lv-who">${avatar(s.nom, { size: "sm" })}<b>${F.escape(s.nom)}</b></a></td>
         <td>${F.isNum(s.vma_partagee) ? `${F.dec1(s.vma_partagee)} km/h` : `<span class="muted">non partagée</span>`}</td>
-        <td><span class="lv-test"><input type="text" inputmode="decimal" data-test value="${F.isNum(s.vma_test) ? F.dec1(s.vma_test) : ""}" placeholder="ex. 15,5" aria-label="VMA du test club de ${F.escape(s.nom)}">
+        <td data-l="VMA du test club"><span class="lv-test"><input type="text" inputmode="decimal" data-test value="${F.isNum(s.vma_test) ? F.dec1(s.vma_test) : ""}" placeholder="ex. 15,5" aria-label="VMA du test club ${F.de(s.nom)}${F.escape(s.nom)}">
           <small>${s.vma_test_le ? `notée le ${F.escape(F.dateShort(s.vma_test_le))}` : ""}</small></span></td>
         <td>${F.isNum(s.vma_kmh) ? `<b>${F.dec1(s.vma_kmh)}</b> <small class="muted">${s.vma_source === "test" ? "test club" : "partagée"}</small>` : "–"}</td>
-        <td><select data-level aria-label="Groupe de ${F.escape(s.nom)}"><option value="">${s.niveau && !s.niveau_force ? `Selon sa VMA : ${F.escape(s.niveau.nom)}` : "Selon sa VMA"}</option>
+        <td data-l="Groupe"><select data-level aria-label="Groupe ${F.de(s.nom)}${F.escape(s.nom)}"><option value="">${s.niveau && !s.niveau_force ? `Selon sa VMA : ${F.escape(s.niveau.nom)}` : "Selon sa VMA"}</option>
           ${saved.map((g) => `<option value="${g.id}" ${s.niveau_force && s.niveau?.id === g.id ? "selected" : ""}>${F.escape(g.nom)} (à la main)</option>`).join("")}</select></td>
       </tr>`).join("")}</tbody></table></div>
       <p class="hint">La VMA de ton test (VAMEVAL, demi-Cooper…) passe avant celle que l'élève partage : c'est elle qui range l'élève dans un groupe, et elle sert à ses allures sur la montre s'il n'a pas de VMA dans Foulée. Laisse vide pour reprendre la sienne.</p>`
@@ -174,7 +177,7 @@ export async function renderCoachSettings(ctx) {
           drawStudents();
           drawPreview();
           toast(what);
-        } catch (err) { toast(err.message); }
+        } catch (err) { toast(err.message, { error: true }); }
       };
       const test = tr.querySelector("[data-test]");
       test.addEventListener("change", () => save({ vma_test: test.value.trim() }, test.value.trim() ? "VMA du test enregistrée." : "VMA du test retirée : on reprend la sienne."));
@@ -221,7 +224,7 @@ export async function renderCoachSettings(ctx) {
           const name = input.value.trim();
           if (!name || name === t.titre) { drawLibrary(); return; }
           try { templates = (await rput(`modeles/${t.id}`, { titre: name })).modeles; drawLibrary(); toast("Séance type renommée."); }
-          catch (err) { toast(err.message); input.focus(); }
+          catch (err) { toast(err.message, { error: true }); input.focus(); }
         });
       });
       el.querySelector("[data-copy]").addEventListener("click", async () => {
@@ -231,11 +234,11 @@ export async function renderCoachSettings(ctx) {
           templates = (await rpost("modeles", { titre: name.slice(0, 80), sport: t.sport, blocs: t.blocs, consigne: t.consigne })).modeles;
           drawLibrary();
           toast(`« ${name} » ajoutée : modifie-la pour en faire une variante.`);
-        } catch (err) { toast(err.message); }
+        } catch (err) { toast(err.message, { error: true }); }
       });
       el.querySelector("[data-drop]").addEventListener("click", async () => {
-        if (!window.confirm(`Supprimer la séance type « ${t.titre} » ? Les séances déjà proposées ne changent pas.`)) return;
-        try { templates = (await rdel(`modeles/${t.id}`)).modeles; drawLibrary(); } catch (err) { toast(err.message); }
+        if (!(await ask(`Supprimer la séance type « ${t.titre} » ? Les séances déjà proposées ne changent pas.`, "Supprimer"))) return;
+        try { templates = (await rdel(`modeles/${t.id}`)).modeles; drawLibrary(); } catch (err) { toast(err.message, { error: true }); }
       });
     });
   }

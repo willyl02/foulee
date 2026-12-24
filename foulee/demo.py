@@ -253,6 +253,11 @@ def _build_profile(days: int, seed: int, *, race_ago: int = 24, prep_ago: int = 
     with db.session() as conn:
         db.set_meta(conn, "garmin_hr_zones", json.dumps({"floors": FLOORS, "max": HR_MAX, "rest": HR_REST,
                                                          "method": "HR_MAX", "lthr": 171, "sport": "DEFAULT"}))
+        # les réglages de la montre, profil par profil : « Mes zones FC » et la fiche du coach les montrent
+        db.put_raw(conn, "garmin", "hr_zones", "latest", [
+            {"sport": sport, "trainingMethod": "HR_MAX_BASED", "maxHeartRateUsed": HR_MAX, "restingHeartRateUsed": HR_REST,
+             "lactateThresholdHeartRateUsed": 171, **{f"zone{i}Floor": floor for i, floor in enumerate(FLOORS, 1)}}
+            for sport in ("DEFAULT", "RUNNING")])
         db.set_meta(conn, "garmin_profil", json.dumps({"seuil_fc": 171, "seuil_vitesse": 4.08, "vo2max_course": 54,
                                                         "vo2max_velo": None, "poids_kg": 72.4, "taille_cm": 178,
                                                         "systeme": "metric"}))

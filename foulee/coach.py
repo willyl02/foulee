@@ -89,14 +89,14 @@ def call(base: str, method: str, path: str, *, token: str | None = None, payload
         status, data = transport(method, f"{base}{path}", headers=headers, payload=payload)
     except requests.RequestException as exc:
         log.info("Relais injoignable (%s) : %s", base, exc)
-        raise CoachError("Relais injoignable : vérifie l'adresse et ta connexion à Internet.") from None
+        raise CoachError("Foulée ne répond pas : vérifie ta connexion à Internet, puis réessaie.") from None
     if status >= 400:
         detail = data.get("detail") if isinstance(data.get("detail"), str) else None
         if status == 404 and not detail:
             detail = "Cette adresse ne répond pas comme un relais Foulée."
-        if status in (502, 503, 504, 530):
-            detail = "Le relais ne répond pas pour l'instant (arrêté ou en cours de mise à jour) : réessaie plus tard."
-        raise CoachError(detail or f"Le relais a refusé la demande (HTTP {status}).", status)
+        if status in (502, 503, 504, 530) and not detail:
+            detail = "Foulée ne répond pas pour l'instant (arrêtée, ou en cours de mise à jour) : réessaie dans une minute."
+        raise CoachError(detail or f"Foulée a refusé la demande (HTTP {status}).", status)
     return data
 
 
@@ -678,8 +678,7 @@ def _garmin(conn: sqlite3.Connection, method: str, path: str, payload: dict | No
         return _authed(conn, method, "/api/v1/garmin" + path, payload)
     except CoachError as exc:
         if exc.status == 404 and "Introuvable" in str(exc):
-            raise CoachError("Ton relais n'est pas encore à jour pour envoyer les séances sur la montre : il se "
-                             "met à jour seul chaque nuit, réessaie demain.", 404) from None
+            raise CoachError("L'envoi des séances sur la montre n'est pas encore en place : réessaie demain.", 404) from None
         raise
 
 
@@ -705,7 +704,7 @@ def garmin_personal(conn: sqlite3.Connection, item: dict) -> dict:
 def garmin_course(conn: sqlite3.Connection, item: dict) -> dict:
     """Un parcours, dans Garmin Connect et sur ma montre."""
     if (status(conn).get("compte") or {}).get("role") not in ("eleve", "solo", "coach"):
-        raise CoachError("L'envoi sur la montre passe par le relais du club : télécharge plutôt le fichier GPX.", 409)
+        raise CoachError("L'envoi sur la montre demande un compte Foulée relié à Garmin : télécharge plutôt le fichier GPX.", 409)
     return _garmin(conn, "POST", "/parcours", item)
 
 

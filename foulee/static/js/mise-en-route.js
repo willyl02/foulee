@@ -115,7 +115,7 @@ const BODIES = {
   bienvenue(body, { boot }) {
     const name = boot.en_ligne?.compte?.nom?.split(" ")[0] || "";
     const mine = boot.coach?.role === "eleve" ? boot.coach?.coach : null;
-    body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}${mine ? `Tu es dans le groupe de <b>${F.escape(mine)}</b>. ` : ""}Cinq petites étapes, et Foulée est à toi.</p>
+    body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}${mine ? `Tu es dans le groupe ${F.de(mine)}<b>${F.escape(mine)}</b>. ` : ""}Cinq petites étapes, et Foulée est à toi.</p>
       <ul class="mer-plan">
         ${boot.coach?.role === "coach" ? "" : `<li>${icon("club")}<span><b>Ton coach</b> : ${mine ? "ce que tu partages avec lui." : "qui te suit au club, et ce que tu partages avec lui."}</span></li>`}
         <li>${icon("watch")}<span><b>Ta montre</b> : deux clics chez Garmin, guidés en images.</span></li>
@@ -364,6 +364,7 @@ const BODIES = {
       if (has === null) { toast("Réponds « Oui » ou « Pas pour le moment », ou passe l'étape."); return false; }
       if (!has) { await hide("objectif"); return true; }
       if (!v("nom")) { toast("Donne au moins le nom de ta course, ou réponds « Pas pour le moment »."); return false; }
+      if (v("date") && v("date") < F.isoDate(new Date())) { toast("Cette date est déjà passée : donne celle de ta prochaine course."); return false; }
       await api.post("/api/objectifs", { nom: v("nom"), date: v("date") || null,
         distance_km: v("distance_km") ? Number(v("distance_km")) : null, principal: true });
       return true;

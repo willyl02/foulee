@@ -4,6 +4,7 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { ask } from "./fenetres.js";
 
 const MAX = 5 * 1024 * 1024;  // comme le serveur
 const IMPORT = "__importer";
@@ -130,7 +131,7 @@ export function logoChoice(box, library, { use, none, toast, onChange, onPreview
     }
     if (e.target.closest("[data-lc-remove]")) {
       const chosen = current();
-      if (!chosen || !window.confirm(`Retirer « ${chosen.nom} » de la liste ? Il disparaît aussi des endroits où il sert (club, application partenaire, sites).`)) return;
+      if (!chosen || !(await ask(`Retirer « ${chosen.nom} » de la liste ? Il disparaît aussi des endroits où il sert (club, application partenaire, sites).`, "Retirer"))) return;
       await apply(api.del(`/api/logos/${encodeURIComponent(chosen.id)}`), `« ${chosen.nom} » retiré de la liste.`);
     }
   });

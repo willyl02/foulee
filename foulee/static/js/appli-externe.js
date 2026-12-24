@@ -7,6 +7,7 @@ import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { chosenFor, logoChoice, logoLibrary, logoURL } from "./logo-choice.js";
+import { ask } from "./fenetres.js";
 
 function host(url) {
   try { return new URL(url).host; } catch (e) { return url; }
@@ -104,7 +105,7 @@ export function partnerPanel(box, boot, { toast, onChange, logos = logoLibrary(b
       <a class="btn" data-try href="${F.escape(app.adresse || "")}" target="_blank" rel="noopener">${icon("external")}Essayer l'adresse</a>
       <button class="btn btn-ghost" type="button" data-default>${icon("reset")}Remettre Club en ligne</button>
     </div>
-    <label class="check"><input type="checkbox" data-k="onglet" ${app.onglet ? "checked" : ""}><span>S'ouvre dans un nouvel onglet<span class="hint">À cocher si la connexion ne tient pas dans Foulée : le navigateur ne garde pas toujours la connexion d'un site ouvert à l'intérieur d'un autre. Club en ligne, Garmin, Google et Strava s'ouvrent toujours à part.</span></span></label>`;
+    <label class="check club-toggle"><input type="checkbox" data-k="onglet" ${app.onglet ? "checked" : ""}><span><b>L'ouvrir dans un nouvel onglet</b><span class="hint">À cocher si la connexion ne tient pas dans Foulée : le navigateur ne garde pas toujours la connexion d'un site ouvert à l'intérieur d'un autre. Club en ligne, Garmin, Google et Strava s'ouvrent toujours à part.</span></span></label>`;
   const input = (k) => box.querySelector(`[data-k=${k}]`);
   const save = async (message) => {
     const body = { actif: box.querySelector("[data-on]").checked, nom: input("nom").value.trim(), adresse: input("adresse").value.trim(), onglet: input("onglet").checked };
@@ -200,7 +201,7 @@ export function sitesPanel(box, boot, { toast, onChange, logos = logoLibrary(boo
         save(list);
       });
       li.querySelector("[data-remove]").addEventListener("click", async () => {
-        if (!window.confirm(`Supprimer « ${current.nom} » ?`)) return;
+        if (!(await ask(`Supprimer « ${current.nom} » ?`, "Supprimer"))) return;
         if (current.logo) await api.del(`/api/sites/${encodeURIComponent(id)}/logo`).catch(() => {});
         save(sites.filter((x) => x.id !== id), `« ${current.nom} » supprimé.`);
       });

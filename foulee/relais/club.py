@@ -686,7 +686,7 @@ def coach_view(conn: sqlite3.Connection, coach_id: int, student_id: int, shared_
 
 
 def level_page(conn: sqlite3.Connection, coach_id: int) -> dict:
-    """La page « Réglages coach » : ses groupes et, pour chaque élève, sa VMA et son groupe."""
+    """La page « Groupes et séances types » : ses groupes et, pour chaque élève, sa VMA et son groupe."""
     groups = levels(conn, coach_id)
     students = students_of(conn, coach_id)
     follow = _follow(conn, list(students))

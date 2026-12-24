@@ -9,6 +9,8 @@ import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon, retour } from "./icons.js";
 import { avatar, blocksHtml, fail, loading, renfoHtml, rdel, rget, rpost, rput, watchSummary } from "./coach-ui.js";
+import { ask } from "./fenetres.js";
+import { guard } from "./garde.js";
 
 const DISTANCES = [["5k", "5 km"], ["10k", "10 km"], ["semi", "Semi-marathon"], ["marathon", "Marathon"]];
 const KM = { "5k": 5, "10k": 10, semi: 21.1, marathon: 42.195 };
@@ -43,7 +45,7 @@ export async function renderPlans(ctx) {
 function planList(plans, base, coachView) {
   return `<div class="pl-list">${plans.map((p) => `<a class="pl-item" href="${base}?id=${p.id}">
     ${avatar(p.eleve_nom || "?", { size: "sm" })}<span><b>${F.escape(p.titre)}</b>${p.par_eleve && coachView ? `<em class="pl-by">fait par l'élève</em>` : !p.par_eleve && !coachView ? `<em class="pl-by">fait par ton coach</em>` : ""}
-    <small>${coachView ? `${F.escape(p.eleve_nom || "Élève parti")} · ` : ""}course le ${F.escape(F.dateLong(p.date_course, { year: true }))} · ${p.total} semaines · pic ${F.dec1(p.resume.pic_km)} km</small></span>
+    <small>${coachView ? `${F.escape(p.eleve_nom || "Élève parti")} · ` : ""}course le ${F.escape(F.dateIn(p.date_course, { year: true }))} · ${p.total} semaines · pic ${F.dec1(p.resume.pic_km)} km</small></span>
     <span class="pl-sent" title="Semaines envoyées dans le calendrier">${p.envoyees}/${p.total}</span></a>`).join("")}</div>`;
 }
 
@@ -75,7 +77,7 @@ export async function renderMyPlans(page, boot, { toast, params = new URLSearchP
       <section class="coach-card"><h2>${icon("flag")}Mes plans</h2>
         ${plans.length ? planList(plans, "#/plans", false) : `<p class="co-empty">Pas encore de plan.</p>`}</section>
       <section class="coach-card"><h2>${icon("plus")}Nouveau plan</h2>
-        ${goal ? `<p>Vers ton objectif : <b>${F.escape(goal.nom)}</b>${goal.date ? `, le ${F.escape(F.dateLong(goal.date, { year: true }))}` : ""}.</p>
+        ${goal ? `<p>Vers ton objectif : <b>${F.escape(goal.nom)}</b>${goal.date ? `, le ${F.escape(F.dateIn(goal.date, { year: true }))}` : ""}.</p>
           <a class="btn btn-primary" href="#/plans?nouveau=1">${icon("plus")}Faire mon plan</a>`
           : `<p>Le plan part de ton objectif : une course (distance, date, temps visé). Note-la d'abord dans <a href="#/objectifs">Objectifs</a>.</p>`}
         ${me.role === "eleve" ? `<p class="hint">Ton coach voit tes plans et peut les ajuster ; ceux qu'il te fait arrivent ici aussi.</p>`
@@ -136,10 +138,12 @@ async function renderPlan(ctx, who) {
   };
   let title = saved?.titre || (goal ? `${goal.nom}` : "");
   let current = saved;  // le dernier plan calculé
+  let unsaved = false;  // changé depuis le dernier enregistrement
+  if (!readOnly) guard(() => unsaved && form.isConnected && { titre: "Quitter ce plan sans l'enregistrer ?", texte: saved ? "Tes derniers changements seront perdus." : "Il n'est pas encore enregistré : il sera perdu." });
   let timer = 0;
   const wrongDistance = goal && goal.distance_km && !nearest(goal.distance_km);
   const first = coachMode ? runner.nom.split(" ")[0] : "";
-  const subtitle = `${coachMode ? F.escape(runner.nom) : "Mon plan"}${by}${goal ? ` · objectif : ${F.escape(goal.nom)}${goal.date ? `, le ${F.escape(F.dateLong(goal.date, { year: true }))}` : ""}` : ""}`;
+  const subtitle = `${coachMode ? F.escape(runner.nom) : "Mon plan"}${by}${goal ? ` · objectif : ${F.escape(goal.nom)}${goal.date ? `, le ${F.escape(F.dateIn(goal.date, { year: true }))}` : ""}` : ""}`;
 
   page.innerHTML = `${head(saved ? "Plan d'entraînement" : "Nouveau plan", subtitle,
     readOnly ? "" : `${saved ? `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>` : ""}<button class="btn btn-primary" type="button" data-save>${icon("check")}${saved ? "Enregistrer" : "Enregistrer le plan"}</button>`)}
@@ -497,6 +501,7 @@ async function renderPlan(ctx, who) {
   }
 
   async function compute() {
+    unsaved = true;
     const p = read();
     try {
       current = await rpost("plans/apercu", { parametres: p });
@@ -520,7 +525,8 @@ async function renderPlan(ctx, who) {
   let geo = null;     // l'échelle du graphique, pour convertir un glissé en km
   function chart(weeks) {
     const editable = !readOnly;
-    const W = 760, H = 236, top = 40, bottom = 28, left = 34, gap = 4;
+    // À la largeur de l'écran quand il est étroit : réduit d'un bloc, le dessin avait des lettres de 4 pixels
+    const W = Math.max(320, Math.min(760, (out.clientWidth || 800) - 30)), H = 236, top = 40, bottom = 28, left = 34, gap = W < 500 ? 2 : 4;
     const max = Math.max(...weeks.map((w) => Math.max(w.volume_km, w.volume_vise || 0)), 10) * 1.15;
     const bw = (W - left - 8) / weeks.length;
     const y = (v) => top + (H - top - bottom) * (1 - v / max);
@@ -566,7 +572,7 @@ async function renderPlan(ctx, who) {
         ${adjustable(w) ? `<rect class="pl-grip" data-grip="${w.lundi}" x="${x}" y="${top_ - 7}" width="${bw - gap}" height="14"/><line class="pl-grip-mark" x1="${x + (bw - gap) * 0.3}" x2="${x + (bw - gap) * 0.7}" y1="${top_ + 4}" y2="${top_ + 4}"/>` : ""}
         ${w.alertes?.length ? `<text class="pl-alert" x="${left + i * bw + bw / 2}" y="${Math.min(top_, off(w) ? y(w.volume_vise) : 1e9) - 6}" text-anchor="middle">!</text>`
           : w.envoi ? `<circle cx="${left + i * bw + bw / 2}" cy="${top_ - 6}" r="3" class="pl-dot"/>` : ""}
-        <text x="${left + i * bw + bw / 2}" y="${H - 10}" text-anchor="middle" class="pl-axis">S${w.num}</text></g>`;
+        <text x="${left + i * bw + bw / 2}" y="${H - 10}" text-anchor="middle" class="pl-axis">${bw >= 24 || i % 2 === 0 ? `S${w.num}` : ""}</text></g>`;
       }).join("")}
       ${sel >= 0 ? pill(weeks[sel], sel) : ""}
       <text x="4" y="${top - 4}" class="pl-axis">km</text>
@@ -619,7 +625,7 @@ async function renderPlan(ctx, who) {
       ${chart(plan.semaines)}${blockCard(plan)}</section>
       <section class="coach-card"><h2>${icon("calendar")}Semaine par semaine</h2>
       ${readOnly ? "" : saved ? `<p class="hint">${icon("grip")}Glisse une séance par sa petite main vers un autre jour de sa semaine ; « Envoyer la semaine » quand elle te va.</p>`
-        : `<p class="hint">${icon("info")}Enregistre le plan pour envoyer ses semaines dans ${coachMode ? `le calendrier de ${F.escape(first)}` : "ton calendrier"}.</p>`}
+        : `<p class="hint">${icon("info")}Enregistre le plan pour envoyer ses semaines dans ${coachMode ? `le calendrier ${F.de(first)}${F.escape(first)}` : "ton calendrier"}.</p>`}
       ${!coachMode && !readOnly && saved ? `<label class="co-check pl-watch"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi les séances sur ma montre (calendrier Garmin Connect)</span></label>` : ""}
       <div class="pl-weeks">${plan.semaines.map(weekRow).join("")}</div></section>`;
   }
@@ -688,7 +694,7 @@ async function renderPlan(ctx, who) {
         try { watched = ` ${watchSummary(await api.post("/api/coach/montres", { propositions: res.propositions }))}`; }
         catch (err) { watched = ` Montre : ${err.message}`; }
       }
-      toast(`Semaine ${num} envoyée : ${res.propositions.length} séance${res.propositions.length > 1 ? "s" : ""} dans le calendrier de ${first}.${watched}`);
+      toast(`Semaine ${num} envoyée : ${res.propositions.length} séance${res.propositions.length > 1 ? "s" : ""} dans le calendrier ${F.de(first)}${first}.${watched}`);
       drawOut();
     } catch (err) {
       toast(err.message, { error: true });
@@ -704,6 +710,7 @@ async function renderPlan(ctx, who) {
       const wasNew = !saved;
       saved = saved ? (await rput(`plans/${saved.id}`, body)).plan : (await rpost("plans", body)).plan;
       current = saved;
+      unsaved = false;
       history.replaceState(null, "", `${home}?id=${saved.id}`);
       if (!quiet) toast("Plan enregistré : envoie-le semaine par semaine, quand tu es d'accord avec chacune.");
       if (wasNew && button) {
@@ -912,12 +919,13 @@ async function renderPlan(ctx, who) {
   // aussi sur les plans ouverts avant celui-ci
   page.querySelector(".head").addEventListener("click", async (e) => {
     if (e.target.closest("[data-save]")) save(e.target.closest("[data-save]"));
-    else if (e.target.closest("[data-drop]") && saved && confirm(`Supprimer le plan « ${saved.titre} » ? Les séances déjà envoyées restent dans ${coachMode ? "son" : "ton"} calendrier.`)) {
+    else if (e.target.closest("[data-drop]") && saved && await ask(`Supprimer le plan « ${saved.titre} » ? Les séances déjà envoyées restent dans ${coachMode ? "son" : "ton"} calendrier.`, "Supprimer")) {
       await rdel(`plans/${saved.id}`);
+      unsaved = false;
       toast("Plan supprimé.");
       location.hash = home;
     }
   });
   if (saved) { drawOut(); fill(saved.parametres); }
-  if (!readOnly) compute();  // le plan de mon coach : tel qu'il l'a enregistré
+  if (!readOnly) { compute(); unsaved = false; }  // le plan de mon coach : tel qu'il l'a enregistré
 }

@@ -233,9 +233,14 @@ export const allures = {
         <div class="vma-scroll">${tab === "vameval" ? vamevalPanel() : `${data.lignes.length ? pacesTable(data) : `<p class="computed">${icon("run")}<span>Donne ta VMA dans <a href="#/reglages?section=coureur">Réglages → Moi</a> (Foulée peut l'estimer), ou fais le test VAMEVAL : tes allures s'afficheront ici.</span></p>`}${data.piste ? trackTable(data) : ""}`}</div>
         ${tab === "tableau" ? `<div class="vma-foot">
           <label class="inline-field"><span>Comparer avec une VMA de</span><input type="number" step="0.1" min="6" max="30" data-compare value="${compare || ""}" placeholder="—" aria-label="Autre VMA à comparer (km/h)"><span>km/h</span></label>
-          <span class="hint">Survole une bande pour savoir à quoi elle sert.</span>
+          <span class="hint" data-band-hint aria-live="polite">${matchMedia("(hover: none)").matches ? "Touche" : "Survole"} une bande pour savoir à quoi elle sert.</span>
         </div>` : ""}`;
       body.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; draw(); }));
+      // Au doigt, rien à survoler : toucher une bande écrit à quoi elle sert, sous le tableau
+      body.querySelectorAll("th.band[title]").forEach((th) => th.addEventListener("click", () => {
+        const hint = body.querySelector("[data-band-hint]");
+        if (hint) hint.textContent = `${th.textContent}, ${th.title}`;
+      }));
       body.querySelector("[data-compare]")?.addEventListener("change", async (e) => {
         const v = Number(e.target.value);
         compare = v >= 6 && v <= 30 ? v : null;
@@ -356,7 +361,7 @@ const PHASE_LABELS = { profond: "Profond", "léger": "Léger", paradoxal: "Parad
 function timeAxis(P) {
   return {
     type: "time", axisLine: { lineStyle: { color: P.base } }, axisTick: { show: false }, splitLine: { show: false },
-    axisLabel: { color: P.muted, fontSize: 12, hideOverlap: true, formatter: (v) => { const d = new Date(v); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; } },
+    axisLabel: { color: P.muted, fontSize: 12, hideOverlap: true, formatter: (v) => { const d = new Date(v); return d.getMinutes() ? hhmm(v) : `${d.getHours()} h`; } },
   };
 }
 

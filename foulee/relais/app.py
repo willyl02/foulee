@@ -15,7 +15,8 @@ from pathlib import Path
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from .. import __version__
+from .. import __version__, saisie
+from ..francais import de
 from . import API_VERSION, club, garmin, garmin_parcours, garmin_recus, notifs, plans, service, store
 
 log = logging.getLogger("foulee.relais")
@@ -71,6 +72,7 @@ def client_ip(request: Request) -> str:
 
 def create_relay_app() -> FastAPI:
     app = FastAPI(title="Relais Foulée", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    saisie.answer_plainly(app)
     throttle = Throttle()
     with store.session():
         pass  # crée la base
@@ -330,7 +332,7 @@ def create_relay_app() -> FastAPI:
             if row is None:
                 raise HTTPException(404, "Élève introuvable dans ton groupe.")
             store.leave_coach(conn, student_id, removed=True)
-            notifs.notify(conn, [student_id], "coach_reponse", f"Foulée : tu n'es plus dans le groupe de {account['nom']}",
+            notifs.notify(conn, [student_id], "coach_reponse", f"Foulée : tu n'es plus dans le groupe {de(account['nom'])}",
                           "Ton compte et tes données restent. Tu peux choisir un autre coach depuis ton Accueil.",
                           "Du nouveau avec ton coach.")
             store.after_commit(conn, lambda: enligne_accueil.answered(student_id))

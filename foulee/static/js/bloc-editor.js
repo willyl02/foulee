@@ -32,6 +32,15 @@ export const clone = (x) => JSON.parse(JSON.stringify(x));
 // « libre » : la montre passe à l'étape suivante à la touche Lap (sur piste, de ligne à ligne)
 const UNITS = [["min", "min"], ["s", "s"], ["m", "m"], ["km", "km"], ["lap", "libre (Lap)"]];
 const REST_UNITS = [["min", "min"], ["s", "s"], ["lap", "libre (Lap)"]];
+// Les limites du serveur (relais/club.py) : au-delà, il refusait la séance en parlant d'une durée manquante
+const MOST = { min: 600, s: 36000, km: 200, m: 200000 };
+const REST_MOST = { min: 60, s: 3600 };
+function capped(el, most) {
+  const n = num(el?.value ?? "");
+  if (!n || !most || n <= most) return n;
+  el.value = show(most);
+  return most;
+}
 const num = (v) => { const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : null; };
 const show = (n) => (n == null ? "" : String(Math.round(n * 100) / 100).replace(".", ","));
 
@@ -69,7 +78,7 @@ export function blockForm(b, i, n) {
 export function readBlock(el, old) {
   const v = (k) => el.querySelector(`[data-k="${k}"]`)?.value ?? "";
   const unit = v("unit");
-  const qty = num(v("qty"));
+  const qty = capped(el.querySelector('[data-k="qty"]'), MOST[unit]);
   const effort = v("effort");
   const b = { genre: v("genre"), nom: v("nom").trim(), repetitions: Math.max(1, Math.min(50, Math.round(Number(v("repetitions")) || 1))) };
   if (unit === "lap") b.libre = true;  // jusqu'à la touche Lap : ni durée ni distance
@@ -81,7 +90,7 @@ export function readBlock(el, old) {
   if (effort === "vma") { const p = num(v("pct_vma")); if (p) b.pct_vma = Math.round(p); else if (old?.pct_vma && !el.querySelector('[data-k="pct_vma"]')) b.pct_vma = old.pct_vma; }
   if (effort === "fc") { const z = num(v("zone_fc")); if (z) b.zone_fc = Math.round(z); else if (!el.querySelector('[data-k="zone_fc"]')) b.zone_fc = old?.zone_fc || 2; }
   if (effort === "vma" && !b.pct_vma && !el.querySelector('[data-k="pct_vma"]')) b.pct_vma = 70;
-  const rest = num(v("rest"));
+  const rest = capped(el.querySelector('[data-k="rest"]'), REST_MOST[v("restunit")]);
   if (b.repetitions > 1 && v("restunit") === "lap") b.recup_libre = true;
   else if (b.repetitions > 1 && rest) b.recup_min = v("restunit") === "s" ? Math.round(rest) / 60 : rest;
   else if (b.repetitions > 1 && !el.querySelector('[data-k="rest"]') && old?.recup_min) b.recup_min = old.recup_min;

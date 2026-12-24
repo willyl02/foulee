@@ -2,6 +2,9 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { openDialog } from "./fenetres.js";
+
+export { confirm, openDialog } from "./fenetres.js";
 
 export const OPTION_LABELS = {
   fenetre: { auto: "Automatique", jour: "Le jour même", semaine: "Les 7 derniers jours", mois: "Les 30 derniers jours" },
@@ -36,17 +39,6 @@ function el(html) {
   const tpl = document.createElement("template");
   tpl.innerHTML = html.trim();
   return tpl.content.firstElementChild;
-}
-
-export function openDialog(inner) {
-  const dialog = el(`<dialog>${inner}</dialog>`);
-  document.body.appendChild(dialog);
-  const leave = () => dialog.close();       // « Précédent » sur un téléphone : la fenêtre part avec sa page
-  window.addEventListener("hashchange", leave);
-  dialog.addEventListener("close", () => { window.removeEventListener("hashchange", leave); dialog.remove(); });
-  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
-  dialog.showModal();
-  return dialog;
 }
 
 const fold = (text) => String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -323,12 +315,3 @@ export function editView(view, boot) {
   });
 }
 
-export function confirm(title, text, okLabel = "Confirmer") {
-  return new Promise((resolve) => {
-    const dialog = openDialog(`<form class="dlg" method="dialog">
-      <div class="dlg-head"><h2>${F.escape(title)}</h2><p>${F.escape(text)}</p></div>
-      <div class="dlg-foot"><button class="btn" value="cancel" type="submit">Annuler</button><button class="btn btn-primary" value="ok" type="submit">${F.escape(okLabel)}</button></div>
-    </form>`);
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"));
-  });
-}

@@ -23,7 +23,7 @@ from datetime import datetime
 from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from . import __version__, coach, config, db, desktop, enligne_accueil, enligne_admin_api, web
+from . import __version__, coach, config, db, desktop, enligne_accueil, enligne_admin_api, saisie, web
 from .enligne_admin import admin_page
 from .enligne_compte import (
     COOKIE,
@@ -78,6 +78,7 @@ def _loopback_transport(send):
 
 def create_online_app() -> FastAPI:
     app = FastAPI(title="Foulée en ligne", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    saisie.answer_plainly(app)
     throttle = Throttle()
 
     @app.get("/connexion", response_class=HTMLResponse)
@@ -306,7 +307,8 @@ est créé. L'administrateur de Foulée valide chaque nouveau compte : il s'ouvr
     def signup(request: Request, code: str = Form(""), nom: str = Form(""), identifiant: str = Form(""),
                email: str = Form(""), mot_de_passe: str = Form(""), mot_de_passe2: str = Form(""),
                moins15: str = Form(""), parent: str = Form(""), conditions: str = Form("")):
-        values = {"nom": nom, "identifiant": identifiant, "email": email, "moins15": bool(moins15), "parent": parent}
+        values = {"nom": nom, "identifiant": identifiant, "email": email, "moins15": bool(moins15), "parent": parent,
+                  "conditions": bool(conditions)}
         if not service_settings()["inscriptions"]:
             return closed_signup_page()
         keys = (f"ip:{client_ip(request)}",)
@@ -644,7 +646,7 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
         if account is not None and account.get("admin"):
             return await call_next(request)
         if path.startswith("/api/"):
-            return JSONResponse({"detail": maintenance_text()}, status_code=503)
+            return JSONResponse({"detail": maintenance_text(), "maintenance": True}, status_code=503)
         return page("Maintenance", f"""<div class="card"><h1>Maintenance</h1><p>{esc(maintenance_text())}</p>
 <p class="hint"><a href="/connexion">Connexion</a></p></div>""", status=503)
 

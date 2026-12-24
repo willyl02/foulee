@@ -49,7 +49,7 @@ def test_new_changed_and_cancelled_sessions_reach_the_student(relay, sent, monke
     relay.put("/api/v1/notifications", headers=lucas, json={"detail": False, "evenements": {"seance_annulee": False}})
     again = relay.post("/api/v1/propositions", headers=sophie, json={
         "eleves": [lucas_id], "date": day, "titre": "VMA courte", "blocs": blocks}).json()["propositions"][0]
-    assert sent[-1][1]["title"] == "Foulée" and sent[-1][1]["message"] == "Nouvelle séance de Ton coach"
+    assert sent[-1][1]["title"] == "Foulée" and sent[-1][1]["message"] == "Ton coach te propose une séance"
     relay.delete(f"/api/v1/propositions/{again['id']}", headers=sophie)
     assert len(sent) == 4
     # une vieille séance qu'on range : personne n'est dérangé

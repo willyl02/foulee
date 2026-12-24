@@ -38,7 +38,12 @@ section p.sub { color: var(--muted); margin: 0 0 28px; }
 .card { background: var(--surface); border: 1px solid var(--hair); border-radius: 16px; padding: 22px; }
 .card h3 { margin: 10px 0 6px; font-size: 19px; }
 .card p { margin: 0; color: var(--ink-2); font-size: 16px; }
-.dot { width: 34px; height: 6px; border-radius: 3px; background: var(--c, var(--red)); }
+/* Une classe par couleur : la page n'accepte aucun style écrit dans le HTML (Content-Security-Policy de vitrine.py) */
+.dot { width: 34px; height: 6px; border-radius: 3px; background: var(--red); }
+.dot.vert { background: var(--green); } .dot.bleu { background: var(--blue); } .dot.orange { background: var(--orange); }
+.dot.violet { background: #b48ae8; } .dot.gris { background: var(--ink-2); }
+section > .cta + .grid { margin-top: 18px; }
+section > .grid + .note { margin-top: 22px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .two .card ul { margin: 12px 0 18px; padding-left: 20px; color: var(--ink-2); }
 .two .card li { margin: 4px 0; }

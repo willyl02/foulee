@@ -65,7 +65,7 @@ export function installPanel(box, { toast, compact = false } = {}) {
         await event.prompt();
         const choice = await event.userChoice;
         if (choice?.outcome === "accepted") toast?.("Foulée est installé : retrouve-le sur ton bureau ou dans le menu Démarrer.");
-      } catch (err) { toast?.("Installation impossible depuis ce bouton : passe par le menu du navigateur.", true); }
+      } catch (err) { toast?.("Installation impossible depuis ce bouton : passe par le menu du navigateur.", { error: true }); }
       paint();
     });
   };

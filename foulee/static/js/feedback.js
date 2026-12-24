@@ -168,7 +168,7 @@ function syncText(boot) {
     const error = String(last.resume?.garmin?.erreur || "").replace(/\s+/g, " ").slice(0, 300);
     return `échec le ${F.dateTime(last.fin)}${error ? ` : « ${error} »` : ""} ; ${success}`;
   }
-  if (last.statut === "partiel") return `${success}, avec ${(last.resume?.garmin?.erreurs || []).length} alerte(s)`;
+  if (last.statut === "partiel") return `${success}, avec ${F.count((last.resume?.garmin?.erreurs || []).length, "alerte")}`;
   return success;
 }
 
@@ -378,7 +378,7 @@ export function renderFeedback(page, boot, { toast, from = "", kind: wantedKind 
       const name = file.name && file.name !== "image.png" ? file.name : `capture-${shots.length + 1}.png`;
       shots.push({ id: ++shotSeq, name, type: file.type, size: file.size, blob: file, url: URL.createObjectURL(file) });
     });
-    if (refused) toast(`${refused} image(s) laissée(s) de côté : ${MAX_SHOTS} captures au plus, de 10 Mo chacune.`, { error: true });
+    if (refused) toast(`${F.count(refused, "image laissée", "images laissées")} de côté : ${MAX_SHOTS} captures au plus, de 10 Mo chacune.`, { error: true });
     paintShots();
   };
   shotList.addEventListener("click", (e) => {

@@ -7,6 +7,15 @@ const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "aoû
 const MONTHS_LONG = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const DAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 
+/** « 1 séance », « 3 séances » : ``many`` quand l'accord ne tient pas à un s de plus à la fin. */
+export const count = (n, one, many = `${one}s`) => `${int(n)} ${n >= 2 ? many : one}`;
+
+/** « de » ou « d' » devant un nom, « que » ou « qu' » : le groupe d'Alex, le groupe de Camille, ce qu'Élodie voit.
+ *  Le H se lit comme une consonne (« de Hugo »), le Y suivi d'une voyelle aussi (« de Yann », mais « d'Yves »). */
+const mute = (name) => /^(?:[aeiou]|y[^aeiouy])/.test(String(name ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/^œ/, "o").replace(/^æ/, "a"));
+export const de = (name) => (mute(name) ? "d'" : "de ");
+export const que = (name) => (mute(name) ? "qu'" : "que ");
+
 export const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
 /** La hauteur d'une tuile (en rangées, au dixième) en pistes de la grille : dix par rangée (app.css, .grid). */
@@ -163,6 +172,12 @@ export function dateLong(iso, { year = false, weekday = true } = {}) {
   const d = parseDate(iso);
   const text = `${weekday ? DAYS[d.getDay()] + " " : ""}${d.getDate() === 1 ? "1er" : d.getDate()} ${MONTHS_LONG[d.getMonth()]}${year ? " " + d.getFullYear() : ""}`;
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** La même, au milieu d'une phrase : « le mardi 13 avril ». */
+export function dateIn(iso, options) {
+  const text = dateLong(iso, options);
+  return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
 export function monthLabel(iso) {

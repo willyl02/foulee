@@ -37,6 +37,7 @@ from typing import Any, Callable
 import requests
 
 from .. import reseau
+from ..francais import de
 from . import courriel, store
 
 log = logging.getLogger("foulee.relais")
@@ -418,11 +419,13 @@ def proposal_event(conn: sqlite3.Connection, event: str, item: dict) -> None:
     """Séance proposée, modifiée ou annulée : l'élève concerné."""
     coach = _name(conn, item.get("coach_id"))
     when = _day(item.get("date"))
-    titles = {"seance": f"Nouvelle séance de {coach}", "seance_modifiee": f"{coach} a modifié une séance",
+    titles = {"seance": f"Nouvelle séance {de(coach)}", "seance_modifiee": f"{coach} a modifié une séance",
               "seance_annulee": f"{coach} a annulé une séance"}
+    discreet = {"seance": "Ton coach te propose une séance", "seance_modifiee": "Ton coach a modifié une séance",
+                "seance_annulee": "Ton coach a annulé une séance"}
     body = f"{item.get('titre') or 'Séance'}{f', {when}' if when else ''}"
     try:
-        notify(conn, [item["eleve_id"]], event, titles[event], body, titles[event].replace(coach, "Ton coach"))
+        notify(conn, [item["eleve_id"]], event, titles[event], body, discreet[event])
     except (sqlite3.Error, KeyError):
         log.exception("Notification de séance impossible")
 
@@ -441,7 +444,7 @@ def message_event(conn: sqlite3.Connection, author: sqlite3.Row, thread: str, gr
     preview = " ".join(text.split())
     preview = preview if len(preview) <= 140 else preview[:137] + "…"
     try:
-        notify(conn, others, "message", f"Message de {who}{f' {where}' if where else ''}", preview,
+        notify(conn, others, "message", f"Message {de(who)}{f' {where}' if where else ''}", preview,
                "Nouveau message dans Foulée")
     except sqlite3.Error:
         log.exception("Notification de message impossible")

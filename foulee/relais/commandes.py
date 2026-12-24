@@ -1,6 +1,6 @@
 """Les commandes usuelles du serveur du relais, expliquées : la carte « Commandes du serveur » de la page
 d'administration (enligne_admin.py). La page ne les exécute pas : elles se tapent dans une session SSH sur la VM (ou la
-console de la VM dans Proxmox). Un terminal dans le navigateur donnerait la main sur le serveur à quiconque volerait
+console de la VM chez Oracle Cloud). Un terminal dans le navigateur donnerait la main sur le serveur à quiconque volerait
 la session de l'administrateur.
 
 Le rappel affiché à la connexion SSH (scripts/motd-relais.sh) en cite une partie ; un test vérifie qu'il n'en cite
@@ -18,7 +18,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     ("Se connecter", "Une session sur la VM du relais, depuis ton PC.", [
         ("ssh UTILISATEUR@ADRESSE-DE-LA-VM", "Ouvrir une session sur la VM",
          "Dans PowerShell (Windows) ou le Terminal (Mac), avec ton utilisateur de la VM et son adresse (celle de "
-         "Tailscale, ou du réseau de la maison). Sans SSH, la console de la VM dans Proxmox fait pareil."),
+         "Tailscale, ou son adresse publique). Sans SSH, la console de la VM chez Oracle Cloud fait pareil."),
         ("sudo -i", "Passer en root",
          "Pour enchaîner plusieurs commandes sans retaper sudo devant chacune. « exit » pour revenir."),
         ("exit", "Fermer la session", "Ou Ctrl+D."),

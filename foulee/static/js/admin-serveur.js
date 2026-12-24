@@ -1,6 +1,8 @@
 // Page d'administration de Foulée en ligne : « Le serveur » (le schéma de tout ce qui s'enchaîne, la supervision en
 // direct de la VM et de Cloudflare) et « Sauvegardes » (manuelles, téléchargeables ; restauration complète ou
 // partielle). Données : /api/en-ligne/admin/supervision et /api/en-ligne/admin/sauvegardes (enligne_admin_api.py).
+import { watchTypography } from "./typographie.js";
+
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -31,6 +33,7 @@ async function call(method, url, body, raw) {
   if (!res.ok) throw new Error(data.detail || res.statusText);
   return data;
 }
+const count = (n, one, many = `${one}s`) => `${n} ${n >= 2 ? many : one}`;
 function say(text, ok) {      // le même message flottant que le reste de la page (enligne_admin.py, ADMIN_SCRIPT)
   if (typeof window.say === "function") { window.say(text, ok); return; }
   const m = $("#msg"); if (!m) return;
@@ -165,7 +168,7 @@ function paintSchema(d) {
   const cfLevel = cf.service && cf.service !== "active" ? "bad" : reachable === false ? "bad"
     : cf.tunnel && !cf.tunnel.pret ? "warn" : reachable || cf.service === "active" ? "ok" : "unknown";
   setStatus("cloudflare", cfLevel, cfLevel === "ok" ? "tunnel actif, joignable de l'extérieur" : cfLevel === "bad" ? "injoignable ou arrêté" : "à vérifier");
-  if (cf.tunnel) setText("cf-l3", `tunnel : ${cf.tunnel.connexions ?? "?"} connexion(s) à Cloudflare · aucun port ouvert`);
+  if (cf.tunnel) setText("cf-l3", `tunnel : ${count(cf.tunnel.connexions ?? "?", "connexion")} à Cloudflare · aucun port ouvert`);
   if (out.length) setText("cf-l2", out.map((c) => `${c.adresse.split(".")[0]} ${c.joignable ? `✓ ${c.delai_ms} ms` : "✗"}`).join(" · "));
   const mem = pct(m.memoire.utilisee, m.memoire.total);
   const disk = m.disques[0] ? pct(m.disques[0].utilise, m.disques[0].utilise + m.disques[0].libre) : null;
@@ -244,7 +247,7 @@ function paintSupervision(d) {
       ["Mémoire", bytes(m.processus.memoire)], ["Fils · fichiers", `${m.processus.fils ?? "—"} · ${m.processus.fichiers_ouverts ?? "—"}`],
       ["Relancé il y a", duration(m.processus.depuis_s)]]), v.relais && v.relais !== "active" ? "bad" : ""),
     tile("Cloudflare", `<p>${dot(cf.service === "active" ? "ok" : cf.service ? "bad" : "unknown", `service cloudflared : ${esc(cf.service || "inconnu")}`)}</p>
-      <p>${tunnel ? dot(tunnel.pret ? "ok" : "bad", `tunnel : ${tunnel.connexions ?? 0} connexion(s) au réseau de Cloudflare`) : dot("unknown", "tunnel : cloudflared ne publie pas ses métriques sur la VM")}</p>
+      <p>${tunnel ? dot(tunnel.pret ? "ok" : "bad", `tunnel : ${count(tunnel.connexions ?? 0, "connexion")} au réseau de Cloudflare`) : dot("unknown", "tunnel : cloudflared ne publie pas ses métriques sur la VM")}</p>
       ${out.length ? `<ul class="checks">${out.map((c) => `<li>${dot(c.joignable ? "ok" : "bad", esc(c.adresse))}<span>${c.joignable ? `${c.code} · ${c.delai_ms} ms` : esc(c.erreur || `code ${c.code}`)}</span></li>`).join("")}</ul>
         <p class="hint">Vu de l'extérieur (Internet → Cloudflare → tunnel → relais), il y a ${fr(cf.verifie_il_y_a_s)} s ; refait chaque minute.</p>`
         : '<p class="hint">Domaine pas encore connu : la vérification de l\'extérieur attend l\'appli Garmin du club.</p>'}`,
@@ -339,7 +342,7 @@ function paintBackups() {
       <td>${b.parties.map((p) => `<span class="chip ${p === "secrets" ? "warn" : "good"}">${esc(partName(p))}</span>`).join(" ")}
         ${/-auto(-\d+)?\.zip$/.test(b.nom) ? '<br><span class="hint">automatique, de la nuit : remplacée par la suivante</span>' : ""}
         ${b.origine === "securite" ? '<br><span class="hint">de sécurité, faite avant une restauration</span>' : ""}
-        ${b.parties.includes("espaces") ? `<br><span class="hint">${b.espaces} espace(s) · ${b.comptes} compte(s)</span>` : ""}</td>
+        ${b.parties.includes("espaces") ? `<br><span class="hint">${count(b.espaces, "espace")} · ${count(b.comptes, "compte")}</span>` : ""}</td>
       <td class="nowrap">${bytes(b.taille)}</td><td class="hint">${esc(b.foulee || "")}</td>
       <td><div class="actions"><a class="btn small" href="/api/en-ligne/admin/sauvegardes/fichier/${encodeURIComponent(b.nom)}" download>Télécharger</a>
         <button type="button" class="small" data-restore="${esc(b.nom)}" ${running() ? "disabled" : ""}>Restaurer…</button>
@@ -455,3 +458,4 @@ function wireBackups() {
 startSupervision();
 wireBackups();
 loadBackups();
+watchTypography();

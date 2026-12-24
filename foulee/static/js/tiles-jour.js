@@ -191,6 +191,7 @@ export const jour = {
       note.addEventListener("input", () => { saved.textContent = ""; clearTimeout(timer); timer = setTimeout(save, 800); });
       card.querySelector("[data-coach]")?.addEventListener("click", async (e) => {
         const btn = e.currentTarget; // après un await, e.currentTarget ne vaut plus rien
+        if (!rpe && !note.value.trim()) { ctx.toast("Donne d'abord une note de 1 à 10, ou écris un mot."); note.focus(); return; }
         btn.disabled = true;
         try {
           clearTimeout(timer);

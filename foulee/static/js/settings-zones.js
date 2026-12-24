@@ -4,7 +4,7 @@
 import * as C from "./charts.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
-import { orderZoneProfiles, ZONE_METHODS, zoneNotes, zoneSport } from "./coach-ui.js";
+import { orderZoneProfiles, watchZonesMissing, ZONE_METHODS, zoneNotes, zoneSport } from "./coach-ui.js";
 
 const HR_METHODS = [
   ["garmin", "Zones Garmin (celles de ta montre)"],
@@ -102,7 +102,7 @@ export function hrZonesEditor(box, boot, profile) {
 
   function watchPart() {
     if (!profiles.length && !legacy) {
-      return `<p class="computed warn">${icon("warning")}<span>Garmin n'a pas encore donné tes zones : lance une synchro, ou règle-les dans Foulée.</span></p>`;
+      return `<p class="computed warn">${icon("warning")}<span>${watchZonesMissing(boot, { inSettings: true })}</span></p>`;
     }
     const w = watch();
     const facts = w ? [ZONE_METHODS[w.methode]?.[2], w.fc_max && `FC max ${F.int(w.fc_max)}`,

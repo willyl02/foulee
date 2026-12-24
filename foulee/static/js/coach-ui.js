@@ -5,6 +5,7 @@ import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { SPORT_ICON } from "./tiles-agenda.js";
 import { thumbHTML } from "./renfo-anim.js";
+import { ask } from "./fenetres.js";
 
 // L'administrateur à double casquette (coach, et élève d'un autre coach) : ses pages « Mon coach » passent par la
 // passerelle côté élève (/api/coach/re/), ses pages « Mes élèves » par la passerelle habituelle.
@@ -32,7 +33,7 @@ export const fail = (text) => `<p class="computed warn">${icon("warning")}<span>
 export const loading = (text = "Chargement…") => `<p class="computed co-wait">${F.escape(text)}</p>`;
 
 // --------------------------------------------------------------- avatars
-const COLORS = ["#2a78d6", "#d3263a", "#13a06e", "#eb6834", "#8b5cd6", "#b07800", "#0f8a9a", "#c2417a"];
+const COLORS = ["#2670c8", "#d3263a", "#0d7f55", "#c94f1c", "#8b5cd6", "#946500", "#0d7b8a", "#c2417a"];  // les initiales blanches se lisent sur chacune
 
 export function initials(name) {
   const parts = String(name || "?").replace(/[^\p{L}\p{N} .-]/gu, "").split(/[\s.-]+/).filter(Boolean);
@@ -82,13 +83,29 @@ export function statusChip(statut) {
   return s ? `<span class="co-chip ${s.cls}">${icon(s.icon)}${s.label}</span>` : "";
 }
 
+/** Pourquoi les zones de la montre manquent : Garmin ne les donne qu'avec la clé API personnelle, jamais à la synchro
+ *  d'une montre reliée. « Lance une synchro » ne les aurait jamais fait venir. */
+export function watchZonesMissing(boot, { inSettings = false } = {}) {
+  if (boot.cle) return "Garmin n'a pas encore donné tes zones : lance une synchro.";
+  const key = boot.en_ligne?.fonctions?.cle_garmin === false ? "" : ` (<a href="#/reglages?section=cle">Réglages → Connexions</a>)`;
+  return `Foulée ne connaît pas les zones réglées sur ta montre : Garmin ne les donne qu'avec ta clé d'API personnelle${key}. ${inSettings
+    ? "Sans elle, choisis « Réglées dans Foulée » ; pour avoir les mêmes, recopie tes bornes à la main."
+    : `Sans elle, Foulée calcule les siennes ; pour avoir les mêmes, recopie tes bornes dans <a href="#/reglages?section=zones-fc">les Réglages</a>.`}`;
+}
+
 /** La montre de l'élève, vue du coach (fiche) : reliée ou non, et s'il le laisse envoyer. */
 export function watchLine(montre, name) {
   if (!montre?.disponible) return "";
-  const first = F.escape((name || "L'élève").split(" ")[0]);
-  if (!montre.relie) return `<p class="hint" style="margin:8px 0 0">${icon("watch")} ${first} n'a pas relié sa montre Garmin : il peut le faire depuis « Mon coach » (bouton « Envoyer sur ma montre »). D'ici là, le fichier .fit reste là.</p>`;
-  if (!montre.coach_peut_envoyer) return `<p class="hint" style="margin:8px 0 0">${icon("watch")} Montre Garmin reliée, mais ${first} préfère envoyer lui-même ses séances.</p>`;
+  const first = F.escape(name ? name.split(" ")[0] : "ton élève");
+  if (!montre.relie) return `<p class="hint" style="margin:8px 0 0">${icon("watch")} La montre Garmin ${F.de(first)}${first} n'est pas reliée : ça se fait de son côté, dans « Mon coach » (bouton « Envoyer sur ma montre »). D'ici là, il reste le fichier .fit.</p>`;
+  if (!montre.coach_peut_envoyer) return `<p class="hint" style="margin:8px 0 0">${icon("watch")} Montre Garmin reliée, mais ${first} préfère que tu ne lui envoies rien directement.</p>`;
   return `<p class="hint" style="margin:8px 0 0">${icon("watch")} Montre Garmin reliée : le bouton montre envoie la séance dans son calendrier Garmin, avec ses allures.</p>`;
+}
+
+/** Une séance proposée à un jour passé arrive « manquée » chez l'élève : on prévient avant. Vrai si on peut envoyer. */
+export async function dayStillAhead(iso) {
+  if (!iso || iso >= F.isoDate(new Date())) return true;
+  return ask(`Proposer une séance pour le ${F.dateIn(iso)} ? Ce jour est passé : elle arrivera déjà « Manquée ».`, "Proposer quand même");
 }
 
 /** Le résultat d'un envoi sur les montres, en une phrase. */
@@ -96,7 +113,7 @@ export function watchSummary(res) {
   // un même élève pour plusieurs séances (une semaine de plan) : nommé une fois
   const list = (all) => { const names = [...new Set(all)]; return names.length > 2 ? `${names.length} élèves` : names.map((n) => n.split(" ")[0]).join(" et "); };
   const parts = [];
-  if (res.envoyees?.length) parts.push(`Sur la montre de ${list(res.envoyees)}.`);
+  if (res.envoyees?.length) { const who = list(res.envoyees); parts.push(`Sur la montre ${F.de(who)}${who}.`); }
   if (res.non_reliees?.length) parts.push(`${list(res.non_reliees)} : montre non reliée.`);
   if (res.refusees?.length) parts.push(`${list(res.refusees)} préfère${res.refusees.length > 1 ? "nt" : ""} l'envoyer lui-même.`);
   if (res.passees?.length) parts.push(res.passees.length > 1 ? `${res.passees.length} séances à une date passée : pas sur la montre.` : "Date passée : pas sur la montre.");
@@ -252,6 +269,8 @@ function bubble(m, { role, fil, style }) {
     <small>${F.escape(clockOf(m.cree_le))}${tools}</small></div>`;
 }
 
+const MESSAGE_MAX = 4000;  // comme le serveur (relais/club.py, MAX_TEXT)
+
 /**
  * Un fil (conversation, fil du groupe ou fil d'une séance) : la liste et la zone d'écriture.
  * style « bubbles » (messagerie) ou « comments » (sous une séance, fil du groupe).
@@ -261,8 +280,9 @@ export function mountThread(box, { fil, role, style = "bubbles", placeholder = "
   let alive = true;
   let loaded = false;  // un fil vide doit aussi remplacer « Chargement… »
   box.innerHTML = `<div class="co-thread ${style}"><div class="co-msgs" data-msgs>${loading()}</div>
-    <form class="co-compose" data-compose><textarea rows="1" maxlength="4000" placeholder="${F.escape(placeholder)}" aria-label="${F.escape(placeholder)}"></textarea>
-      <button class="btn btn-primary co-send" type="submit" title="Envoyer (Entrée)">${icon("up")}<span class="sr-only">Envoyer</span></button></form></div>`;
+    <form class="co-compose" data-compose><textarea rows="1" placeholder="${F.escape(placeholder)}" aria-label="${F.escape(placeholder)}"></textarea>
+      <button class="btn btn-primary co-send" type="submit" title="Envoyer (Entrée)">${icon("up")}<span class="sr-only">Envoyer</span></button>
+      <p class="co-long" data-long role="status" hidden></p></form></div>`;
   const list = box.querySelector("[data-msgs]");
   const form = box.querySelector("[data-compose]");
   const area = form.querySelector("textarea");
@@ -285,11 +305,11 @@ export function mountThread(box, { fil, role, style = "bubbles", placeholder = "
     list.innerHTML = html;
     if (style === "bubbles" && atBottom) list.scrollTop = list.scrollHeight;
     list.querySelectorAll("[data-pin]").forEach((b) => b.addEventListener("click", async () => {
-      try { await rpost(`messages/${b.dataset.pin}/epingle`, { epingle: b.dataset.on === "1" }); await load(); } catch (err) { toast?.(err.message); }
+      try { await rpost(`messages/${b.dataset.pin}/epingle`, { epingle: b.dataset.on === "1" }); await load(); } catch (err) { toast?.(err.message, { error: true }); }
     }));
     list.querySelectorAll("[data-erase]").forEach((b) => b.addEventListener("click", async () => {
-      if (!window.confirm("Effacer ce message ? Il disparaît pour tout le monde.")) return;
-      try { await rdel(`messages/${b.dataset.erase}`); messages = messages.filter((m) => String(m.id) !== b.dataset.erase); draw(); } catch (err) { toast?.(err.message); }
+      if (!(await ask("Effacer ce message ? Il disparaît pour tout le monde.", "Effacer"))) return;
+      try { await rdel(`messages/${b.dataset.erase}`); messages = messages.filter((m) => String(m.id) !== b.dataset.erase); draw(); } catch (err) { toast?.(err.message, { error: true }); }
     }));
   };
 
@@ -311,7 +331,14 @@ export function mountThread(box, { fil, role, style = "bubbles", placeholder = "
     }
   };
 
-  const grow = () => { area.style.height = "auto"; area.style.height = `${Math.min(area.scrollHeight, 180)}px`; };
+  const long = form.querySelector("[data-long]");
+  const grow = () => {
+    area.style.height = "auto"; area.style.height = `${Math.min(area.scrollHeight, 180)}px`;
+    // au-delà de la limite du serveur : on le dit. Le navigateur, lui, coupait la fin d'un texte collé sans prévenir
+    const over = area.value.trim().length - MESSAGE_MAX;
+    long.hidden = over <= 0;
+    long.textContent = over > 0 ? `Trop long de ${F.count(over, "caractère")} (${F.int(MESSAGE_MAX)} au plus) : envoie-le en deux fois.` : "";
+  };
   area.addEventListener("input", grow);
   if (draft) { area.value = draft; requestAnimationFrame(grow); }  // un brouillon proposé (fiche élève) : à relire, puis Envoyer
   area.addEventListener("keydown", (e) => {
@@ -320,7 +347,7 @@ export function mountThread(box, { fil, role, style = "bubbles", placeholder = "
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = area.value.trim();
-    if (!text) return;
+    if (!text || text.length > MESSAGE_MAX) return;
     const button = form.querySelector("button");
     button.disabled = true;
     try {
@@ -331,7 +358,7 @@ export function mountThread(box, { fil, role, style = "bubbles", placeholder = "
       draw();
       list.scrollTop = style === "bubbles" ? list.scrollHeight : list.scrollTop;
       window.dispatchEvent(new CustomEvent("coach:sent"));
-    } catch (err) { toast?.(err.message); }
+    } catch (err) { toast?.(err.message, { error: true }); }
     button.disabled = false;
     area.focus();
   });

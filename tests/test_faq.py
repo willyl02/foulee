@@ -35,6 +35,9 @@ def test_online_help_speaks_of_the_online_version(tmp_path):
     wrong = {e["id"]: INSTALLED.search(f"{e['q']} {e['html']}")[0] for e in data["en_ligne"]
              if INSTALLED.search(f"{e['q']} {e['html']}")}
     assert wrong == {}
+    # « relais » : un mot de la version installée ; en ligne, le membre ne connaît que Foulée (l'adresse de la page de
+    # Withings, elle, est la vraie)
+    assert [e["id"] for e in data["en_ligne"] if re.search(r"\brelais\b(?!\.foulee)", re.sub(r"<[^>]+>", "", f"{e['q']} {e['html']}"))] == []
     installed = {e["id"]: e["html"] for e in data["pc"]}
     online = {e["id"]: e["html"] for e in data["en_ligne"]}
     assert [k for k in data["retouchees"] if online[k] == installed[k]] == []  # une retouche qui ne retouche plus rien

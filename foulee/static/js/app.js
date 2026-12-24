@@ -10,6 +10,7 @@ import { applyAppearance } from "./apparence.js";
 import { applyBodyColors } from "./bodymap.js";
 import * as E from "./editor.js";
 import * as F from "./format.js";
+import { mayLeave } from "./garde.js";
 import { renderHelp } from "./faq.js";
 import { renderFeedback } from "./feedback.js";
 import { icon } from "./icons.js";
@@ -34,6 +35,7 @@ import * as O from "./goals.js";
 import * as H from "./tiles-home.js";
 import * as W from "./tiles-withings.js";
 import * as J from "./tiles-jour.js";
+import { watchTypography } from "./typographie.js";
 
 const RENDERERS = {
   kpi: D.kpi, serie: D.serie, charge: D.charge, zones: D.zones, calendrier: D.calendrier, nuage: D.nuage,
@@ -104,8 +106,9 @@ async function start() {
   try {
     await loadBoot();
   } catch (err) {
-    const hint = isLocalHost() ? "Relance « foulee web »." : "Vérifie que Tailscale est connecté sur cet appareil.";
-    $("#page").innerHTML = `<div class="tile-msg" style="position:static;padding:60px 0">Le serveur Foulée ne répond pas (${F.escape(err.message)}). ${hint}</div>`;
+    $("#page").innerHTML = `<div class="tile-msg" style="position:static;padding:60px 0">${F.escape(err.message)}${isLocalHost() ? " Relance « foulee web »." : ""}
+      <p><button class="btn" type="button">Réessayer</button></p></div>`;
+    $("#page button").addEventListener("click", () => location.reload());
     return;
   }
   registerServiceWorker();
@@ -124,7 +127,8 @@ async function start() {
   if (needsWelcome() && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/bienvenue");
   // Foulée en ligne, première connexion : la mise en route (coach, montre, profil, calendrier, objectif)
   else if (isOnline(state.boot) && !state.boot.en_ligne?.mise_en_route && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/mise-en-route");
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", async (e) => { if (await mayLeave(e.oldURL)) route(); });
+  window.addEventListener("online", () => { if ($("[data-outage]")) retry(); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
     if (themeChoice() !== "auto") return;
     applyAppearance(state.boot.reglages?.apparence);
@@ -245,7 +249,9 @@ function setupChrome() {
   $("#feedback-link").innerHTML = icon("feedback");  // à droite du thème : la colonne garde sa place pour les vues
   document.querySelectorAll("#help-link, #feedback-link").forEach((link) => link.addEventListener("click", closeMenu));
   $("#menu-btn").innerHTML = icon("menu");
-  $("#menu-btn").addEventListener("click", () => $("#rail").classList.toggle("open"));
+  $("#menu-btn").addEventListener("click", () => { $("#rail").classList.toggle("open"); markNavMore(); });
+  $("#nav").addEventListener("scroll", markNavMore, { passive: true });
+  window.addEventListener("resize", markNavMore);
   $("#theme-btn").addEventListener("click", cycleTheme);
   paintTheme();
   renderBrand();
@@ -409,6 +415,15 @@ function renderNav() {
   });
   nav.querySelectorAll("a.nav-item").forEach((a) => a.addEventListener("click", () => closeMenu()));
   nav.querySelector("[data-new]").addEventListener("click", newView);
+  // La rubrique ouverte se voit, même quand la fenêtre est trop basse pour toute la colonne
+  nav.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  markNavMore();
+}
+
+/** Il reste des rubriques plus bas : le bas de la colonne s'efface (app.css, .nav.has-more). */
+function markNavMore() {
+  const nav = $("#nav");
+  nav.classList.toggle("has-more", nav.scrollHeight - nav.scrollTop - nav.clientHeight > 4);
 }
 
 /** L'ordre des vues : glisser-déposer dans la colonne, ou Alt + ↑ / ↓ au clavier. */
@@ -703,6 +718,50 @@ function widenNeighbour(el) {
   }
 }
 
+// Les tuiles qu'on lit en entier (un bilan, un tableau de quelques lignes), par opposition à celles faites pour défiler
+// (la liste des séances, les tours). Trop basses pour leur contenu, elles cachaient leur fin sans que rien le dise.
+const READ_WHOLE = new Set(["records", "postes", "forme", "semaine", "objectif", "objectifs", "club", "withings",
+  "renfo", "renfo_exercices", "renfo_equilibre", "renfo_conseils", "seance_renfo", "seance_renfo_mesures",
+  "seance_mesures", "seance_zones", "seance_effet"]);
+let fitAsked = 0;
+function askFit() { cancelAnimationFrame(fitAsked); fitAsked = requestAnimationFrame(fitTiles); }
+
+/** Allonge ces tuiles jusqu'à leur dernière ligne (au plus huit rangées de mieux), et avec elles leurs voisines de
+ *  rangée de même hauteur. Pendant la modification de la vue, chacune garde la hauteur réglée ; au téléphone, la mise
+ *  en page s'en charge (app.css). */
+function fitTiles() {
+  const grid = $("#grid");
+  if (!grid) return;
+  const tiles = [...grid.querySelectorAll(":scope > .tile")].filter((t) => !t.hidden);
+  tiles.forEach((t) => { if (t.dataset.grown) { t.style.gridRow = F.rowSpan(t.dataset.h); delete t.dataset.grown; } });
+  if (state.editing || matchMedia("(max-width: 900px)").matches) return;
+  const row = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--row")) || 140;
+  const gap = parseFloat(getComputedStyle(grid).rowGap) || 14;
+  // Tout mesurer d'abord : allonger une tuile déplace les suivantes, pas leur contenu
+  const wanted = new Map(tiles.map((t) => {
+    const body = t.querySelector(".tile-body");
+    const hidden = READ_WHOLE.has(t.dataset.type) && body ? body.scrollHeight - body.clientHeight : 0;
+    return [t, hidden > 3 ? Math.min(Number(t.dataset.h) + 8, F.rowsFor(t.offsetHeight + hidden, row, gap)) : Number(t.dataset.h)];
+  }));
+  let line = [];
+  let used = 0;
+  const flush = () => {
+    line.forEach((t) => {
+      const h = Math.max(...line.filter((x) => x.dataset.h === t.dataset.h).map((x) => wanted.get(x)));
+      if (h > Number(t.dataset.h)) { t.style.gridRow = F.rowSpan(h); t.dataset.grown = "1"; }
+    });
+    line = [];
+    used = 0;
+  };
+  for (const t of tiles) {
+    const w = Number(t.dataset.w);
+    if (used + w > 12) flush();
+    line.push(t);
+    used += w;
+  }
+  flush();
+}
+
 function renderTile(view, tile, index, ctx) {
   const renderer = RENDERERS[tile.type];
   const type = state.types[tile.type];
@@ -711,7 +770,7 @@ function renderTile(view, tile, index, ctx) {
   el.style.gridColumn = `span ${tile.w}`;
   el.style.gridRow = F.rowSpan(tile.h);
   el.style.setProperty("--h", tile.h);  // hauteur utilisée sur téléphone
-  Object.assign(el.dataset, { w: tile.w, h: tile.h });
+  Object.assign(el.dataset, { w: tile.w, h: tile.h, type: tile.type });
   if (!renderer || !type) {
     el.innerHTML = `<div class="tile-msg">Type de tuile inconnu : ${F.escape(tile.type)}</div>`;
     return el;
@@ -765,10 +824,31 @@ function renderTile(view, tile, index, ctx) {
   Promise.resolve()
     .then(() => renderer.render(body, tile.params, tileCtx, tile, keep))
     .then(paintSources)  // l'en-tête propre à la tuile vient d'être dessiné : la source y trouve sa place
-    .catch((err) => D.message(body, `Impossible d'afficher cette tuile : ${err.message}`));
+    .then(() => {
+      askFit();
+      const content = READ_WHOLE.has(tile.type) && body.firstElementChild;
+      if (!content || !window.ResizeObserver) return;
+      const seen = new ResizeObserver(askFit);  // un détail qu'on ouvre, la fenêtre qu'on rétrécit
+      seen.observe(content);
+      keep({ dispose: () => seen.disconnect() });
+    })
+    .catch((err) => {
+      if (err.panne) { showOutage(err.message); D.message(body, "Pas de données pour l'instant."); return; }
+      D.message(body, `Impossible d'afficher cette tuile : ${err.message}`);
+    });
   if (state.editing) wireTileTools(view, el, index);
   return el;
 }
+
+/** Réseau coupé, serveur qui redémarre, maintenance : dit une fois, en haut de la page, avec de quoi réessayer ; et
+ *  la page se relit d'elle-même au retour du réseau. */
+function showOutage(text) {
+  if ($("[data-outage]")) return;
+  $("#page").insertAdjacentHTML("afterbegin", `<div class="outage" data-outage role="alert">${icon("warning")}<span>${F.escape(text)}</span>
+    <button class="btn" type="button">Réessayer</button></div>`);
+  $("[data-outage] button").addEventListener("click", retry);
+}
+function retry() { api.clearCache(); route(); }
 
 // =================================================================== édition
 function viewBar() {
@@ -810,9 +890,13 @@ function wireViewBar(view) {
   const file = bar.querySelector("[data-file]");
   bar.querySelector("[data-import]").addEventListener("click", () => file.click());
   file.addEventListener("change", async () => {
+    const picked = file.files[0];
+    file.value = "";  // le même fichier, choisi de nouveau, doit se relire
+    if (!picked) return;
+    let data = null;
+    try { data = JSON.parse(await picked.text()); } catch (err) { /* pas du JSON : le message d'en dessous */ }
+    if (!data?.spec?.tuiles) { toast("Ce fichier n'est pas une vue Foulée (celle que donne « Exporter »).", { error: true }); return; }
     try {
-      const data = JSON.parse(await file.files[0].text());
-      if (!data?.spec?.tuiles) throw new Error("ce fichier ne contient pas de vue Foulée");
       const created = await api.post("/api/views", { name: data.name || "Vue importée", icon: data.icon, spec: data.spec });
       state.views.push(created);
       location.hash = `#/vue/${encodeURIComponent(created.id)}`;
@@ -1214,16 +1298,17 @@ function syncToast(sources) {
   const done = [];
   const failed = [];
   if (g?.erreur) failed.push(several ? `Garmin : ${g.erreur}` : g.erreur);
-  else if (g) done.push(`${g.seances_nouvelles || 0} nouvelle(s) séance(s), ${g.fit || 0} fichier(s) FIT${g.erreurs?.length ? `, ${g.erreurs.length} alerte(s) dans le journal` : ""}`);
+  else if (g) done.push(`${F.count(g.seances_nouvelles || 0, "nouvelle séance", "nouvelles séances")}${g.fit ? `, ${F.count(g.fit, "fichier")} FIT` : ""}${g.erreurs?.length ? `, ${F.count(g.erreurs.length, "alerte")} dans le journal` : ""}`);
   if (w?.erreur) failed.push(several ? `Withings : ${w.erreur}` : w.erreur);
-  else if (w) done.push(`mesures Withings à jour${w.erreurs?.length ? ` (${w.erreurs.length} alerte(s) dans le journal)` : ""}`);
+  else if (w) done.push(`mesures Withings à jour${w.erreurs?.length ? ` (${F.count(w.erreurs.length, "alerte")} dans le journal)` : ""}`);
   if (s?.erreur) failed.push(several ? `Strava : ${s.erreur}` : s.erreur);
   else if (s) done.push("séances Strava à jour");
   if (c?.erreur) failed.push(several ? `Calendrier : ${c.erreur}` : c.erreur);
-  else if (c) done.push(`calendrier à jour (${c.a_venir || 0} séance(s) ou course(s) à venir)`);
+  else if (c) done.push(`calendrier à jour (${F.count(c.a_venir || 0, "séance ou course", "séances ou courses")} à venir)`);
   if (!failed.length) toast(`Synchro terminée : ${done.join(" ; ") || "rien de nouveau"}.`);
   else if (!done.length) toast(`Synchro impossible : ${failed.join(" ; ")}`, { error: true });
   else toast(`Synchro partielle : ${done.join(" ; ")}. ${failed.join(" ; ")}`, { error: true });
 }
 
+watchTypography();
 start();

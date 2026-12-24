@@ -56,7 +56,11 @@ export const EN_LIGNE = {
   "coach-montre-relais": null,
   "coach-notifications": remplace(["C'est le relais du club qui envoie : pas besoin que Foulée soit ouvert.", "Pas besoin que Foulée soit ouvert."],
     ["L'e-mail se règle au même endroit.", "Tu préfères l'e-mail ? Il se règle au même endroit, avec les mêmes choix."]),
-  "renfo-plans-moi": remplace(["Relie ta propre montre Garmin dans Réglages → Coach et élèves (en ligne : Mon compte en ligne)", "Relie ta propre montre Garmin dans Réglages → Connexions"], [/<p>L'administrateur du relais peut aussi.*?<\/p>/, ""]),
+  "renfo-plans-moi": remplace(["Relie ta propre montre Garmin dans Réglages → Coach et élèves (en ligne : Mon compte en ligne)", "Relie ta propre montre Garmin dans Réglages → Connexions"], [/<p><b>L'administrateur du relais<\/b> peut aussi.*?<\/p>/, ""]),
+  "renfo-progression-renfo": remplace(["(fichier .fit et envoi par le relais)", "(envoi direct ou fichier .fit)"]),
+  "coach-partage": remplace(["efface tout de suite la donnée chez le relais", "efface tout de suite la donnée : ton coach ne la voit plus"]),
+  "coach-renfo-coach": remplace(["Le relais calcule ce rapport", "Foulée calcule ce rapport"]),
+  "coach-calendrier": remplace(["arrive d'elle-même quand on se relie au relais, comme élève ou comme coach", "arrive d'elle-même dans la colonne de gauche dès que tu as un coach, ou des élèves"]),
   "coach-demo": null,
   "coach-quitter": { q: "Comment changer de coach, ou retirer un élève ?", r: () => `<p>L'élève : ${lien("coach", "Réglages → Club et coach → Coach et élèves")} → « Quitter mon coach ». Le coach : « Mes élèves » → « Gérer les comptes du groupe » → « Retirer ».</p><p>Dans les deux cas, l'élève <b>garde son compte et ses données</b>. Ce qu'il partageait, les séances et les plans de ce coach et leur conversation sont effacés ; les séances déjà dans son calendrier Garmin y restent. Il peut ensuite choisir un autre coach, ou continuer sans.</p>` },
 
