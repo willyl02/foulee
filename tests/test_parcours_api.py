@@ -2,6 +2,7 @@
 pour le coach."""
 from __future__ import annotations
 
+import threading
 import time
 
 import pytest
@@ -9,7 +10,7 @@ from faux_moteur import CENTRE, ZONE, FauxMoteur, spot
 from test_enligne import ADMIN, account_id, login, server  # noqa: F401 — server : le serveur de test
 
 from foulee import coach, db
-from foulee.parcours import adresse, moteur, recherches
+from foulee.parcours import adresse, generateur, moteur, recherches
 from foulee.relais import espaces, service
 
 OUTLINE = [list(p) for p in ZONE]
@@ -37,7 +38,9 @@ def level(client, value):
 
 
 def wait(client):
-    for _ in range(200):
+    """Une recherche s'arrête d'elle-même à LONG_S : l'attendre moins longtemps ferait échouer le test sur une machine lente."""
+    until = time.monotonic() + generateur.LONG_S + 10
+    while time.monotonic() < until:
         state = client.get("/api/parcours/recherche").json()
         if not state["en_cours"]:
             return state
@@ -97,13 +100,14 @@ def test_search_then_again(admin):
 
 def test_one_search_at_a_time_and_each_his_own(server, admin, engine, monkeypatch):  # noqa: F811
     level(admin, "tous")
-    slow = engine.relier
-    monkeypatch.setattr(engine, "relier", lambda *a, **k: (time.sleep(0.02), slow(*a, **k))[1])
+    answer, go = engine.relier, threading.Event()     # le moteur ne répond qu'au feu vert : la 1re recherche est bien en cours
+    monkeypatch.setattr(engine, "relier", lambda *a, **k: (go.wait(30), answer(*a, **k))[1])
     assert admin.post("/api/parcours/recherche", json=WANTED).status_code == 200
     assert admin.post("/api/parcours/recherche", json=WANTED).status_code == 409
     simon = login(server, "simon")
     assert simon.get("/api/parcours/recherche").json()["propositions"] == []
-    wait(admin)
+    go.set()
+    assert wait(admin)["propositions"]
 
 
 def test_wrong_requests_are_explained(admin, engine):
