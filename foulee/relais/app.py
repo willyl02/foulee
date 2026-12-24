@@ -70,6 +70,39 @@ def client_ip(request: Request) -> str:
     return host
 
 
+class SignInRefused(Exception):
+    """La connexion refusée : le message à montrer, et le code HTTP qui va avec."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def sign_in(conn, throttle: Throttle, ip: str, typed: str, password: str):
+    """Le compte qu'ouvrent ce mot de passe et ce qu'on a tapé : un identifiant, ou une adresse e-mail confirmée. Les
+    essais se comptent aussi par compte : passer par l'adresse n'en redonne pas cinq."""
+    typed = (typed or "").strip().lower()[:254]
+    keys = (f"ip:{ip}", f"id:{typed}")
+    if throttle.blocked(*keys):
+        raise SignInRefused(429, "Trop d'essais : réessaie dans 15 minutes.")
+    rows = store.candidates(conn, typed)
+    own = {row["id"]: f"id:{row['identifiant']}" for row in rows}
+    # un compte bloqué par trop d'essais répond comme un mot de passe faux : dire « trop d'essais » à celui qui essaie
+    # une adresse lui apprendrait qu'elle est la bonne
+    found = store.opened_by([row for row in rows if not throttle.blocked(own[row["id"]])], password)
+    if not found:
+        throttle.failure(*{*keys, *own.values()})
+        raise SignInRefused(401, "E-mail ou mot de passe incorrect. L'e-mail ne marche que si tu l'as confirmé dans "
+                                 "Foulée : sinon, tape ton identifiant." if "@" in typed
+                            else "Identifiant ou mot de passe incorrect.")
+    found = [row for row in found if row["actif"]] or found
+    if len(found) > 1:      # un parent et son enfant, même adresse et même mot de passe : à eux de dire lequel
+        names = " ou ".join(f"« {row['identifiant']} »" for row in found)
+        raise SignInRefused(409, f"Plusieurs comptes ont cette adresse et ce mot de passe : tape l'identifiant, {names}.")
+    throttle.success(*keys, own[found[0]["id"]])
+    return found[0]
+
+
 def create_relay_app() -> FastAPI:
     app = FastAPI(title="Relais Foulée", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     saisie.answer_plainly(app)
@@ -149,20 +182,16 @@ def create_relay_app() -> FastAPI:
     # ------------------------------------------------------------ connexion
     @app.post("/api/v1/connexion")
     def login(request: Request, payload: dict = Body(...)) -> dict:
-        ident = str(payload.get("identifiant") or "").strip().lower()[:64]
-        keys = (f"ip:{client_ip(request)}", f"id:{ident}")
-        if throttle.blocked(*keys):
-            raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
         with store.session() as conn:
-            account = store.authenticate(conn, ident, str(payload.get("mot_de_passe") or ""))
-            if account is None:
-                throttle.failure(*keys)
-                raise HTTPException(401, "Identifiant ou mot de passe incorrect.")
+            try:
+                account = sign_in(conn, throttle, client_ip(request), str(payload.get("identifiant") or ""),
+                                  str(payload.get("mot_de_passe") or ""))
+            except SignInRefused as exc:
+                raise HTTPException(exc.status, str(exc)) from None
             if not account["actif"]:
                 if store.waiting_validation(conn, account["id"]):
                     raise HTTPException(403, "Ton compte attend la validation de l'administrateur du club.")
                 raise HTTPException(403, "Ce compte est désactivé : vois avec ton coach ou l'administrateur.")
-            throttle.success(*keys)
             token = store.open_session(conn, account["id"], payload.get("appareil"))
             fresh = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
             log.info("Connexion de %s (%s)", account["identifiant"], account["role"])

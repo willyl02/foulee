@@ -82,6 +82,16 @@ ONCE = """<script>addEventListener("submit", (e) => { const f = e.target;
 addEventListener("pageshow", () => document.querySelectorAll("form").forEach((f) => { delete f.dataset.parti; }));</script>"""
 
 
+# L'identifiant se remplit pendant qu'on tape son nom (comme store.ident_from_name), tant qu'on n'y a pas touché
+PROPOSE = """<script>{ const nom = document.querySelector("[name=nom]"), box = document.querySelector("[data-propose]");
+let mine = box.value !== "";
+box.addEventListener("input", () => { mine = box.value !== ""; });
+nom.addEventListener("input", () => { if (mine) return;
+  const ident = nom.value.toLowerCase().replaceAll("œ", "oe").replaceAll("æ", "ae").normalize("NFD").replace(/[\\u0300-\\u036f'’]/g, "")
+    .replace(/[^a-z0-9-]+/g, ".").replace(/^[.-]+|[.-]+$/g, "").slice(0, 28).replace(/[.-]+$/, "");
+  box.value = ident.length > 2 ? ident : ""; }); }</script>"""
+
+
 def page(title: str, body: str, *, wide: bool = False, script: str = "", status: int = 200) -> HTMLResponse:
     text = f"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(title)} · Foulée</title>
@@ -134,12 +144,12 @@ def login_page(message: str = "", ident: str = "", status: int = 200, *, adding:
     head = ("<h1>Ajouter un compte</h1><p class=\"hint\">Celui d'une autre personne qui utilise ce navigateur (ta famille, "
             "par exemple). Les comptes déjà ouverts restent dans le menu en haut à droite de l'Accueil : tu passes de "
             "l'un à l'autre sans retaper de mot de passe.</p>" if adding
-            else "<h1>Connexion</h1><p class=\"hint\">Avec l'identifiant et le mot de passe de ton compte Foulée.</p>")
+            else "<h1>Connexion</h1><p class=\"hint\">Avec ton e-mail ou ton identifiant, comme tu préfères.</p>")
     back = '<p class="hint"><a href="/#/vue/accueil">Annuler</a></p>' if adding else ""
     return page("Connexion", f"""<div class="card">{head}
 {f'<p class="msg">{esc(message)}</p>' if message else ''}
 <form method="post" action="/connexion">{'<input type="hidden" name="ajout" value="1">' if adding else ''}{f'<input type="hidden" name="suite" value="{esc(suite)}">' if suite else ''}
-<label>Identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" required></label>
+<label>E-mail ou identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
 <label>Mot de passe<input type="password" name="mot_de_passe" autocomplete="current-password" required></label>
 <button class="primary" type="submit">Se connecter</button></form>
 {'' if adding else '<p class="hint"><a href="/mot-de-passe-oublie">Mot de passe oublié ?</a></p>'}</div>{back}
@@ -148,20 +158,35 @@ def login_page(message: str = "", ident: str = "", status: int = 200, *, adding:
 
 
 def forgot_page(message: str = "", ident: str = "", status: int = 200) -> HTMLResponse:
-    """« Mot de passe oublié », premier temps : l'identifiant."""
+    """« Mot de passe oublié », premier temps : l'adresse ou l'identifiant."""
     return page("Mot de passe oublié", f"""<div class="card"><h1>Mot de passe oublié</h1>
 <p class="hint">Un code à six chiffres part à l'adresse e-mail confirmée de ton compte (celle de l'inscription, ou des
 réglages de notifications).</p>
 {f'<p class="msg">{esc(message)}</p>' if message else ''}
 <form method="post" action="/mot-de-passe-oublie">
-<label>Ton identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" required autofocus></label>
+<label>Ton e-mail ou ton identifiant<input type="text" name="identifiant" value="{esc(ident)}" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus></label>
 <button class="primary" type="submit">Recevoir un code</button></form></div>
 <p class="hint"><a href="/connexion">Retour à la connexion</a></p>""", status=status)
 
 
+def forgot_mail(codes: list) -> tuple[str, str]:
+    """L'objet et le texte de l'e-mail « Mot de passe oublié » : (compte, code) pour chaque compte de l'adresse. Il
+    rappelle l'identifiant, que beaucoup oublient avec le mot de passe."""
+    end = "\n\nTu n'as rien demandé ? Ignore cet e-mail : sans le code, ton mot de passe ne change pas."
+    if len(codes) == 1:
+        row, pin = codes[0]
+        return f"Foulée : ton code {pin}", (
+            f"Ton code pour changer ton mot de passe : {pin}\n\nIl vaut {store.RESET_MINUTES} minutes.\n\n"
+            f"Pour te connecter ensuite, tape ton e-mail ou ton identifiant : {row['identifiant']}." + end)
+    lines = "\n".join(f"« {row['identifiant']} » ({row['nom']}) : {pin}" for row, pin in codes)
+    return "Foulée : tes codes", (
+        f"Plusieurs comptes ont cette adresse. Prends le code de celui dont tu veux changer le mot de passe :\n\n{lines}"
+        f"\n\nIls valent {store.RESET_MINUTES} minutes." + end)
+
+
 def reset_page(token: str, message: str = "", status: int = 200) -> HTMLResponse:
     """« Mot de passe oublié », deuxième temps : le code reçu et le nouveau mot de passe. Même page que le compte
-    existe ou non : elle ne dit pas si un identifiant est pris."""
+    existe ou non : elle ne dit pas si un identifiant ou une adresse est connu."""
     return page("Mot de passe oublié", f"""<div class="card"><h1>Nouveau mot de passe</h1>
 <p>Si ce compte a une adresse e-mail confirmée, un code à six chiffres vient d'y partir. Il vaut
 {store.RESET_MINUTES} minutes ; regarde aussi dans les indésirables.</p>
@@ -197,7 +222,9 @@ def signup_page(code: str = "", message: str = "", values: dict | None = None, s
 <label>Ton adresse e-mail<input type="email" name="email" value="{esc(v.get('email'))}" autocomplete="email" autocapitalize="off" spellcheck="false" required></label>
 <p class="hint field-hint">Un code à six chiffres y part pour la confirmer. Ensuite, Foulée t'y prévient quand ton coach
 ajoute, modifie ou annule une séance, et quand il t'écrit (à couper quand tu veux, dans les réglages).</p>
-<label>Identifiant (pour te connecter)<input type="text" name="identifiant" value="{esc(v.get('identifiant'))}" autocapitalize="off" autocomplete="username" required></label>
+<label>Identifiant<input type="text" name="identifiant" value="{esc(v.get('identifiant'))}" autocapitalize="off" autocomplete="username" spellcheck="false" data-propose></label>
+<p class="hint field-hint">Foulée t'en propose un d'après ton nom : garde-le, ou change-le. Tu pourras aussi te connecter
+avec ton e-mail.</p>
 <label>Mot de passe (10 caractères au moins)<input type="password" name="mot_de_passe" autocomplete="new-password" required></label>
 <label>Le même, pour confirmer<input type="password" name="mot_de_passe2" autocomplete="new-password" required></label>
 <label class="check"><input type="checkbox" name="moins15" value="1" {checked} onchange="document.getElementById('parent').hidden=!this.checked">
@@ -208,7 +235,7 @@ s'ouvrira dès qu'il aura cliqué<input type="email" name="parent" value="{esc(v
 <span>J'ai lu et j'accepte les <a href="{site_url('/conditions')}" target="_blank">conditions d'utilisation</a> et la
 <a href="{site_url('/confidentialite')}" target="_blank">politique de confidentialité</a>.</span></label>
 <button class="primary" type="submit">Créer mon compte</button></form></div>
-<p class="hint">Déjà un compte ? <a href="/connexion">Connexion</a>.</p>""", status=status)
+<p class="hint">Déjà un compte ? <a href="/connexion">Connexion</a>.</p>""", script=ONCE + PROPOSE, status=status)
 
 
 def verify_page(token: str, address: str, code: str, message: str = "", status: int = 200, *, sent: bool = False) -> HTMLResponse:

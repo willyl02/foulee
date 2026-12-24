@@ -43,6 +43,7 @@ from .enligne_pages import (
     MINOR_AGE,
     closed_signup_page,
     esc,
+    forgot_mail,
     forgot_page,
     login_page,
     maintenance_text,
@@ -56,7 +57,7 @@ from .enligne_pages import (
     verify_page,
 )
 from .relais import club, courriel, espaces, garmin, notifs, service, store
-from .relais.app import Throttle, client_ip
+from .relais.app import SignInRefused, Throttle, client_ip, sign_in
 
 log = logging.getLogger("foulee.enligne")
 
@@ -102,24 +103,21 @@ de Foulée remet ton mot de passe : préviens-le, ou ton coach.</p><a class="btn
             return forgot_page("Trop d'essais : réessaie dans 15 minutes.", identifiant, 429)
         if not courriel.ready():
             return forgot_form()
-        address = None
+        asked, address = {}, None
         with store.session() as conn:
-            row = store.find(conn, identifiant)
-            if row is not None and row["actif"]:
+            for row in store.candidates(conn, identifiant):
                 mail = notifs.settings(conn, row["id"]).get("email") or {}
-                if mail.get("verifiee_le") and mail.get("adresse"):
-                    address = mail["adresse"]
-            token, pin = store.reset_request(conn, row["id"] if address else None)
-        if pin and address:
+                if row["actif"] and mail.get("verifiee_le") and mail.get("adresse"):
+                    asked[row["id"]], address = row, mail["adresse"]
+            token, pins = store.reset_request(conn, list(asked))
+        if pins:
+            who = ", ".join(asked[n]["identifiant"] for n in pins)
             try:
-                courriel.send(address, f"Foulée : ton code {pin}",
-                              f"Ton code pour changer le mot de passe de ton compte « {row['identifiant']} » : {pin}\n\n"
-                              f"Il vaut {store.RESET_MINUTES} minutes.\n\nTu n'as rien demandé ? Ignore cet e-mail : "
-                              "sans le code, ton mot de passe ne change pas.",
+                courriel.send(address, *forgot_mail([(asked[n], pin) for n, pin in pins.items()]),
                               footer="E-mail envoyé par Foulée, à la suite d'une demande « Mot de passe oublié ».")
-                log.info("Mot de passe oublié : code envoyé pour %s", row["identifiant"])
+                log.info("Mot de passe oublié : code envoyé pour %s", who)
             except courriel.MailError as exc:
-                log.warning("Mot de passe oublié : l'e-mail pour %s n'est pas parti (%s)", row["identifiant"], exc)
+                log.warning("Mot de passe oublié : l'e-mail pour %s n'est pas parti (%s)", who, exc)
         return reset_page(token)
 
     @app.post("/mot-de-passe-oublie/changer", response_class=HTMLResponse)
@@ -148,24 +146,20 @@ de Foulée remet ton mot de passe : préviens-le, ou ton coach.</p><a class="btn
                               "toi ? Préviens tout de suite l'administrateur de Foulée.")
             except courriel.MailError:
                 pass
-        return page("Mot de passe oublié", f"""<div class="card"><h1>C'est fait</h1><p class="msg ok">Ton mot de passe
-est changé. Par sécurité, tu es déconnecté partout (y compris de Claude s'il était relié).</p>
+        return page("Mot de passe oublié", f"""<div class="card"><h1>C'est fait</h1><p class="msg ok">Le mot de
+passe de ton compte « {esc(account['identifiant'])} » est changé. Par sécurité, tu es déconnecté partout (y compris de
+Claude s'il était relié).</p>
 <a class="btn" href="/connexion">Se connecter</a></div>""")
 
     @app.post("/connexion", response_class=HTMLResponse)
     def login(request: Request, identifiant: str = Form(""), mot_de_passe: str = Form(""), ajout: int = Form(0),
               suite: str = Form("")):
-        ident = identifiant.strip().lower()[:64]
-        keys = (f"ip:{client_ip(request)}", f"id:{ident}")
-        adding = bool(ajout)
-        nxt = next_page(suite)
-        if throttle.blocked(*keys):
-            return login_page("Trop d'essais : réessaie dans 15 minutes.", ident, 429, adding=adding, suite=nxt)
+        ident, adding, nxt = identifiant.strip()[:254], bool(ajout), next_page(suite)
         with store.session() as conn:
-            row = store.authenticate(conn, ident, mot_de_passe)
-            if row is None:
-                throttle.failure(*keys)
-                return login_page("Identifiant ou mot de passe incorrect.", ident, 401, adding=adding, suite=nxt)
+            try:
+                row = sign_in(conn, throttle, client_ip(request), ident, mot_de_passe)
+            except SignInRefused as exc:
+                return login_page(str(exc), ident, exc.status, adding=adding, suite=nxt)
             if not row["actif"]:
                 waiting = store.parent_pending(conn, row["id"])
                 message = ("Ton compte attend l'accord de ton parent : il a reçu un e-mail avec un lien." if waiting
@@ -174,12 +168,11 @@ est changé. Par sécurité, tu es déconnecté partout (y compris de Claude s'i
                 return login_page(message, ident, 403, adding=adding, suite=nxt)
             if service_settings()["maintenance"] and not row["admin"]:
                 return login_page(maintenance_text(), ident, 503, adding=adding, suite=nxt)
-            throttle.success(*keys)
             token = store.open_session(conn, row["id"], "navigateur (en ligne)")
             account_id = row["id"]
         response = RedirectResponse(nxt or ("/#/vue/accueil" if adding else "/"), status_code=303)
         open_in_browser(request, response, account_id, token)
-        log.info("Connexion en ligne de %s", ident)
+        log.info("Connexion en ligne de %s", row["identifiant"])     # jamais l'adresse e-mail dans le journal
         return response
 
     @app.get("/deconnexion")
@@ -328,15 +321,26 @@ est créé. L'administrateur de Foulée valide chaque nouveau compte : il s'ouvr
         if moins15 and not courriel.ready():
             return signup_page(code, "Le serveur ne sait pas encore envoyer d'e-mails : l'inscription des moins de "
                                      f"{MINOR_AGE} ans attend. Préviens ton coach.", values, 503)
+
+        def refused(conn, exc: store.RelayError) -> HTMLResponse:
+            """La page remontrée avec le motif ; un identifiant pris est remplacé par un libre, à garder ou à changer."""
+            message = str(exc)
+            if "invitation" in message:
+                throttle.failure(*keys)
+            if isinstance(exc, store.IdentTaken) and (free := store.free_ident(conn, nom)):
+                values["identifiant"] = free
+                message = f"L'identifiant « {identifiant.strip().lower()} » est déjà pris. « {free} » est libre : garde-le, ou change-le."
+            return signup_page(code, message, values, 400)
+
+        with store.session() as conn:       # laissé vide : celui que la page propose
+            identifiant = identifiant.strip() or store.free_ident(conn, nom)
         if not courriel.ready():
             # relais sans service d'envoi : le compte se crée tout de suite, l'adresse se confirmera dans les réglages
             with store.session() as conn:
                 try:
                     account = store.join(conn, code=code, ident=identifiant, name=nom, password=mot_de_passe)
                 except store.RelayError as exc:
-                    if "invitation" in str(exc):
-                        throttle.failure(*keys)
-                    return signup_page(code, str(exc), values, 400)
+                    return refused(conn, exc)
                 return signup_done(request, conn, account, address, None, verified=False,
                                    retry=lambda message, status: signup_page(code, message, values, status))
         with store.session() as conn:
@@ -344,9 +348,7 @@ est créé. L'administrateur de Foulée valide chaque nouveau compte : il s'ouvr
                 token, pin = store.signup_hold(conn, code=code, ident=identifiant, name=nom, password=mot_de_passe,
                                                email=address, parent=parent_address)
             except store.RelayError as exc:
-                if "invitation" in str(exc):
-                    throttle.failure(*keys)
-                return signup_page(code, str(exc), values, 400)
+                return refused(conn, exc)
         try:
             signup_mail(address, pin)
         except courriel.MailError as exc:

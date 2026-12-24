@@ -657,6 +657,109 @@ def test_forgotten_password_by_email(server, monkeypatch):
     assert len(sent) == count + 5
 
 
+def confirm_address(ident, address, *, verified=True):
+    with store.session() as conn:
+        notifs.signup_email(conn, store.find(conn, ident)["id"], address, verified=verified)
+
+
+def test_sign_in_with_the_email_address(server):
+    """On oublie son identifiant, pas son adresse : les deux ouvrent le compte, si l'adresse a été confirmée."""
+    assert "E-mail ou identifiant" in browser(server).get("/connexion").text
+    confirm_address("simon", "Simon@Exemple.fr")
+    client = login(server, " simon@exemple.FR ")
+    assert client.get("/api/bootstrap").json()["en_ligne"]["compte"]["identifiant"] == "simon"
+    # une adresse jamais confirmée ne sert à rien : n'importe qui aurait pu la taper
+    confirm_address(ADMIN, "admin@exemple.fr", verified=False)
+    res = browser(server).post("/connexion", data={"identifiant": "admin@exemple.fr", "mot_de_passe": PASSWORD})
+    assert res.status_code == 401 and "incorrect" in res.text and 'value="admin@exemple.fr"' in res.text
+    unknown = browser(server).post("/connexion", data={"identifiant": "personne@exemple.fr", "mot_de_passe": PASSWORD})
+    assert unknown.status_code == 401
+    # la page ne dit pas si l'adresse est connue : le même message, mot pour mot
+    wrong = browser(server).post("/connexion", data={"identifiant": "simon@exemple.fr", "mot_de_passe": "faux"})
+    assert re.search(r'class="msg">([^<]*)', unknown.text).group(1) == re.search(r'class="msg">([^<]*)', wrong.text).group(1)
+    # le relais aussi (l'ancienne appli du PC)
+    relay = browser(server, "relais.foulee.test")
+    assert relay.post("/api/v1/connexion", json={"identifiant": "simon@exemple.fr", "mot_de_passe": PASSWORD}).status_code == 200
+
+
+def test_the_email_address_does_not_give_more_tries(server):
+    """Cinq essais faux par compte : passer de l'identifiant à l'adresse n'en redonne pas cinq."""
+    confirm_address("simon", "simon@exemple.fr")
+    for n in range(5):      # chaque fois d'une autre adresse Internet : c'est le compte qui se protège
+        res = browser(server).post("/connexion", data={"identifiant": "simon@exemple.fr", "mot_de_passe": f"faux-{n}"},
+                                   headers={"cf-connecting-ip": f"192.0.2.{n}"})
+        assert res.status_code == 401
+    elsewhere = {"cf-connecting-ip": "192.0.2.99"}
+    for ident in ("simon", "simon@exemple.fr"):
+        res = browser(server).post("/connexion", data={"identifiant": ident, "mot_de_passe": PASSWORD}, headers=elsewhere)
+        assert res.status_code == 429 and COOKIE not in res.cookies
+
+
+def test_a_parent_and_a_child_share_an_address(server, monkeypatch):
+    """La même adresse pour deux comptes : le mot de passe dit lequel, et le mot de passe oublié donne un code à chacun."""
+    sent = []
+    monkeypatch.setattr(courriel, "ready", lambda: True)
+    monkeypatch.setattr(courriel, "send", lambda to, subject, text, **kw: sent.append((to, subject, text)))
+    with store.session() as conn:
+        store.create_account(conn, ident="lucie", name="Lucie", password="le-mot-de-passe-de-lucie", role="solo")
+    for ident in ("simon", "lucie"):
+        confirm_address(ident, "famille@exemple.fr")
+    for password, ident in ((PASSWORD, "simon"), ("le-mot-de-passe-de-lucie", "lucie")):
+        client = login(server, "famille@exemple.fr", password)
+        assert client.get("/api/bootstrap").json()["en_ligne"]["compte"]["identifiant"] == ident
+    # mot de passe oublié : un seul e-mail, un code par compte, et chaque code ne change que le sien
+    page = browser(server).post("/mot-de-passe-oublie", data={"identifiant": "famille@exemple.fr"})
+    ((to, subject, text),) = sent
+    assert to == "famille@exemple.fr" and not re.search(r"\d{6}", subject)
+    codes = {ident: re.search(rf"« {ident} »[^\n]*?(\d{{6}})", text).group(1) for ident in ("simon", "lucie")}
+    assert codes["simon"] != codes["lucie"]
+    new = "un-tout-nouveau-mot-de-passe"
+    form = {"jeton": form_token(page.text), "code_email": codes["lucie"], "mot_de_passe": new, "mot_de_passe2": new}
+    res = browser(server).post("/mot-de-passe-oublie/changer", data=form)
+    assert res.status_code == 200 and "lucie" in res.text
+    login(server, "lucie", new)
+    login(server, "simon", PASSWORD)
+    # le même mot de passe sur les deux : Foulée ne choisit pas à la place de la personne
+    with store.session() as conn:
+        store.set_password(conn, store.find(conn, "lucie")["id"], PASSWORD)
+    res = browser(server).post("/connexion", data={"identifiant": "famille@exemple.fr", "mot_de_passe": PASSWORD})
+    assert res.status_code == 409 and "simon" in res.text and "lucie" in res.text and COOKIE not in res.cookies
+
+
+def test_forgotten_password_reminds_the_identifier(server, monkeypatch):
+    sent = []
+    monkeypatch.setattr(courriel, "ready", lambda: True)
+    monkeypatch.setattr(courriel, "send", lambda to, subject, text, **kw: sent.append((to, subject, text)))
+    confirm_address("simon", "simon@exemple.fr")
+    page = browser(server).post("/mot-de-passe-oublie", data={"identifiant": "Simon@exemple.fr"})
+    unknown = browser(server).post("/mot-de-passe-oublie", data={"identifiant": "personne@exemple.fr"})
+    strip = lambda text: re.sub(r'name="jeton" value="[^"]*"', "", text)            # noqa: E731
+    assert strip(page.text) == strip(unknown.text) and len(sent) == 1               # la page ne dit pas si elle est connue
+    assert "identifiant : simon" in sent[0][2] and pin(sent[0][2]) in sent[0][1]
+
+
+def test_signup_suggests_an_identifier(server, monkeypatch):
+    """« marie.dupont » d'après le nom, et la suite quand il est pris ; on peut le changer."""
+    from foulee.relais.store import ident_from_name
+
+    assert [ident_from_name(n) for n in ("Marie Dupont", "  Zoé  Lefèvre ", "Jean-Luc O'Brien", "Cœur d'Artichaut", "Li", "李")] == \
+        ["marie.dupont", "zoe.lefevre", "jean-luc.obrien", "coeur.dartichaut", "", ""]
+    assert len(ident_from_name("Un nom vraiment très très long pour un identifiant")) <= 32
+    admin = login(server, ADMIN)
+    code = admin.post("/api/en-ligne/admin/codes", json={"role": "solo"}).json()["code"]
+    page = browser(server).get("/inscription", params={"code": code}).text
+    assert "data-propose" in page and "avec ton e-mail" in page
+    form = {"code": code, "nom": "Simon", "identifiant": "", "email": "s@exemple.fr", "mot_de_passe": PASSWORD,
+            "mot_de_passe2": PASSWORD, "conditions": "1"}
+    taken = browser(server).post("/inscription", data={**form, "identifiant": "simon"})
+    assert taken.status_code == 400 and "déjà pris" in taken.text and 'value="simon2"' in taken.text
+    # laissé vide : Foulée prend celui qu'elle propose, libre
+    res = browser(server).post("/inscription", data=form)
+    assert res.status_code == 303 and COOKIE in res.cookies
+    with store.session() as conn:
+        assert store.find(conn, "simon2")["nom"] == "Simon"
+
+
 def test_club_settings_are_merged_not_replaced(server):
     """« Diffuser » ajoute les sites et les logos du club à ceux de l'élève : rien de ce qu'il avait ne disparaît."""
     import json

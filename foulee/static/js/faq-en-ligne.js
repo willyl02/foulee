@@ -12,7 +12,7 @@ export const EN_LIGNE = {
   "debut-abonnement": { q: "Foulée est-il gratuit ?", r: () => `<p>Oui : pas d'abonnement, pas de publicité. Il te faut un compte Foulée (avec un code du club ou de ton coach) et un compte Garmin Connect.</p>` },
   "debut-demo": null,
 
-  "profils-ajouter": { q: "Comment utiliser Foulée à plusieurs sur le même appareil ?", r: () => `<p>Chacun a son compte. Sur l'Accueil, clique sur ton prénom, en haut à droite, puis « Ajouter un compte », et connecte-toi avec l'identifiant de l'autre personne. Vous passez ensuite de l'un à l'autre d'un clic, sans mot de passe : 8 comptes au plus par navigateur.</p>` },
+  "profils-ajouter": { q: "Comment utiliser Foulée à plusieurs sur le même appareil ?", r: () => `<p>Chacun a son compte. Sur l'Accueil, clique sur ton prénom, en haut à droite, puis « Ajouter un compte », et connecte-toi avec l'e-mail ou l'identifiant de l'autre personne. Vous passez ensuite de l'un à l'autre d'un clic, sans mot de passe : 8 comptes au plus par navigateur.</p>` },
   "profils-changer": { q: "Comment passer d'un compte à l'autre ?", r: () => `<p>Clique sur le prénom affiché en haut à droite de l'Accueil, puis sur le compte voulu. Sur un nouvel appareil, connecte-toi d'abord à chacun.</p>` },
   "profils-separe": { q: "Qu'est-ce qui est propre à chaque compte ?", r: () => `<p>Tout : les données, la montre, les vues, les réglages, le club, le coach, les messages. Seule exception, si tu le coches : une séance de l'Atelier « Visible depuis mes autres comptes de ce navigateur ».</p>` },
   "profils-code": { q: "Comment empêcher quelqu'un d'ouvrir mon compte sur cet appareil ?", r: () => `<p>${lien("en-ligne", "Réglages → Connexions → Mon compte en ligne")} → « Déconnexion » : il faudra ton mot de passe pour y revenir. Les autres comptes ouverts dans ce navigateur ne bougent pas.</p>` },
@@ -74,7 +74,7 @@ export const EN_LIGNE = {
   "installation-beta": { q: "Comment voir les nouveautés avant les autres ?", r: () => `<p>${lien("beta", "Réglages → Application → Version bêta")} : coche la case pour recevoir les nouveautés en test. Elles peuvent encore bouger : dis-nous ce que tu en penses.</p>` },
 
   "vie-privee-internet": { q: "Qui reçoit mes données ?", r: () => `<p>Personne d'autre que Foulée, et ton coach pour ce que tu as coché. Garmin ne reçoit que les séances que tu envoies sur ta montre ; la météo, une position arrondie à une dizaine de kilomètres ; Claude, rien tant que tu ne l'as pas autorisé. Le détail est dans la <a href="https://www.foulee-coach.com/confidentialite" target="_blank" rel="noopener">politique de confidentialité</a>.</p>` },
-  "vie-privee-acces": { r: () => `<p>Toi, avec ton identifiant et ton mot de passe. Ton coach voit seulement ce que tu partages, sur sa page à lui. Sur un appareil qui n'est pas à toi, pense à « Déconnexion ».</p>` },
+  "vie-privee-acces": { r: () => `<p>Toi, avec ton e-mail (ou ton identifiant) et ton mot de passe. Ton coach voit seulement ce que tu partages, sur sa page à lui. Sur un appareil qui n'est pas à toi, pense à « Déconnexion ».</p>` },
   "vie-privee-export": { r: () => `<p>Tes réglages (VMA, FC, objectif, horaires, zones…), tes vues et ta photo si tu la joins. Jamais ta clé Garmin, ni un mot de passe, ni le lien de ton calendrier.</p>` },
 };
 

@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import sqlite3
+import unicodedata
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -298,6 +299,7 @@ COLUMNS = [
     ("invitations", "places", "INTEGER"),                           # code général : combien de personnes (vide : une seule)
     ("comptes", "code_general", "TEXT"),                            # le code général qui a ouvert ce compte
     ("eleves_suivi", "prepa_par", "INTEGER"),                       # le coach qui l'a mis « en prépa spécifique »
+    ("mots_de_passe_oublies", "demande", "TEXT"),                   # du jeton : une adresse, parfois deux comptes
 ]
 
 SCHEMA_VERSION = 1
@@ -311,6 +313,10 @@ SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1}
 
 class RelayError(ValueError):
     """Refus expliqué en français (montré tel quel à l'utilisateur)."""
+
+
+class IdentTaken(RelayError):
+    """L'identifiant demandé existe déjà : l'inscription en propose un autre."""
 
 
 def _zone():
@@ -472,6 +478,27 @@ def clean_ident(ident: str | None) -> str:
     return value
 
 
+def ident_from_name(name: str | None) -> str:
+    """« Marie Dupont » → « marie.dupont », l'identifiant proposé à l'inscription (la page fait pareil pendant qu'on
+    tape son nom, enligne_pages.PROPOSE). Vide si le nom n'en donne pas un valable."""
+    text = unicodedata.normalize("NFD", (name or "").lower().replace("œ", "oe").replace("æ", "ae"))
+    text = re.sub(r"['’]", "", "".join(c for c in text if not unicodedata.combining(c)))
+    ident = re.sub(r"[^a-z0-9-]+", ".", text).strip(".-")[:28].rstrip(".-")  # la place d'un numéro
+    return ident if IDENT_RE.match(ident) else ""
+
+
+def free_ident(conn: sqlite3.Connection, name: str | None) -> str:
+    """Le même, libre : « marie.dupont2 » si « marie.dupont » est pris, ou demandé par une inscription en cours."""
+    base = ident_from_name(name)
+    for n in range(1, 100) if base else ():
+        ident = base if n == 1 else f"{base}{n}"
+        if find(conn, ident) is None and conn.execute(
+                "SELECT 1 FROM inscriptions_attente WHERE json_extract(donnees, '$.identifiant') = ? AND expire_le > ?",
+                (ident, now())).fetchone() is None:
+            return ident
+    return ""
+
+
 def clean_name(name: str | None) -> str:
     value = " ".join((name or "").split())
     if not 1 <= len(value) <= 60:
@@ -589,7 +616,7 @@ def create_account(conn: sqlite3.Connection, *, ident: str, name: str, password:
     if role not in ("coach", "eleve", "solo"):
         raise RelayError("Rôle inconnu.")
     if conn.execute("SELECT 1 FROM comptes WHERE identifiant = ?", (ident,)).fetchone():
-        raise RelayError(f"L'identifiant « {ident} » est déjà pris : choisis-en un autre.")
+        raise IdentTaken(f"L'identifiant « {ident} » est déjà pris : choisis-en un autre.")
     cur = conn.execute(
         "INSERT INTO comptes(identifiant, nom, role, admin, coach_id, mot_de_passe, cree_le) VALUES (?,?,?,?,?,?,?)",
         (ident, name, role, int(admin), coach_id, stored, now()))
@@ -605,14 +632,29 @@ def find(conn: sqlite3.Connection, ident: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM comptes WHERE identifiant = ?", ((ident or "").strip().lower(),)).fetchone()
 
 
-def authenticate(conn: sqlite3.Connection, ident: str, password: str) -> sqlite3.Row | None:
-    row = find(conn, ident)
-    if row is None:
+def by_address(conn: sqlite3.Connection, address: str) -> list[sqlite3.Row]:
+    """Les comptes dont cette adresse e-mail est confirmée : un parent et son enfant ont souvent la même. Une adresse
+    jamais confirmée ne compte pas, n'importe qui aurait pu la taper."""
+    return conn.execute(
+        "SELECT c.* FROM comptes c JOIN notifications n ON n.compte_id = c.id WHERE CASE WHEN json_valid(n.reglages) "
+        "THEN lower(json_extract(n.reglages, '$.email.adresse')) = ? "
+        "AND json_extract(n.reglages, '$.email.verifiee_le') IS NOT NULL ELSE 0 END ORDER BY c.id",
+        ((address or "").strip().lower(),)).fetchall()
+
+
+def candidates(conn: sqlite3.Connection, typed: str) -> list[sqlite3.Row]:
+    """Les comptes que désigne ce qu'on tape pour se connecter : un identifiant, ou une adresse e-mail confirmée."""
+    if "@" in (typed or ""):
+        return by_address(conn, typed)
+    row = find(conn, typed)
+    return [row] if row is not None else []
+
+
+def opened_by(rows: list[sqlite3.Row], password: str) -> list[sqlite3.Row]:
+    """Ceux de ces comptes qu'ouvre ce mot de passe. Aucun compte : le même temps de calcul, pour ne pas le dire."""
+    if not rows:
         burn_time()
-        return None
-    if not check_password(password or "", row["mot_de_passe"]):
-        return None
-    return row
+    return [row for row in rows if check_password(password or "", row["mot_de_passe"])]
 
 
 def set_password(conn: sqlite3.Connection, account_id: int, password: str, *,
@@ -1039,7 +1081,7 @@ def signup_hold(conn: sqlite3.Connection, *, code: str, ident: str, name: str, p
     row = _invitation(conn, code)
     ident, name, password = clean_ident(ident), clean_name(name), validate_password(password)
     if conn.execute("SELECT 1 FROM comptes WHERE identifiant = ?", (ident,)).fetchone():
-        raise RelayError(f"L'identifiant « {ident} » est déjà pris : choisis-en un autre.")
+        raise IdentTaken(f"L'identifiant « {ident} » est déjà pris : choisis-en un autre.")
     conn.execute("DELETE FROM inscriptions_attente WHERE expire_le < ?", (now(),))
     hour_ago = (local_now() - timedelta(hours=1)).replace(microsecond=0).isoformat(sep=" ")
     same = conn.execute("SELECT COUNT(*) FROM inscriptions_attente WHERE json_extract(donnees, '$.code') = ? "
@@ -1127,40 +1169,46 @@ def _reset_digest(token: str, pin: str) -> str:
     return hashlib.sha256(f"foulee-mot-de-passe:{token}:{pin}".encode()).hexdigest()
 
 
-def reset_request(conn: sqlite3.Connection, account_id: int | None) -> tuple[str, str | None]:
-    """Renvoie (jeton du formulaire, code à envoyer). Code None : compte inconnu, fermé, ou trop de codes demandés
-    dans l'heure ; la page répond pareil (on ne dit pas si un identifiant existe)."""
+def reset_request(conn: sqlite3.Connection, account_ids: list[int]) -> tuple[str, dict[int, str]]:
+    """Renvoie (jeton du formulaire, {compte : code à envoyer}). Un code par compte : une adresse peut en avoir
+    plusieurs. Sans code : compte inconnu, fermé, ou trop de codes demandés dans l'heure ; la page répond pareil (on ne
+    dit pas si un identifiant ou une adresse existe)."""
     token = secrets.token_urlsafe(24)
     conn.execute("DELETE FROM mots_de_passe_oublies WHERE expire_le < ?", (now(),))
-    if account_id is None:
-        return token, None
     hour_ago = (local_now() - timedelta(hours=1)).replace(microsecond=0).isoformat(sep=" ")
-    recent = conn.execute("SELECT COUNT(*) FROM mots_de_passe_oublies WHERE compte_id = ? AND cree_le > ?",
-                          (account_id, hour_ago)).fetchone()[0]
-    if recent >= RESET_CODES_PER_HOUR:
-        return token, None
-    pin = _new_pin()
     expiry = (local_now() + timedelta(minutes=RESET_MINUTES)).replace(microsecond=0).isoformat(sep=" ")
-    conn.execute("INSERT INTO mots_de_passe_oublies(empreinte, compte_id, code, essais, expire_le, cree_le) "
-                 "VALUES (?,?,?,0,?,?)", (_fingerprint(token), account_id, _reset_digest(token, pin), expiry, now()))
-    return token, pin
+    pins: dict[int, str] = {}
+    for account_id in account_ids:
+        recent = conn.execute("SELECT COUNT(*) FROM mots_de_passe_oublies WHERE compte_id = ? AND cree_le > ?",
+                              (account_id, hour_ago)).fetchone()[0]
+        if recent >= RESET_CODES_PER_HOUR:
+            continue
+        while (pin := _new_pin()) in pins.values():     # c'est le code qui dit de quel compte il s'agit
+            pass
+        pins[account_id] = pin
+        conn.execute("INSERT INTO mots_de_passe_oublies(empreinte, demande, compte_id, code, essais, expire_le, cree_le) "
+                     "VALUES (?,?,?,?,0,?,?)", (_fingerprint(f"{token}:{account_id}"), _fingerprint(token), account_id,
+                                                _reset_digest(token, pin), expiry, now()))
+    return token, pins
 
 
 def reset_confirm(conn: sqlite3.Connection, token: str | None, pin: str | None, password: str) -> sqlite3.Row:
     """Le code reçu et le nouveau mot de passe : le mot de passe change, toutes les sessions du compte se ferment.
     Un code faux compte un essai (enregistré avant le refus) ; cinq essais au plus."""
     validate_password(password)
-    row = conn.execute("SELECT * FROM mots_de_passe_oublies WHERE empreinte = ?",
-                       (_fingerprint(token or ""),)).fetchone() if token else None
-    if row is None or row["expire_le"] < now():
+    rows = conn.execute("SELECT * FROM mots_de_passe_oublies WHERE demande = ? AND expire_le >= ?",
+                        (_fingerprint(token), now())).fetchall() if token else []
+    if not rows:
         raise RelayError("Code incorrect ou expiré : demande un nouveau code.")
-    if row["essais"] >= RESET_TRIES:
+    tries = max(row["essais"] for row in rows)
+    if tries >= RESET_TRIES:
         raise RelayError("Trop d'essais : demande un nouveau code.")
-    typed = re.sub(r"\D", "", pin or "")
-    if not hmac.compare_digest(_reset_digest(token, typed), row["code"]):
-        conn.execute("UPDATE mots_de_passe_oublies SET essais = essais + 1 WHERE empreinte = ?", (row["empreinte"],))
+    typed = _reset_digest(token, re.sub(r"\D", "", pin or ""))
+    row = next((r for r in rows if hmac.compare_digest(typed, r["code"])), None)
+    if row is None:
+        conn.execute("UPDATE mots_de_passe_oublies SET essais = essais + 1 WHERE demande = ?", (_fingerprint(token),))
         conn.commit()
-        left = RESET_TRIES - row["essais"] - 1
+        left = RESET_TRIES - tries - 1
         raise RelayError(f"Code incorrect ({left} essai{'s' if left > 1 else ''} restant{'s' if left > 1 else ''})."
                          if left else "Code incorrect. Demande un nouveau code.")
     account = conn.execute("SELECT * FROM comptes WHERE id = ?", (row["compte_id"],)).fetchone()
