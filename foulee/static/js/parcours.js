@@ -4,7 +4,7 @@
 import * as api from "./api.js";
 import { confirm, openDialog } from "./editor.js";
 import * as F from "./format.js";
-import { icon } from "./icons.js";
+import { icon, retour } from "./icons.js";
 import { Carte, circle, inside } from "./parcours-carte.js";
 import { allures, fichier, passages } from "./parcours-course.js";
 import { formOf, kept as keptWishes, request } from "./parcours-demande.js";
@@ -67,6 +67,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     <section class="pc-scene">
       <div class="pc-map" aria-label="Carte"></div>
       <button type="button" class="pc-resume" hidden></button>
+      <a class="pc-resume pc-vers-mes" href="#/parcours/mes" hidden>${icon("left")}<span>Mes parcours</span></a>
       <div class="pc-calques" hidden></div>
       <div class="pc-avance" hidden><span></span></div>
       <div class="pc-barre" hidden></div>
@@ -447,12 +448,15 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   const stat = (value, label) => `<div><b>${value}</b><span>${label}</span></div>`;
   function drawSheet() {
     const item = current();
-    $(".pc-resume").hidden = !phone() || Boolean(S.tracer || S.cancel);
+    const listed = Boolean(item?.kept) && item.kept.id === params.get("id");     // ouvert depuis « Mes parcours » : on y retourne
+    $(".pc-resume").hidden = listed || !phone() || Boolean(S.tracer || S.cancel);
+    $(".pc-vers-mes").hidden = !listed || !phone() || Boolean(S.tracer || S.cancel);
     sheet.hidden = !item || Boolean(S.tracer || S.cancel);
     if (sheet.hidden) return;
     const m = item.mesures; const n = items().length; const k = item.kept;
     const race = k?.infos?.course || item.course;
     sheet.innerHTML = `
+      ${listed && !phone() ? retour("#/parcours/mes", "Mes parcours") : ""}
       ${n > 1 ? `<div class="pc-ligne pc-pages"><button type="button" class="btn btn-ghost icon-btn" data-avant aria-label="Parcours précédent">${icon("left")}</button><b>Parcours ${S.sel + 1} sur ${n}</b><button type="button" class="btn btn-ghost icon-btn" data-apres aria-label="Parcours suivant">${icon("right")}</button></div>` : ""}
       ${k ? `<div class="pc-ligne pc-nom"><b>${F.escape(k.nom)}</b><button type="button" class="btn btn-ghost icon-btn pc-etoile" data-etoile aria-pressed="${k.favori}" aria-label="Favori">${icon("star")}</button></div>` : ""}
       <div class="pc-stats">${stat(km(m.distance_m), "distance")}${stat(dplus(m.dplus), "D+")}${stat(pct(m.chemin), "chemin")}${stat(...time(item))}</div>
@@ -506,7 +510,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     show("carte"); root.classList.add("pc-edite"); sheet.hidden = true;
     carte.routes([], 0); carte.points({});
     const t = S.tracer = new Tracer(carte, { toast, onChange: () => drawBar(), onSelect: () => drawBar() });
-    $(".pc-resume").hidden = true; drawLayers();
+    $(".pc-resume").hidden = $(".pc-vers-mes").hidden = true; drawLayers();
     const drawBar = () => {
       if (S.tracer !== t) return;
       const has = t.legs.length > 0; const drawn = has ? t.trace() : null; const m = has ? mesurer(drawn.points, drawn.sol, drawn.traits) : null;

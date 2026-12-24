@@ -2,7 +2,7 @@
 import * as api from "./api.js";
 import * as E from "./editor.js";
 import * as F from "./format.js";
-import { icon } from "./icons.js";
+import { icon, retour } from "./icons.js";
 import { fichier } from "./parcours-course.js";
 import { dplus, km, leJour, pct, shape } from "./parcours-outils.js";
 
@@ -35,7 +35,7 @@ export async function renderMesParcours(page, { toast }) {
   function draw() {
     const shown = list.filter(FILTERS.find(([k]) => k === only)[2]).sort(SORTS.find(([k]) => k === sort)[2]);
     const runs = list.reduce((n, p) => n + (p.passages?.nombre || 0), 0);
-    root.innerHTML = `<header class="pm-tete"><div><h1>Mes parcours</h1>${list.length ? `<p>${list.length} parcours${runs ? `, courus ${runs} fois` : ""}</p>` : ""}</div>
+    root.innerHTML = `<header class="pm-tete"><div>${retour("#/parcours", "Parcours")}<h1>Mes parcours</h1>${list.length ? `<p>${list.length} parcours${runs ? `, courus ${runs} fois` : ""}</p>` : ""}</div>
       <div class="pc-ligne pm-outils"><a class="btn btn-primary" href="#/parcours">${icon("map")}Trouver un parcours</a><button type="button" class="btn" data-importer>${icon("upload")}Importer un GPX</button></div></header>
       ${list.length > 1 ? `<div class="pc-ligne pm-tri"><div class="pc-puces" role="group" aria-label="Lesquels montrer">${FILTERS.map(([k, label, keep]) => `<button type="button" class="pc-puce" data-filtre="${k}" aria-pressed="${k === only}">${label} <small>${list.filter(keep).length}</small></button>`).join("")}</div>
       <select data-tri aria-label="Ordre">${SORTS.map(([k, label]) => `<option value="${k}" ${k === sort ? "selected" : ""}>${label}</option>`).join("")}</select></div>` : ""}

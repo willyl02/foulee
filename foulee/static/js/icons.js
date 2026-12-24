@@ -100,3 +100,6 @@ export function icon(name, label) {
 }
 
 export const ICON_NAMES = Object.keys(P);
+
+/** « ← Mes élèves », au-dessus du titre d'une page ouverte depuis une autre : l'appli installée n'a pas la flèche du navigateur. */
+export const retour = (href, label) => `<a class="retour" href="${href}">${icon("left")}<span>${label}</span></a>`;

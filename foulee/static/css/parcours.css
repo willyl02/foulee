@@ -146,6 +146,7 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-fiche { position: absolute; z-index: 4; left: 14px; top: 14px; width: 312px; padding: 14px 16px; border-radius: 13px; background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 10px; }
 .pc-fiche p { margin: 0; }
 .pc-pages { display: none; }
+.pc-fiche > .retour { margin: -6px 0 -4px -9px; justify-self: start; }
 .pc-nom b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-etoile { color: var(--muted); }
 .pc-etoile[aria-pressed="true"] { color: var(--s4); }
@@ -262,6 +263,8 @@ button.pc-champ:hover { border-color: var(--base); }
   .pc-explorer { padding: 9px 11px; font-size: 13px; }
   .pc-resume span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pc-resume i { font-style: normal; font-weight: 400; color: var(--muted); }
+  .pc-vers-mes { right: auto; justify-content: flex-start; gap: 5px; padding: 10px 16px 10px 9px; color: inherit; text-decoration: none; }
+  .pc-vers-mes svg { width: 20px; height: 20px; }
   .pc-fiche { position: relative; left: 0; top: 0; width: 100%; margin-top: -14px; border-radius: 16px 16px 0 0; padding: 10px 16px 12px; gap: 8px; box-shadow: 0 -4px 18px rgba(21, 32, 27, .14); }
   .pc-pages { display: flex; }
   .pc-sols { display: none; }

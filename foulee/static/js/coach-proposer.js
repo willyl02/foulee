@@ -7,7 +7,7 @@ import * as api from "./api.js";
 import { renderAtelier } from "./atelier.js";
 import { levelRange } from "./coach-reglages.js";
 import * as F from "./format.js";
-import { icon } from "./icons.js";
+import { icon, retour } from "./icons.js";
 import { B, blockForm, clone, EXAMPLES, readBlock, SPORTS } from "./bloc-editor.js";
 import {
   avatar, blockIntensity, blockRest, blockSize, blocksHtml, fail, loading, paceFor, rdel, rget, rpost, rput, totalMinutes,
@@ -43,7 +43,8 @@ async function renderRenfo(ctx, edit = null) {
   const groupParam = Number(params.get("groupe")) || null;
   if (groupParam) students.filter((s) => s.niveau?.id === groupParam).forEach((s) => chosen.add(s.id));
   if (!edit && students.length === 1) chosen.add(students[0].id);
-  const top = `${ctx.head(`<h1>${edit ? "Modifier une séance de renfo" : "Proposer une séance"}</h1>`,
+  const back = edit ? retour(`#/coach/eleve/${edit.eleve_id}`, F.escape(students.find((s) => s.id === edit.eleve_id)?.nom || "Sa fiche")) : "";
+  const top = `${ctx.head(`${back}<h1>${edit ? "Modifier une séance de renfo" : "Proposer une séance"}</h1>`,
     `<span>${edit ? "L'élève voit la nouvelle version dans son calendrier à sa prochaine synchro." : "Elle arrive dans le calendrier de chaque élève choisi, exercice par exercice avec les dessins."}</span>`,
     `<button class="btn btn-primary" type="button" data-pour-send>${icon("check")}<span data-send-label>Envoyer</span></button>`)}
     ${ctx.tabs("proposer")}${edit ? "" : kinds("renfo", params)}`;
@@ -107,9 +108,10 @@ export async function renderEditor(ctx) {
 
   const pageTitle = tplTitle || (editId ? "Modifier une séance" : multi ? "Une séance par groupe" : "Proposer une séance");
   const headActions = tplMode
-    ? `<a class="btn" href="#/coach/reglages">${icon("left")}Bibliothèque</a><button class="btn btn-primary" type="button" data-save-model>${icon("check")}Enregistrer la séance type</button>`
+    ? `<button class="btn btn-primary" type="button" data-save-model>${icon("check")}Enregistrer la séance type</button>`
     : `<button class="btn" type="button" data-save-tpl>${icon("layers")}Enregistrer comme modèle</button><button class="btn btn-primary" type="button" data-send>${icon("check")}<span data-send-label>Envoyer</span></button>`;
-  page.innerHTML = `${ctx.head(`<h1>${pageTitle}</h1>`,
+  const back = tplMode ? retour("#/coach/reglages", "Bibliothèque") : editId && editStudent ? retour(`#/coach/eleve/${editStudent}`, F.escape(students.find((s) => s.id === editStudent)?.nom || "Sa fiche")) : "";
+  page.innerHTML = `${ctx.head(`${back}<h1>${pageTitle}</h1>`,
     `<span>${tplMode ? "Elle reste dans ta bibliothèque : tu la proposeras quand tu voudras, à un élève ou à tout un groupe." : editId ? "L'élève voit la nouvelle version dans son calendrier à sa prochaine synchro." : multi ? "Une séance par onglet, le même jour : chaque élève reçoit celle de son groupe, avec ses allures à lui." : "Elle arrive dans le calendrier de chaque élève choisi, avec ses allures à lui."}</span>`,
     headActions)}
     ${ctx.tabs(tplMode ? "reglages" : "proposer")}${tplMode || editId ? "" : kinds("course", params)}

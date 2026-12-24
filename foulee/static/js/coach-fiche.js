@@ -5,7 +5,7 @@ import { analysisHTML, wireAnalysis } from "./fractions.js";
 import { calendarCard, wireCalendar } from "./coach-cal.js";
 import { levelChip } from "./coach-reglages.js";
 import { pickPlan } from "./coach-groupe.js";
-import { icon } from "./icons.js";
+import { icon, retour } from "./icons.js";
 import {
   avatar, blocksHtml, renfoHtml, dayLabel, dur, km, loading, mountThread, rdel, rget, sessionFigures, sportIcon, statusChip, traceSvg,
   watchLine, watchSummary, zoneProfilesHTML, myCoachHome, prepButton, rput,
@@ -129,7 +129,7 @@ export async function renderStudent(ctx, sid) {
   const t = data.total_28j;
   const b = week.bilan;
 
-  page.innerHTML = `${ctx.head(`<div class="co-crumb"><a href="#/coach">Mes élèves</a> ›</div><h1 class="co-title">${avatar(e.nom, { size: "lg" })}${F.escape(e.nom)}${levelChip(data.suivi?.niveau)}</h1>`,
+  page.innerHTML = `${ctx.head(`${retour("#/coach", "Mes élèves")}<h1 class="co-title">${avatar(e.nom, { size: "lg" })}${F.escape(e.nom)}${levelChip(data.suivi?.niveau)}</h1>`,
     `<span>Partage : ${F.escape(shareSummary(data.accord))}${data.partage_recu_le ? ` · données reçues ${F.escape(F.relative(data.partage_recu_le))}` : ""}</span>`,
     `${prepButton({ id: sid, nom: e.nom, prepa: data.suivi?.prepa }, { label: true })}${plan ? `<a class="btn" href="#/coach/plans?id=${plan.id}" title="${F.escape(plan.titre)}">${icon("chart")}Son plan</a>` : ""}<a class="btn" href="#/coach/messages?fil=eleve-${sid}">${icon("chat")}Message</a><a class="btn btn-primary" href="#/coach/proposer?eleves=${sid}">${icon("plus")}Proposer une séance</a>`)}
     ${ctx.tabs("eleves")}
@@ -245,11 +245,11 @@ export async function renderSession(ctx, sid, key) {
   ].filter(([, v]) => v);
   const prop = data.proposition;
   const name = who?.nom || "";
-  const crumb = coachSide ? `<a href="#/coach">Mes élèves</a> › <a href="#/coach/eleve/${sid}">${F.escape(name || "Élève")}</a> ›` : `<a href="${myCoachHome()}">Mon coach</a> ›`;
+  const back = coachSide ? retour(`#/coach/eleve/${sid}`, F.escape(name || "Sa fiche")) : retour(myCoachHome(), "Mon coach");
   const when = s.debut ? F.whenActivity(s.debut) : F.dateLong(s.date, { year: true });
   const analysis = s.tours?.length > 1 ? analysisHTML(s.tours, s.courbe, { running }) : "";
 
-  page.innerHTML = `${ctx.head(`<div class="co-crumb">${crumb}</div><h1 class="co-title"><span class="co-ico lg">${sportIcon(s.sport)}</span>${F.escape(s.nom || s.sport_label || "Séance")}</h1>`,
+  page.innerHTML = `${ctx.head(`${back}<h1 class="co-title"><span class="co-ico lg">${sportIcon(s.sport)}</span>${F.escape(s.nom || s.sport_label || "Séance")}</h1>`,
     `<span>${F.escape(when)}${s.sport_label ? ` · ${F.escape(s.sport_label.toLowerCase())}` : ""}${s.avantage ? ` · ${F.escape(s.avantage)}` : ""}</span>
      ${prop ? `<span class="co-chip blue">${icon("layers")}${coachSide ? "proposée par toi" : "proposée par ton coach"}</span>${statusChip(prop.statut)}` : data.prevue ? `<span class="co-chip">${icon("calendar")}prévue : ${F.escape(data.prevue.titre)}</span>` : ""}`,
     coachSide ? `<a class="btn" href="#/coach/messages?fil=eleve-${sid}">${icon("chat")}Conversation</a>` : "")}

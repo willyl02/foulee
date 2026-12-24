@@ -7,7 +7,7 @@
 // décharge, affûtage, course) et le calendrier du plan. On l'envoie semaine par semaine dans le calendrier de l'élève.
 import * as api from "./api.js";
 import * as F from "./format.js";
-import { icon } from "./icons.js";
+import { icon, retour } from "./icons.js";
 import { avatar, blocksHtml, fail, loading, renfoHtml, rdel, rget, rpost, rput, watchSummary } from "./coach-ui.js";
 
 const DISTANCES = [["5k", "5 km"], ["10k", "10 km"], ["semi", "Semi-marathon"], ["marathon", "Marathon"]];
@@ -92,7 +92,7 @@ async function renderPlan(ctx, who) {
   const { page, params, toast } = ctx;
   const coachMode = who.mode === "coach";
   const home = coachMode ? "#/coach/plans" : "#/plans";
-  const head = (title, sub, actions = "") => `${ctx.head(`<h1>${title}</h1>`, `<span>${sub}</span>`, actions)}${ctx.tabs("plans")}`;
+  const head = (title, sub, actions = "") => `${ctx.head(`${retour(home, coachMode ? "Tous les plans" : "Mes plans")}<h1>${title}</h1>`, `<span>${sub}</span>`, actions)}${ctx.tabs("plans")}`;
   page.innerHTML = `${head("Plan d'entraînement", "Chargement…")}${loading()}`;
   let saved = params.get("id") ? (await rget(`plans/${Number(params.get("id"))}`)).plan : null;
   // d'où part le plan : la fiche de l'élève (coach), ou mes propres données (coureur)
@@ -142,7 +142,7 @@ async function renderPlan(ctx, who) {
   const subtitle = `${coachMode ? F.escape(runner.nom) : "Mon plan"}${by}${goal ? ` · objectif : ${F.escape(goal.nom)}${goal.date ? `, le ${F.escape(F.dateLong(goal.date, { year: true }))}` : ""}` : ""}`;
 
   page.innerHTML = `${head(saved ? "Plan d'entraînement" : "Nouveau plan", subtitle,
-    readOnly ? `<a class="btn btn-ghost" href="${home}">${icon("left")}Mes plans</a>` : `${saved ? `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>` : ""}<button class="btn btn-primary" type="button" data-save>${icon("check")}${saved ? "Enregistrer" : "Enregistrer le plan"}</button>`)}
+    readOnly ? "" : `${saved ? `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>` : ""}<button class="btn btn-primary" type="button" data-save>${icon("check")}${saved ? "Enregistrer" : "Enregistrer le plan"}</button>`)}
     ${readOnly ? `<p class="computed">${icon("info")}<span>Ton coach a fait ce plan : il le règle et t'envoie ses semaines. Pour un changement, écris-lui.</span></p>` : ""}
     <div class="pl-stack">
       <form class="coach-card pl-form" data-form autocomplete="off"></form>
