@@ -30,7 +30,7 @@ a { color: var(--red); text-decoration: none; }
 .keep { break-inside: avoid; }
 figure { margin: 3mm 0 4mm; break-inside: avoid; }
 figure img { display: block; max-width: 100%; max-height: 118mm; width: auto; height: auto; margin: 0 auto; border-radius: 3mm;
-  border: 0.3mm solid #c9d1d1; box-shadow: 0 1mm 3mm rgba(0,0,0,.12); }
+  border: 0.3mm solid #c9d1d1; box-shadow: 0 1.2mm 1.2mm rgba(0,0,0,.1); }  /* vers le bas seulement : elle marquait sinon le bas de la page d'avant */
 .side figure img, .duo figure img { max-height: 92mm; }
 h2, h3 { break-after: avoid; }
 .tip, table tr { break-inside: avoid; }
@@ -101,9 +101,13 @@ a[data-r] small { color: var(--muted); }
 .ref tr { break-inside: avoid; }
 .ref small { display: block; color: var(--muted); font-weight: 400; font-size: 8.4pt; }
 .ref .sub td { background: var(--soft); color: var(--red); font-weight: 600; }
+.ref .sub { break-after: avoid; }
 .ref a[data-r] small { display: inline; font-size: inherit; }
 .ref .sub small { display: inline; margin-left: 2mm; }
 .wrap td:first-child { white-space: normal; min-width: 34mm; }
+.reglages td:nth-child(3), .reglages th:nth-child(3) { width: 58mm; }
+.reglages.pages td:first-child { width: 52mm; }
+.reglages.pages td:nth-child(3), .reglages.pages th:nth-child(3) { width: 14mm; white-space: nowrap; text-align: right; }
 h3 small.n { color: var(--muted); font-weight: 400; margin-left: 1mm; }
 h2, h3 { break-after: avoid; }
 .metrics { columns: 3; column-gap: 5mm; font-size: 8.7pt; line-height: 1.28; }

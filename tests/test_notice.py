@@ -1,8 +1,13 @@
-"""La notice de Foulée en ligne : ses renvois mènent quelque part, et ses tableaux tirés du code se font toujours."""
+"""La notice de Foulée en ligne : ses renvois mènent quelque part, ses tableaux tirés du code se font toujours, et un réglage
+ajouté, retiré ou changé dans Foulée l'est aussi dans ses tableaux de réglages."""
 
+import dataclasses
 import importlib.util
 import re
 from pathlib import Path
+
+from foulee import db, objectifs, partenaire, renfo
+from foulee.parcours import generateur, mes_parcours, page, zones
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAPTERS = sorted((ROOT / "docs/notice/chapitres").glob("*.html"))
@@ -31,3 +36,67 @@ def test_the_tables_taken_from_the_code_are_all_there():
     assert all(tables[name] for name in asked)
     # un réglage de tuile dont l'éditeur n'a pas de libellé s'afficherait sous son nom de code
     assert "_" not in re.sub(r"<[^>]+>", "", tables["tuiles"])
+
+
+# ------------------------------------------------------------------ les tableaux de réglages
+def rows(attribute: str) -> dict[str, str]:
+    """{clé : le texte de sa ligne} : une ligne porte les clés des réglages qu'elle décrit (« data-p », « data-cle »)."""
+    out: dict[str, str] = {}
+    for text in TEXT.values():
+        for keys, row in re.findall(rf'<tr {attribute}="([^"]+)">(.*?)</tr>', text, re.S):
+            for key in keys.split():
+                out[key] = out.get(key, "") + " " + " ".join(re.sub(r"<[^>]+>", " ", row).split())
+    return out
+
+
+def has(row: str, *values) -> None:
+    for value in values:
+        assert re.search(rf"(?<![\d,]){re.escape(str(value))}(?![\d,]*\d)", row), f"« {value} » manque dans : {row}"
+
+
+def test_every_setting_of_parcours_has_its_line_in_the_notice():
+    """Un réglage de plus dans « Parcours » ? Ajoute sa ligne au tableau de docs/notice/chapitres/16-parcours.html."""
+    asked = {f.name for f in dataclasses.fields(generateur.Demande)} - {"zone", "interdits"}
+    known = {*page.KEPT, *asked, "seance", "carte_fond", "zone.nom", "zone.contour", "zone.interdits"}
+    assert set(rows("data-p")) == known
+
+
+def test_the_values_of_parcours_in_the_notice_are_those_of_the_code():
+    row, source = rows("data-p"), (ROOT / "foulee/static/js/parcours.js").read_text(encoding="utf-8")
+    low, high, step = map(int, re.search(r'data-distance min="(\d+)" max="(\d+)" step="(\d+)"', source).groups())
+    has(row["distance_m"], low // 1000, high // 1000, step, round(generateur.NEAR * 100))
+    has(row["minutes"], generateur.DISTANCES[0] // 1000, generateur.DISTANCES[1] // 1000)
+    shares = re.findall(r'(?:route|mixte|trail): \["\w+", (0\.\d+)\]', source)
+    assert len(shares) == 3
+    has(row["terrain"], *(round(float(x) * 100) for x in shares))
+    has(row["part_chemin"], round(generateur.SOL * 100))
+    has(row["eviter_grands_axes"], round(generateur.AXES * 100))
+    has(row["accepter_doubles"], round(generateur.DOUBLE * 100), round(generateur.DOUBLE_OK * 100))
+    has(row["seance"], page.AHEAD_DAYS)
+    has(row["evites"], zones.MAX_AVOIDED)
+    has(row["zone_id"], zones.MAX_ZONES)
+    has(row["zone.contour"], zones.MAX_CORNERS, zones.WIDEST_M // 1000)
+    has(row["zone.interdits"], zones.MAX_AREAS)
+    limits = re.search(r'data-limites="parcours">(.*?)</table>', TEXT["29-limites.html"], re.S)[1]
+    has(limits, zones.MAX_ZONES, zones.MAX_CORNERS, zones.MAX_AREAS, zones.MAX_AVOIDED, mes_parcours.MAX_ROUTES,
+        mes_parcours.AHEAD_DAYS // 365, generateur.SIX)
+
+
+def test_every_setting_of_foulee_has_its_line_in_the_notice():
+    """Un réglage de plus dans Foulée ? Ajoute sa ligne au tableau de docs/notice/chapitres/28-tous-les-reglages.html."""
+    installed = {"canal_maj"}                        # version installée seulement : la notice est celle de Foulée en ligne
+    known = (set(db.DEFAULT_SETTINGS) - installed - {"renfo"}) | {f"renfo.{key}" for key in renfo.SETTINGS_DEFAULT}
+    assert set(rows("data-cle")) == known
+
+
+def test_the_starting_values_in_the_notice_are_those_of_the_code():
+    row, start, gym = rows("data-cle"), db.DEFAULT_SETTINGS, renfo.SETTINGS_DEFAULT
+    has(row["zones_allure"], *start["zones_allure_pct_vma"])
+    has(row["fractions_seuil_pct_vma"], start["fractions_seuil_pct_vma"])
+    has(row["fit_auto_jours"], f"{start['fit_auto_jours'] // 30} mois")
+    has(row["synchro_auto"], f"{start['synchro_auto']['garmin'] // 60} heures")
+    has(row["objectifs_secondaires"], objectifs.MAX_SECONDARY)
+    has(row["sites_externes"], partenaire.MAX_SITES)
+    has(row["renfo.objectif_semaine"], gym["objectif_semaine"])
+    has(row["renfo.recup_s"], gym["recup_s"])
+    has(row["renfo.exclus"], len(renfo.AVOID), renfo.MAX_EXCLUDED, renfo.MAX_FAVORITES)

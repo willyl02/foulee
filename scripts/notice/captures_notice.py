@@ -6,7 +6,7 @@ vues, les objectifs, les Réglages.
 À lancer après captures.py, sur la même démo : ce script garde des séances dans l'Atelier et fait un plan à Camille.
 """
 
-from navigateur import APP, CHROMIUM, ERRORS, FRENCH, ONLY, OUT, context, framed, go, page_of, shot
+from navigateur import APP, CHROMIUM, ERRORS, FRENCH, ONLY, OUT, context, go, page_of, shot
 from playwright.sync_api import sync_playwright
 
 
@@ -192,6 +192,8 @@ def views(page):
         page.keyboard.press("Escape")
 
     go(page, APP + "/#/vue/aujourdhui", 4500)
+    # la course seule : la seconde séance du jour répète les mêmes blocs, et l'image deviendrait trop haute pour se lire
+    page.evaluate("document.querySelectorAll('.sj-done ~ .sj-done, .sj-zones > :nth-child(n+3)').forEach((n) => n.remove())")
     tile(page, "tuile-jour", "jour")
 
     go(page, APP + "/#/vue/entrainement", 4500)

@@ -68,10 +68,12 @@
     toc.innerHTML = html;
   }
 
-  // Les renvois : <a href="#id" data-r></a> devient « chapitre 12, p. 48 » ; avec un texte, il est gardé
+  // Les renvois : <a href="#id" data-r></a> devient « chapitre 12, p. 48 » ; avec un texte, il est gardé ; data-r="p" ne
+  // donne que la page (« p. 48 »), pour la colonne d'un tableau
   document.querySelectorAll("a[data-r]").forEach((a) => {
     const id = a.getAttribute("href").slice(1), target = byId[id];
     if (!target && !document.getElementById(id)) throw new Error(`renvoi perdu : ${id}`);
+    if (a.dataset.r === "p") { a.innerHTML = `p.\u00a0<i class="pg" data-page="${id}">000</i>`; return; }
     const text = a.innerHTML.trim();
     const full = document.getElementById(id).tagName === "H1" ? `chapitre\u00a0${target?.n}` : `«\u00a0${target?.title || ""}\u00a0»`;
     a.innerHTML = `${text || full} <small>(p.\u00a0<i class="pg" data-page="${id}">000</i>)</small>`;

@@ -62,6 +62,8 @@ produit en Python (les fichiers de `static/` se relisent seuls).
 - **On travaille sur `beta`.** `main` est la version stable : on n'y fusionne qu'avec l'accord explicite de William.
 - **Jamais de `git push` avant que la suite complète passe.** Un test qui échoue se corrige, il ne se désactive pas.
 - Un changement qui ne touche que le serveur en ligne part sur `beta` sans changer de version ni de CHANGELOG.
+- **Un réglage ajouté ou changé** (dans « Parcours » ou dans les Réglages) a sa ligne dans les tableaux de la notice
+  (`docs/notice/chapitres/16-parcours.html`, `28-tous-les-reglages.html`) : `tests/test_notice.py` le vérifie. Puis refais le PDF.
 - **Une version** = le numéro dans `foulee/__init__.py`, `pyproject.toml` et `uv.lock` (même numéro partout), une
   entrée en tête du CHANGELOG, puis sur `main` un commit de fusion « Fusion de beta : Foulée X.Y.Z ».
 - Les constructions Windows et Mac (`.github/workflows/windows.yml`) ne se lancent plus qu'à la main (Run workflow).

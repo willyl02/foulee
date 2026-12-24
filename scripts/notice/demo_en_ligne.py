@@ -7,10 +7,14 @@ groupe (Camille, avec 14 mois de données simulées, Hugo et Léna) et un compte
 
 Écrit DOSSIER/comptes.json (les jetons de session, pour les captures) puis sert l'appli sur 127.0.0.1:PORT ; les
 adresses app.foulee.test, relais.foulee.test et foulee.test y mènent (« --host-resolver-rules » de Chromium).
+
+Avec FOULEE_PARCOURS=http://127.0.0.1:17779 (carte_demo.py doit tourner), la page « Parcours » s'ouvre à tous, et Camille
+habite et court à Saint-Aubin, le village inventé de la carte d'exemple.
 """
 
 import json
 import os
+import random
 import re
 import sys
 import tempfile
@@ -25,7 +29,7 @@ os.environ["FOULEE_DOMAINE"] = "foulee.test"
 import requests
 import uvicorn
 
-from foulee import db, demo, enligne_accueil, logotheque, objectifs
+from foulee import db, demo, enligne_accueil, jour, logotheque, objectifs
 from foulee.enligne import create_online_app, start_server
 from foulee.relais import courriel, espaces, garmin, hotes, store
 from foulee.relais.app import create_relay_app
@@ -45,6 +49,7 @@ def fake_send(to, subject, text, **kwargs):
 
 courriel.ready = lambda: True  # l'inscription demande alors le code reçu par e-mail
 courriel.send = fake_send
+jour.weather = lambda conn, day: {**jour._demo_weather(day), "source": "Open-Meteo"}  # noqa: SLF001 (la météo du mode démo)
 
 garmin.save_app("11111111-2222-3333-4444-555555555555", "secret-de-demo", "relais.foulee.test")
 with store.session() as conn:
@@ -61,9 +66,14 @@ with store.session() as conn:
         conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees, autorisations) "
                      "VALUES (?, ?, 'x', ?, 1, ?)", (runners[ident]["id"], f"g-{ident}", store.now(),
                                                      json.dumps(["ACTIVITY_EXPORT", "HEALTH_EXPORT", "WORKOUT_IMPORT"])))
+        conn.execute("INSERT INTO garmin_recus(compte_id, type, cle, jour, contenu, recu_le) VALUES (?, 'demo', 'demo', ?, '', ?)",
+                     (runners[ident]["id"], date.today().isoformat(), store.now()))   # la montre vient de se synchroniser
     tokens = {ident: store.open_session(conn, account["id"], "notice")
               for ident, account in (("admin", admin), ("alex", alex), ("sam", sam), *runners.items())}
 
+HOME = (50.01745, 11.50285)  # Saint-Aubin, le village inventé de carte_demo.py
+if os.environ.get("FOULEE_PARCOURS"):
+    demo.BASE_LAT, demo.BASE_LON = HOME
 # Les espaces : Camille a 14 mois de montre, de Withings et de calendrier ; Hugo et Léna quelques mois
 for ident, days, seed, vma in (("camille", 430, 7, 15.2), ("hugo", 150, 11, 16.4), ("lena", 150, 13, 13.8)):
     account = runners[ident]
@@ -169,6 +179,60 @@ for row in done:
 for ident in runners:
     call(ident, "POST", "/api/coach/echange")
 
+
+def seed_routes(account_id: int) -> None:
+    """« Parcours » : une année de sorties sur les chemins de la carte d'exemple, une séance prévue sans durée, et des
+    parcours gardés."""
+    from foulee import calendrier, fitfile
+    from foulee.parcours import geo, mes_parcours
+    from foulee.parcours.generateur import Demande, chercher
+    from foulee.parcours.moteur import actuel
+    from foulee.relais import service
+
+    zone = [(50.0425, 11.475), (50.0425, 11.520), (50.034, 11.541), (50.012, 11.546), (49.996, 11.531), (49.990, 11.505), (49.997, 11.474),
+            (50.015, 11.466)]
+    tours = []
+    for k, (size, share) in enumerate(((7000, .4), (9500, .6), (12000, .5), (8000, 0))):
+        tours.append(chercher(Demande(depart=HOME, zone=zone, distance_m=size, part_chemin=share), actuel(),
+                              rng=random.Random(k)).propositions)
+    small, usual, long_one, tarmac = (tour[0] for tour in tours)
+    found = [route for tour in tours for route in tour]
+    with store.session() as conn:
+        service.update(conn, {"parcours": "tous"})
+    with espaces.using(account_id), db.session() as conn:
+        conn.execute("DELETE FROM streams WHERE activity_id IN (SELECT id FROM activities WHERE sport IN ('course','trail','marche'))")
+        conn.execute("UPDATE activities SET has_streams = 0, start_lat = NULL, start_lon = NULL WHERE sport IN ('course','trail','marche')")
+
+        def outing(ident, day, name, points, metres_, seconds):
+            conn.execute("INSERT OR REPLACE INTO activities(id, source, source_id, date, start_local, sport, name, distance_m, duration_s, "
+                         "moving_s, avg_speed, start_lat, start_lon, has_streams) VALUES (?,'garmin',?,?,?,'course',?,?,?,?,?,?,?,1)",
+                         (f"garmin:{ident}", ident, day.isoformat(), f"{day} 09:00:00", name, metres_, seconds, seconds,
+                          metres_ / seconds, points[0][0], points[0][1]))
+            conn.execute("INSERT OR REPLACE INTO streams VALUES (?,?)", (f"garmin:{ident}", fitfile.pack_streams(
+                {"t": list(range(len(points))), "lat": [p[0] for p in points], "lon": [p[1] for p in points]})))
+
+        for n in range(34):
+            route = found[(n * 5) % len(found)]
+            size = route.mesures["distance_m"]
+            outing(f"p{n}", today - timedelta(days=4 + 9 * n), "Footing", geo.resample(route.trace.points, 12), size, size * 0.325)
+        outing("ef", today - timedelta(days=7), "Endurance fondamentale", geo.resample(usual.trace.points, 12),
+               45 * 60 / 0.325, 45 * 60)
+        conn.execute("DELETE FROM calendar_events WHERE date BETWEEN ? AND ? AND uid NOT LIKE 'coach:%'",
+                     ((today + timedelta(days=2)).isoformat(), (today + timedelta(days=4)).isoformat()))
+        conn.execute(calendrier.INSERT, ((today + timedelta(days=2)).isoformat(), None, None, 1, "Endurance fondamentale", None, None,
+                                         "seance", "course", "20261201T080000Z-1799999999@demo", db.now_iso()))
+        kept = [mes_parcours.save(conn, {"nom": name, "note": note, "favori": star, "points": route.trace.points, "sol": route.trace.sol})
+                for route, name, note, star in ((usual, "Tour des trois étangs", "Boueux l'hiver, fontaine au km 6", True),
+                                                (small, "Le petit tour du soir", "", False),
+                                                (long_one, "Par la crête et les Bruyères", "La plus belle vue, à garder pour le dimanche", True),
+                                                (tarmac, "Tout route, pour les jours de pluie", "", False))]
+        mes_parcours.sent(conn, kept[0]["id"], {"envoye_le": store.now()})
+        day = (today + timedelta(days=3)).isoformat()      # la séance de la coach, ce jour-là : le parcours s'y attache
+        mes_parcours.plan(conn, kept[2]["id"], day, next((x["cle"] for x in mes_parcours.sessions(conn, day)), None))
+
+
+if os.environ.get("FOULEE_PARCOURS"):
+    seed_routes(runners["camille"]["id"])
 with open(os.path.join(OUT, "comptes.json"), "w", encoding="utf-8") as handle:
     json.dump({"port": PORT, "jetons": tokens, "ids": {k: v["id"] for k, v in runners.items()}, "code": signup_code},
               handle)

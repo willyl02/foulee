@@ -15,7 +15,10 @@ from . import fraicheur, mes_parcours, zones
 from .generateur import Demande
 from .moteur import ParcoursError
 
-LAST = "parcours_derniere"           # les réglages de la dernière recherche
+LAST = "parcours_derniere"           # la dernière recherche, gardée pour rouvrir la page avec
+# Ses réglages : chacun a sa ligne dans la notice (docs/notice/chapitres/16-parcours.html, un test le vérifie)
+KEPT = ("zone_id", "depart", "depart_nom", "arrivee", "arrivee_nom", "distance_m", "minutes", "allure_s", "terrain",
+        "part_chemin", "cran_dplus", "dplus_m", "passages", "direction", "eviter_grands_axes", "accepter_doubles")
 AHEAD_DAYS = 14
 ALIKE_DAYS = 60                      # jusqu'où chercher une séance du même nom déjà faite
 SLOT = re.compile(r"-s\d+-(\d+)-", re.I)   # « 21KM-S8-5-… » : la 5e séance de la semaine
@@ -117,8 +120,6 @@ def read_request(conn: sqlite3.Connection, raw: dict) -> Demande:
         direction=_number(raw["direction"], 0, 360, "Direction") if raw.get("direction") is not None else None,
         eviter_grands_axes=raw.get("eviter_grands_axes") is not False, accepter_doubles=raw.get("accepter_doubles") is True)
     wanted.check()
-    kept = {k: raw.get(k) for k in ("zone_id", "depart", "depart_nom", "arrivee", "arrivee_nom", "distance_m", "minutes",
-                                    "allure_s", "terrain", "part_chemin", "cran_dplus", "dplus_m", "passages", "direction",
-                                    "eviter_grands_axes", "accepter_doubles") if raw.get(k) is not None}
+    kept = {k: raw.get(k) for k in KEPT if raw.get(k) is not None}
     db.set_meta(conn, LAST, json.dumps(kept, ensure_ascii=False)[:8000])
     return wanted

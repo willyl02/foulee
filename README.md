@@ -1227,8 +1227,14 @@ changement d'interface :
   les mots de l'index `data-ix="terme;autre terme"` ;
 - les tableaux des tuiles, des métriques, des exercices, du matériel et des plans viennent du code
   (`scripts/notice/references.py`, `{{REF:nom}}`) : rien à recopier ;
+- **les tableaux de réglages** (`16-parcours.html` pour « Parcours », `28-tous-les-reglages.html` pour le reste) s'écrivent à la
+  main, mais chaque ligne porte la clé de son réglage (`data-p`, `data-cle`). `tests/test_notice.py` compare ces clés, les
+  limites et les valeurs de départ au code : un réglage ajouté, retiré ou changé sans sa ligne fait échouer les tests ;
 - `scripts/notice/demo_en_ligne.py` (un Foulée en ligne de démonstration, comptes et données fictifs), puis
   `scripts/notice/captures.py` et `scripts/notice/captures_notice.py` (les captures, avec Playwright) ;
+- les captures de « Parcours » ont besoin d'une carte : `scripts/notice/carte_demo.py` fabrique celle d'un coin aux villages
+  inventés et lance le moteur dessus, puis la démo se relance avec `FOULEE_PARCOURS=http://127.0.0.1:17779`, et
+  `scripts/notice/captures_parcours.py` les prend ;
 - `scripts/notice/pdf.py docs/notice/notice.html CAPTURES foulee/site/notice-foulee-en-ligne.pdf --largeur=1400 --qualite=74` : le sommaire
   cliquable, les numéros de page, l'index et les signets se font tout seuls (`scripts/notice/sommaire.js`).
 

@@ -1,0 +1,175 @@
+<section class="chapter" id="parcours" data-part="Préparer">
+  <h1>Parcours : trouver où courir</h1>
+  <p class="lead">Dis à Foulée combien tu veux courir, sur quel terrain et avec quel relief. Il te propose jusqu'à six boucles au départ de chez toi, qui ne sortent <b>jamais</b> de ta zone et
+    passent, à demande égale, par les chemins que tu n'as pas pris depuis longtemps. Celle qui te plaît part sur ta montre.</p>
+  <div class="tip"><b>Encore à l'essai.</b> L'administrateur ouvre la page d'abord aux comptes en version bêta (<span class="path">Réglages → Application → Version bêta</span>), puis à tout le monde.
+    « Parcours » n'est pas dans ta colonne ? La page n'est pas encore ouverte pour toi.</div>
+  <h2 data-ix="Parcours (page);boucle (chercher);où courir">La page, d'un coup d'œil</h2>
+  {{FIG:parcours-page|À gauche, tes réglages. Au centre, la carte : le parcours choisi en rouge, les autres en bleu, et tout ce qui est hors de ta zone en gris. En bas, les propositions. (Les captures de ce chapitre montrent une carte d'exemple : ses villages sont inventés.)|158}}
+
+  <h2 data-ix="Proposer des parcours;Encore (parcours)">Ton premier parcours</h2>
+  <ol class="steps">
+    <li><b>Ta zone.</b> Elle est déjà dessinée d'après tes sorties de l'année ; corrige-la si tu veux. Pas encore de sortie dans Foulée ? Choisis ton départ, puis « Dessiner ma zone ».</li>
+    <li><b>Ta sortie.</b> Une distance (ou un temps), un terrain, un dénivelé.</li>
+    <li><b>« Proposer des parcours »</b>. Compte de 3 à 15 secondes.</li>
+    <li><b>Choisis</b>, en bas ou sur la carte. « Encore » en cherche d'autres, sans remontrer les mêmes.</li>
+    <li><b>« Enregistrer »</b>, puis « Vers la montre », ou « Prévoir une date » pour le retrouver dans ton calendrier.</li>
+  </ol>
+
+  <h2 id="parcours-reglages" data-ix="Parcours (tous les réglages);réglages de « Parcours »">Tous les réglages, un par un</h2>
+  <div class="duo">
+    <figure><img src="captures/parcours-reglages.jpg" alt="" style="max-height:88mm"><figcaption style="text-align:center">Le panneau de gauche</figcaption></figure>
+    <figure><img src="captures/parcours-options.jpg" alt="" style="max-height:110mm"><figcaption style="text-align:center">« Plus d'options », déplié</figcaption></figure>
+  </div>
+  <table class="ref wrap reglages" data-reglages="parcours">
+    <tr><th>Réglage</th><th>Ce qu'il fait</th><th>Tes choix (en gras : au départ)</th></tr>
+    <tr class="sub"><td colspan="3">Dans le panneau</td></tr>
+    <tr data-p="zone_id"><td>Zone</td><td>Le secteur dont tes parcours ne sortent jamais (<a href="#parcours-zone" data-r></a>). « Modifier » la corrige ; « Autre zone » en ajoute une, pour les vacances par exemple, et une liste
+      permet alors d'en changer.</td><td><b>Celle de tes sorties de l'année</b> ; 12 zones au plus</td></tr>
+    <tr data-p="depart depart_nom"><td>Départ</td><td>D'où tu pars : « Ma position », « Sur la carte », ou une adresse. Tu peux aussi tirer le rond noir sur la carte. Il doit être dans ta zone.</td>
+      <td><b>L'endroit d'où tu pars le plus souvent</b></td></tr>
+    <tr data-p="arrivee arrivee_nom"><td>Boucle, De A à B</td><td>Une boucle te ramène au départ. « De A à B » te demande aussi une <b>arrivée</b>, choisie comme le départ.</td><td><b>Boucle</b>, De A à B</td></tr>
+    <tr data-p="distance_m"><td>Distance</td><td>La longueur voulue. Les propositions y sont à 5 % près : de 9,5 à 10,5 km pour 10 km.</td><td>De 2 à 42 km, par 500 m ; <b>10 km</b></td></tr>
+    <tr data-p="minutes"><td>Temps</td><td>À la place de la distance : ta durée, que Foulée convertit en kilomètres à ton allure (« Soit 9,2 km »).</td><td>« 45 min », « 1 h 05 »… 5 min au moins, pour un parcours de 1 à 60 km ;
+      <b>1 h</b></td></tr>
+    <tr data-p="allure_s"><td>Allure</td><td>S'affiche avec « Temps ». Elle donne aussi la durée écrite sur la fiche de chaque parcours. Changer de terrain la remet à ton allure habituelle.</td><td>De 2:30 à 15:00 au km ; <b>la tienne</b>,
+      la médiane de tes 10 dernières sorties (ou trails) ; 5:30 sans sortie</td></tr>
+    <tr data-p="terrain"><td>Terrain</td><td>Un raccourci pour la part de chemin, que tu ajustes ensuite. « Trail » prend aussi ton allure de trail.</td><td>Route (10 % de chemin), <b>Mixte</b> (50 %), Trail (80 %)</td></tr>
+    <tr data-p="part_chemin"><td>Part de chemin</td><td>Ce que tu veux courir hors du goudron. Foulée s'en tient à 15 points près quand ta zone le permet ; sinon, il te le dit (<a href="#parcours-messages" data-r></a>).</td><td>De 0 à 100 %,
+      par 5 ; <b>50 %</b></td></tr>
+    <tr data-p="cran_dplus"><td>Dénivelé</td><td>Du plus plat au plus vallonné de ce que <b>ta zone</b> permet : en plaine, « Le plus vallonné » reste assez plat.</td><td>Le plus plat, Plutôt plat, <b>Peu importe</b>, Vallonné, Le plus
+      vallonné</td></tr>
+    <tr class="sub"><td colspan="3">Dans « Plus d'options »</td></tr>
+    <tr data-p="seance"><td>Pour une séance prévue</td><td>Une séance de course de ton calendrier. Sa durée ou sa distance est reprise si elle y est écrite ; sinon, Foulée propose celle de la dernière séance du même nom.
+      « Prévoir une date » y attachera le parcours.</td><td><b>Aucune</b>, ou une séance des 14 jours qui viennent</td></tr>
+    <tr data-p="dplus_m"><td>D+ visé</td><td>Un dénivelé précis, en mètres. Rempli, il remplace le curseur « Dénivelé ».</td><td>De 0 à 5 000 m ; <b>vide</b></td></tr>
+    <tr data-p="direction"><td>Partir plutôt vers</td><td>Le côté où va la boucle. Sans effet si tu as choisi un lieu où passer.</td><td><b>Peu importe</b>, Nord, Est, Sud, Ouest</td></tr>
+    <tr data-p="passages"><td>Passer par</td><td>Une fontaine, un point de vue, chez un ami : « Un lieu sur la carte », puis touche la carte. Le point se tire ; « Enlever » le retire.</td><td>5 lieux au plus ; <b>aucun</b></td></tr>
+    <tr data-p="eviter_grands_axes"><td>Éviter les grands axes</td><td>Les routes en orange et en jaune sur la carte : traversées, mais pas longées (10 % du parcours au plus, si ta zone le permet). Autoroutes et voies express, elles, ne sont jamais
+      prises.</td><td><b>Coché</b> ou non</td></tr>
+    <tr data-p="accepter_doubles"><td>Accepter de repasser au même endroit</td><td>Décoché, un parcours refait 15 % de sa longueur au plus. Coché, il peut aller jusqu'à 60 %, allers-retours compris : utile pour une longue sortie dans une
+      petite zone.</td><td>Coché ou <b>non</b></td></tr>
+    <tr data-p="evites"><td>Endroits où ne plus passer</td><td>La liste de tes « Ne plus passer ici » (<a href="#parcours-eviter" data-r></a>) : « Voir » en montre un, « Y repasser » le retire. La ligne n'apparaît que s'il y en a.</td>
+      <td>200 au plus ; <b>aucun</b></td></tr>
+    <tr class="sub"><td colspan="3">Dans l'éditeur de zone</td></tr>
+    <tr data-p="zone.nom"><td>Nom de la zone</td><td>Pour la reconnaître dans la liste.</td><td>40 caractères ; <b>Ma zone</b></td></tr>
+    <tr data-p="zone.contour"><td>Contour</td><td>Des coins à tirer. « Repartir d'un cercle… » recommence autour de ton départ.</td><td>De 3 à 60 coins, 60 km de large au plus ; un cercle de 2, 3, 5, 8 ou 12 km</td></tr>
+    <tr data-p="zone.interdits"><td>Secteur à éviter</td><td>Un morceau interdit dans ta zone : un bois fermé, un quartier, une zone de chasse.</td><td>12 par zone ; <b>aucun</b></td></tr>
+    <tr class="sub"><td colspan="3">Dans les Réglages de Foulée</td></tr>
+    <tr data-p="carte_fond"><td>Fond de carte</td><td>Le dessin de la carte, ici et sur tes séances (<a href="#synchro" data-r></a>). Les chemins, eux, viennent toujours d'OpenStreetMap.</td><td><b>OpenStreetMap</b>, Plan IGN, aucun</td></tr>
+  </table>
+  <p>Foulée retient les réglages de ta dernière recherche : la page se rouvre avec. Les propositions restent là une heure ; celles que tu enregistres, pour de bon.</p>
+
+  <h2 id="parcours-zone" data-ix="zone (Parcours);secteur à éviter">Ta zone</h2>
+  <div class="side">
+    {{FIG:parcours-zone|L'éditeur de zone, avec un secteur à éviter en cours de dessin.}}
+    <div>
+      <p><b>C'est un mur</b> : aucun parcours proposé ne la franchit. Toi, tu décides où tu cours ; Foulée trouve les chemins.</p>
+      <p>La première vient de tes sorties : les endroits où tu es passé au moins deux jours différents dans l'année, autour de ton départ habituel. Tes vacances n'en font pas partie : dessine-leur une « Autre zone ».</p>
+      <ol class="steps">
+        <li>« Modifier », à côté de son nom.</li>
+        <li><b>Tire un coin.</b> La petite poignée entre deux coins en ajoute un. Touche un coin, puis « Enlever ce coin ».</li>
+        <li><b>« Secteur à éviter »</b> : touche la carte au milieu, puis ajuste le cadre.</li>
+        <li>« Enregistrer la zone ».</li>
+      </ol>
+    </div>
+  </div>
+  <p>Avec plusieurs zones, « Supprimer la zone » apparaît aussi dans l'éditeur ; tes parcours enregistrés restent. <b>Plus la zone est grande, plus le choix l'est aussi</b> : si les propositions se ressemblent, élargis-la un peu.</p>
+
+  <h2 id="parcours-lire" data-ix="fiche d'un parcours;profil d'altitude;D+ (d'un parcours)">Lire une proposition</h2>
+  <div class="side rev">
+    {{FIG:parcours-fiche|La fiche du parcours choisi.}}
+    <table class="ref">
+      <tr><td>En haut</td><td>La distance, le dénivelé positif (D+), la part de chemin, et le temps qu'il te faudra à ton allure.</td></tr>
+      <tr><td>La courbe</td><td>L'altitude, du départ à l'arrivée. Passe dessus la souris ou le doigt : tu lis la distance, l'altitude et le sol, et un point te suit sur la carte.</td></tr>
+      <tr><td>La barre</td><td>Le sol : chemin en brun, route en gris. Un grand axe a sa couleur ; un vide, c'est un sol que la carte ne dit pas.</td></tr>
+      <tr><td>Fraîcheur</td><td>La part du parcours que tu n'as pas prise depuis 3 mois. 100 % : tout est nouveau. 0 % : c'est ton tour habituel.</td></tr>
+      <tr><td>Les flèches</td><td>Sur la carte, le sens de la boucle. Il s'inverse avec « Retoucher ».</td></tr>
+    </table>
+  </div>
+
+  <h2 id="parcours-eviter" data-ix="Ne plus passer ici">Écarter un endroit</h2>
+  <div class="side rev">
+    {{FIG:parcours-eviter}}
+    <div>
+      <p>Un chien, un chemin fermé, une route sans bas-côté ? <b>Touche le parcours choisi à cet endroit</b>, puis « Ne plus passer ici ». Les prochaines recherches l'éviteront, toutes zones confondues ; la rue d'à côté reste libre.</p>
+      <p>Tu changes d'avis : « Plus d'options » → « Voir la liste » → « Y repasser ». Pour tout un coin, dessine plutôt un secteur à éviter dans ta zone.</p>
+    </div>
+  </div>
+
+  <h2 id="parcours-messages" data-ix="Accepter les grands axes;Agrandir la zone;Parcours (messages)">Quand ta zone ne permet pas ce que tu demandes</h2>
+  {{FIG:parcours-message|Le message, ce qui s'en approche le plus, et de quoi débloquer la recherche en un clic.}}
+  <p>À la campagne, un « 100 % chemin » ou un « tout route » n'existe pas toujours. Foulée ne fait pas semblant : il montre ce qui s'en approche le plus et dit ce qui coince.</p>
+  <table class="ref wrap">
+    <tr><th>Foulée te dit…</th><th>Ce que ça veut dire</th><th>Que faire</th></tr>
+    <tr><td>« Je ne trouve pas 9 km avec 100 % de chemin. Le mieux : 87 %. »</td><td>Ta zone n'a pas assez de chemins (ou, à l'inverse, pas assez de petites routes).</td><td>« Accepter 87 % », ou « Agrandir la zone ». Si les grands axes
+      ou les allers-retours changeaient la donne, un bouton le propose, avec le résultat.</td></tr>
+    <tr><td>« Je ne trouve pas de boucle de 30 km. La plus longue que je trouve : 24 km. »</td><td>Ta zone est trop petite pour cette distance.</td><td>« Accepter 24 km », ou « Agrandir la zone ».</td></tr>
+    <tr><td>« … avec 400 m de D+. Le mieux : 250 m. »</td><td>Ta zone n'est pas assez vallonnée.</td><td>« Accepter 250 m », ou une distance plus longue.</td></tr>
+    <tr><td>« Je ne trouve pas 20 km sans repasser au même endroit »</td><td>Cette distance n'y tient qu'en refaisant des chemins.</td><td>« Accepter les passages en double ».</td></tr>
+    <tr><td>« Je ne trouve que 2 boucles qui tiennent ta demande »</td><td>Peu de choix, mais chacun tient ta demande.</td><td>Prends-en une, ou élargis : grands axes, passages en double, zone.</td></tr>
+    <tr><td>« J'ai fait le tour pour ces réglages »</td><td>« Encore » n'a plus rien de nouveau.</td><td>Change la distance, la part de chemin ou la zone.</td></tr>
+    <tr><td>« Je ne trouve aucune boucle ici »</td><td>Aucun chemin ne revient au départ sans sortir de ta zone.</td><td>Agrandis-la, ou déplace le départ.</td></tr>
+  </table>
+
+  <h2 id="parcours-main" data-ix="tracer un parcours à la main;retoucher un parcours;Ligne droite;Inverser le sens">Tracer ou retoucher à la main</h2>
+  <div class="side">
+    {{FIG:parcours-tracer|« Retoucher » : les points se tirent, le reste ne bouge pas.}}
+    <div>
+      <p><b>« Tracer à la main »</b> part d'une carte vide ; <b>« Retoucher »</b>, d'une proposition ou d'un parcours gardé. La distance, le D+ et la part de chemin suivent en haut, à chaque geste.</p>
+      <p>Ici, <b>la zone ne compte pas</b> : c'est toi qui décides où tu passes.</p>
+      <p><b>« Terminer »</b> met ton tracé en tête des propositions : enregistre-le, date-le ou envoie-le comme les autres. « Abandonner » laisse tout comme avant.</p>
+    </div>
+  </div>
+  <table class="ref wrap">
+    <tr><th>Pour…</th><th>Fais…</th></tr>
+    <tr><td>Avancer</td><td>Touche la carte : le nouveau point se relie au précédent par les chemins.</td></tr>
+    <tr><td>Passer ailleurs</td><td>Tire un point. Ou touche le tracé pour y ajouter un point, puis tire-le. À la souris, tire directement le tracé.</td></tr>
+    <tr><td>Enlever un point</td><td>Touche-le, puis « Enlever ce point ».</td></tr>
+    <tr><td>Couper tout droit</td><td>« Ligne droite », pour un passage que la carte ne connaît pas. Son sol et son altitude restent inconnus.</td></tr>
+    <tr><td>Rentrer</td><td>« Rentrer par un autre chemin » ferme la boucle sans refaire l'aller ; « Rentrer par le même » fait demi-tour.</td></tr>
+    <tr><td>Changer de sens</td><td>« Inverser le sens ».</td></tr>
+    <tr><td>Revenir en arrière</td><td>« Annuler » et « Rétablir », jusqu'à 80 gestes.</td></tr>
+  </table>
+
+  <h2 id="mes-parcours" data-ix="Mes parcours;favoris (parcours);GPX">Mes parcours</h2>
+  {{FIG:parcours-mes|Ceux que tu gardes : leur forme, leurs chiffres, ta note, et s'ils sont prévus ou déjà sur ta montre.|150}}
+  <p>« Enregistrer » demande un nom, une note si tu veux (« boueux l'hiver, fontaine au km 6 ») et s'il va dans tes favoris. La liste s'ouvre en haut de la page Parcours ; un clic rouvre le parcours sur la carte. Range-la par date, longueur,
+    dénivelé ou nom. Les quatre boutons : favori, retoucher, fichier GPX, supprimer. Un parcours supprimé quitte aussi ton calendrier et ta montre.</p>
+
+  <h2 id="parcours-date" data-ix="parcours (prévoir une date);séance (attacher un parcours)">À une date, avec ta séance</h2>
+  <div class="duo">
+    {{FIG:parcours-date|« Prévoir une date » : attaché à la séance du jour, ou en sortie à part.}}
+    {{FIG:parcours-calendrier|Dans le calendrier, « Ton parcours » l'ouvre depuis la séance.|64}}
+  </div>
+  <p>Une séance de course est déjà prévue ce jour-là ? Le parcours s'y <b>attache</b> : tu le retrouves dans le calendrier et sur « Aujourd'hui », à côté de ce que tu as à faire. Sinon, il devient une sortie prévue. Tu le dates jusqu'à deux ans
+    à l'avance ; « Changer la date », puis « Retirer la date », le libère. Rien ne part chez ton coach.</p>
+
+  <h2 id="parcours-montre" data-ix="parcours sur la montre;Courses (Garmin)">Sur ta montre</h2>
+  <div class="side">
+    {{FIG:parcours-montre|« Vers la montre » : l'envoi direct, ou le fichier.}}
+    <ol class="steps">
+      <li><b>« Vers la montre »</b>, puis « Envoyer sur ma montre ».</li>
+      <li>La première fois, Garmin te demande peut-être ton accord : laisse <b>« Courses »</b> (les parcours, en anglais) activé sur sa page, puis reviens et renvoie-le.</li>
+      <li><b>Synchronise ta montre</b> avec l'appli Garmin Connect.</li>
+    </ol>
+  </div>
+  <p><b>Pour le suivre</b>, sur une Forerunner à cinq boutons : <kbd>START</kbd>, choisis ton activité, puis appuie longtemps sur <kbd>UP</kbd> (Menu) → Navigation → Parcours → ton parcours → « Effectuer parcours ». Les noms changent un peu d'un
+    modèle à l'autre. Modifié ensuite dans Foulée ? « Renvoyer » remplace celui de la montre, sans doublon.</p>
+  <p><b>Le fichier GPX</b> sert à tout le reste : une autre montre, une autre appli, un ami. Il s'importe aussi dans Garmin Connect (Entraînement → Parcours).</p>
+
+  <h2 data-ix="Parcours (sur téléphone)">Sur ton téléphone</h2>
+  <div class="side">
+    <div class="duo" style="gap:3mm">
+      <figure><img src="captures/parcours-tel-reglages.jpg" alt=""></figure>
+      <figure><img src="captures/parcours-tel-carte.jpg" alt=""></figure>
+    </div>
+    <div>
+      <p>Les réglages d'abord, puis la carte, une proposition à la fois. <b>Glisse la fiche</b> à gauche ou à droite pour passer à la suivante, ou utilise les flèches.</p>
+      <p>Le bandeau en haut de la carte rappelle ta demande : touche-le pour la changer.</p>
+      <p>« Ma position », dans « Départ », est pratique en déplacement. Ton navigateur te demande ton accord la première fois.</p>
+    </div>
+  </div>
+  <div class="tip"><b>La carte n'est pas le terrain.</b> OpenStreetMap est tenue à jour par des bénévoles : un chemin peut être fermé, privé ou boueux, et la chasse n'y est pas. Regarde le parcours avant de partir, et préviens quelqu'un si tu
+    vas loin. Comment Foulée compose et mesure un parcours : <a href="#calculs-parcours" data-r></a>.</div>
+</section>
