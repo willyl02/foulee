@@ -12,6 +12,8 @@ Avec FOULEE_PARCOURS=http://127.0.0.1:17779 (carte_demo.py doit tourner), la pag
 habite et court à Saint-Aubin, le village inventé de la carte d'exemple.
 """
 
+import bisect
+import itertools
 import json
 import os
 import random
@@ -36,6 +38,7 @@ from foulee.enligne import create_online_app, start_server
 from foulee.relais import courriel, espaces, garmin, hotes, store
 from foulee.relais.app import create_relay_app
 from foulee.vitrine import create_site_app
+from foulee.withings import vue as withings_vue
 
 OUT = sys.argv[1]
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8798
@@ -53,6 +56,19 @@ courriel.ready = lambda: True  # l'inscription demande alors le code reçu par e
 courriel.send = fake_send
 jour.weather = lambda conn, day: {**jour._demo_weather(day), "source": "Open-Meteo"}  # noqa: SLF001 (la météo du mode démo)
 jour.rain_before = lambda conn, day, hour, days=3: 14.0   # il a plu : « Parcours » propose des chemins sans boue
+
+real_summary = withings_vue.summary
+
+
+def withings_summary(conn):
+    """Les mesures de la démo sont simulées, sans compte Withings : la tuile, elle, montre celle d'un compte relié."""
+    out = real_summary(conn)
+    if out.get("corps"):
+        out["etat"] = {**out["etat"], "connecte": True, "derniere_synchro": out["etat"]["derniere_synchro"] or db.now_iso()}
+    return out
+
+
+withings_vue.summary = withings_summary
 
 garmin.save_app("11111111-2222-3333-4444-555555555555", "secret-de-demo", "relais.foulee.test")
 with store.session() as conn:
@@ -98,9 +114,9 @@ for ident, days, seed, vma in (("camille", 430, 7, 15.2), ("hugo", 150, 11, 16.4
             if ident == "camille":  # des courses avant le semi, à intégrer (ou non) dans son plan
                 soon = date.today()  # noqa: DTZ011 (le jour local)
                 db.set_setting(conn, "objectifs_secondaires", objectifs.clean_secondaries([
-                    {"nom": "Cross du club", "date": (soon + timedelta(days=33)).isoformat(), "distance_km": 8},
-                    {"nom": "10 km de la Saint-Valentin", "date": (soon + timedelta(days=61)).isoformat(), "distance_km": 10},
-                    {"nom": "Trail des coteaux", "date": (soon + timedelta(days=89)).isoformat(), "distance_km": 18,
+                    {"nom": "Cross du club", "date": demo.sunday(soon + timedelta(days=30)).isoformat(), "distance_km": 8},
+                    {"nom": "10 km de la Saint-Valentin", "date": demo.sunday(soon + timedelta(days=58)).isoformat(), "distance_km": 10},
+                    {"nom": "Trail des coteaux", "date": demo.sunday(soon + timedelta(days=86)).isoformat(), "distance_km": 18,
                      "d_plus_m": 450}]))
 
 app = hotes.Dispatch(create_relay_app(), create_online_app, create_site_app)
@@ -199,12 +215,27 @@ def seed_routes(account_id: int) -> None:
         tours.append(chercher(Demande(depart=HOME, zone=zone, distance_m=size, part_chemin=share), actuel(),
                               rng=random.Random(k)).propositions)
     small, usual, long_one, tarmac = (tour[0] for tour in tours)
-    found = [route for tour in tours for route in tour]
+    found, kept_tracks = [route for tour in tours for route in tour], []
     with store.session() as conn:
         service.update(conn, {"parcours": "tous"})
     with espaces.using(account_id), db.session() as conn:
-        conn.execute("DELETE FROM streams WHERE activity_id IN (SELECT id FROM activities WHERE sport IN ('course','trail','marche'))")
-        conn.execute("UPDATE activities SET has_streams = 0, start_lat = NULL, start_lon = NULL WHERE sport IN ('course','trail','marche')")
+        # les fractions des dernières semaines gardent leurs courbes, posées sur une boucle de la carte ; le reste s'efface
+        loop = geo.dense(tours[2][1].trace.points, 3)
+        sizes = [0.0, *itertools.accumulate(geo.metres(a, b) for a, b in zip(loop, loop[1:]))]
+        height = geo.filled([p[2] for p in loop])
+        for ident, blob in conn.execute("SELECT s.activity_id, s.payload FROM streams s JOIN activities a ON a.id = s.activity_id WHERE a.date >= ? "
+                                        "AND a.sport = 'course' AND (a.name LIKE 'Seuil%' OR a.name LIKE 'Fractionné%' OR a.name LIKE 'Allure%')",
+                                        ((today - timedelta(days=26)).isoformat(),)).fetchall():
+            track = fitfile.unpack_streams(blob)
+            turns = max(1, round(track["dist"][-1] / sizes[-1]))
+            where = [bisect.bisect_left(sizes, d / track["dist"][-1] * turns * sizes[-1] % sizes[-1]) for d in track["dist"]]
+            track.update(lat=[round(loop[k][0], 6) for k in where], lon=[round(loop[k][1], 6) for k in where], alt=[round(height[k], 1) for k in where])
+            conn.execute("UPDATE streams SET payload = ? WHERE activity_id = ?", (fitfile.pack_streams(track), ident))
+            conn.execute("UPDATE activities SET start_lat = ?, start_lon = ? WHERE id = ?", (*loop[0][:2], ident))
+            kept_tracks.append(ident)
+        marks = ",".join("?" * len(kept_tracks))
+        conn.execute(f"DELETE FROM streams WHERE activity_id NOT IN ({marks}) AND activity_id IN (SELECT id FROM activities WHERE sport IN ('course','trail','marche'))", kept_tracks)
+        conn.execute(f"UPDATE activities SET has_streams = 0, start_lat = NULL, start_lon = NULL WHERE id NOT IN ({marks}) AND sport IN ('course','trail','marche')", kept_tracks)
 
         def recorded(trace, seconds, heart):
             """Ce que la montre en aurait gardé, une mesure par seconde : plus lent dans les montées, le cœur qui suit."""

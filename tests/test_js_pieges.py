@@ -66,3 +66,21 @@ def test_errors_look_like_errors():
              for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
              if re.search(r"toast\??\.?\((?:err\.message\)|.*, true\))", line)]
     assert not found, "erreur sans { error: true } : " + ", ".join(found)
+
+
+def test_displayed_text_is_never_read_back():
+    """typographie.js rend insécables les espaces de ce qui s'affiche : l'unité d'un curseur, relue dans son propre
+    texte en coupant aux espaces, revenait avec l'ancien chiffre (« 80 80 % »). Une valeur se garde dans data-…"""
+    found = [f"{path.name}:{i}" for path in sorted(JS.glob("*.js"))
+             for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+             if re.search(r"\b(textContent|innerText)(\.trim\(\))?\.(split|match|replace)\(", line)]
+    assert not found, "texte affiché relu : " + ", ".join(found)
+
+
+def test_a_form_that_redraws_keeps_the_field():
+    """Redessiner un formulaire enlève le champ où l'on tape : « 06 » dans une heure de poste, et il fallait recliquer
+    pour les minutes ; le nombre de répétitions changé, le champ suivant perdait la main. focus.js y ramène."""
+    for name in ("atelier.js", "coach-proposer.js", "settings-notifs.js", "settings-schedule.js"):
+        assert "keepFocus(" in (JS / name).read_text(encoding="utf-8"), name
+    blocks = (JS / "bloc-editor.js").read_text(encoding="utf-8")
+    assert "export function showRest" in blocks and '"repetitions", "genre"' not in (JS / "atelier.js").read_text(encoding="utf-8")

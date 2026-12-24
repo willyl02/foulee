@@ -22,6 +22,10 @@ const TYPE_ICON = { qualite: "bolt", sortie_longue: "map", endurance: "run", ren
 const TYPE_NAME = { qualite: "Qualité", sortie_longue: "Sortie longue", endurance: "Endurance", renfo: "Renfo", course: "Course" };
 const nearest = (km) => (km && km <= 60 ? Object.entries(KM).reduce((a, b) => (Math.abs(b[1] - km) < Math.abs(a[1] - km) ? b : a))[0] : null);
 
+// La valeur d'un curseur, à côté de lui. L'unité se garde à part : relue dans le texte affiché, elle revenait avec
+// l'ancien chiffre (« 80 80 % »), les espaces y étant devenus insécables (typographie.js).
+const sayRange = (input, v = input.value) => { const out = input.nextElementSibling; out.textContent = `${v} ${out.dataset.unit}`; };
+
 export async function renderPlans(ctx) {
   const { params } = ctx;
   if (params.get("id") || params.get("eleve")) return renderCoachPlan(ctx);
@@ -320,12 +324,12 @@ async function renderPlan(ctx, who) {
   const hills = (v) => (v === false ? "non" : v === true || v == null ? "foncier" : v);
   // des choix en texte (data-str) : la valeur part telle quelle, pas en nombre
   const segStr = (name, options, value) => `<span class="segmented small" data-seg="${name}" data-str>${options.map(([k, l]) => `<button type="button" data-val="${k}" aria-pressed="${value === k}">${l}</button>`).join("")}</span>`;
-  const range = (name, value, min, max, step, unit) => `<span class="pl-range"><input type="range" name="${name}" value="${value}" min="${min}" max="${max}" step="${step}"><output>${value} ${unit}</output></span>`;
+  const range = (name, value, min, max, step, unit) => `<span class="pl-range"><input type="range" name="${name}" value="${value}" min="${min}" max="${max}" step="${step}"><output data-unit="${unit}">${value} ${unit}</output></span>`;
   function drawForm(p) {
     const r = p.renfo || {};
     const days = p.jours || [];
     form.innerHTML = `
-      <div class="pl-tabs" role="tablist" aria-label="Les réglages du plan">${TABS.map(([id, ic, label]) => `<button type="button" role="tab" class="pl-tab" data-tab="${id}" aria-selected="${id === tab}"><span>${icon(ic)}${label}</span><small data-sum="${id}"></small></button>`).join("")}
+      <div class="pl-tabs"><div class="pl-tablist" role="tablist" aria-label="Les réglages du plan">${TABS.map(([id, ic, label]) => `<button type="button" role="tab" class="pl-tab" data-tab="${id}" aria-selected="${id === tab}"><span>${icon(ic)}${label}</span><small data-sum="${id}"></small></button>`).join("")}</div>
         <button type="button" class="pl-tabs-fold${tab ? " pl-open" : ""}" data-fold title="${tab ? "Replier les réglages" : "Déplier les réglages"}" aria-label="Replier ou déplier les réglages">${icon("chevron")}</button></div>
       <fieldset class="pl-panels" ${readOnly ? "disabled" : ""} ${tab ? "" : "hidden"}>
       <div class="pl-panel" data-panel="objectif" ${tab === "objectif" ? "" : "hidden"}>
@@ -463,7 +467,7 @@ async function renderPlan(ctx, who) {
   }
   // les valeurs calculées par le relais, dans les champs que l'entraîneur n'a pas touchés
   function fill(p) {
-    const set = (name, v) => { const el = form.elements[name]; if (el && !touched.has(name) && v != null) { el.value = v; el.closest(".pl-range")?.querySelector("output")?.replaceChildren(`${v} ${el.closest(".pl-range").querySelector("output").textContent.split(" ").pop()}`); } };
+    const set = (name, v) => { const el = form.elements[name]; if (el && !touched.has(name) && v != null) { el.value = v; if (el.type === "range") sayRange(el, v); } };
     set("volume_pic_km", p.volume_pic_km); set("affutage_reduction", p.affutage_reduction); set("part_facile", p.part_facile); set("debut", p.debut);
     if (!touched.has("volume_depart_km")) set("volume_depart_km", p.volume_depart_km);
     if (!touched.has("affutage_semaines")) form.querySelectorAll('[data-seg="affutage_semaines"] button').forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.val) === p.affutage_semaines)));
@@ -560,7 +564,7 @@ async function renderPlan(ctx, who) {
         <text class="pl-pa-val" x="0" y="4" text-anchor="middle">${F.dec1(v)} km</text>
         <g class="pl-pa-btn" data-adj="${w.lundi}:1" role="button" aria-label="Plus de volume"><rect x="24" y="-11" width="24" height="22" rx="11"/><text x="36" y="4.5" text-anchor="middle">+</text></g></g>`;
     };
-    return `<svg class="pl-chart${editable ? " pl-editable" : ""}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Volume par semaine">
+    return `<svg class="pl-chart${editable ? " pl-editable" : ""}" viewBox="0 0 ${W} ${H}" role="${editable ? "group" : "img"}" aria-label="Volume par semaine">
       ${ticks.map((t) => `<line x1="${left}" x2="${W - 4}" y1="${y(t)}" y2="${y(t)}" class="pl-grid-line"/><text x="${left - 6}" y="${y(t) + 4}" text-anchor="end" class="pl-axis">${t}</text>`).join("")}
       ${phases.map((ph, k) => `<g class="pl-phase pl-ph-${ph.phase}${k === pickedBlock ? " pl-ph-on" : ""}" data-block="${k}" data-from="${ph.from + 1}" data-to="${ph.to + 1}" role="button" tabindex="0" aria-label="Le bloc ${F.escape(ph.nom)}"><title>${F.escape(ph.nom)} · ${ph.from === ph.to ? `S${ph.from + 1}` : `S${ph.from + 1} à S${ph.to + 1}`} — clique pour voir le bloc</title><rect x="${left + ph.from * bw + 1}" y="4" width="${(ph.to - ph.from + 1) * bw - 2}" height="20" rx="5"/>
         ${(() => { const l = phLabel(ph, (ph.to - ph.from + 1) * bw - 2); return `<text x="${left + (ph.from + ph.to + 1) * bw / 2}" y="${14 + l.size * 0.36}" text-anchor="middle" style="font-size:${l.size.toFixed(1)}px">${F.escape(l.txt)}</text>`; })()}</g>`).join("")}
@@ -635,6 +639,8 @@ async function renderPlan(ctx, who) {
     const sent = w.envoi ? `<span class="pl-sent-ok">${icon("check")}Envoyée le ${F.escape(F.dateShort(w.envoi.le.slice(0, 10)))}</span>` : "";
     const canSend = saved && !readOnly && !w.envoi && w.seances.some((s) => s.type !== "course");
     const movable = (s) => !readOnly && !w.envoi && s.type !== "course";
+    // les kilomètres, sinon les minutes, sauf si le titre les dit déjà (« Gainage · 20 min »)
+    const size = (s) => (s.km ? `<i>${F.dec1(s.km)} km</i>` : s.duree_min && !s.titre.includes(`${s.duree_min} min`) ? `<i>${s.duree_min} min</i>` : "");
     return `<article class="pl-week pl-t-${w.type}" data-week-row="${w.num}">
       <header><b>S${w.num}</b><span>${F.escape(F.dateShort(w.lundi))}</span><span class="pl-pill pl-ph-${w.phase}">${F.escape(w.phase_nom)}</span>
         ${w.type === "decharge" ? `<span class="pl-pill pl-light">Décharge</span>` : ""}
@@ -644,7 +650,7 @@ async function renderPlan(ctx, who) {
         ${sent}${canSend ? `<button type="button" class="btn btn-small" data-send-week="${w.num}">${icon("calendar")}Envoyer la semaine</button>` : ""}</header>
       ${(w.alertes || []).map((a) => `<p class="pl-week-warn">${icon("warning")}${F.escape(a)}</p>`).join("")}
       <div class="pl-days-grid">${byDay.map((list, i) => `<div class="pl-day" data-day="${w.num}:${i}"><small>${DAYS[i]}</small>${list.map((s, k) => `<button type="button" class="pl-chip pl-c-${s.type}${movable(s) ? " pl-movable" : ""}" data-session="${w.num}:${w.seances.indexOf(s)}" ${movable(s) ? "data-drag" : ""} title="${F.escape(s.titre)}">
-        ${icon(TYPE_ICON[s.type] || "run")}<span>${F.escape(s.titre)}</span>${s.km ? `<i>${F.dec1(s.km)} km</i>` : s.duree_min ? `<i>${s.duree_min} min</i>` : ""}</button>`).join("")}</div>`).join("")}</div>
+        ${icon(TYPE_ICON[s.type] || "run")}<span>${F.escape(s.titre)}</span>${size(s)}</button>`).join("")}</div>`).join("")}</div>
     </article>`;
   }
 
@@ -827,7 +833,7 @@ async function renderPlan(ctx, who) {
     const name = e.target.name;
     if (name) touched.add(name === "renfo_inclus" ? "renfo" : name);
     if (name === "distance") ["volume_pic_km", "affutage_semaines", "affutage_reduction"].forEach((k) => touched.delete(k));
-    if (e.target.type === "range") e.target.nextElementSibling.textContent = `${e.target.value} ${e.target.nextElementSibling.textContent.split(" ").pop()}`;
+    if (e.target.type === "range") sayRange(e.target);
     if (name === "renfo_inclus") form.querySelector("[data-renfo]").hidden = !e.target.checked;
     if (name === "jours") touched.add("jours");
     if (name === "jours" || name === "renfo_jours") limitDays();

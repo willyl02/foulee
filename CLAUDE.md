@@ -17,7 +17,8 @@ des versions. Lis la partie du README qui touche à ce que tu modifies.
 - Des commentaires qui disent **pourquoi**, pas ce que fait la ligne.
 - Dans l'interface : une question passe par `fenetres.js` (jamais `window.confirm`), une erreur par `toast(texte, { error: true })`,
   un nom par `F.de` / `F.que` (« d'Alex ») et un nombre par `F.count` (« 1 séance », « 3 séances ») ; une page où l'on peut
-  perdre du travail le dit à `garde.js`. `tests/test_js_pieges.py` en vérifie une partie.
+  perdre du travail le dit à `garde.js` ; un formulaire qui se redessine passe par `focus.js`, pour garder le champ où l'on
+  tape. `tests/test_js_pieges.py` en vérifie une partie.
 - Python ≥ 3.12, `uv` pour tout (`uv run --frozen …`) ; JavaScript en modules ES sans framework ni étape de build
   (`foulee/static/js/*.js`), CSS dans `foulee/static/css/`.
 
@@ -37,7 +38,7 @@ des versions. Lis la partie du README qui touche à ce que tu modifies.
 | `foulee/db.py`, `foulee/sync.py`, `foulee/metrics.py` | La base de chaque membre, la synchro, le catalogue des métriques |
 | `foulee/calendrier.py`, `foulee/esquisse.py`, `foulee/appariement.py` | Le calendrier relié ; une séance lue dans son texte (ses blocs, et sa durée seulement si elle est écrite) ; le prévu face au fait |
 | `foulee/mcp_server.py`, `foulee/claude_en_ligne.py` | Le connecteur Claude (outils MCP) |
-| `foulee/static/js/` | L'interface : `app.js` (coquille, menu, bandeaux, panne de réseau), `settings-*.js`, `coach-*.js`, `tiles-*.js`, `admin-serveur.js` (schéma, supervision, sauvegardes de `/admin`) ; et partout : `fenetres.js` (poser une question), `garde.js` (quitter sans enregistrer), `typographie.js` (les espaces insécables, posées toutes seules), `format.js` (dates, durées, `F.de` / `F.count`) |
+| `foulee/static/js/` | L'interface : `app.js` (coquille, menu, bandeaux, panne de réseau), `settings-*.js`, `coach-*.js`, `tiles-*.js`, `admin-serveur.js` (schéma, supervision, sauvegardes de `/admin`) ; et partout : `fenetres.js` (poser une question), `garde.js` (quitter sans enregistrer), `focus.js` (garder le champ en cours), `typographie.js` (les espaces insécables, posées toutes seules), `format.js` (dates, durées, `F.de` / `F.count`) |
 | `foulee/site/` | Le site vitrine (www.) et les PDF publiés |
 | `docs/notice/`, `docs/presentation-acct/` | La notice et la présentation (HTML → PDF avec `scripts/notice/pdf.py`) |
 | `scripts/` | Installation et mise à jour du serveur (`installer-relais.sh`, `mettre-a-jour-serveur.sh`, `maj_serveur.py`), captures (`scripts/notice/`) |

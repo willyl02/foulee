@@ -5,7 +5,7 @@
 // Pour un coach (« Proposer une séance » → Renfo), la même page compose une séance de renfo pour ses élèves : « Pour
 // qui » en tête, « Ce que l'élève verra » à droite, la même bibliothèque que pour soi, et « Envoyer à … ».
 import * as api from "./api.js";
-import { B, blockForm, clone, EXAMPLES, readBlock, SPORTS } from "./bloc-editor.js";
+import { B, blockForm, clone, EXAMPLES, readBlock, showRest, SPORTS } from "./bloc-editor.js";
 import { avatar, blocksHtml, dayStillAhead, renfoHtml, rpost, rput, sportIcon, totalMinutes, watchSummary } from "./coach-ui.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
@@ -19,6 +19,7 @@ import { takePending } from "./renfo-seance.js";
 import { sketchSVG } from "./sketch.js";
 import { beam, headline, targetLabel } from "./tiles-renfo.js";
 import { ask, askText } from "./fenetres.js";
+import { keepFocus } from "./focus.js";
 import { guard, release } from "./garde.js";
 
 const RUN_SPORTS = SPORTS.filter(([k]) => k !== "renfo");
@@ -106,17 +107,17 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   }
 
   page.innerHTML = pour ? `<div class="at at-pour">${pour.top}<section class="coach-card at-who" data-who></section>
-    <div class="at-grid"><aside class="at-lib" data-lib></aside><section class="at-edit coach-card" data-edit></section><aside class="at-side" data-side></aside></div></div>`
+    <div class="at-grid"><aside class="at-lib" aria-label="Séances" data-lib></aside><section class="at-edit coach-card" data-edit></section><aside class="at-side" aria-label="Aperçu" data-side></aside></div></div>`
     : `<div class="at">
     <header class="at-head">
       <div class="at-title"><h1>${icon("atelier")}Atelier</h1>
         <p>Compose tes séances, de course ou de renfo : garde-les, reprends-les, et envoie-les sur ta montre au jour de ton choix.</p></div>
-      <div class="segmented at-tabs" role="tablist" aria-label="Sorte de séance">${TABS.map(([k, ico, label]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.tab === k}" aria-pressed="${S.tab === k}">${icon(ico)}${label}</button>`).join("")}</div>
+      <div class="segmented at-tabs" role="tablist" aria-label="Sorte de séance">${TABS.map(([k, ico, label]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${icon(ico)}${label}</button>`).join("")}</div>
     </header>
     <div class="at-grid">
-      <aside class="at-lib" data-lib></aside>
+      <aside class="at-lib" aria-label="Séances" data-lib></aside>
       <section class="at-edit coach-card" data-edit></section>
-      <aside class="at-side" data-side></aside>
+      <aside class="at-side" aria-label="Aperçu" data-side></aside>
     </div>
   </div>`;
   const $ = (sel) => page.querySelector(sel);
@@ -141,7 +142,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         ${limitsSummary(conf, CAT.options) ? `<p class="at-gear-sum">${icon("warning")}<span>À éviter : ${F.escape(limitsSummary(conf, CAT.options))}</span></p>` : ""}</section>`}
       <section class="at-box at-prop"><div class="at-box-h"><h2>${pour ? "Une séance toute prête" : "Une séance pour moi"}</h2></div>
         <label class="field"><span>Objectif</span><select data-prop-focus>${CAT.focus.map((x) => `<option value="${x.cle}" ${S.prop.focus === x.cle ? "selected" : ""}>${F.escape(x.nom)}</option>`).join("")}</select></label>
-        <div class="segmented at-prop-dur" role="radiogroup" aria-label="Durée">${CAT.durees.map((d) => `<button type="button" role="radio" data-pdur="${d}" aria-pressed="${S.prop.duree === d}" aria-checked="${S.prop.duree === d}">${d} min</button>`).join("")}</div>
+        <div class="segmented at-prop-dur" role="radiogroup" aria-label="Durée">${CAT.durees.map((d) => `<button type="button" role="radio" data-pdur="${d}" aria-checked="${S.prop.duree === d}">${d} min</button>`).join("")}</div>
         <button type="button" class="btn btn-primary btn-block" data-propose>${icon("bulb")}${S.prop.faite ? "Une autre proposition" : "Proposer une séance"}</button>
         <p class="hint">${F.escape(CAT.focus.find((x) => x.cle === S.prop.focus)?.pour || "")} ${pour ? "Avec ton matériel et à ton niveau (Réglages → Renfo) : ajuste-la pour tes élèves." : `Avec ${F.escape(gearOf() == null ? "tout le matériel" : gearOf().length ? "ton matériel" : "le poids du corps")}, à ton niveau.`}</p></section>` : "";
     $("[data-lib]").innerHTML = `${extra}
@@ -262,21 +263,21 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     box.innerHTML = s.blocs.map((b, i) => blockForm(b, i, s.blocs.length)).join("");
     box.querySelectorAll("[data-block]").forEach((el) => {
       const i = Number(el.dataset.block);
-      el.addEventListener("input", () => { readRun(); drawSide(); });
+      el.addEventListener("input", () => { showRest(el); readRun(); drawSide(); });
       el.addEventListener("change", (e) => {
         readRun();
-        if (["effort", "repetitions", "genre", "unit", "restunit"].includes(e.target.dataset.k)) {
+        if (["effort", "genre", "unit", "restunit"].includes(e.target.dataset.k)) {
           if (e.target.dataset.k === "effort" && e.target.value === "vma" && !s.blocs[i].pct_vma) s.blocs[i].pct_vma = 70;
-          drawBlocks();
+          keepFocus(box, drawBlocks);
         } else drawSide();
       });
-      el.querySelector("[data-del]").addEventListener("click", () => { readRun(); s.blocs.splice(i, 1); drawBlocks(); });
-      el.querySelector("[data-dup]").addEventListener("click", () => { readRun(); s.blocs.splice(i + 1, 0, clone(s.blocs[i])); drawBlocks(); });
+      el.querySelector("[data-del]").addEventListener("click", () => { readRun(); s.blocs.splice(i, 1); keepFocus(box, drawBlocks); });
+      el.querySelector("[data-dup]").addEventListener("click", () => { readRun(); s.blocs.splice(i + 1, 0, clone(s.blocs[i])); keepFocus(box, drawBlocks); });
       el.querySelectorAll("[data-move]").forEach((btn) => btn.addEventListener("click", () => {
         readRun();
         const j = i + Number(btn.dataset.move);
         [s.blocs[i], s.blocs[j]] = [s.blocs[j], s.blocs[i]];
-        drawBlocks();
+        keepFocus(box, drawBlocks);
       }));
     });
     drawSide();
@@ -548,7 +549,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const view = e.target.closest("[data-view]");
     if (view) {
       S.view = view.dataset.view;
-      side.querySelectorAll("[data-view]").forEach((x) => { const on = x.dataset.view === S.view; x.setAttribute("aria-selected", String(on)); x.setAttribute("aria-pressed", String(on)); });
+      side.querySelectorAll("[data-view]").forEach((x) => { const on = x.dataset.view === S.view; x.setAttribute("aria-selected", String(on)); });
       $("[data-recup]").hidden = S.view !== "recup";
       $("[data-week]").hidden = S.view !== "semaine";
       $("[data-balance]").hidden = S.view !== "seance";
@@ -616,7 +617,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     side.innerHTML = `${studentView}<section class="coach-card at-preview"><h2>${icon("balance")}${pour ? "La séance" : "Ta séance"}${pour ? "" : `<span class="at-streak" data-streak hidden></span>`}</h2>
       <p class="at-sum">${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""}${s.circuit ? ` en circuit × ${s.circuit.tours}` : ""} · ${setsOf(s)} séries · ≈ ${renfoMinutes(s)} min</p>
       <div class="at-alert" data-alert hidden></div>
-      ${CAT && !pour ? `<div class="segmented at-view" role="tablist" aria-label="Carte">${[["seance", "Ta séance"], ["semaine", "Ta semaine"], ["recup", "Récupération"]].map(([k, l]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${S.view === k}" aria-pressed="${S.view === k}">${l}</button>`).join("")}</div>` : ""}
+      ${CAT && !pour ? `<div class="segmented at-view" role="tablist" aria-label="Carte">${[["seance", "Ta séance"], ["semaine", "Ta semaine"], ["recup", "Récupération"]].map(([k, l]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${S.view === k}">${l}</button>`).join("")}</div>` : ""}
       <div class="at-bm" data-bm>${bm.html || ""}</div>
       <div data-recup ${S.view === "recup" ? "" : "hidden"}></div>
       <div data-week ${S.view === "semaine" ? "" : "hidden"}></div>
@@ -1038,7 +1039,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     S.tab = btn.dataset.tab;
     S.link = null;
     if (S.tab === "renfo" && !S.renfo.exercices.length && data.renfo.length) S.renfo = clone(data.renfo[0]);
-    page.querySelectorAll("[data-tab]").forEach((x) => { const on = x.dataset.tab === S.tab; x.setAttribute("aria-selected", String(on)); x.setAttribute("aria-pressed", String(on)); });
+    page.querySelectorAll("[data-tab]").forEach((x) => { const on = x.dataset.tab === S.tab; x.setAttribute("aria-selected", String(on)); });
     history.replaceState(null, "", `#/atelier${S.tab === "renfo" ? "?onglet=renfo" : ""}`);
     drawLib();
     drawEdit();

@@ -109,7 +109,7 @@ export function hrZonesEditor(box, boot, profile) {
       w.fc_repos && `au repos ${F.int(w.fc_repos)}${w.repos_auto ? " (mise à jour par la montre)" : ""}`, w.fc_seuil && `au seuil ${F.int(w.fc_seuil)}`].filter(Boolean) : [];
     const notes = profiles.length ? zoneNotes(profiles) : [];
     return `${profiles.length > 1 ? `<div class="hz-profiles" role="radiogroup" aria-label="Profil de la montre"><span>Profil de la montre</span>
-        <div class="segmented small">${profiles.map((p) => `<button type="button" role="radio" data-profile="${F.escape(p.sport)}" aria-checked="${p.sport === z.profil}" aria-pressed="${p.sport === z.profil}">${F.escape(zoneSport(p.sport))}</button>`).join("")}</div></div>` : ""}
+        <div class="segmented small">${profiles.map((p) => `<button type="button" role="radio" data-profile="${F.escape(p.sport)}" aria-checked="${p.sport === z.profil}">${F.escape(zoneSport(p.sport))}</button>`).join("")}</div></div>` : ""}
       ${facts.length ? `<p class="hz-facts">${facts.map((t) => `<span>${F.escape(t)}</span>`).join("")}</p>` : ""}
       ${notes.length ? `<ul class="co-zone-notes">${notes.map((n) => `<li>${icon("info")}<span>${F.escape(n)}</span></li>`).join("")}</ul>` : ""}
       <p class="hint">Foulée suit ta montre : zones, FC max et FC au repos viennent d'elle, relues à chaque synchro. Pour les changer : Garmin Connect (zones de fréquence cardiaque) ou la montre.</p>`;

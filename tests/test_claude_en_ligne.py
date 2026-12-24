@@ -143,6 +143,24 @@ def test_a_member_authorizes_claude_and_the_tools_read_his_space(server):
         assert conn.execute("SELECT 1 FROM views WHERE id = ?", (view["vue"]["id"],)).fetchone()
 
 
+def test_claude_knows_the_watch_is_linked(server):
+    """Garmin envoie les données tout seul : « Aucune clé API : la synchro est en pause » faisait dire à Claude que rien
+    n'arrivait, montre reliée ou non. Le connecteur dit la même chose que la pastille de l'interface."""
+    client, _, tokens = connect(server, "simon")
+    simon = account_id("simon")
+    garmin_state = tool(client, tokens["access_token"], "statut")["connexions"][0]
+    assert garmin_state["etat"] == "ko" and "Montre pas encore reliée" in garmin_state["texte"]
+    with store.session() as conn:
+        conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees) VALUES (?, 'g-1', 'x', ?, 1)",
+                     (simon, store.now()))
+        conn.execute("INSERT INTO garmin_recus(compte_id, type, cle, jour, contenu, recu_le) VALUES (?, 'dailies', 'c', "
+                     "'2026-12-24', '', '2026-12-24 18:05:00')", (simon,))
+    state = tool(client, tokens["access_token"], "statut")
+    assert state["connexions"][0]["etat"] == "ok" and "Garmin envoie tes données" in state["connexions"][0]["texte"]
+    assert state["synchro"]["derniere_reussie"] == state["connexions"][0]["derniere_reussie"] == "2026-12-24 18:05:00"
+    assert "clé" not in json.dumps(state["connexions"], ensure_ascii=False) and "facultative" in state["cle_api_garmin"]
+
+
 def test_each_token_reads_only_its_own_account(server):
     for ident, name in (("admin.club", "William"), ("simon", "Simon")):
         login(server, ident).get("/api/bootstrap")   # l'espace se crée à la première visite

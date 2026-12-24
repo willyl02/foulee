@@ -7,6 +7,7 @@ Les scripts se lancent avec DOSSIER_DEMO DOSSIER_CAPTURES [nom,nom…] : seuleme
 import json
 import os
 import sys
+import urllib.request
 from pathlib import Path
 
 DEMO, OUT = Path(sys.argv[1]), Path(sys.argv[2])
@@ -18,6 +19,17 @@ APP, SITE = f"http://app.foulee.test:{PORT}", f"http://foulee.test:{PORT}"
 ERRORS = []
 CHROMIUM = ["--host-resolver-rules=MAP foulee.test 127.0.0.1, MAP *.foulee.test 127.0.0.1", "--no-proxy-server"]
 FRENCH = {**os.environ, "LANGUAGE": "fr", "LANG": "fr_FR.UTF-8"}  # les champs de date et d'heure en français
+TILES = "http://127.0.0.1:8799"
+LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def tiles(route):
+    """Le fond d'OpenStreetMap est remplacé par celui de la carte d'exemple (carte_demo.py), s'il tourne."""
+    try:
+        path = route.request.url.split("tile.openstreetmap.org", 1)[1]
+        route.fulfill(body=LOCAL.open(TILES + path).read(), content_type="image/png")
+    except OSError:
+        route.abort()
 
 
 def context(browser, who=None, *, width=1280, height=860, scale=1.5, others=(), mobile=False):
@@ -26,6 +38,10 @@ def context(browser, who=None, *, width=1280, height=860, scale=1.5, others=(), 
     if mobile:
         options.update(is_mobile=True, has_touch=True)
     ctx = browser.new_context(**options)
+    # « Revenir en haut de la page » apparaît quand la capture fait défiler : il couvrirait le coin de l'image
+    ctx.add_init_script("""const s = new CSSStyleSheet(); s.replaceSync(".to-top { display: none !important; }");
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];""")
+    ctx.route("https://tile.openstreetmap.org/**", tiles)
     cookies = []
     if who:
         cookies.append({"name": "foulee_compte", "value": TOKENS[who], "domain": "app.foulee.test", "path": "/"})
@@ -85,4 +101,8 @@ def step(page, name):
 
 def go(page, url, wait=2600):
     page.goto(url)
-    page.wait_for_timeout(wait)
+    page.wait_for_timeout(250)
+    leave = page.locator("dialog[open] .dlg-ask [value=ok]")
+    if leave.count():  # « Quitter sans enregistrer ? » : la capture suivante attend, on quitte
+        leave.first.click()
+    page.wait_for_timeout(max(0, wait - 250))

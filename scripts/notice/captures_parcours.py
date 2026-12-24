@@ -8,26 +8,15 @@ Les boucles proposées changent à chaque recherche : si celle de la grande imag
 """
 
 import json
-import urllib.request
 
 from navigateur import APP, CHROMIUM, ERRORS, FRENCH, ONLY, OUT, context, go, page_of, shot
 from playwright.sync_api import sync_playwright
 
-TILES = "http://127.0.0.1:8799"
-LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 WIDE = {"width": 1500, "height": 1000}
 
 
-def tiles(route):
-    """Le fond d'OpenStreetMap est remplacé par celui de la carte d'exemple."""
-    path = route.request.url.split("tile.openstreetmap.org", 1)[1]
-    route.fulfill(body=LOCAL.open(TILES + path).read(), content_type="image/png")
-
-
 def opened(browser, **options):
-    ctx = context(browser, "camille", **options)
-    ctx.route("https://tile.openstreetmap.org/**", tiles)
-    return page_of(ctx)
+    return page_of(context(browser, "camille", **options))
 
 
 def want(*names):
@@ -254,7 +243,7 @@ def phone(browser):
     go(page, APP + "/#/parcours", 6000)
     quiet(page)
     shot(page, "parcours-tel-carte")
-    page.locator(".pc-resume").tap()
+    page.locator("button.pc-resume").tap()
     page.wait_for_timeout(700)
     page.evaluate("window.scrollTo(0, 0)")
     quiet(page)

@@ -9,7 +9,7 @@ import { km, pct, shape } from "./parcours-outils.js";
 import { sketchSVG } from "./sketch.js";
 import { zoneTableHTML } from "./zone-table.js";
 
-const LEVEL_ICON = { feu: "check", doucement: "flat", repos: "warning" };
+const LEVEL_ICON = { feu: "check", fait: "check", doucement: "flat", repos: "warning" };
 const RPE = ["", "Très facile", "Facile", "Facile", "Modéré", "Modéré", "Soutenu", "Difficile", "Difficile", "Très difficile", "Maximal"];
 
 /** Le temps d'une heure (codes météo de l'OMS) : une icône et un mot. */
@@ -97,6 +97,7 @@ export const jour = {
     const poste = d.poste;
     ctx.sub([poste?.nom && poste.actif ? `${poste.nom}${poste.debut ? ` ${poste.debut}–${poste.fin}` : ""}` : "", F.dateLong(d.date)].filter(Boolean).join(" · "));
     const c = d.conseil;
+    const weather = p.meteo !== false && c.niveau !== "fait";  // la séance faite, l'heure où courir n'aide plus
     const zoned = d.faites.filter((a) => a.zones_fc);  // séances faites aujourd'hui avec leur temps par zone FC
     body.innerHTML = `<div class="sj">
       <p class="sj-verdict ${c.niveau || ""}">${icon(LEVEL_ICON[c.niveau] || "info")}<span><b>${F.escape(c.titre)}</b> ${F.escape(c.texte)}${d.forme?.resume && c.niveau ? `<small>${F.escape(d.forme.resume)}</small>` : ""}</span></p>
@@ -105,8 +106,8 @@ export const jour = {
           ${d.prevues.length ? d.prevues.map((x) => plannedCard(x, d.vma, d.date, d.faites.find((a) => a.prevue === x.id))).join("")
             : `<p class="hint">${c.niveau === "repos" ? "Profite d'une journée de repos." : "Envie de bouger ? Un footing facile de 40 min en endurance, ou une séance de renfo : compose-la dans l'Atelier (colonne de gauche)."}</p>`}
         </section>
-        ${p.meteo !== false || zoned.length ? `<div class="sj-col sj-side">
-          ${p.meteo !== false ? `<section><h3>Quand courir</h3><div data-weather><p class="hint">Lecture de la météo…</p></div></section>` : ""}
+        ${weather || zoned.length ? `<div class="sj-col sj-side">
+          ${weather ? `<section><h3>Quand courir</h3><div data-weather><p class="hint">Lecture de la météo…</p></div></section>` : ""}
           ${zoned.length ? `<section class="sj-zones"><h3>Temps par zone FC</h3>${zoned.map((a) => zoneTableHTML(a.zones_fc, "fc", {
             title: zoned.length > 1 ? (a.nom || a.sport_label || "Séance") : "Séance du jour",
             sub: `${[a.heure ? `à ${a.heure}` : "", F.duration(a.zones_fc.total)].filter(Boolean).join(" · ")}`,
@@ -132,7 +133,7 @@ export const jour = {
     new ResizeObserver(() => requestAnimationFrame(fit)).observe(body.querySelector(".sj"));
 
     // météo et créneau, sans retarder le reste
-    if (p.meteo !== false) {
+    if (weather) {
       ctx.get("/api/jour/meteo").then((m) => {
         const box = body.querySelector("[data-weather]");
         if (!box) return;

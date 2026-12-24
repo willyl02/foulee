@@ -116,8 +116,9 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
         <div class="form-grid">
           <label class="field"><span>Fichiers FIT téléchargés d'office</span><select name="fit_auto_jours">${[[0, "Aucun (à la demande)"], [90, "3 derniers mois"], [180, "6 derniers mois"], [365, "Dernière année"], [730, "Deux dernières années"]].map(([v, l]) => `<option value="${v}" ${Number(s.fit_auto_jours) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
             <span class="hint">Les plus anciens se téléchargent quand tu ouvres la séance.</span></label>
-          <label class="field"><span>Charge d'une séance</span><select name="charge_source"><option value="garmin" ${s.charge_source !== "trimp" ? "selected" : ""}>Charge Garmin (TRIMP si absente)</option><option value="trimp" ${s.charge_source === "trimp" ? "selected" : ""}>TRIMP calculé par Foulée</option></select></label>
-          <label class="field"><span>Fond de carte</span><select name="carte_fond">${[["osm", "OpenStreetMap"], ["ign", "Plan IGN"], ["aucun", "Aucun (tracé seul, rien ne sort du PC)"]].map(([v, l]) => `<option value="${v}" ${s.carte_fond === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field"><span>Charge d'une séance</span><select name="charge_source"><option value="garmin" ${s.charge_source !== "trimp" ? "selected" : ""}>Celle de Garmin</option><option value="trimp" ${s.charge_source === "trimp" ? "selected" : ""}>Le TRIMP de Foulée</option></select>
+            <span class="hint">Le TRIMP, tiré de ta fréquence cardiaque, sert aussi quand Garmin n'en donne pas.</span></label>
+          <label class="field"><span>Fond de carte</span><select name="carte_fond">${[["osm", "OpenStreetMap"], ["ign", "Plan IGN"], ["aucun", boot.machine === "en_ligne" ? "Aucun (le tracé seul)" : "Aucun (tracé seul, rien ne sort du PC)"]].map(([v, l]) => `<option value="${v}" ${s.carte_fond === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         </div>
         ${syncRhythm(s, boot)}
       </section>

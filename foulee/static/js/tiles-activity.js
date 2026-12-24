@@ -418,13 +418,15 @@ export const seance_tours = {
     const vma = Number(ctx.settings.vma_kmh) || null;  // sans VMA, aucun tour n'est « rapide »
     const fast = !vma ? Infinity : (vma * (Number(ctx.settings.fractions_seuil_pct_vma) || 85)) / 100 / 3.6;
     const foot = FOOT_SPORTS.includes(a.sport);
+    // ce que la montre n'a mesuré à aucun tour (le dénivelé sur tapis, la cadence…) ne prend pas de colonne
+    const extra = [["avg_hr", "FC moy."], ["max_hr", "FC max"], ["avg_cadence", "Cadence"], ["elev_gain_m", "D+", " m"]]
+      .filter(([k]) => a.tours.some((t) => F.isNum(t[k])));
     ctx.sub(`${a.tours.length} tours${foot && vma ? `, en gras ceux plus rapides que ${F.pace(fast)} /km` : ""}`);
-    body.innerHTML = `<table class="table"><thead><tr><th>N°</th><th>Type</th><th class="num">Durée</th><th class="num">Distance</th><th class="num">${foot ? "Allure" : "Vitesse"}</th><th class="num">FC moy.</th><th class="num">FC max</th><th class="num">Cadence</th><th class="num">D+</th></tr></thead>
+    body.innerHTML = `<table class="table"><thead><tr><th>N°</th><th>Type</th><th class="num">Durée</th><th class="num">Distance</th><th class="num">${foot ? "Allure" : "Vitesse"}</th>${extra.map(([, label]) => `<th class="num">${label}</th>`).join("")}</tr></thead>
       <tbody>${a.tours.map((t) => `<tr class="${foot && t.avg_speed >= fast && t.intensity !== "rest" ? "is-fast" : ""}">
         <td>${t.idx + 1}</td><td>${F.escape(INTENSITY[t.intensity] || "Tour")}</td>
         <td class="num">${F.chrono(t.duration_s)}</td><td class="num">${t.distance_m ? `${F.int(t.distance_m)} m` : "–"}</td>
         <td class="num">${foot ? (t.avg_speed ? `${F.pace(t.avg_speed)} /km` : "–") : (t.avg_speed ? `${F.dec1(t.avg_speed * 3.6)} km/h` : "–")}</td>
-        <td class="num">${F.int(t.avg_hr)}</td><td class="num">${F.int(t.max_hr)}</td><td class="num">${F.int(t.avg_cadence)}</td>
-        <td class="num">${F.isNum(t.elev_gain_m) ? `${F.int(t.elev_gain_m)} m` : "–"}</td></tr>`).join("")}</tbody></table>`;
+        ${extra.map(([k, , unit = ""]) => `<td class="num">${F.isNum(t[k]) ? `${F.int(t[k])}${unit}` : "–"}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   },
 };

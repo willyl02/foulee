@@ -51,7 +51,7 @@ export function appearancePanel(box, boot, { getTheme, setTheme, onSaved, toast 
     const mode = getTheme();
     box.innerHTML = `<h3>Thème de cet appareil</h3>
       <div class="segmented ap-modes" role="radiogroup" aria-label="Thème de cet appareil">
-        ${MODES.map(([id, label]) => `<button type="button" role="radio" data-ap-mode="${id}" aria-pressed="${mode === id}" aria-checked="${mode === id}">${label}</button>`).join("")}
+        ${MODES.map(([id, label]) => `<button type="button" role="radio" data-ap-mode="${id}" aria-checked="${mode === id}">${label}</button>`).join("")}
       </div>
       <p class="hint">${mode === "auto" ? `${F.escape(MODES[0][2])}.` : "Aussi avec le bouton ◐ en bas de la colonne."} Ce choix reste propre à cet appareil ; les styles ci-dessous suivent ton compte partout.</p>
       ${group("clair")}

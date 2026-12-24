@@ -8,12 +8,13 @@ import { renderAtelier } from "./atelier.js";
 import { levelRange } from "./coach-reglages.js";
 import * as F from "./format.js";
 import { icon, retour } from "./icons.js";
-import { B, blockForm, clone, EXAMPLES, readBlock, SPORTS } from "./bloc-editor.js";
+import { B, blockForm, clone, EXAMPLES, readBlock, showRest, SPORTS } from "./bloc-editor.js";
 import {
   avatar, blockIntensity, blockRest, blockSize, blocksHtml, dayStillAhead, fail, loading, paceFor, rdel, rget, rpost, rput, totalMinutes,
   watchSummary,
 } from "./coach-ui.js";
 import { ask } from "./fenetres.js";
+import { keepFocus } from "./focus.js";
 import { guard, release } from "./garde.js";
 
 // Sous les onglets : une séance de course (en blocs) ou de renfo (exercice par exercice). Les élèves cochés, le
@@ -23,8 +24,8 @@ function kinds(active, params) {
   const course = keep.toString();
   keep.set("type", "renfo");
   return `<nav class="segmented co-kinds" aria-label="Sorte de séance">
-    <a href="#/coach/proposer${course ? `?${course}` : ""}" aria-pressed="${active === "course"}">${icon("run")}Course et endurance</a>
-    <a href="#/coach/proposer?${keep}" aria-pressed="${active === "renfo"}">${icon("dumbbell")}Renfo</a></nav>`;
+    <a href="#/coach/proposer${course ? `?${course}` : ""}" ${active === "course" ? 'aria-current="page"' : ""}>${icon("run")}Course et endurance</a>
+    <a href="#/coach/proposer?${keep}" ${active === "renfo" ? 'aria-current="page"' : ""}>${icon("dumbbell")}Renfo</a></nav>`;
 }
 
 function sortStudents(group) {
@@ -182,7 +183,6 @@ export async function renderEditor(ctx) {
   const drawTabs = () => {
     page.querySelectorAll("[data-tab]").forEach((btn) => {
       const i = Number(btn.dataset.tab);
-      btn.setAttribute("aria-pressed", String(i === cur));
       btn.setAttribute("aria-selected", String(i === cur));
       const t = tabs[i];
       btn.querySelector("small").textContent = t.eleves.size ? `${t.eleves.size} · ${t.titre || "sans titre"}` : "rien à envoyer";
@@ -240,21 +240,21 @@ export async function renderEditor(ctx) {
     blocksBox.innerHTML = state.blocs.map((b, i) => blockForm(b, i, state.blocs.length)).join("");
     blocksBox.querySelectorAll("[data-block]").forEach((el) => {
       const i = Number(el.dataset.block);
-      el.addEventListener("input", () => { collect(); drawSide(); });
+      el.addEventListener("input", () => { showRest(el); collect(); drawSide(); });
       el.addEventListener("change", (e) => {
         collect();
-        if (["effort", "repetitions", "genre", "unit", "restunit"].includes(e.target.dataset.k)) {
+        if (["effort", "genre", "unit", "restunit"].includes(e.target.dataset.k)) {
           if (e.target.dataset.k === "effort" && e.target.value === "vma" && !state.blocs[i].pct_vma) state.blocs[i].pct_vma = 70;
-          drawBlocks();
+          keepFocus(blocksBox, drawBlocks);
         } else drawSide();
       });
-      el.querySelector("[data-del]").addEventListener("click", () => { collect(); state.blocs.splice(i, 1); drawBlocks(); });
-      el.querySelector("[data-dup]").addEventListener("click", () => { collect(); state.blocs.splice(i + 1, 0, clone(state.blocs[i])); drawBlocks(); });
+      el.querySelector("[data-del]").addEventListener("click", () => { collect(); state.blocs.splice(i, 1); keepFocus(blocksBox, drawBlocks); });
+      el.querySelector("[data-dup]").addEventListener("click", () => { collect(); state.blocs.splice(i + 1, 0, clone(state.blocs[i])); keepFocus(blocksBox, drawBlocks); });
       el.querySelectorAll("[data-move]").forEach((btn) => btn.addEventListener("click", () => {
         collect();
         const j = i + Number(btn.dataset.move);
         [state.blocs[i], state.blocs[j]] = [state.blocs[j], state.blocs[i]];
-        drawBlocks();
+        keepFocus(blocksBox, drawBlocks);
       }));
     });
     drawSide();

@@ -28,8 +28,11 @@ class DayError(ValueError):
 
 
 # ------------------------------------------------------------------ verdict et conseil
-def advice(verdict: str | None, planned: list[dict]) -> dict:
-    """Une phrase, pas six chiffres : feu vert, doucement ou repos, selon la nuit et ce qui est prévu."""
+def advice(verdict: str | None, planned: list[dict], done: int = 0) -> dict:
+    """Une phrase, pas six chiffres : feu vert, doucement ou repos, selon la nuit et ce qu'il reste à faire."""
+    if done and not planned:  # « Vas-y » restait affiché toute la soirée, la séance faite
+        return {"niveau": "fait", "titre": "C'est fait, bravo" if done == 1 else f"{done} séances faites, bravo",
+                "texte": "Place à la récup : mange, bois, et une bonne nuit."}
     hard = any((b.get("pct_vma") or 0) >= 88 or (b.get("zone_fc") or 0) >= 4
                for p in planned for b in p.get("blocs") or [])
     if verdict == "alerte":
@@ -89,7 +92,7 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
     plan = schedule.Schedule.of(settings).day(day)
     return {"date": day.isoformat(), "poste": plan, "vma": vma,
             "forme": {"verdict": form.get("verdict"), "resume": form.get("resume")},
-            "conseil": advice(form.get("verdict"), [p for p in planned if p["statut"] != "fait"]),
+            "conseil": advice(form.get("verdict"), [p for p in planned if p["statut"] != "fait"], len(done)),
             "prevues": planned, "faites": done}
 
 

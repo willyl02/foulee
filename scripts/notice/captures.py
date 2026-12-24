@@ -164,6 +164,7 @@ with sync_playwright() as p:
     go(page, APP + "/#/coach", 4500)
     shot(page, "coach-demande", element="[data-requests]")
     page.click("[data-refuse]")                    # la capture suffit : le groupe reste celui de la démo
+    page.click("dialog[open] [value=ok]")
     page.wait_for_timeout(2500)
     page.evaluate("document.querySelector('#toasts')?.replaceChildren()")
     shot(page, "mes-eleves")
@@ -172,7 +173,7 @@ with sync_playwright() as p:
     shot(page, "mes-eleves-messages")
     # Deux élèves en prépa spécifique : la section en haut de la page
     go(page, APP + "/#/coach", 3500)
-    for _ in range(2):
+    while page.locator('[data-prep][aria-pressed="true"]').count() < 2:
         page.click('[data-prep][aria-pressed="false"]')
         page.wait_for_timeout(1500)
     page.mouse.move(5, 5)

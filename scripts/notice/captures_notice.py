@@ -170,6 +170,17 @@ def plans(page):
         part(page, "plan-semaines", '[data-shot="1"]', height=760)
 
 
+# « Aujourd'hui » le matin, la séance du jour pas encore faite (la démo, elle, a déjà couru)
+MORNING = """() => { const real = window.fetch; window.fetch = async (url, options) => {
+  const res = await real(url, options);
+  if (!/\\/api\\/jour(\\?|$)/.test(String(url))) return res;
+  const d = await res.json();
+  d.faites = []; d.prevues.forEach((p) => { p.statut = "a_venir"; p.seance_id = null; });
+  d.conseil = { niveau: "doucement", titre: "Vas-y, sans forcer", texte: "Fais la séance, mais garde de la marge sur les allures et écoute tes sensations." };
+  return new Response(JSON.stringify(d), { status: 200, headers: { "Content-Type": "application/json" } });
+}; location.hash = "#/vue/aujourdhui"; }"""
+
+
 def views(page):
     go(page, APP + "/#/vue/accueil", 4500)
     for name, kind in (("tuile-profil", "profil"), ("tuile-forme", "forme"), ("tuile-objectif", "objectif"),
@@ -191,10 +202,16 @@ def views(page):
         print("capture connexion-pastille")
         page.keyboard.press("Escape")
 
-    go(page, APP + "/#/vue/aujourdhui", 4500)
-    # la course seule : la seconde séance du jour répète les mêmes blocs, et l'image deviendrait trop haute pour se lire
-    page.evaluate("document.querySelectorAll('.sj-done ~ .sj-done, .sj-zones > :nth-child(n+3)').forEach((n) => n.remove())")
+    page.goto("about:blank")
+    go(page, APP + "/#/vue/objectifs", 3000)
+    page.evaluate(MORNING)
+    page.wait_for_timeout(4500)
     tile(page, "tuile-jour", "jour")
+    # … et après : la course seule, la seconde séance du jour répète les mêmes blocs
+    page.reload()
+    page.wait_for_timeout(4500)
+    page.evaluate("document.querySelectorAll('.sj-done ~ .sj-done, .sj-zones > :nth-child(n+3)').forEach((n) => n.remove())")
+    tile(page, "tuile-jour-apres", "jour")
 
     go(page, APP + "/#/vue/entrainement", 4500)
     tile(page, "tuile-charge", "charge")

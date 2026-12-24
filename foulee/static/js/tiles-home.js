@@ -229,7 +229,7 @@ export const allures = {
     const draw = () => {
       const sub = tab === "vameval" ? "Barème VAMEVAL du club" : data.vma ? `Ta VMA : ${F.dec1(data.vma)} km/h` : "Ta VMA n'est pas encore donnée";
       body.innerHTML = `<div class="tile-head tile-head-tools"><h2 class="tile-title">${F.escape(title)}</h2><span class="tile-sub">${F.escape(sub)}</span>
-          <div class="segmented small" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}" aria-pressed="${k === tab}">${l}</button>`).join("")}</div></div>
+          <div class="segmented small" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}</button>`).join("")}</div></div>
         <div class="vma-scroll">${tab === "vameval" ? vamevalPanel() : `${data.lignes.length ? pacesTable(data) : `<p class="computed">${icon("run")}<span>Donne ta VMA dans <a href="#/reglages?section=coureur">Réglages → Moi</a> (Foulée peut l'estimer), ou fais le test VAMEVAL : tes allures s'afficheront ici.</span></p>`}${data.piste ? trackTable(data) : ""}`}</div>
         ${tab === "tableau" ? `<div class="vma-foot">
           <label class="inline-field"><span>Comparer avec une VMA de</span><input type="number" step="0.1" min="6" max="30" data-compare value="${compare || ""}" placeholder="—" aria-label="Autre VMA à comparer (km/h)"><span>km/h</span></label>

@@ -5,6 +5,7 @@ import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { ask } from "./fenetres.js";
+import { keepFocus } from "./focus.js";
 
 const R = (path) => `/api/coach/r/${path}`;
 const STORES = [
@@ -87,12 +88,14 @@ export async function notificationsPanel(box, { toast }) {
       ${emailCard()}`;
     wire();
   };
-  const save = async (body, message) => {
+  // Une case, une heure : la page montre déjà le choix, on ne la redessine que si le reste en dépend (« redraw »).
+  // La redessiner enlevait le champ sous les doigts : « 06 » tapé, il fallait recliquer pour les minutes.
+  const save = async (body, message, redraw = false) => {
     try {
       data = await api.put(R("notifications"), body);
-      draw();
+      if (redraw) keepFocus(box, draw);
       if (message) toast(message);
-    } catch (err) { toast(err.message, { error: true }); draw(); }
+    } catch (err) { toast(err.message, { error: true }); keepFocus(box, draw); }
   };
   const wire = () => {
     const $ = (sel) => box.querySelector(sel);
@@ -104,13 +107,13 @@ export async function notificationsPanel(box, { toast }) {
     $("[data-quiet]").addEventListener("change", quiet);
     $("[data-from]").addEventListener("change", quiet);
     $("[data-to]").addEventListener("change", quiet);
-    $("[data-server]").addEventListener("change", (e) => save({ ntfy: { serveur: e.target.value } }, "Serveur ntfy enregistré : abonne-toi de nouveau dans l'appli."));
+    $("[data-server]").addEventListener("change", (e) => save({ ntfy: { serveur: e.target.value } }, "Serveur ntfy enregistré : abonne-toi de nouveau dans l'appli.", true));
     $("[data-copy]").addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(data.reglages.ntfy.sujet); toast("Sujet copié."); } catch (err) { toast("Copie impossible : sélectionne le sujet à la main."); }
     });
     $("[data-new-topic]").addEventListener("click", async () => {
       if (!(await ask("Changer de sujet ? L'ancien ne recevra plus rien : il faudra t'abonner au nouveau dans ntfy.", "Changer"))) return;
-      save({ nouveau_sujet: true }, "Nouveau sujet : abonne-toi à lui dans ntfy.");
+      save({ nouveau_sujet: true }, "Nouveau sujet : abonne-toi à lui dans ntfy.", true);
     });
     wireEmail($);
     $("[data-test]").addEventListener("click", async (e) => {
@@ -119,12 +122,12 @@ export async function notificationsPanel(box, { toast }) {
       try {
         await api.post(R("notifications/essai"), {});
         toast("Essai envoyé : il arrive dans quelques secondes sur ton téléphone.");
-        setTimeout(async () => { try { data = await api.get(R("notifications"), null, { fresh: true }); draw(); } catch (err) { /* plus tard */ } }, 3000);
+        setTimeout(async () => { try { data = await api.get(R("notifications"), null, { fresh: true }); keepFocus(box, draw); } catch (err) { /* plus tard */ } }, 3000);
       } catch (err) { toast(err.message, { error: true }); }
       btn.disabled = false;
     });
   };
-  const refresh = () => setTimeout(async () => { try { data = await api.get(R("notifications"), null, { fresh: true }); draw(); } catch (err) { /* plus tard */ } }, 4000);
+  const refresh = () => setTimeout(async () => { try { data = await api.get(R("notifications"), null, { fresh: true }); keepFocus(box, draw); } catch (err) { /* plus tard */ } }, 4000);
   const busy = async (button, job) => {
     if (button) button.disabled = true;
     try { await job(); } catch (err) { toast(err.message, { error: true }); }
@@ -132,7 +135,7 @@ export async function notificationsPanel(box, { toast }) {
   };
   const wireEmail = ($) => {
     const on = $("[data-mail-on]");
-    if (on) on.addEventListener("change", (e) => save({ email: { actif: e.target.checked } }, e.target.checked ? "E-mails activés." : "E-mails désactivés."));
+    if (on) on.addEventListener("change", (e) => save({ email: { actif: e.target.checked } }, e.target.checked ? "E-mails activés." : "E-mails désactivés.", true));
     const sendCode = (e) => busy(e.currentTarget, async () => {
       const adresse = ($("[data-mail-address]").value || "").trim();
       if (!adresse) { toast("Ton adresse e-mail d'abord.", { error: true }); return; }
@@ -178,7 +181,7 @@ export async function notificationsPanel(box, { toast }) {
     const remove = $("[data-mail-remove]");
     if (remove) remove.addEventListener("click", async () => {
       if (!(await ask("Retirer ton adresse ? Foulée ne t'enverra plus d'e-mails.", "Retirer"))) return;
-      save({ email: { retirer: true } }, "Adresse retirée.");
+      save({ email: { retirer: true } }, "Adresse retirée.", true);
     });
   };
   draw();

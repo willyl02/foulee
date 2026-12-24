@@ -207,6 +207,11 @@ class Athlete:
         return [lap for lap in laps if lap["duration"] > 0]
 
 
+def sunday(day: date) -> date:
+    """Le dimanche qui suit (ou ce jour, si c'en est un) : une course d'exemple ne se court pas un mardi."""
+    return day + timedelta(days=6 - day.weekday())
+
+
 def build(days: int = 430, seed: int = 7, *, second_profile: bool = True) -> dict:
     """(Re)construit la démo : le profil principal et, en plus, un second profil. Renvoie quelques compteurs."""
     config.set_demo(True)
@@ -247,7 +252,7 @@ def _build_profile(days: int, seed: int, *, race_ago: int = 24, prep_ago: int = 
     settings_patch = {"historique_depuis": start.isoformat(), "vma_kmh": 16.0,
                       "postes": {**db.DEFAULT_SETTINGS["postes"], "actif": True},  # la démo travaille en 2x8
                       # un objectif d'exemple, toujours à venir (une vraie installation n'en a pas)
-                      "objectif": {"nom": "Semi-marathon (exemple)", "date": (today + timedelta(days=110)).isoformat(),
+                      "objectif": {"nom": "Semi-marathon (exemple)", "date": sunday(today + timedelta(days=107)).isoformat(),
                                    "distance_km": 21.0975, "temps_cible": "1:35:00"}}
 
     with db.session() as conn:

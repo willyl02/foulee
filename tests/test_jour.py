@@ -89,6 +89,8 @@ def test_day_page_feel_and_coach_text():
     page = client.get("/api/jour").json()
     (done,) = page["faites"]
     assert done["allure"] == "4:34 /km" and done["fc_moy"] == 158 and done["heure"] == "18:00"
+    assert page["conseil"]["niveau"] == "fait"  # la séance faite, on ne dit plus « Vas-y »
+    assert jour.advice("moyen", [{"blocs": []}], done=1)["niveau"] == "doucement"  # il en reste une : le conseil de la nuit
     bad = client.put("/api/jour/ressenti/garmin:1", headers=headers, json={"rpe": 12})
     assert bad.status_code == 400
     ok = client.put("/api/jour/ressenti/garmin:1", headers=headers, json={"rpe": 7, "note": "  jambes   lourdes "})
