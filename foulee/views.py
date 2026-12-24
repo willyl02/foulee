@@ -404,8 +404,8 @@ def home_view() -> dict:
 OLD_TODAY_TYPES = ["kpi"] * 8 + ["derniere_seance", "serie", "serie"]
 
 
-# La séance du jour, sur l'Accueil : sa hauteur suit ce qu'elle a à dire (tiles-jour.js), celle-ci ne sert qu'à l'ouverture
-# et pendant « Modifier la vue »
+# La séance du jour, sur l'Accueil : sa hauteur suit ce qu'elle a à dire (tiles-jour.js), celle-ci ne sert qu'à la première
+# ouverture
 DAY_ROWS = 4
 META_DAY_OFFER = "seance_du_jour_a_proposer"
 

@@ -606,7 +606,7 @@ async function renderView() {
           `<button type="button" data-days="${d}" aria-pressed="${d === state.days}">${l}</button>`).join("")}</div>` : ""}
         <button class="btn${state.editing ? " btn-primary" : ""}" type="button" data-edit>${icon(state.editing ? "check" : "edit")}${state.editing ? "Terminer" : "Modifier la vue"}</button>
       </div>
-      ${view.id === "accueil" ? whoButton(state.boot) : ""}
+      ${view.id === "accueil" && !state.editing ? whoButton(state.boot) : ""}
     </header>
     ${state.editing ? viewBar() : ""}
     ${needsActivity ? '<div class="picker" id="picker"></div>' : ""}
@@ -951,7 +951,7 @@ function tileTools(tile) {
     <button type="button" data-tool="left" title="Déplacer avant" aria-label="Déplacer avant">${icon("left")}</button>
     <button type="button" data-tool="right" title="Déplacer après" aria-label="Déplacer après">${icon("right")}</button>
     ${stepper("width", "width", "Largeur", widthPct(tile.w), wi > 0, wi < WIDTHS.length - 1)}
-    ${stepper("height", "height", "Hauteur (rangées, au dixième)", F.rows(tile.h), tile.h > 1, tile.h < MAX_H)}
+    ${E.OWN_HEIGHT.has(tile.type) ? "" : stepper("height", "height", "Hauteur (rangées, au dixième)", F.rows(tile.h), tile.h > 1, tile.h < MAX_H)}
     <button type="button" data-tool="edit" title="Régler" aria-label="Régler la tuile">${icon("settings")}</button>
     <button type="button" data-tool="delete" title="Retirer" aria-label="Retirer la tuile">${icon("trash")}</button>
   </div>`;

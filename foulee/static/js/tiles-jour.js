@@ -94,22 +94,23 @@ function plannedCard(p, vma, day) {
 }
 
 /** Le ressenti donné, en une ligne : « 7/10, difficile · « jambes lourdes » · envoyé à ton coach ». */
-const feelText = (feel, linked) => [feel.rpe ? `${feel.rpe}/10, ${RPE[feel.rpe].toLowerCase()}` : "",
+export const feelText = (feel, linked) => [feel.rpe ? `${feel.rpe}/10, ${RPE[feel.rpe].toLowerCase()}` : "",
   feel.note ? `« ${feel.note.length > 60 ? `${feel.note.slice(0, 58).trim()}…` : feel.note} »` : "",
-  linked ? (feel.envoye_le ? "envoyé à ton coach" : "pas encore envoyé à ton coach") : ""].filter(Boolean).join(" · ");
+  !linked ? "" : !feel.envoye_le ? "pas encore envoyé à ton coach" : feel.a_renvoyer ? "changé depuis l'envoi à ton coach" : "envoyé à ton coach"]
+  .filter(Boolean).join(" · ");
 
 function doneCard(a, d, linked, wide) {
-  const plan = d.prevues.find((p) => p.id === a.prevue);
+  const plans = d.prevues.filter((p) => p.seance_id === a.id);  // reliée à la main, une sortie peut répondre à deux séances
   const feel = a.ressenti || {};
   const given = Boolean(feel.rpe || feel.note);  // déjà donné : une ligne suffit, l'Accueil respire
   const figures = [a.heure ? `à ${a.heure}` : "", a.distance_km ? `${F.dec1(a.distance_km)} km` : "", a.duree, a.allure, a.fc_moy ? `FC ${a.fc_moy}` : ""].filter(Boolean);
-  const rows = face(a, plan, d.vma);
+  const rows = plans.length === 1 ? face(a, plans[0], d.vma) : [];
   return `<article class="sj-done" data-done="${F.escape(a.id)}">
     <div class="sj-what">
       <header><span class="co-ico">${sportIcon(a.sport)}</span><div><b>${F.escape(a.nom || a.sport_label || "Séance")}</b>
         <span>${F.escape(figures.join(" · "))}</span></div>
         <button class="btn btn-small btn-ghost" type="button" data-open="${F.escape(a.id)}">${icon("activity")}Détail</button></header>
-      ${plan ? `<p class="sj-vs">${icon("check")}<span>Prévue : <b>${F.escape(plan.titre)}</b></span></p>` : ""}
+      ${plans.length ? `<p class="sj-vs">${icon("check")}<span>${plans.length > 1 ? "Prévues" : "Prévue"} : ${plans.map((p) => `<b>${F.escape(p.titre)}</b>`).join(" et ")}</span></p>` : ""}
       ${rows.length ? `<table class="sj-face"><thead><tr><td></td><th scope="col">Prévu</th><th scope="col">Fait</th></tr></thead>
         <tbody>${rows.map((r) => `<tr><th scope="row">${r[0]}</th><td>${F.escape(r[1])}</td><td>${F.escape(r[2])}</td></tr>`).join("")}</tbody></table>` : ""}
       ${a.parcours ? `<p class="sj-vs is-route">${icon("map")}<span>Sur ton parcours <a href="#/parcours?id=${F.escape(a.parcours.id)}">${F.escape(a.parcours.nom)}</a>, ${a.parcours.tours > 1 ? `${a.parcours.tours} tours` : `en ${F.chrono(a.parcours.secondes)}`}</span></p>` : ""}
@@ -164,7 +165,7 @@ function beforeHTML(d, ctx, weather) {
 const HEIGHT = "foulee-jour-hauteur";
 function wireHeight(body) {
   const tile = body.closest(".tile");
-  if (!tile || tile.closest(".editing")) return () => {};
+  if (!tile) return () => {};
   const set = (rows) => { tile.style.gridRow = F.rowSpan(rows); tile.style.setProperty("--h", rows); };
   try { const last = Number(localStorage.getItem(HEIGHT)); if (last) set(last); } catch (e) { /* navigation privée */ }
   const fit = () => {
@@ -202,11 +203,11 @@ export const jour = {
       && (!todo.length || todo.some((x) => !STILL.includes(x.sport)));
     const wide = !matchMedia("(max-width: 900px)").matches;
     const done = d.faites.map((a) => doneCard(a, d, linked, wide)).join("");
-    const seen = new Set(d.faites.map((a) => a.prevue));
+    const seen = new Set(d.faites.map((a) => a.id));
     body.innerHTML = `<div class="sj is-${moment}">${moment === "rien" ? quietHTML(d, ctx, weather)
       : moment === "avant" ? `${beforeHTML(d, ctx, weather)}${done ? `<section class="sj-after"><h3>Déjà fait aujourd'hui</h3>${done}</section>` : ""}`
         : `${d.conseil.niveau === "fait" ? verdictHTML(d.conseil, nextText(d.prochaine, ctx.viewWith("agenda"))) : ""}${done}${
-          d.prevues.filter((x) => !seen.has(x.id)).map((x) => plannedCard(x, d.vma, d.date)).join("")}`}</div>`;
+          d.prevues.filter((x) => !seen.has(x.seance_id)).map((x) => plannedCard(x, d.vma, d.date)).join("")}`}</div>`;
     body.classList.remove("scroll");
     followHeight();
 
@@ -264,9 +265,10 @@ export const jour = {
       const saved = card.querySelector("[data-saved]");
       const note = card.querySelector("[data-note]");
       let rpe = (d.faites.find((x) => x.id === id)?.ressenti || {}).rpe || null;
+      const tell = (feel) => { card.querySelector("[data-sum]").textContent = feelText(feel, linked); };  // la ligne, une fois replié
       const save = async () => {
         try {
-          await api.put(`/api/jour/ressenti/${encodeURIComponent(id)}`, { rpe, note: note.value });
+          tell((await api.put(`/api/jour/ressenti/${encodeURIComponent(id)}`, { rpe, note: note.value })).ressenti);
           saved.textContent = "Enregistré";
         } catch (err) { ctx.toast(err.message, { error: true }); }
       };
@@ -290,7 +292,7 @@ export const jour = {
           await api.post(`/api/jour/ressenti/${encodeURIComponent(id)}/coach`, {});
           ctx.toast("Envoyé à ton coach, dans votre conversation.");
           btn.innerHTML = `${icon("chat")}Renvoyer à mon coach`;
-          card.querySelector("[data-sum]").textContent = feelText({ rpe, note: note.value.trim(), envoye_le: true }, linked);
+          tell({ rpe, note: note.value.trim(), envoye_le: true });
           card.querySelector(".sj-feel").open = false;  // c'est fait : la carte se referme sur l'essentiel
         } catch (err) { ctx.toast(err.message, { error: true }); }
         btn.disabled = false;

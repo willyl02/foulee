@@ -235,7 +235,7 @@ def test_the_session_of_the_day_follows_the_day(tmp_path):
     """En haut de l'Accueil, trois moments : rien de prévu (une ligne, et la prochaine séance), avant, après (le prévu face
     au fait). Seulement ce qui se compare : pas de durée quand le plan n'en donne pas."""
     out = _module(tmp_path, """
-const { momentOf, nextText, quietText, face } = await import("./js/tiles-jour.js");
+const { momentOf, nextText, quietText, face, feelText } = await import("./js/tiles-jour.js");
 const F = await import("./js/format.js");
 const plan = (statut) => ({ id: 1, statut, titre: "Seuil" });
 console.log(momentOf({ prevues: [], faites: [] }), momentOf({ prevues: [plan("aujourdhui")], faites: [] }), momentOf({ prevues: [plan("fait")], faites: [{ id: "a" }] }),
@@ -256,6 +256,8 @@ show({ duree_s: 3480, distance_km: 11.8, efforts: { distance_m: 6010, duree_s: 1
 show({ duree_s: 3480, distance_km: 11.8, efforts: { distance_m: 6010, duree_s: 1705, vitesse: 3.311 } }, { blocs: [{ genre: "corps", duree_min: 28, pct_vma: 80 }] });
 show({ duree_s: 3480, distance_km: 11.8 }, { blocs });
 console.log(face({ duree_s: 10 }, null, 15).length);
+console.log(feelText({ rpe: 7, note: "jambes lourdes", envoye_le: "x" }, true), "|", feelText({ rpe: 3, envoye_le: "x", a_renvoyer: true }, true), "|",
+  feelText({ rpe: 1 }, true), "|", feelText({ note: "n".repeat(80) }, false).length);
 """).splitlines()
     assert out == [
         "rien avant apres apres avant apres",
@@ -270,6 +272,8 @@ console.log(face({ duree_s: 10 }, null, 15).length);
         "Allure | 28 min à 5:00 /km | 28 min à 5:02 /km",
         "",
         "0",
+        "7/10, difficile · « jambes lourdes » · envoyé à ton coach | 3/10, facile · changé depuis l'envoi à ton coach | "
+        "1/10, très facile · pas encore envoyé à ton coach | 63",
     ]
 
 

@@ -154,6 +154,7 @@ export async function renderMyCoach(ctx) {
   page.querySelector("[data-coach-view]")?.addEventListener("click", (e) => {
     const box = page.querySelector("#co-vu");
     box.hidden = !box.hidden;
+    page.querySelector(".co-grid2").classList.toggle("is-one", !box.hidden);  // sept jours côte à côte : toute la largeur
     if (!box.hidden) wireCalendar(box);
     e.currentTarget.setAttribute("aria-expanded", String(!box.hidden));
     e.currentTarget.querySelector("span").textContent = box.hidden ? `Voir ce ${F.que(first)}${first} voit` : "Masquer ce calendrier";

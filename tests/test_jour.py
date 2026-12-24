@@ -341,3 +341,19 @@ def test_only_what_compares_is_compared():
             {"distance_m": 3000, "duree_s": 906, "vitesse": 3.311}
         # aucun tour près de l'allure prévue : on ne fait pas dire à l'échauffement ce qu'il n'est pas
         assert efforts("Seuil 3 x 2 km", INTERVALS) is None
+
+
+def test_a_feeling_changed_after_it_was_sent(monkeypatch):
+    """« Envoyé à ton coach » restait affiché après une correction que le coach n'a jamais vue."""
+    clock = {"at": "2026-12-24 18:00:00"}
+    monkeypatch.setattr(db, "now_iso", lambda: clock["at"])
+    with db.session() as conn:
+        _run(conn, date(2026, 12, 24), [(3000, 900)])
+        assert jour.save_feel(conn, "garmin:9", {"rpe": 6}) == {"rpe": 6, "note": None, "envoye_le": None}
+        jour.mark_sent(conn, "garmin:9")
+        clock["at"] = "2026-12-24 18:05:00"
+        assert jour.save_feel(conn, "garmin:9", {"rpe": 6, "note": " "}) == {  # le même : rien n'a changé
+            "rpe": 6, "note": None, "envoye_le": "2026-12-24 18:00:00"}
+        assert jour.save_feel(conn, "garmin:9", {"rpe": 8})["a_renvoyer"] is True
+        jour.mark_sent(conn, "garmin:9")
+        assert "a_renvoyer" not in jour.day_page(conn, db.get_settings(conn), date(2026, 12, 24))["faites"][0]["ressenti"]

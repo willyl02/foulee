@@ -687,7 +687,6 @@ details.token .key-row { margin-top: 6px; }
 .sj-more summary svg { width: 16px; height: 16px; }
 .sj-more[open] summary { margin-bottom: 8px; }
 .grid > .tile--jour .tile-body { overflow: visible; }
-.grid.editing > .tile--jour .tile-body { overflow: auto; }  /* là, chaque tuile garde la hauteur réglée */
 .sj-feel { min-width: 0; }
 .sj-feel > summary { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; cursor: pointer; font-size: 14px; color: var(--ink-2); }
 .sj-feel > summary::-webkit-details-marker { display: none; }
@@ -2254,6 +2253,7 @@ a.nav-item { text-decoration: none; }
 .co-wait { color: var(--muted); }
 .co-grid2 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .co-grid2.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.co-grid2.is-one { grid-template-columns: minmax(0, 1fr); }
 .co-grid2 .coach-card, .co-page .coach-card { min-width: 0; }
 .co-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 8px; }
 .co-card-head h2 { margin: 0; }
@@ -3016,7 +3016,7 @@ a.lv-who:hover b { text-decoration: underline; }
 
 /* ---- Calendrier des pages coach et élève : à la semaine, au mois ou à l'année ---- */
 .co-cal h2 .co-sub, .co-sub { margin-left: 6px; font-size: 13px; font-weight: 400; color: var(--muted); }
-.co-grid2 + .co-cal { margin-top: 16px; }
+.co-grid2 + .co-cal, .co-analyse + .co-grid2 { margin-top: 16px; }
 /* une carte qui se replie : son titre l'ouvre (le calendrier d'un élève ; sur téléphone, ce qu'on regarde de temps en temps) */
 details.co-foldcard > summary { display: flex; align-items: center; gap: 10px; list-style: none; cursor: pointer; }
 details.co-foldcard > summary::-webkit-details-marker { display: none; }

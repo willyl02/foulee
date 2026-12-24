@@ -62,7 +62,12 @@ def advice(verdict: str | None, planned: list[dict], done: int = 0) -> dict:
 # ------------------------------------------------------------------ la journée
 def _feel(conn: sqlite3.Connection, activity_id: str) -> dict | None:
     row = conn.execute("SELECT * FROM ressentis WHERE activity_id = ?", (activity_id,)).fetchone()
-    return {"rpe": row["rpe"], "note": row["note"], "envoye_le": row["envoye_le"]} if row else None
+    if row is None:
+        return None
+    feel = {"rpe": row["rpe"], "note": row["note"], "envoye_le": row["envoye_le"]}
+    if row["envoye_le"] and row["modifie_le"] > row["envoye_le"]:
+        feel["a_renvoyer"] = True                    # changé depuis : son coach a encore l'ancien
+    return feel
 
 
 def _ready(conn: sqlite3.Connection, day: date) -> dict[int, dict]:
@@ -316,7 +321,8 @@ def save_feel(conn: sqlite3.Connection, activity_id: str, payload: dict) -> dict
         rpe = None
     note = " ".join(str(payload.get("note") or "").split())[:MAX_NOTE] or None
     conn.execute("INSERT INTO ressentis(activity_id, rpe, note, modifie_le) VALUES (?,?,?,?) ON CONFLICT(activity_id) "
-                 "DO UPDATE SET rpe = excluded.rpe, note = excluded.note, modifie_le = excluded.modifie_le",
+                 "DO UPDATE SET rpe = excluded.rpe, note = excluded.note, modifie_le = excluded.modifie_le "
+                 "WHERE rpe IS NOT excluded.rpe OR note IS NOT excluded.note",
                  (activity_id, rpe, note, db.now_iso()))
     return _feel(conn, activity_id) or {}
 
