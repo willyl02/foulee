@@ -1,0 +1,48 @@
+<section class="chapter" id="depannage" data-part="Référence">
+  <h1>Dépannage</h1>
+  <p class="lead">Les pannes les plus courantes, dans l'ordre où il faut vérifier. Pas ta question ? <b>Aide et FAQ</b>, dans la colonne, en a plus de 150.</p>
+  <h2 id="depannage-donnees" data-ix="données absentes;séance absente">Mes données n'arrivent pas</h2>
+  <ol class="steps">
+    <li>La séance est-elle dans l'appli <b>Garmin Connect</b> de ton téléphone ? Sinon, synchronise ta montre (Bluetooth actif, appli ouverte).</li>
+    <li>Clique sur la <b>pastille Garmin</b>. Rouge : elle te dit quoi faire.</li>
+    <li><span class="path">Réglages → Connexions</span> : la montre est-elle reliée, et « Recevoir mes données Garmin » cochée ?</li>
+    <li>Es-tu relié au <b>bon compte Garmin</b> ? Sinon, « Changer de compte Garmin ».</li>
+    <li>Chez Garmin (applications connectées), les interrupteurs de Foulée sont-ils tous activés ?</li>
+  </ol>
+  <h2 id="depannage-montre" data-ix="séance absente de la montre;Training (Garmin)">Une séance n'est pas sur ma montre</h2>
+  <ol class="steps">
+    <li>Recharge ton calendrier sur <b>connect.garmin.com</b> : la séance « Foulée Coach - … » y est-elle, au bon jour ?</li>
+    <li><b>Elle y est</b> : synchronise la montre, puis regarde dans Entraînement → Entraînements.</li>
+    <li><b>Elle n'y est pas</b> : renvoie-la. Toujours rien ? Foulée est sans doute relié à un autre compte Garmin que celui de ta montre.</li>
+    <li>« Training » doit être <b>activé</b> chez Garmin dans l'accès donné à Foulée. Sinon, relie ta montre de nouveau en laissant tout activé.</li>
+    <li>En attendant, le <a href="#fit" data-r>fichier .fit</a> marche toujours.</li>
+  </ol>
+  <h2>Mes séances et mes chiffres</h2>
+  <table class="ref wrap">
+    <tr><td>Il manque mes anciennes séances</td><td>Garmin n'envoie que ce qui suit la liaison. Importe ton <a href="#historique" data-r>historique</a>.</td></tr>
+    <tr><td>Pas de VFC, de SpO2, de sommeil</td><td>La montre doit être portée la nuit ; la SpO2 nocturne s'active sur la montre ; la VFC demande un modèle récent.</td></tr>
+    <tr><td>Mes chiffres diffèrent de Garmin</td><td>Souvent la période : Foulée fait la moyenne des jours affichés, Garmin parfois sur 7 jours glissants. La charge chronique, l'aiguë et la fraîcheur sont calculées par Foulée.</td></tr>
+    <tr><td>Mes zones ne sont pas celles de Garmin</td><td><a href="#zones-fc" data-r></a> : choisis « Celles de ma montre ».</td></tr>
+    <tr><td>Une séance reste « manquée »</td><td>Relie-la à la main, ou « Retirer du calendrier » (<a href="#appariement" data-r></a>).</td></tr>
+    <tr><td>Séance de renfo sans exercices</td><td>Lance l'activité « Musculation » et choisis l'exercice à chaque série, ou complète-la dans Garmin Connect.</td></tr>
+    <tr><td>« Pas de données sur cette période »</td><td>Élargis la période en haut de la vue.</td></tr>
+    <tr><td>Mes allures ne s'affichent pas</td><td>Il manque ta VMA (<a href="#coureur" data-r></a>).</td></tr>
+  </table>
+  <h2>Mon compte et mes services</h2>
+  <table class="ref wrap">
+    <tr><td>Connexion bloquée</td><td>Trop de mots de passe faux : attends 15 minutes, ou « Mot de passe oublié ? ».</td></tr>
+    <tr><td>Pas reçu l'e-mail</td><td>Regarde dans les indésirables et l'onglet « Promotions ». Le code vaut 30 minutes.</td></tr>
+    <tr><td>Je ne vois pas « Mon coach »</td><td>Il doit d'abord accepter ta demande.</td></tr>
+    <tr><td>Pastille Calendrier rouge</td><td>Le lien ne répond plus, souvent parce que la publication a été annulée. Publie de nouveau ton calendrier et colle le nouveau lien.</td></tr>
+    <tr><td>Withings : « redirect_uri_mismatch »</td><td>L'adresse de ton appli Withings doit être exactement celle que Foulée affiche, barre finale comprise.</td></tr>
+    <tr><td>Withings refuse la connexion</td><td>Recopie le ClientID et le Secret, puis recommence : l'autorisation ne vaut que 30 secondes.</td></tr>
+    <tr><td>Et Strava ?</td><td>Il ne se relie pas à Foulée en ligne. Ta montre envoie déjà tes séances à Strava par Garmin Connect ; pour le renfo, « Copier pour Strava » écrit la description (<a href="#resume-strava" data-r></a>).</td></tr>
+    <tr><td>La carte reste grise</td><td>Le fond de carte vient d'Internet : vérifie ta connexion, ou change-le (<a href="#synchro" data-r></a>).</td></tr>
+    <tr><td>Claude ne trouve pas Foulée</td><td>Dans les connecteurs de Claude, « Se connecter » sur Foulée, puis « Autoriser » (<a href="#claude" data-r></a>).</td></tr>
+    <tr><td>Page bizarre après une mise à jour</td><td>Recharge-la (<kbd>Ctrl</kbd>+<kbd>F5</kbd>, ou <kbd>⌘</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd> sur Mac).</td></tr>
+  </table>
+  <h2 id="ecrire" data-ix="bug (signaler);Un bug, une idée ?;aide">Nous écrire</h2>
+  <p>La <b>bulle rouge</b> « Un bug, une idée ? », en bas de la colonne, ouvre un formulaire : un titre, ce qui se passe, une capture d'écran. Quelques informations techniques s'y ajoutent si tu laisses la case cochée ; tu vois le texte exact avant de l'envoyer.
+    N'y mets jamais ta clé Garmin ni un mot de passe.</p>
+  <div class="tip"><b>Un bon signalement tient en trois lignes</b> : ce que tu faisais, ce que tu attendais, ce qui s'est passé. Et l'heure, si c'est une séance qui manque.</div>
+</section>

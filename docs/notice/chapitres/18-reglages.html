@@ -1,0 +1,136 @@
+<section class="chapter" id="reglages" data-detail data-part="Réglages et services">
+  <h1>Les Réglages, un par un</h1>
+  <p class="lead">En bas de la colonne. Six thèmes et une recherche, qui trouve un réglage par son nom ou par un mot proche. Presque tout s'enregistre tout seul ; quand ce n'est pas le cas, un bouton
+    « Enregistrer » le dit.</p>
+  <h2 data-ix="Réglages → Moi">Le thème Moi</h2>
+  {{FIG:reglages-moi|Réglages → Moi : ton profil en premier.|135}}
+  <h3 id="profil" data-ix="photo de profil;logo de l'application;code du profil;prénom">Profil et logo</h3>
+  <ul>
+    <li><b>Prénom</b> affiché dans le bandeau, et <b>photo</b> : importée (JPEG, PNG ou WebP, 8 Mo au plus) puis recadrée, ou prise dans ton compte Garmin.</li>
+    <li><b>Logo</b> en haut de la colonne : sept au choix, ou ta photo.</li>
+    <li><b>Code du profil</b> : il vient de la version installée et n'est pas demandé en ligne. Pour que personne n'entre dans ton compte sur cet appareil, utilise « Déconnexion ».</li>
+  </ul>
+  <h3 id="coureur" data-ix="profil de coureur;FC max;FC de repos;TRIMP (formule);Je ne connais pas ma VMA">Profil de coureur</h3>
+  {{FIG:reglages-coureur|La VMA règle toutes tes allures. Les FC en gris sont celles que Foulée utilise si tu ne mets rien.|135}}
+  <ul>
+    <li><b>VMA</b>, en km/h. <b>« Je ne connais pas ma VMA »</b> l'estime d'après un temps récent, couru à fond, sur 5 ou 10 km.</li>
+    <li><b>FC max</b> et <b>FC de repos</b> : laisse vide pour suivre ta montre. Un nombre s'impose partout.</li>
+    <li><b>Formule du TRIMP</b> : homme ou femme (coefficients de Banister). Elle ne sert que pour les séances sans charge Garmin.</li>
+  </ul>
+  <h3 data-ix="objectif (réglage)">Objectifs</h3>
+  <p>Les mêmes fiches que dans la vue Objectifs (<a href="#objectifs" data-r></a>).</p>
+  <h3 id="horaires" data-ix="horaires de travail (régler);2x8, 3x8, 5x8;congés;cycle de travail">Horaires de travail</h3>
+  {{FIG:reglages-horaires-detail|Un 2x8 : les postes et leurs heures, la grille du cycle, les congés, et l'aperçu des quatre semaines à venir.|105}}
+  <ol class="steps">
+    <li>Coche « Tenir compte de mes horaires de travail », puis choisis un modèle : <b>Bureau</b>, <b>2x8</b>, <b>3x8</b>, <b>5x8</b> ou <b>Personnalisé</b>.</li>
+    <li>Ajuste les <b>heures</b> de chaque poste (8 postes au plus).</li>
+    <li>Remplis la <b>grille</b> : une ligne par semaine (8 au plus), ou une suite de jours (42 au plus) pour un cycle continu.</li>
+    <li>Dis <b>où tu en es</b> aujourd'hui. En 2x8, « Suivre la parité des semaines » suffit ; « Inverser » si c'est l'autre équipe.</li>
+    <li>Vérifie l'<b>aperçu</b>.</li>
+  </ol>
+  <p><b>Congés</b> : ajoute chaque période, elle sort des comparaisons. <b>« Ne comparer que les jours travaillés »</b> : décoche-la pour rattacher tes jours de repos au poste de leur semaine.</p>
+
+  <h2 data-ix="Réglages → Entraînement">Le thème Entraînement</h2>
+  <h3 id="zones-fc" data-ix="zones de fréquence cardiaque;couleurs des zones;réserve cardiaque;seuil lactique">Zones de fréquence cardiaque</h3>
+  {{FIG:reglages-zones-fc|Celles de ta montre, ou les tiennes.|130}}
+  <table class="ref wrap">
+    <tr><td>Celles de ma montre</td><td>Foulée suit Garmin Connect, relu à chaque synchro. C'est le plus simple. Si ta montre a plusieurs profils (général, course…), choisis lequel.</td></tr>
+    <tr><td>Réglées dans Foulée</td><td>Cinq zones calculées sur la <b>FC max</b> (50, 60, 70, 80, 90 %), sur ta <b>réserve</b> (les mêmes parts, entre repos et max), sur ta <b>FC au seuil</b> (70, 85, 90, 95, 100 %), ou
+      <b>à la main</b>, comme sur Strava. Glisse les bornes sur la barre, ou utilise les flèches du clavier.</td></tr>
+    <tr><td>Couleurs</td><td>Comme Garmin, un dégradé de bleus, ou à ton goût. Elles servent partout, zones d'allure comprises.</td></tr>
+  </table>
+  <h3 id="zones-allure" data-ix="zones d'allure;fractions rapides (seuil)">Zones d'allure et fractions</h3>
+  {{FIG:reglages-zones-allure|Cinq zones d'allure en % de ta VMA, et le seuil des fractions rapides.|130}}
+  <p>Trois méthodes : <b>% de la VMA</b> (départ des zones 2 à 5 à 70, 80, 88 et 95 %), <b>% de ta vitesse au seuil</b> (75, 85, 95, 102 %), ou <b>à la main</b>. Elles s'appellent Récup / EF, Endurance active, Seuil / semi, Allure
+    10 km et VMA. Tes séances sont recalculées aussitôt. En bas, le seuil des <a href="#fractions-rapides" data-r>fractions rapides</a> : 85 % de VMA au départ.</p>
+  <h3 id="reglages-renfo" data-ix="renfo (réglages);jours de renfo;niveau (renfo);couleurs de la carte du corps">Renfo</h3>
+  <div class="side rev">
+    <div>
+      <ul>
+        <li><b>Objectif de la semaine</b> : 2 séances conseillées ; 0 pour ne pas en avoir.</li>
+        <li><b>Équilibre visé</b> : ta cible (<a href="#equilibre" data-r></a>).</li>
+        <li><b>Niveau</b> : débutant, intermédiaire, confirmé, soit 2, 3 ou 4 séries par exercice proposées.</li>
+        <li><b>Matériel</b>, <b>À éviter</b> et <b>exercices écartés</b> : les mêmes que dans l'Atelier (<a href="#materiel" data-r></a>).</li>
+        <li><b>Couleurs de la carte du corps</b>.</li>
+        <li><b>Mes séances composées</b> : la récup entre les séries, l'échauffement et les étirements cochés d'office, et tes <b>jours de renfo</b>, qui donnent la date proposée pour la montre.</li>
+      </ul>
+    </div>
+    {{FIG:reglages-renfo}}
+  </div>
+  <h3 id="synchro" data-ix="Synchro et calculs;fichiers FIT;charge (Garmin ou TRIMP);fond de carte;rythme de la synchro">Synchro et calculs</h3>
+  {{FIG:reglages-synchro||130}}
+  <table class="ref wrap">
+    <tr><td>Fichiers FIT téléchargés d'office</td><td>Le détail seconde par seconde des séances récentes. Les plus anciennes le téléchargent quand tu les ouvres. (Concerne ta clé Garmin.)</td></tr>
+    <tr><td>Charge d'une séance</td><td>Celle de Garmin, avec le TRIMP quand elle manque ; ou toujours le TRIMP, calculé sur ta FC.</td></tr>
+    <tr><td>Fond de carte</td><td>OpenStreetMap, Plan IGN, ou aucun : le tracé seul, sans rien demander à Internet.</td></tr>
+    <tr><td>Synchro automatique</td><td>De 30 minutes à 12 heures, source par source. 3 heures est un bon compromis. Ce que Garmin envoie de ta montre n'attend pas ce délai.</td></tr>
+  </table>
+  <h3 data-ix="vues (restaurer)">Vues</h3>
+  <p>« Restaurer les vues d'origine » (<a href="#composer" data-r></a>).</p>
+
+  <h2 id="connexions" data-ix="Réglages → Connexions">Le thème Connexions</h2>
+  {{FIG:reglages-connexions|Ton compte, ta montre, puis les services facultatifs.|135}}
+  <h3 id="ma-montre" data-ix="Recevoir mes données Garmin;Délier la montre;Changer de compte Garmin;Mon compte en ligne">Mon compte en ligne et ta montre Garmin</h3>
+  <ul>
+    <li><b>« Recevoir mes données Garmin »</b> : ton accord. La case décochée, Garmin n'envoie plus rien et tes données Garmin sont <b>effacées</b> de Foulée.</li>
+    <li><b>« Changer de compte Garmin »</b> : tu t'es trompé de compte, ou tu en as changé. Rien n'est effacé dans Foulée.</li>
+    <li><b>« Délier ma montre »</b> : coupe la liaison et <b>efface</b> ce que Garmin a envoyé. Pour éviter un clic malheureux, il faut taper EFFACER.</li>
+    <li><b>« Relancer la mise en route »</b>, <b>« Ajouter un compte »</b>, <b>« Déconnexion »</b>.</li>
+  </ul>
+  <div class="tip"><b>Tu changes de montre ?</b> Ne touche à rien : la liaison est celle de ton compte Garmin, pas de la montre.</div>
+  <h3 id="cle" data-ix="clé API Garmin (réglage)">Clé API Garmin</h3>
+  <p>Facultative. Elle sert à importer ton historique (<a href="#historique" data-r></a>) et à compléter ce que Garmin n'envoie pas de lui-même. Elle est gardée chiffrée et ne s'affiche plus jamais. « Garmin refuse ta clé » ? Elle a expiré ou a été
+    remplacée : crée-en une autre chez Garmin et colle-la ici.</p>
+  <h3 id="relier-withings" data-ix="Withings (relier);Withings+">Withings</h3>
+  <div class="side">
+    {{FIG:reglages-withings|Le pas-à-pas, à l'écran.}}
+    <div>
+      <p>Compte dix minutes, une seule fois, sur un ordinateur :</p>
+      <ol class="steps">
+        <li>Crée ta petite « appli » sur le site développeur de Withings (gratuit) en recopiant ce que Foulée affiche.</li>
+        <li>Colle son <b>ClientID</b> et son <b>Secret</b> dans Foulée.</li>
+        <li><b>« Connecter mon compte Withings »</b>, puis « Allow this app ».</li>
+        <li>La vue « Withings » apparaît.</li>
+      </ol>
+      <p>Compte créé après le 12 octobre 2026 : Withings demande un abonnement Withings+ pour partager tes données.</p>
+    </div>
+  </div>
+  <h3 id="reglage-calendrier" data-ix="calendrier (réglage)">Calendrier</h3>
+  <p>Le lien de ton calendrier Garmin Connect, d'un agenda Google ou du club (<a href="#calendrier-sources" data-r></a>). « Retirer le calendrier » efface le lien et les séances prévues qui en viennent ; tes séances faites
+    restent.</p>
+
+  <h2 id="reglages-club" data-ix="Réglages → Club et coach">Le thème Club et coach</h2>
+  <h3 data-ix="Mon club (réglage);numéro de club">Mon club</h3>
+  {{FIG:reglages-club||130}}
+  <ul>
+    <li><b>« Je fais partie d'un club »</b> ajoute la vue « Mon club ». Le <b>numéro de club</b> est sur ta licence FFA (six chiffres).</li>
+    <li><b>Les coordonnées</b> se remplissent en un copier-coller : copie le cadre de la page de ton club sur athle.fr, colle-le, Foulée range tout.</li>
+    <li><b>Ta licence</b> : facultative ; avec sa date de fin, un rappel un mois avant.</li>
+    <li><b>« Fier de ton club ? »</b> : son logo, choisi dans la liste ou importé (PNG à fond transparent de préférence, 5 Mo au plus, 30 logos au plus). Il s'affiche dans « Mon club », dans le bandeau de l'Accueil et sur « Mon coach ».</li>
+  </ul>
+  <h3 data-ix="application partenaire;sites externes (réglage)">Application partenaire et sites externes</h3>
+  <p>Club en ligne d'office, avec le nom, l'adresse et le logo de ton choix ; puis jusqu'à 8 sites : le club, la ligue, la FFA…</p>
+  <h3 data-ix="Coach et élèves (réglage)">Coach et élèves</h3>
+  <p>Ton lien avec ton coach, « Ce que je partage », « Envoyer maintenant », <b>« Changer le mot de passe »</b>, et si ton coach fait partie de ton club.</p>
+  <h3 id="notifications" data-ix="notifications;ntfy;heures calmes;e-mails">Notifications</h3>
+  {{FIG:reglages-notifications|Sur ton téléphone avec ntfy, par e-mail, ou les deux.|130}}
+  <ul>
+    <li><b>Sur ton téléphone</b> : installe l'appli gratuite <b>ntfy</b>, scanne le QR code, active, puis « Envoyer une notification d'essai ». Ton sujet est secret : qui le connaît lit tes notifications.</li>
+    <li><b>Par e-mail</b> : à l'adresse confirmée. Une nouvelle adresse se confirme avec un code valable 30 minutes.</li>
+    <li><b>« Me prévenir quand »</b> : une séance t'est envoyée, modifiée ou annulée, ou quelqu'un t'écrit ; pour un coach, un message ou une demande d'élève.</li>
+    <li><b>« Afficher le détail »</b> décoché : « Nouvelle séance de ton coach », sans le contenu.</li>
+    <li><b>Heures calmes</b> : de 22 h à 7 h au départ ; les messages attendent la fin. Pratique en postes.</li>
+  </ul>
+  <h2 id="apparence" data-ix="Apparence;thème clair ou sombre;couleurs de Foulée">Le thème Apparence</h2>
+  {{FIG:reglages-apparence|Un style pour le jour, un pour la nuit.|105}}
+  <p>Automatique, clair ou sombre : ce choix est propre à chaque appareil. <b>Clair</b> : Papier, Sable, Ciel, Contraste, ACCT. <b>Sombre</b> : Nuit, Ardoise, Encre (économe sur un écran OLED), Braise, ACCT. Ou <b>Personnalisé</b> : quatre
+    couleurs, Foulée en tire le reste. Les styles te suivent partout.</p>
+  <h2 id="application" data-ix="Réglages → Application;sauvegarde des réglages;version bêta">Le thème Application</h2>
+  <ul>
+    <li><b>Sauvegarde des réglages</b> : « Exporter » fait un fichier avec tes réglages, tes vues et ta photo si tu veux. « Importer » te laisse choisir quoi reprendre. Il ne contient <b>jamais</b> clé, mot de passe, jeton ni lien de calendrier. Tes séances n'y
+      sont pas : elles restent dans ton compte.</li>
+    <li><b>Claude</b> (<a href="#claude" data-r></a>) et <b>Installer Foulée</b> (<a href="#installer" data-r></a>).</li>
+    <li><b>Version bêta</b> : les nouveautés à l'essai, avant tout le monde. Tu peux en sortir quand tu veux.</li>
+    <li><b>À propos</b> : la version de Foulée et ce qu'elle utilise.</li>
+  </ul>
+</section>

@@ -1179,10 +1179,20 @@ sans demander, `git push` et fusions après accord) ; `.claude/commands/` trois 
 et `/version 0.8.7b1`. Les notes personnelles vont dans `CLAUDE.local.md`, ignoré par Git.
 
 **La notice de Foulée en ligne** (`foulee/site/notice-foulee-en-ligne.pdf`, servie en `/notice.pdf` sur le site et
-l'appli) se reconstruit après un changement d'interface : `docs/notice/notice.html` pour le texte,
-`scripts/notice/demo_en_ligne.py` (un Foulée en ligne de démonstration, comptes et données fictifs),
-`scripts/notice/captures.py` (les captures, avec Playwright) et `scripts/notice/pdf.py` (le PDF). Voir l'en-tête de
-chaque script. **La présentation pour les membres de l'ACCT** (10 pages en paysage, servie en `/presentation.pdf`)
+l'appli) est la référence complète : chaque écran, chaque réglage, chaque calcul. Elle se reconstruit après un
+changement d'interface :
+
+- le texte : un fichier par chapitre dans `docs/notice/chapitres/` (`docs/notice/notice.html` : le style, la couverture
+  et le sommaire). Une capture s'y écrit `{{FIG:nom|légende|largeur en mm}}`, un renvoi `<a href="#id" data-r></a>`,
+  les mots de l'index `data-ix="terme;autre terme"` ;
+- les tableaux des tuiles, des métriques, des exercices, du matériel et des plans viennent du code
+  (`scripts/notice/references.py`, `{{REF:nom}}`) : rien à recopier ;
+- `scripts/notice/demo_en_ligne.py` (un Foulée en ligne de démonstration, comptes et données fictifs), puis
+  `scripts/notice/captures.py` et `scripts/notice/captures_notice.py` (les captures, avec Playwright) ;
+- `scripts/notice/pdf.py docs/notice/notice.html CAPTURES foulee/site/notice-foulee-en-ligne.pdf --largeur=1400 --qualite=74` : le sommaire
+  cliquable, les numéros de page, l'index et les signets se font tout seuls (`scripts/notice/sommaire.js`).
+
+Voir l'en-tête de chaque script. **La présentation pour les membres de l'ACCT** (10 pages en paysage, servie en `/presentation.pdf`)
 part des mêmes captures : `docs/presentation-acct/presentation.html`, puis
 `scripts/notice/pdf.py … foulee/site/presentation-foulee-acct.pdf --sans-pied --largeur=2200`.
 

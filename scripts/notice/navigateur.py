@@ -1,0 +1,88 @@
+"""Ce que partagent les scripts de captures : Chromium mené au Foulée de démonstration (demo_en_ligne.py), et les
+façons de prendre une capture (JPEG, à 1,5 fois la taille de l'écran pour rester net dans le PDF).
+
+Les scripts se lancent avec DOSSIER_DEMO DOSSIER_CAPTURES [nom,nom…] : seulement ces captures-là, si on les nomme.
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+DEMO, OUT = Path(sys.argv[1]), Path(sys.argv[2])
+ONLY = set(sys.argv[3].split(",")) if len(sys.argv) > 3 else None
+OUT.mkdir(parents=True, exist_ok=True)
+info = json.loads((DEMO / "comptes.json").read_text(encoding="utf-8"))
+PORT, TOKENS = info["port"], info["jetons"]
+APP, SITE = f"http://app.foulee.test:{PORT}", f"http://foulee.test:{PORT}"
+ERRORS = []
+CHROMIUM = ["--host-resolver-rules=MAP foulee.test 127.0.0.1, MAP *.foulee.test 127.0.0.1", "--no-proxy-server"]
+FRENCH = {**os.environ, "LANGUAGE": "fr", "LANG": "fr_FR.UTF-8"}  # les champs de date et d'heure en français
+
+
+def context(browser, who=None, *, width=1280, height=860, scale=1.5, others=(), mobile=False):
+    options = {"viewport": {"width": width, "height": height}, "device_scale_factor": scale, "color_scheme": "dark",
+               "locale": "fr-FR", "timezone_id": "Europe/Paris"}
+    if mobile:
+        options.update(is_mobile=True, has_touch=True)
+    ctx = browser.new_context(**options)
+    cookies = []
+    if who:
+        cookies.append({"name": "foulee_compte", "value": TOKENS[who], "domain": "app.foulee.test", "path": "/"})
+    if others:
+        cookies.append({"name": "foulee_autres", "value": ".".join(TOKENS[o] for o in others),
+                        "domain": "app.foulee.test", "path": "/"})
+    if cookies:
+        ctx.add_cookies(cookies)
+    return ctx
+
+
+def page_of(ctx):
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: ERRORS.append(str(e)))
+    return page
+
+
+def shot(page, name, *, full=False, clip=None, element=None):
+    if ONLY and name not in ONLY:
+        return
+    path = OUT / f"{name}.jpg"
+    if element:
+        page.locator(element).first.screenshot(path=str(path), type="jpeg", quality=84)
+    else:
+        page.screenshot(path=str(path), type="jpeg", quality=84, full_page=full, clip=clip)
+    print("capture", name)
+
+
+def crop(page, name, selector, *, width=470, ratio=2.3, down=0):
+    """Le haut d'un bloc, au format des vignettes de la présentation (« Ton compte, pas à pas »)."""
+    if ONLY and name not in ONLY:
+        return
+    page.evaluate("window.scrollTo(0, 0)")
+    box = page.locator(selector).first.bounding_box()
+    width = min(width, box["width"])
+    page.screenshot(path=str(OUT / f"{name}.jpg"), type="jpeg", quality=88,
+                    clip={"x": box["x"] - 8, "y": box["y"] - 6 + down, "width": width + 16, "height": (width + 16) / ratio})
+    print("capture", name)
+
+
+def framed(page, name, selector, pad=14):
+    """Un bloc avec un peu d'air autour."""
+    if ONLY and name not in ONLY:
+        return
+    page.evaluate("document.querySelector('#toasts')?.replaceChildren(); window.scrollTo(0, 0)")  # aucun message par-dessus
+    box = page.locator(selector).first.bounding_box()
+    page.screenshot(path=str(OUT / f"{name}.jpg"), type="jpeg", quality=88, full_page=True,
+                    clip={"x": box["x"] - pad, "y": box["y"] - pad, "width": box["width"] + 2 * pad,
+                          "height": box["height"] + 2 * pad})
+    print("capture", name)
+
+
+def step(page, name):
+    """Une étape de la mise en route, sans la colonne de gauche ni message de passage."""
+    framed(page, name, ".welcome.mer", 22)
+
+
+def go(page, url, wait=2600):
+    page.goto(url)
+    page.wait_for_timeout(wait)

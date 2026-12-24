@@ -1,0 +1,56 @@
+<section class="chapter" id="vues" data-part="Tes vues">
+  <h1>Entraînement, Récup & postes, Withings, Mon club</h1>
+  <p class="lead">Les vues qui prennent du recul : sur des semaines ou des mois, au lieu d'un jour. La période se choisit en haut
+    (<a href="#periode" data-r></a>).</p>
+  <h2 data-ix="Entraînement (vue);kilomètres par semaine">Entraînement</h2>
+  {{FIG:vue-entrainement|Tes kilomètres par semaine, tes 7 derniers jours, puis la forme et la fatigue.|140}}
+  <ul>
+    <li><b>Kilomètres par semaine</b>, course et trail ensemble. Survole une barre pour le détail.</li>
+    <li><b>Kilomètres et charge sur 7 jours</b> : la flèche compare aux 4 semaines d'avant.</li>
+    <li><b>Temps par zone</b> de fréquence cardiaque et d'allure, semaine par semaine.</li>
+    <li><b>Séances</b> : la liste, à trier par sport et à chercher par nom. Un clic ouvre la séance.</li>
+  </ul>
+  <h3 id="forme-fatigue" data-ix="charge chronique;charge aiguë;ratio aigu / chronique;forme et fatigue">Forme et fatigue</h3>
+  {{FIG:tuile-charge|La charge chronique (ta forme de fond), l'aiguë (ta fatigue récente), la fraîcheur, et le ratio des deux.|160}}
+  <table class="ref wrap">
+    <tr><th>Courbe</th><th>Ce qu'elle dit</th><th>Comment la lire</th></tr>
+    <tr><td>Charge chronique</td><td>Ton entraînement moyen sur environ 42 jours : ta forme de fond.</td><td>Elle monte
+      doucement quand tu t'entraînes régulièrement.</td></tr>
+    <tr><td>Charge aiguë</td><td>La même chose sur environ 7 jours : ta fatigue récente.</td><td>Elle réagit à chaque grosse
+      séance.</td></tr>
+    <tr><td>Fraîcheur</td><td>La chronique moins l'aiguë de la veille.</td><td>De −10 à −30 : charge productive. Sous −30 : la
+      fatigue s'accumule. Au-dessus de +5 : tu es frais, parfait avant une course.</td></tr>
+    <tr><td>Ratio aigu / chronique</td><td>À quel point ta semaine dépasse ton habitude.</td><td>De 0,8 à 1,3 : progression maîtrisée.
+      Au-delà de 1,3, tu augmentes vite ; au-delà de 1,5, attention aux blessures.</td></tr>
+  </table>
+  <h2 id="recup-postes" data-ix="Récup & postes (vue);postes (comparer);travail posté">Récup & postes</h2>
+  {{FIG:tuile-postes|« Comparaison par poste » : une ligne par mesure, un point par poste, et l'écart en clair.}}
+  <p>Pour celles et ceux qui travaillent en 2x8, 3x8, 5x8… Quel poste te coûte le plus, et de combien ? Il faut d'abord régler tes
+    <a href="#horaires" data-r>horaires de travail</a>.</p>
+  <ul>
+    <li><b>Le point</b> est ta moyenne sur ce poste ; <b>le trait</b> autour, la dispersion d'un jour à l'autre.</li>
+    <li><b>L'écart</b> est qualifié : négligeable, faible, moyen ou <b>net</b>. « Net » veut dire que la différence dépasse largement
+      les variations ordinaires.</li>
+    <li>Il faut au moins <b>3 jours</b> par poste, et deux postes. Seuls les jours travaillés comptent, sauf réglage contraire ; les congés sont mis
+      de côté.</li>
+  </ul>
+  <div class="duo">
+    {{FIG:tuile-nuage|Le nuage de points croise deux mesures : ici le sommeil et la VFC. « r » mesure le lien (de −1 à 1).}}
+    {{FIG:tuile-calendrier|Le calendrier thermique : une case par jour, plus lumineuse quand la valeur est haute (plus foncée en thème clair).}}
+  </div>
+  <p>Les courbes de sommeil, de VFC et de FC au repos ont leur <b>fond coloré par poste</b> : tu vois la semaine de nuit s'installer.</p>
+  <h2 id="vue-withings" data-ix="Withings (vue);poids;tension artérielle;balance">Withings</h2>
+  {{FIG:tuile-withings|Dernière pesée, dernière tension, dernière nuit ; en dessous, les courbes.|135}}
+  <p>La vue apparaît quand tu relies ton compte Withings (<a href="#relier-withings" data-r></a>), et ne montre que ce que tes appareils
+    mesurent. Balance : poids, masse grasse, musculaire et osseuse, eau, graisse viscérale. Tensiomètre : tension et
+    pouls. Sleep Analyzer ou montre : durée, phases et score de la nuit. Pour le corps, Foulée garde la dernière pesée du jour ; pour la
+    tension, la moyenne du jour.</p>
+  <h2 id="mon-club" data-ix="Mon club (vue);licence FFA;classement du club">Mon club</h2>
+  <p>Elle arrive quand tu coches « Je fais partie d'un club » (<span class="path">Réglages → Club et coach → Mon club</span>). Tu y
+    retrouves les coordonnées du club, ta licence avec sa date de fin (un rappel s'affiche sur l'Accueil un mois avant) et un lien vers le
+    <b>classement officiel</b> du club. Ce classement s'ouvre sur le site de la FFA : Foulée ne le copie pas. Les saisons vont du
+    1<sup>er</sup> septembre au 31 août ; 2026-2027 s'appelle « 2027 » à la FFA.</p>
+  <h2 data-ix="Club en ligne;sites externes">Club en ligne et les autres sites</h2>
+  <p>Dans la colonne, sous tes vues. Club en ligne refuse d'être affiché à l'intérieur d'un autre site : il s'ouvre dans un
+    nouvel onglet, où ta connexion est gardée. Un site qui l'accepte s'ouvre dans Foulée, avec précédent, suivant et recharger.</p>
+</section>

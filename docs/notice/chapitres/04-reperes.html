@@ -1,0 +1,67 @@
+<section class="chapter" id="reperes" data-part="Démarrer">
+  <h1>Te repérer dans Foulée</h1>
+  <p class="lead">Une colonne à gauche pour changer de page, un en-tête en haut de chaque vue, et des tuiles au centre. C'est
+    pareil partout.</p>
+  {{FIG:accueil|L'Accueil : la colonne à gauche, ta forme, ton objectif et ta semaine au centre.|135}}
+  <h2 data-ix="colonne de gauche;menu">La colonne de gauche</h2>
+  <table class="ref wrap">
+    <tr><td>Foulée et le logo du club</td><td>En haut. Un clic sur le logo du club ouvre « Mon club ».</td></tr>
+    <tr><td>Tes vues</td><td>Accueil, Calendrier, Aujourd'hui, Entraînement, Renfo, Séance, Récup & postes, Objectifs, et selon
+      ce que tu as relié, Mon club et Withings. Certaines arrivent toutes seules : <b>Calendrier</b> quand tu relies un calendrier ou un
+      coach, <b>Renfo</b> à ta première séance de renfo détaillée, <b>Withings</b> quand tu relies ton compte Withings, <b>Mon club</b>
+      quand tu remplis ton club.</td></tr>
+    <tr><td>Nouvelle vue</td><td>Crée une vue vide, à remplir à ton goût (<a href="#composer" data-r></a>).</td></tr>
+    <tr><td>Club en ligne et les sites</td><td>L'application du club et les sites que tu as ajoutés. Ceux qui refusent de s'afficher
+      dans Foulée s'ouvrent dans un nouvel onglet.</td></tr>
+    <tr><td>Atelier</td><td>Tes séances de course et de renfo, à construire et à envoyer sur ta montre.</td></tr>
+    <tr><td>Plans</td><td>Tes plans d'entraînement (« Mes plans » si tu es coach).</td></tr>
+    <tr><td>Mon coach, Mes élèves</td><td>Si tu as un coach, si tu es coach, ou les deux. Une pastille rouge compte les messages
+      non lus.</td></tr>
+    <tr><td>Aide et FAQ</td><td>Plus de 150 questions et réponses, avec une recherche qui ignore les accents.</td></tr>
+    <tr><td>Synchroniser</td><td>Lance une synchro tout de suite. Au-dessus, l'heure de la dernière.</td></tr>
+    <tr><td>Réglages, thème, bulle rouge</td><td>Les Réglages ; le thème (automatique, clair, sombre : un clic passe au suivant) ; et
+      « Un bug, une idée ? » pour nous écrire.</td></tr>
+  </table>
+  <p data-ix="ordre des vues"><b>Changer l'ordre des vues :</b> fais glisser une vue dans la colonne, un trait rouge montre où elle ira.
+    Au clavier : <kbd>Alt</kbd>+<kbd>↑</kbd> ou <kbd>↓</kbd> sur la vue. Sur téléphone, la colonne se range derrière le bouton <b>☰</b>.</p>
+
+  <h2>En haut de chaque vue</h2>
+  <ul>
+    <li><b>La date</b>, et <b>ton poste du jour</b> si tu as réglé tes horaires (« Semaine 52, soir »).</li>
+    <li><b>La source</b> des chiffres, écrite à côté du titre de chaque tuile : Garmin, Withings, Calendrier.</li>
+    <li><b>« Modifier la vue »</b> pour la composer à ton goût.</li>
+    <li>Sur l'Accueil, <b>ton prénom</b> ouvre le menu des comptes de ce navigateur (<a href="#comptes" data-r></a>).</li>
+  </ul>
+  <h3 id="periode" data-ix="période (7 j, 30 j…)">La période : 7 j, 30 j, 90 j, 6 mois, 1 an, 2 ans</h3>
+  <p>Elle règle toutes les courbes de la vue. Chaque vue garde la sienne, sur chaque appareil : Entraînement, Récup & postes,
+    Objectifs et Withings s'ouvrent sur 6 mois, Renfo sur 90 jours. Le sélecteur ne s'affiche que là où il change quelque chose :
+    l'Accueil, Aujourd'hui ou Séance n'en ont pas. Une tuile qui a sa propre période porte un petit <b>cadenas</b> : le sélecteur
+    ne la change pas.</p>
+
+  <h2 id="pastilles" data-ix="pastilles de connexion;synchro (état)">Les pastilles de connexion</h2>
+  {{FIG:connexion-pastille|Un clic sur une pastille : l'état de la source, et ce que tu peux faire.|115}}
+  <p>En haut à droite, une pastille par source reliée (Garmin, Withings, Calendrier). Foulée la vérifie toutes les 2 minutes.</p>
+  <table class="ref wrap">
+    <tr><td>Verte</td><td>Tout va bien : la dernière synchro a abouti.</td></tr>
+    <tr><td>Rouge</td><td>Quelque chose à regarder : la montre n'est pas reliée, ton accord n'est pas donné, un accès a expiré, ou le
+      service ne répond pas. Un clic l'explique et mène au bon réglage.</td></tr>
+    <tr><td>Grise</td><td>Pas encore de synchro.</td></tr>
+  </table>
+
+  <h2 data-ix="synchro (rythme);Synchroniser">Quand arrivent tes données</h2>
+  <ul>
+    <li><b>Ta montre reliée :</b> Garmin envoie séances, nuits et mesures du jour juste après chaque synchro de la montre avec
+      l'appli Garmin Connect du téléphone. Rien à faire dans Foulée.</li>
+    <li><b>Withings, ton calendrier et ta clé Garmin</b> (si tu en as mis une) : relus tout seuls, toutes les 3 heures par défaut
+      (<a href="#synchro" data-r></a>). « Synchroniser » les relit tout de suite.</li>
+    <li><b>Une séance qui manque ?</b> Regarde d'abord dans Garmin Connect : si elle n'y est pas, Foulée ne peut pas la voir.</li>
+    <li><b>Une nuit compte pour le jour du réveil</b>, comme chez Garmin : la nuit du lundi au mardi est celle de mardi.</li>
+  </ul>
+  <h2>Les bandeaux et les petits messages</h2>
+  <p>Un bandeau en haut de page annonce ce qui concerne tout le monde (une nouveauté, un entretien) : la croix le ferme. Les
+    confirmations (« Séance enregistrée ») passent en bas quelques secondes. Quand tu descends dans une longue page, un bouton rond
+    <b>↑</b> te ramène en haut.</p>
+  <h2 data-ix="téléphone (affichage)">Sur téléphone</h2>
+  <p>Les mêmes pages, sur une colonne. Le menu est derrière <b>☰</b>, les pastilles dans la barre du haut, et tout ce qui se survole à
+    la souris se touche du doigt. Pour l'avoir comme une appli : <a href="#installer" data-r></a>.</p>
+</section>
