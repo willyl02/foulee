@@ -827,7 +827,9 @@ Chez Garmin, l'« OAuth redirect URL » de l'appli est cette adresse suivie de `
 toutes sur `localhost:8770`) : `relais.<domaine>` (le relais), `app.<domaine>` (l'interface de Foulée pour chaque
 compte du relais, sur son propre espace : `foulee/enligne.py`) et `<domaine>` / `www.<domaine>` (le site public, avec la
 politique de confidentialité et les conditions d'utilisation : `foulee/vitrine.py`, pages dans `foulee/site/`). Le
-domaine vient de l'adresse publique enregistrée avec l'appli Garmin (ou `FOULEE_DOMAINE`). En ligne : connexion avec
+domaine vient de l'adresse publique enregistrée avec l'appli Garmin (ou `FOULEE_DOMAINE`). Un visiteur venu en `http://`
+est renvoyé en `https://` (Cloudflare dit par où il est venu) : en http, le navigateur ne garde pas la session, et la page de
+connexion revenait sans fin. En ligne : connexion avec
 le compte du relais, inscription avec un code (élève ou coach, créé par l'administrateur ou un coach) et une adresse
 e-mail confirmée par un code à six chiffres avant la création du compte (table `inscriptions_attente` : mot de passe
 en empreinte, 30 minutes, cinq essais par code, cinq codes par heure ; l'adresse devient celle des notifications par

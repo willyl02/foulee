@@ -114,6 +114,31 @@ def test_three_addresses_on_one_relay(server):
     assert "Connexion" in browser(server).get("/connexion").text
 
 
+def test_a_page_opened_without_https_moves_to_https(server):
+    """Ouverte en http, la page laissait se connecter puis renvoyait à la connexion : le navigateur n'y garde pas la session
+    (cookie « Secure »), et le mot de passe partait en clair. Cloudflare dit par où le visiteur est venu."""
+    def by(scheme):
+        return {"X-Forwarded-Proto": scheme, "CF-Visitor": json.dumps({"scheme": scheme})}
+
+    for host, path in (("app.foulee.test", "/connexion?suite=%2Freglages"), ("foulee.test", "/"),
+                       ("www.foulee.test", "/confidentialite"), ("relais.foulee.test", "/api/v1/sante")):
+        res = browser(server, host).get(path, headers=by("http"))
+        assert res.status_code == 308 and res.headers["location"] == f"https://{host}{path}"
+    # le formulaire d'une page restée ouverte en http repart en https : aucune session ne s'ouvre en clair
+    res = browser(server).post("/connexion", data={"identifiant": "simon", "mot_de_passe": PASSWORD}, headers=by("http"))
+    assert res.status_code == 308 and COOKIE not in res.cookies
+    # en https, rien ne bouge, et le navigateur retient de ne plus venir autrement
+    res = browser(server).get("/connexion", headers=by("https"))
+    assert res.status_code == 200 and res.headers["strict-transport-security"] == "max-age=31536000"
+    # jamais de boucle : le tunnel parle http à la machine, seul compte ce que Cloudflare dit du visiteur
+    res = browser(server).get("/connexion", headers={"X-Forwarded-Proto": "http", "CF-Visitor": '{"scheme":"https"}'})
+    assert res.status_code == 200
+    # sans Cloudflare (la machine se parle à elle-même), ni renvoi ni consigne ; une autre adresse n'est renvoyée nulle part
+    res = browser(server, "relais.foulee.test").get("/api/v1/sante")
+    assert res.status_code == 200 and "strict-transport-security" not in res.headers
+    assert browser(server, "ailleurs.test").get("/", headers=by("http")).status_code != 308
+
+
 def test_login_bootstrap_and_closed_doors(server):
     assert browser(server).post("/connexion", data={"identifiant": "simon", "mot_de_passe": "faux"}).status_code == 401
     simon = login(server, "simon")

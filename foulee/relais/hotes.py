@@ -1,5 +1,6 @@
 """Un seul relais, trois adresses : le relais (relais.<domaine>), l'appli en ligne (app.<domaine>) et le site public
-(<domaine> et www.<domaine>). Le tunnel Cloudflare les amène toutes sur le même port ; le nom demandé choisit.
+(<domaine> et www.<domaine>). Le tunnel Cloudflare les amène toutes sur le même port ; le nom demandé choisit. Un visiteur venu
+en http est renvoyé en https.
 
 Le domaine : FOULEE_DOMAINE, sinon celui de l'adresse publique enregistrée avec l'appli Garmin
 (https://relais.foulee-coach.com → foulee-coach.com). Sans domaine connu, tout va au relais, comme avant.
@@ -8,9 +9,13 @@ Le domaine : FOULEE_DOMAINE, sinon celui de l'adresse publique enregistrée avec
 from __future__ import annotations
 
 import os
+import re
 import time
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
+from starlette.responses import Response
+
+HSTS = b"max-age=31536000"   # un an sans plus jamais essayer http
 
 _CACHE: dict = {"at": None, "value": None}
 
@@ -36,11 +41,36 @@ def forget() -> None:
     _CACHE.update(at=None, value=None)
 
 
+def _header(scope: dict, wanted: bytes) -> str:
+    return next((value.decode("latin-1") for name, value in scope.get("headers") or [] if name == wanted), "")
+
+
 def host_of(scope: dict) -> str:
-    for name, value in scope.get("headers") or []:
-        if name == b"host":
-            return value.decode("latin-1").split(":", 1)[0].strip().lower().rstrip(".")
-    return ""
+    return _header(scope, b"host").split(":", 1)[0].strip().lower().rstrip(".")
+
+
+def scheme_of(scope: dict) -> str | None:
+    """« http » ou « https » : par où le visiteur est venu, d'après Cloudflare ; None sans lui (la machine se parle à
+    elle-même). Le tunnel, lui, parle toujours http à la machine : au moindre « https », c'est https, sinon un visiteur
+    tournerait en rond."""
+    said = re.findall(r"https?", f"{_header(scope, b'cf-visitor')} {_header(scope, b'x-forwarded-proto')}".lower())
+    return ("https" if "https" in said else "http") if said else None
+
+
+def _to_https(scope: dict, host: str) -> Response:
+    """La même page en https. En http, une connexion n'aboutit pas (la session a un cookie « Secure », que le navigateur
+    refuse d'y garder), et le mot de passe part en clair. 308 : un formulaire est renvoyé tel quel."""
+    path = scope["raw_path"].decode("latin-1") if scope.get("raw_path") else quote(scope["path"])
+    query = scope.get("query_string", b"").decode("latin-1")
+    return Response(status_code=308, headers={"Location": f"https://{host}{path}{f'?{query}' if query else ''}"})
+
+
+def _keep_https(send):
+    async def wrapped(message):
+        if message["type"] == "http.response.start":
+            message = {**message, "headers": [*message.get("headers", []), (b"strict-transport-security", HSTS)]}
+        await send(message)
+    return wrapped
 
 
 def kind(host: str, base: str | None) -> str:
@@ -72,4 +102,11 @@ class Dispatch:
     async def __call__(self, scope, receive, send):
         if scope["type"] not in ("http", "websocket"):
             return await self.relay(scope, receive, send)  # démarrage et arrêt : le relais
-        return await self.app_for(kind(host_of(scope), domain()))(scope, receive, send)
+        host, base = host_of(scope), domain()
+        if scope["type"] == "http" and base and (host == base or host.endswith(f".{base}")):
+            scheme = scheme_of(scope)
+            if scheme == "http":
+                return await _to_https(scope, host)(scope, receive, send)
+            if scheme == "https":
+                send = _keep_https(send)
+        return await self.app_for(kind(host, base))(scope, receive, send)
