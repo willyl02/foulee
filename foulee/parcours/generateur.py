@@ -30,6 +30,7 @@ DOUBLE_OK = 0.6              # … quand le coureur accepte les passages en doub
 OFF_SHARE = 0.15             # la part de chemin s'écarte plus que ça de la demande : on le dit
 BATCH, BATCHES, ENOUGH = 12, 14, 45
 WORKERS = 2                  # le serveur a peu de cœurs, et le moteur n'en prend pas plus
+POOL, POOL_S = 4_000, 1.0     # les points de passage possibles, et le temps qu'on passe à les tirer
 DISTANCES = (1_000, 60_000)
 
 
@@ -89,19 +90,24 @@ class Resultat:
     constat: dict | None = None                      # {"quoi", "texte", "valeur"} : ce que la zone ne permet pas
 
 
-def commun(a: Trace, b: Trace, bouts: Iterable[Sequence[float]]) -> float:
+def commun(a: Trace, b: Trace, bouts: Iterable[Sequence[float]], loin: dict | None = None) -> float:
     """La part du plus court des deux tracés qu'ils ont en commun, sans le premier kilomètre autour du départ (et de
-    l'arrivée) : on sort de chez soi par les mêmes rues."""
-    bouts = list(bouts)
+    l'arrivée) : on sort de chez soi par les mêmes rues. ``loin`` garde ce qui ne dépend que d'un tracé : choisir en
+    compare des milliers de paires."""
+    bouts, loin = list(bouts), {} if loin is None else loin
 
-    def far(trace: Trace) -> dict:
-        return {k: size for k, size in trace.segments.items()
-                if all(geo.metres((k[0][0] / 1e6, k[0][1] / 1e6), p) > HOME_M for p in bouts)}
+    def far(trace: Trace) -> tuple[dict, float]:
+        if id(trace) not in loin:
+            kept = {k: size for k, size in trace.segments.items()
+                    if all(geo.metres((k[0][0] / 1e6, k[0][1] / 1e6), p) > HOME_M for p in bouts)}
+            loin[id(trace)] = kept, sum(kept.values())
+        return loin[id(trace)]
 
-    one, two = far(a), far(b)
+    (one, size_one), (two, size_two) = far(a), far(b)
     if not one or not two:                           # tout tient dans le premier kilomètre
         one, two = a.segments, b.segments
-    return sum(size for k, size in one.items() if k in two) / max(1.0, min(sum(one.values()), sum(two.values())))
+        size_one, size_two = sum(one.values()), sum(two.values())
+    return sum(size for k, size in one.items() if k in two) / max(1.0, min(size_one, size_two))
 
 
 def _bearing(a: Sequence[float], b: Sequence[float]) -> float:
@@ -117,13 +123,21 @@ class _Recherche:
         self.tilt = (demande.part_chemin - 0.5) * 2  # vers les chemins (+) ou vers les routes (-)
         self.zigzag = 0                              # des points de plus, tant que la boucle reste trop courte
         self.end = time.monotonic() + limite_s
+        self.pool = self._pool()
 
     # -------------------------------------------------- des points de passage
-    def _random_point(self) -> tuple[float, float]:
-        while True:
+    def _pool(self) -> list[tuple[float, float]]:
+        """Des points au hasard dans la zone, tirés d'avance : dans une zone toute en longueur, ou presque toute
+        interdite, il faut des milliers d'essais pour en trouver un, et une recherche en demande des milliers."""
+        pool, until = [], time.monotonic() + POOL_S
+        while len(pool) < POOL and time.monotonic() < until:
             p = (self.rng.uniform(self.box[0], self.box[2]), self.rng.uniform(self.box[1], self.box[3]))
             if geo.inside(p, self.d.zone) and not any(geo.inside(p, area) for area in self.d.interdits):
-                return p
+                pool.append(p)
+        return pool or [tuple(self.d.depart)]
+
+    def _random_point(self) -> tuple[float, float]:
+        return self.rng.choice(self.pool)
 
     def _ordered(self, stops: list) -> list:
         d = self.d
@@ -321,9 +335,10 @@ def chercher(demande: Demande, moteur, *, rng: random.Random | None = None, frai
     good = [Proposition(t, t.mesures(), frais.part(t) if frais else None) for t in near if t.mesures()["double"] <= limit]
     _score(good, demande)
     chosen: list[Proposition] = []
+    far: dict = {}
     for p in sorted(good, key=lambda p: p.note):
-        if (all(commun(p.trace, q.trace, demande.bouts) < SHARED for q in chosen)
-                and all(commun(p.trace, old, demande.bouts) < SEEN for old in deja)):
+        if (all(commun(p.trace, q.trace, demande.bouts, far) < SHARED for q in chosen)
+                and all(commun(p.trace, old, demande.bouts, far) < SEEN for old in deja)):
             chosen.append(p)
         if len(chosen) == SIX:
             break

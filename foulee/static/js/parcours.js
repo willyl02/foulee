@@ -2,7 +2,7 @@
 // en dessous les propositions ; sur le téléphone, les réglages d'abord, puis la carte et une proposition à la fois.
 // Le calcul se fait sur le serveur (foulee/parcours/) ; ici on demande, on montre, on retouche et on garde.
 import * as api from "./api.js";
-import { openDialog } from "./editor.js";
+import { confirm, openDialog } from "./editor.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { Carte, inside } from "./parcours-carte.js";
@@ -21,14 +21,16 @@ const seg = (name, value, options) => `<div class="segmented pc-seg" role="group
 
 export async function renderParcours(page, boot, { toast, params = new URLSearchParams(), keep }) {
   page.innerHTML = `<div class="pc pc-attente"><p class="hint">Ouverture de la carte…</p></div>`;
+  const waiting = page.firstElementChild;  // disparu : parti sur une autre page pendant l'ouverture, on ne revient pas dessus
   let data;
   let state;
   try {
     [data, state] = await Promise.all([api.get("/api/parcours", null, { fresh: true }), api.get("/api/parcours/recherche", null, { fresh: true })]);
   } catch (err) {
-    page.innerHTML = `<div class="pc pc-attente"><p class="error">${F.escape(err.message)}</p></div>`;
+    waiting.innerHTML = `<p class="error">${F.escape(err.message)}</p>`;
     return;
   }
+  if (!waiting.isConnected) return;
   if (!data.moteur.installe) { page.innerHTML = missingEngine(boot.en_ligne?.compte?.admin); return; }
 
   const last = data.derniere || {};
@@ -80,7 +82,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     if (vue === "carte") window.scrollTo(0, 0);
     if (vue === "carte" && before !== vue && phone()) frame();  // cachée, la carte n'avait pas de taille où se cadrer
   };
-  const say = (err) => toast(err.message, { error: true });
+  const say = (err) => { if (alive) toast(err.message, { error: true }); };
   if (fond === "aucun") toast("Le fond de carte est coupé dans tes Réglages : ici, il aide bien.");
 
   // =============================================================== la carte
@@ -299,7 +301,11 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     const end = () => { S.cancel = null; editor.stop(); root.classList.remove("pc-edite"); bar.hidden = true; drawPanel(); drawMap(); drawSheet(); frame(); if (phone()) show("reglages"); };
     const editor = zoneEditor({ carte, bar, toast, depart: f.depart, draft: zone || { nom: first ? "Ma zone" : "", contour: null, interdits: [] }, count: data.zones.length,
       onCancel: () => end(),
-      onDelete: async () => { await api.del(`/api/parcours/zones/${zone.id}`); data.zones = data.zones.filter((z) => z.id !== zone.id); S.zone = data.zones[0] || null; clear(); end(); toast("Zone supprimée."); },
+      onDelete: async () => {
+        if (!await confirm("Supprimer cette zone ?", `« ${zone.nom} » et ses secteurs à éviter seront effacés. Tes parcours enregistrés restent.`, "Supprimer")) return false;
+        await api.del(`/api/parcours/zones/${zone.id}`); data.zones = data.zones.filter((z) => z.id !== zone.id); S.zone = data.zones[0] || null; clear(); end(); toast("Zone supprimée.");
+        return true;
+      },
       onSave: async (draft) => {
         const start = f.depart && inside(f.depart, draft.contour) ? f.depart : draft.depart && inside(draft.depart, draft.contour) ? draft.depart : null;
         const saved = await keepZone({ ...draft, depart: start });
@@ -334,6 +340,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
         arrivee: f.ab ? f.arrivee : null, arrivee_nom: f.ab ? f.arrivee_nom : null, distance_m: distance(), minutes: f.temps ? f.minutes : null,
         allure_s: f.allure_s, terrain: f.terrain, part_chemin: f.part_chemin, cran_dplus: f.cran_dplus, dplus_m: f.dplus_m, passages: f.passages,
         direction: f.direction, eviter_grands_axes: f.eviter_grands_axes, accepter_doubles: f.accepter_doubles, encore: again });
+      if (!alive) return;
       show("carte");
       await follow();
     } catch (err) { say(err); } finally { S.search = false; if (alive) { $(".pc-avance").hidden = true; drawPanel(); drawStrip(); } }
@@ -354,7 +361,11 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   function receive() {
-    if (state.propositions.length || state.constat?.quoi !== "fini") { S.props = state.propositions; S.manuel = null; S.sel = 0; }
+    if (state.propositions.length || state.constat?.quoi !== "fini") {
+      S.props = state.propositions;
+      if (S.manuel?.kept && !S.manuel.change) S.manuel = null;  // enregistré, il se retrouve ; sinon il reste là, en tête
+      S.sel = S.manuel && S.props.length ? 1 : 0;
+    }
     S.constat = state.constat;
     drawMap(); drawSheet(); drawStrip(); frame();
   }

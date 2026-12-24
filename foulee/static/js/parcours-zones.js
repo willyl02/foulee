@@ -40,7 +40,9 @@ export function zoneEditor({ carte, bar, toast, depart, draft, count, onSave, on
 
   async function send(action) {
     busy = true; draw();
-    try { await action(); } catch (err) { toast(err.message, { error: true }); busy = false; draw(); }
+    let done = true;
+    try { done = await action(); } catch (err) { toast(err.message, { error: true }); done = false; }
+    if (done === false) { busy = false; draw(); }  // refusé, ou on a renoncé : l'édition continue
   }
 
   bar.onchange = (e) => {

@@ -90,6 +90,8 @@ RestartSec=5
 StandardOutput=null
 StandardError=journal
 MemoryMax=700M
+# si la machine manque de mémoire, c'est lui qui s'arrête (et redémarre), pas Foulée
+OOMScoreAdjust=500
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes
@@ -164,6 +166,13 @@ fi
 
 [[ -f "$ENV_FILE" ]] || fail "Le relais n'est pas installé sur cette machine (installer-relais.sh d'abord)."
 printf '\n\033[1m=== Le moteur des parcours ===\033[0m\n'
+memory_left() { awk '/^MemAvailable:/ {print int($2 / 1000)}' /proc/meminfo; }
+# Sur une machine trop juste, c'est Foulée elle-même qui ralentirait : autant le savoir avant de rien installer
+if [[ ! -f "$APP/brouter.jar" ]]; then
+    (( $(memory_left) >= 900 )) || fail "Il ne reste que $(memory_left) Mo de mémoire sur cette machine, et le moteur peut en prendre 700. Rien n'est installé."
+    DISK_LEFT=$(df -Pm /var/lib | awk 'NR==2 {print $4}')
+    (( DISK_LEFT >= SPARE_MB )) || fail "Il ne reste que $DISK_LEFT Mo de disque sur cette machine, trop peu pour les cartes. Rien n'est installé."
+fi
 
 step "1/4  Java et les outils"
 export DEBIAN_FRONTEND=noninteractive
@@ -208,7 +217,7 @@ done
 SECONDS_TAKEN=$(curl -gfs -m 20 -o /dev/null -w '%{time_total}' "$TRY")
 MEMORY=$(systemctl show foulee-parcours -p MemoryCurrent --value)
 [[ "$MEMORY" =~ ^[0-9]+$ ]] || MEMORY=0
-say "Il répond : un trajet d'essai en $SECONDS_TAKEN s, $((MEMORY / 1000000)) Mo de mémoire."
+say "Il répond : un trajet d'essai en $SECONDS_TAKEN s, $((MEMORY / 1000000)) Mo de mémoire. Encore libres sur la machine : $(memory_left) Mo."
 systemctl restart foulee-relais.service
 
 printf "\n\033[1;32m=== C'est prêt ===\033[0m\n"

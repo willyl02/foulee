@@ -6,6 +6,7 @@ en essaie des centaines)."""
 from __future__ import annotations
 
 import math
+from bisect import bisect
 from collections.abc import Sequence
 
 M_LAT = 111_195.0            # mètres dans un degré de latitude (Terre de 6 371 km de rayon)
@@ -124,8 +125,8 @@ def filled(altitudes: Sequence[float | None]) -> list[float] | None:
     out = list(altitudes)
     for i in range(len(out)):
         if out[i] is None:
-            before = max((k for k in known if k < i), default=None)
-            after = min((k for k in known if k > i), default=None)
+            at = bisect(known, i)
+            before, after = known[at - 1] if at else None, known[at] if at < len(known) else None
             if before is None or after is None:
                 out[i] = altitudes[after if before is None else before]
             else:

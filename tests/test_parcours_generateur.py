@@ -140,6 +140,18 @@ def test_engine_down_and_start_far_from_a_way():
     assert caught.value.raison == "depart"
 
 
+def test_a_zone_almost_all_forbidden_does_not_hang():
+    """Il ne reste qu'un mouchoir de poche autour du départ : le dire, au lieu d'y chercher des points sans fin."""
+    low, high = 9.9, 10.1
+    walls = [[spot(1, 1), spot(19, 1), spot(19, low), spot(1, low)], [spot(1, high), spot(19, high), spot(19, 19), spot(1, 19)],
+             [spot(1, low), spot(low, low), spot(low, high), spot(1, high)], [spot(high, low), spot(19, low), spot(19, high), spot(high, high)]]
+    began = time.monotonic()
+    demand = Demande(depart=CENTRE, zone=ZONE, distance_m=10_000, interdits=walls)
+    res = chercher(demand, FauxMoteur(), rng=random.Random(1), limite_s=1)
+    assert time.monotonic() - began < 5
+    assert res.propositions == [] and "agrandis" in res.constat["texte"]
+
+
 def test_progress_and_time_limit():
     seen = []
     demand = Demande(depart=CENTRE, zone=ZONE, distance_m=10_000)

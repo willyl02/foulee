@@ -574,6 +574,9 @@ def store_proposals(conn: sqlite3.Connection, items: list[dict]) -> None:
                                          "\n".join(lines)[:2000] or None, None, "seance",
                                          item.get("sport") if item.get("sport") in metrics.SPORTS else None,
                                          f"coach:{item['id']}", stamp))
+    # une séance qu'il change de jour emmène le parcours que j'y ai attaché
+    conn.execute("UPDATE parcours SET date_prevue = (SELECT e.date FROM calendar_events e WHERE e.uid = parcours.seance) "
+                 "WHERE seance LIKE 'coach:%' AND EXISTS (SELECT 1 FROM calendar_events e WHERE e.uid = parcours.seance)")
 
 
 # ------------------------------------------------- mon plan d'entraînement

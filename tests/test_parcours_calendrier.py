@@ -73,6 +73,20 @@ def test_attached_to_the_session_of_the_day(conn):
     assert "parcours" not in planned(conn)[0] and mes_parcours.get(conn, kept["id"])["date_prevue"] is None
 
 
+def test_it_follows_a_session_the_coach_moves(conn):
+    item = {"id": 7, "titre": "Footing", "sport": "course", "blocs": [], "date": DAY.isoformat()}
+    coach.store_proposals(conn, [item])
+    (session,) = mes_parcours.sessions(conn, DAY.isoformat())
+    kept = keep(conn)
+    mes_parcours.plan(conn, kept["id"], DAY.isoformat(), session["cle"], today=TODAY)
+    later = DAY + timedelta(days=2)
+    coach.store_proposals(conn, [{**item, "date": later.isoformat()}])
+    assert mes_parcours.get(conn, kept["id"])["date_prevue"] == later.isoformat()
+    assert planned(conn) == [] and planned(conn, later)[0]["parcours"]["id"] == kept["id"]
+    coach.store_proposals(conn, [])                                             # annulée : mon parcours, lui, ne bouge pas
+    assert mes_parcours.get(conn, kept["id"])["date_prevue"] == later.isoformat()
+
+
 def test_done_once_run(conn):
     kept = keep(conn)
     mes_parcours.plan(conn, kept["id"], TODAY.isoformat(), today=TODAY)
@@ -133,6 +147,16 @@ def test_sent_replaced_removed(relay, fake, lucas):  # noqa: F811
     assert relay.delete("/api/v1/garmin/parcours/p0123456789ab", headers=lucas).status_code == 200
     assert fake.courses == {}
     assert relay.delete("/api/v1/garmin/parcours/p0123456789ab", headers=lucas).status_code == 200
+
+
+def test_another_garmin_account_gets_a_new_course(relay, fake, lucas):  # noqa: F811
+    """Le numéro d'un parcours ne vaut que pour le compte Garmin où il a été envoyé."""
+    send(relay, lucas)
+    ((old, _),) = fake.courses.items()
+    fake.user = "garmin-user-2"
+    accept(relay, fake, relay.post("/api/v1/garmin/relier", headers=lucas).json()["adresse"])
+    assert send(relay, lucas).status_code == 200
+    assert len(fake.courses) == 2 and old in fake.courses                       # l'ancien compte garde le sien
 
 
 def test_permission_missing_keeps_the_watch(relay, fake, lucas):  # noqa: F811

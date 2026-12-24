@@ -1070,7 +1070,8 @@ ouverte (`/admin`, « Bêta et version »).
 
   Il tourne sous son propre utilisateur (`foulee-parcours`), n'écoute que `127.0.0.1:17777` et ne voit pas les données de
   Foulée. Sans lui, la page n'existe pas pour les membres. Son réglage pour courir est `foulee/parcours/foulee.brf`, recopié à
-  chaque mise à jour.
+  chaque mise à jour. Le script refuse de s'installer s'il reste moins de 900 Mo de mémoire ou de 5 Go de disque ; et si la
+  machine venait à manquer de mémoire, c'est le moteur qui s'arrête, pas Foulée.
 - *Composer* (`generateur.py`) : BRouter ne fait que relier des points ; Foulée tire des points dans la zone, ajuste la
   distance, coupe les culs-de-sac, note (part de chemin, D+, fraîcheur, passages en double, grands axes) et choisit six boucles
   assez différentes. Le contour de la zone est donné au moteur comme un mur. Ce que la zone ne permet pas se dit, avec le mieux

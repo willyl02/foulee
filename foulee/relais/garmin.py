@@ -417,6 +417,7 @@ def _leave_other(conn: sqlite3.Connection, account_id: int, previous: sqlite3.Ro
             log.info("Ancien compte Garmin de %s non retiré chez Garmin : %s", account_id, exc)
     conn.execute("DELETE FROM garmin_envois WHERE compte_id = ?", (account_id,))
     conn.execute("DELETE FROM garmin_envois_perso WHERE compte_id = ?", (account_id,))
+    conn.execute("DELETE FROM garmin_parcours WHERE compte_id = ?", (account_id,))
     conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))
     log.info("Compte %s : changement de compte Garmin", account_id)
 
@@ -425,6 +426,7 @@ def forget(conn: sqlite3.Connection, account_id: int) -> None:
     conn.execute("DELETE FROM garmin_liens WHERE compte_id = ?", (account_id,))
     conn.execute("DELETE FROM garmin_envois WHERE compte_id = ?", (account_id,))
     conn.execute("DELETE FROM garmin_envois_perso WHERE compte_id = ?", (account_id,))
+    conn.execute("DELETE FROM garmin_parcours WHERE compte_id = ?", (account_id,))
 
 
 def unlink(conn: sqlite3.Connection, account_id: int) -> None:
