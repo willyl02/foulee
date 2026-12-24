@@ -111,6 +111,10 @@ EOF
 systemctl daemon-reload
 systemctl enable --now foulee-relais.service foulee-relais-maj.timer >/dev/null 2>&1
 
+# --- Le moteur des parcours, s'il est installé : son réglage suit la version de Foulée. Un souci de ce côté ne doit pas
+# faire échouer la mise à jour du relais
+bash "$ROOT/scripts/installer-parcours.sh" --configurer || echo "Moteur des parcours : réglages pas refaits." >&2
+
 # --- Message d'accueil à la connexion SSH : l'état du relais et les commandes usuelles
 MOTD=/etc/update-motd.d/90-foulee
 [[ -d /etc/update-motd.d ]] || MOTD=/etc/profile.d/foulee-motd.sh  # sans update-motd : au shell de connexion

@@ -30,6 +30,9 @@ printf '  sudo foulee relais garmin rejouer IDENTIFIANT  ranger à nouveau la fi
 printf '%sE-mails%s  %s(notifications par e-mail, service d'"'"'envoi Brevo ou autre SMTP)%s\n' "$B" "$R" "$D" "$R"
 printf '  sudo foulee relais email                     poser le service d'"'"'envoi (clé SMTP)\n'
 printf '  sudo foulee relais email tester ADRESSE      envoyer un e-mail d'"'"'essai\n'
+printf '%sParcours%s  %s(le moteur qui calcule les chemins de la page « Parcours »)%s\n' "$B" "$R" "$D" "$R"
+printf '  sudo bash @ROOT@/scripts/installer-parcours.sh       l'"'"'installer, avec ses cartes\n'
+printf '  systemctl status foulee-parcours             son état\n'
 printf '%sMises à jour et service%s\n' "$B" "$R"
 printf '  sudo bash @ROOT@/scripts/mettre-a-jour-serveur.sh   mettre à jour tout de suite\n'
 printf '  systemctl status foulee-relais               état du relais\n'

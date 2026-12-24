@@ -90,6 +90,18 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         ("sudo foulee relais garmin rejouer IDENTIFIANT", "Ranger à nouveau ses données reçues",
          "Remet dans son espace ce que la file d'attente garde, après un souci."),
     ]),
+    ("Parcours", "Le moteur qui calcule les chemins de la page « Parcours » : BRouter, un programme à part, avec les cartes "
+     "d'OpenStreetMap. Sans lui, tout le reste de Foulée marche.", [
+        ("sudo bash {ROOT}/scripts/installer-parcours.sh", "L'installer, ou le mettre à jour",
+         "Une seule fois : quelques minutes, le temps de télécharger les cartes. À la fin, il affiche la place et la mémoire "
+         "prises. La page s'ouvre ensuite dans « Bêta et version », à qui tu veux."),
+        ("systemctl status foulee-parcours", "Son état", "« active (running) » : il répond. « q » pour sortir."),
+        ("journalctl -u foulee-parcours -n 30", "Ses 30 derniers messages", "Si la page « Parcours » dit qu'il est arrêté."),
+        ("sudo bash {ROOT}/scripts/installer-parcours.sh --cartes", "Rafraîchir les cartes tout de suite",
+         "Se fait seul chaque mois : utile après avoir corrigé un chemin sur openstreetmap.org (compter une semaine)."),
+        ("sudo bash {ROOT}/scripts/installer-parcours.sh --retirer", "L'enlever, avec ses cartes",
+         "Pour rendre la place. Les parcours et les zones des membres restent dans leur espace."),
+    ]),
     ("E-mails", "Le service d'envoi (Brevo ou un autre SMTP) : inscription, mot de passe oublié, notifications.", [
         ("sudo foulee relais email", "Poser le service d'envoi", "La clé SMTP se tape ici, jamais ailleurs."),
         ("sudo foulee relais email tester ADRESSE", "Envoyer un e-mail d'essai",
