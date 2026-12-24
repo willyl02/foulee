@@ -1074,10 +1074,18 @@ ouverte (`/admin`, « Bêta et version »).
   Foulée. Sans lui, la page n'existe pas pour les membres. Son réglage pour courir est `foulee/parcours/foulee.brf`, recopié à
   chaque mise à jour. Le script refuse de s'installer s'il reste moins de 900 Mo de mémoire ou de 5 Go de disque ; et si la
   machine venait à manquer de mémoire, c'est le moteur qui s'arrête, pas Foulée.
-- *Composer* (`generateur.py`) : BRouter ne fait que relier des points ; Foulée tire des points dans la zone, ajuste la
-  distance, coupe les culs-de-sac, note (part de chemin, D+, fraîcheur, passages en double, grands axes) et choisit six boucles
-  assez différentes. Le contour de la zone est donné au moteur comme un mur. Ce que la zone ne permet pas se dit, avec le mieux
-  trouvé.
+- *Composer* (`generateur.py`) : BRouter ne fait que relier des points ; Foulée tire des points dans la zone, les relie étape
+  par étape en évitant ce qui est déjà pris, ajuste la distance, coupe les culs-de-sac et recommence, lot après lot, jusqu'à six
+  bonnes boucles assez différentes (3 à 5 secondes ; 14 au plus pour une demande tranchée). Le contour de la zone est donné au
+  moteur comme un mur.
+- *Choisir* : la demande d'abord (part de chemin, relief, grands axes), la fraîcheur ensuite. Une boucle loin de la demande ne
+  se montre pas quand il y a mieux, quitte à n'en proposer que deux. Ce que la zone ne permet pas se dit, avec le mieux trouvé et
+  ce qui en donnerait d'autres (accepter les grands axes, repasser au même endroit). Pour « Plutôt plat », plus plat n'est
+  jamais un défaut.
+- *Un piège de BRouter* (`moteur._question`) : il reconnaît un réglage déjà chargé à la somme de ses valeurs, et prend « route 20,
+  chemin 1 » pour « route 1, chemin 20 ». Chaque question porte donc une clé (`profile:cle`) qui rend cette somme unique.
+- *Pour une séance prévue* (`page.py`) : sa durée ou sa distance si le calendrier la donne ; sinon un repère daté, la dernière
+  séance du même nom (la même place dans la semaine d'un plan numéroté, « 21KM-S7-5 » pour « 21KM-S8-5 »).
 - *Fraîcheur* (`fraicheur.py`) : les traces des séances sont rangées en cases de 30 m, un an en arrière ; la fraîcheur d'un
   parcours est la part prise nulle part depuis 90 jours. La zone habituelle vient des mêmes cases.
 - *Le sol* : le revêtement écrit dans OpenStreetMap, sinon le type de voie ; « sol inconnu » quand ni l'un ni l'autre ne le dit.

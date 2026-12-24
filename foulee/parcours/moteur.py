@@ -10,6 +10,7 @@ import os
 import threading
 import urllib.error
 import urllib.request
+import zlib
 from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ PROFILE = "foulee"           # foulee.brf, à côté de ce fichier
 TIMEOUT = 20
 FAR_M = 250                  # au-delà, le point demandé n'est pas sur un chemin : le moteur irait le chercher loin
 AVOID_M = 15                 # « Ne plus passer ici » : un rond assez petit pour laisser la rue d'à côté
+TAKEN_M = 25                 # « déjà pris » : un rond posé de loin en loin sur le tracé, où passer coûte plus cher
 HOME_M = 1000                # l'impasse d'où l'on part se refait forcément : pas un passage en double
 KEPT = 256                   # réponses gardées (retoucher un tracé redemande souvent les mêmes bouts)
 NO_ALTITUDE = -8000          # BRouter écrit -8192 là où il n'a pas l'altitude
@@ -57,10 +59,13 @@ class PasDeChemin(ParcoursError):
 
 @dataclass(frozen=True)
 class Couts:
-    """Ce que « coûte » un mètre de petite route, de chemin et de grand axe : le moteur prend le trajet le moins cher."""
+    """Ce que « coûte » un mètre de petite route, de chemin et de grand axe, ce qu'un mètre de montée vaut de détour, et ce
+    que coûte en plus un mètre dans un rond « déjà pris » : le moteur prend le trajet le moins cher."""
     route: float = 1.0
     chemin: float = 1.0
     grand: float = 6.0
+    montee: float = 0.0
+    repris: float = 0.0
 
 
 def adresse() -> str | None:
@@ -191,22 +196,29 @@ class Moteur:
         self._kept: OrderedDict[str, Trace] = OrderedDict()
         self._lock = threading.Lock()
 
-    def _question(self, points, mur, interdits, evites, couts: Couts) -> str:
+    def _question(self, points, mur, interdits, evites, couts: Couts, pris=()) -> str:
+        costs = [f"profile:route_x={couts.route:.2f}", f"profile:chemin_x={couts.chemin:.2f}",
+                 f"profile:grand_x={couts.grand:.2f}", f"profile:uphillcost={couts.montee:.0f}"]
+        # BRouter reconnaît un réglage déjà chargé à la SOMME de ses valeurs : « route 1, chemin 20 » et « route 20,
+        # chemin 1 » s'y confondent, et il ressert l'ancien. Cette clé, que le profil ignore, les distingue.
         parts = ["lonlats=" + "|".join(_path([p]) for p in points), f"profile={PROFILE}", "alternativeidx=0",
-                 "format=geojson", f"profile:route_x={couts.route:.2f}", f"profile:chemin_x={couts.chemin:.2f}",
-                 f"profile:grand_x={couts.grand:.2f}"]
+                 "format=geojson", *costs, f"profile:cle={zlib.crc32('&'.join(costs).encode())}"]
         if mur:
             parts.append("polylines=" + _path([*mur, mur[0]]))
         if interdits:
             parts.append("polygons=" + "|".join(_path([*p, p[0]]) for p in interdits))
-        if evites:
-            parts.append("nogos=" + "|".join(f"{_path([p])},{AVOID_M}" for p in evites))
+        circles = [f"{_path([p])},{AVOID_M}" for p in evites]
+        if couts.repris:
+            circles += [f"{_path([p])},{TAKEN_M},{couts.repris:.0f}" for p in pris]
+        if circles:
+            parts.append("nogos=" + "|".join(circles))
         return f"{self.url}/brouter?" + "&".join(parts)
 
     def relier(self, points: Sequence[Sequence[float]], *, mur: Sequence | None = None, interdits: Sequence = (),
-               evites: Sequence = (), couts: Couts = Couts(), garder: bool = True) -> Trace:
-        """Le tracé qui passe par ``points``, dans l'ordre. ``garder`` : la réponse resservira (retouche à la main)."""
-        url = self._question(points, mur, interdits, evites, couts)
+               evites: Sequence = (), pris: Sequence = (), couts: Couts = Couts(), garder: bool = True) -> Trace:
+        """Le tracé qui passe par ``points``, dans l'ordre. ``evites`` : là, jamais ; ``pris`` : là, de préférence ailleurs
+        (Couts.repris). ``garder`` : la réponse resservira (retouche à la main)."""
+        url = self._question(points, mur, interdits, evites, couts, pris)
         if garder:
             with self._lock:
                 if url in self._kept:

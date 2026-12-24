@@ -13,6 +13,7 @@ import { zoneEditor } from "./parcours-zones.js";
 
 const TERRAINS = { route: ["Route", 0.1], mixte: ["Mixte", 0.5], trail: ["Trail", 0.8] };
 const CRANS = ["Le plus plat", "Plutôt plat", "Peu importe", "Vallonné", "Le plus vallonné"];
+const LEVERS = { grands_axes: "Accepter les grands axes", doubles: "Accepter de repasser" };
 const CAPS = [[null, "Peu importe"], [0, "Nord"], [90, "Est"], [180, "Sud"], [270, "Ouest"]];
 const PACE = 330;  // 5:30 au km, tant qu'aucune sortie ne dit mieux
 const phone = () => window.matchMedia("(max-width: 900px)").matches;
@@ -186,7 +187,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
         <label class="field"><span>Partir plutôt vers</span><select data-cap>${CAPS.map(([v, label]) => `<option value="${v ?? ""}" ${v === f.direction ? "selected" : ""}>${label}</option>`).join("")}</select></label>
         <div class="field"><span>Passer par</span>${f.passages.map((_, i) => `<span class="pc-ligne pc-passage">Lieu ${i + 1}<button type="button" class="pc-lien" data-passage-non="${i}">Enlever</button></span>`).join("")}
           ${f.passages.length < 5 ? `<button type="button" class="btn btn-small" data-viser="passage">${icon("plus")}Un lieu sur la carte</button>` : ""}</div>
-        <label class="check"><input type="checkbox" data-axes ${f.eviter_grands_axes ? "checked" : ""}>Éviter les grands axes</label>
+        <label class="check"><input type="checkbox" data-axes ${f.eviter_grands_axes ? "checked" : ""}><span>Éviter les grands axes <small>(en orange et en jaune sur la carte)</small></span></label>
         <label class="check"><input type="checkbox" data-doubles ${f.accepter_doubles ? "checked" : ""}>Accepter de repasser au même endroit</label>
         ${data.evites.length ? `<p class="hint">${data.evites.length} endroit${data.evites.length > 1 ? "s" : ""} où ne plus passer. <button type="button" class="pc-lien" data-evites-voir>Voir la liste</button></p>` : ""}
       </details>
@@ -394,8 +395,10 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     if (!c) return "";
     const accept = { distance: () => `Accepter ${km(c.valeur)}`, chemin: () => `Accepter ${pct(c.valeur)}`, dplus: () => `Accepter ${c.valeur} m`, doubles: () => "Accepter les passages en double" }[c.quoi];
     const enough = c.quoi === "distance" && c.valeur < 1000;
+    const levers = c.leviers || [];  // ce qui bloque vraiment : le proposer avant de baisser la demande
     return `<div class="pc-constat" role="status"><p>${icon("info")}<span>${F.escape(c.texte)}</span></p><span class="pc-ligne">
-      ${accept && !enough ? `<button type="button" class="btn btn-small btn-primary" data-accepter>${accept()}</button>` : ""}
+      ${levers.map((x, i) => `<button type="button" class="btn btn-small ${i ? "" : "btn-primary"}" data-levier="${x.quoi}">${LEVERS[x.quoi]}</button>`).join("")}
+      ${accept && !enough ? `<button type="button" class="btn btn-small ${levers.length ? "" : "btn-primary"}" data-accepter>${accept()}</button>` : ""}
       ${c.quoi === "fini" ? "" : `<button type="button" class="btn btn-small" data-agrandir>Agrandir la zone</button>`}</span></div>`;
   }
 
@@ -418,6 +421,10 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     if (b.dataset.i) select(Number(b.dataset.i));
     else if ("encore" in b.dataset) search(true);
     else if ("agrandir" in b.dataset) editZone(S.zone);
+    else if (b.dataset.levier) {
+      if (b.dataset.levier === "grands_axes") f.eviter_grands_axes = false; else f.accepter_doubles = true;
+      S.plus = true; drawPanel(); search();
+    }
     else if ("accepter" in b.dataset) {
       const c = S.constat;
       if (c.quoi === "distance") { f.temps = false; f.distance_m = Math.max(1000, Math.floor(c.valeur / 100) * 100); } else if (c.quoi === "chemin") f.part_chemin = c.valeur; else if (c.quoi === "dplus") f.dplus_m = c.valeur; else f.accepter_doubles = true;

@@ -24,7 +24,7 @@ CENTRE = spot(10, 10)
 
 class FauxMoteur:
     def __init__(self, arrete: bool = False, chemins: bool = True) -> None:
-        self.arrete, self.chemins, self.appels, self.maps = arrete, chemins, 0, {}
+        self.arrete, self.chemins, self.appels, self.maps, self.couts = arrete, chemins, 0, {}, []
         self.nodes = {}
         for i in range(SIZE):
             for j in range(SIZE):
@@ -61,13 +61,28 @@ class FauxMoteur:
                                   if b in self.nodes and self._free(a, b, mur, interdits, evites)] for a in self.nodes}
         return self.maps[key]
 
-    def relier(self, points, *, mur=None, interdits=(), evites=(), couts=Couts(), garder=True) -> Trace:
+    def _taken(self, pris) -> set:
+        """Les tronçons où tombe un rond « déjà pris »."""
+        out = set()
+        for p in pris:
+            i, j = int((p[1] - LON0) / D_LON), int((p[0] - LAT0) / D_LAT)
+            for a in ((x, y) for x in (i - 1, i, i + 1) for y in (j - 1, j, j + 1)):
+                for b in ((a[0] + 1, a[1]), (a[0], a[1] + 1)):
+                    if a in self.nodes and b in self.nodes:
+                        u, v = self.nodes[a], self.nodes[b]
+                        if geo.metres(u, p) + geo.metres(v, p) < geo.metres(u, v) + 2:
+                            out |= {(a, b), (b, a)}
+        return out
+
+    def relier(self, points, *, mur=None, interdits=(), evites=(), pris=(), couts=Couts(), garder=True) -> Trace:
         self.appels += 1
+        self.couts.append(couts)
         if self.arrete:
             raise MoteurArrete()
         stops = [self._near(p, "depart" if k == 0 else "arrivee") for k, p in enumerate(points)]
         ways = self._map(mur, interdits, evites)
         price = {"c": couts.chemin, "r": couts.route, "g": couts.grand}
+        taken = self._taken(pris) if couts.repris else ()
         path, sol = [stops[0]], []
         for start, end in zip(stops, stops[1:]):
             best, came, todo = {start: 0.0}, {}, [(0.0, start)]
@@ -78,7 +93,9 @@ class FauxMoteur:
                 if cost > best[node]:
                     continue
                 for near, ground, size in ways[node]:
-                    total = cost + price[ground] * size
+                    total = cost + price[ground] * size + couts.montee * max(0, self.nodes[near][2] - self.nodes[node][2])
+                    if (node, near) in taken:
+                        total += couts.repris * 100
                     if total < best.get(near, 1e12):
                         best[near], came[near] = total, node
                         heapq.heappush(todo, (total, near))
@@ -94,3 +111,14 @@ class FauxMoteur:
 
     def repond(self) -> bool:
         return not self.arrete
+
+
+class Bourg(FauxMoteur):
+    """La campagne telle qu'elle est souvent : deux rues qui se croisent au départ, un grand axe tout autour qui les relie, et
+    des chemins partout ailleurs. Sans grand axe, pas de boucle sur route."""
+
+    def ground(self, a, b) -> str:
+        line, along = (a[1], (a[0], b[0])) if a[1] == b[1] else (a[0], (a[1], b[1]))
+        if line in (4, 16) and all(4 <= x <= 16 for x in along):
+            return "g"
+        return "r" if line == 10 else "c"

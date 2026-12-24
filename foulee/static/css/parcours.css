@@ -105,10 +105,16 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-sol { display: block; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; }
 .pc-sol .sol-c, .pc-legende .sol-c { fill: #b07a3d; background: #b07a3d; }
 .pc-sol .sol-r, .pc-legende .sol-r { fill: #8a9691; background: #8a9691; }
-.pc-sol .sol-g { fill: var(--z4); }
+.pc-sol .sol-g, .pc-legende .sol-g { fill: var(--z4); background: var(--z4); }
 .pc-sol .sol-i { fill: var(--hair); }
 .pc-lu { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pc-legende { white-space: nowrap; }
 .pc-legende i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 4px 0 9px; }
+@media (min-width: 901px) {  /* trois sols ne tiennent pas à côté de l'altitude */
+  .pc-lu:has(.pc-legende .sol-g) { flex-wrap: wrap; }
+  .pc-legende:has(.sol-g) { flex-basis: 100%; }
+  .pc-legende:has(.sol-g) i:first-child { margin-left: 0; }
+}
 .pc-sols { font-size: 13px; color: var(--ink-2); }
 .pc-date { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
 .pc-date svg { width: 16px; height: 16px; }
@@ -138,6 +144,7 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-constat { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; padding: 10px 13px; border-radius: 10px;
   background: color-mix(in srgb, var(--s4) 16%, var(--surface)); }
 .pc-constat p { display: flex; gap: 8px; margin: 0; font-size: 14.5px; }
+.pc-constat .pc-ligne { flex-wrap: wrap; justify-content: flex-start; }
 .pc-constat p svg { width: 19px; height: 19px; flex: none; margin-top: 1px; }
 .pc-liste { display: grid; gap: 8px; }
 

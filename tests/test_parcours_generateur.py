@@ -8,9 +8,10 @@ import time
 import pytest
 
 from foulee.parcours import geo
-from foulee.parcours.generateur import Demande, DemandeImpossible, chercher, commun
+from foulee.parcours.generateur import (Demande, DemandeImpossible, Proposition, _fideles, _score, _verdict,
+                                         chercher, commun)
 from foulee.parcours.moteur import MoteurArrete, PasDeChemin
-from faux_moteur import CENTRE, ZONE, FauxMoteur, spot
+from faux_moteur import CENTRE, ZONE, Bourg, FauxMoteur, spot
 
 
 def ask(engine=None, seed=1, deja=(), frais=None, **wanted):
@@ -63,6 +64,104 @@ def test_climb_follows_the_request():
     flat, hilly = ask(cran_dplus=1), ask(cran_dplus=5)
     up = lambda res: statistics.mean(p.mesures["dplus"] for p in res.propositions)  # noqa: E731
     assert up(hilly) > up(flat) * 1.3
+
+
+def loop(km, share, climb, fresh=None, main=0.0, double=0.0):
+    return Proposition(None, {"distance_m": km * 1000, "chemin": share, "dplus": climb, "grand_axe": main, "double": double,
+                              "inconnu": 0.0}, fresh)
+
+
+def ranked(found, **wanted):
+    demand = Demande(depart=CENTRE, zone=ZONE, distance_m=8500, **wanted)
+    _score(found, demand)
+    return sorted(_fideles(found, demand), key=lambda p: p.note)
+
+
+def test_the_request_comes_before_everything_else():
+    """Vu en vrai : « route, 0 % de chemin, plutôt plat » montrait 52, 55 et 51 % de chemin avec 190 à
+    232 m de D+, et en dernier la seule boucle qui s'en approchait : elle était moins fraîche, et « trop plate »."""
+    found = [loop(8.2, .52, 190, .56), loop(8.6, .55, 209, .59), loop(8.3, .51, 232, .51), loop(8.7, .26, 100, .12)]
+    assert [p.mesures["dplus"] for p in ranked(found, part_chemin=0.0, cran_dplus=2)] == [100]
+    # tout le reste égal, la fraîcheur départage toujours
+    fresh = ranked([loop(8.5, .5, 100, .2), loop(8.5, .5, 100, .9)])
+    assert [p.fraicheur for p in fresh] == [.9, .2]
+
+
+def test_flatter_is_never_worse_when_asked_for_flat():
+    slopes = [40, 80, 120, 160, 200, 300]
+    for cran in (1, 2):
+        assert ranked([loop(8.5, .5, up) for up in slopes], cran_dplus=cran)[0].mesures["dplus"] in (40, 80)[:cran]
+    for cran in (4, 5):
+        assert ranked([loop(8.5, .5, up) for up in slopes], cran_dplus=cran)[0].mesures["dplus"] >= 200
+    flat = [p.mesures["dplus"] for p in ranked([loop(8.5, .5, up) for up in slopes], cran_dplus=2)]
+    assert 300 not in flat and 200 not in flat                        # trop loin de « plutôt plat » : pas montrées
+    assert len(ranked([loop(8.5, .5, up) for up in slopes], cran_dplus=3)) == 6        # peu importe : toutes
+
+
+def test_main_roads_are_left_out_when_there_is_a_choice():
+    found = [loop(8.5, .0, 60, main=.4), loop(8.5, .1, 60, main=.02), loop(8.5, .12, 60, main=.08)]
+    assert max(p.mesures["grand_axe"] for p in ranked(found, part_chemin=0.0)) < .1
+    assert len(ranked(found, part_chemin=0.0, eviter_grands_axes=False)) == 3
+    assert len(ranked([loop(8.5, 0, 60, main=.4)], part_chemin=0.0)) == 1        # la seule : on la montre
+
+
+def test_road_only_and_trail_only():
+    roads = ask(part_chemin=0.0)
+    assert roads.propositions and roads.propositions[0].mesures["chemin"] <= .1
+    assert max(p.mesures["chemin"] for p in roads.propositions) <= .2
+    trails = ask(part_chemin=1.0)
+    assert trails.propositions[0].mesures["chemin"] >= .8
+    assert max(p.mesures["grand_axe"] for p in trails.propositions) <= .1
+
+
+def test_says_what_stands_in_the_way():
+    """Sans petite route qui fasse le tour, « 0 % de chemin » bute sur « éviter les grands axes » : le dire, et le proposer."""
+    res = ask(engine=Bourg(), part_chemin=0.0, distance_m=7200)
+    assert res.constat["quoi"] == "chemin" and res.constat["valeur"] > .2
+    assert res.constat["leviers"][0] == {"quoi": "grands_axes", "valeur": 0.0}
+    assert "En acceptant les grands axes : 0 %" in res.constat["texte"]
+    assert all(p.mesures["grand_axe"] <= .1 for p in res.propositions)
+    main = ask(engine=Bourg(), part_chemin=0.0, distance_m=7200, eviter_grands_axes=False)
+    assert main.propositions[0].mesures["chemin"] <= .05
+
+
+def test_few_loops_say_how_to_get_more():
+    """Un seul tour possible sur route, et un autre par le grand axe : on montre le premier, et on parle du second."""
+    near = [loop(8.5, .02, 60), loop(8.5, .0, 60, main=.4)]
+
+    class Known:  # une boucle dont on ne regarde que les mesures
+        def __init__(self, p): self.p = p
+        def mesures(self): return self.p.mesures
+
+    demand = Demande(depart=CENTRE, zone=ZONE, distance_m=8500, part_chemin=0.0)
+    traces = [Known(p) for p in near]
+    said = _verdict(demand, traces, traces, near[:1], near[:1])
+    assert said["quoi"] == "peu" and said["leviers"] == [{"quoi": "grands_axes"}]
+    assert said["texte"] == ("Je ne trouve qu'une boucle qui tient ta demande dans cette zone. En acceptant les grands axes, "
+                             "il y en a d'autres.")
+    assert _verdict(demand, traces, traces, near[:1], near[:1], again=True) is None      # « Encore » : c'est normal
+    alone = _verdict(demand, traces[:1], traces[:1], near[:1], near[:1])
+    assert alone["leviers"] == [] and "Agrandis-la" in alone["texte"]
+
+
+def test_stops_as_soon_as_six_good_loops_are_there():
+    easy, hard = FauxMoteur(), Bourg()
+    assert len(ask(engine=easy).propositions) == 6
+    ask(engine=hard, part_chemin=0.0, distance_m=7200)
+    assert easy.appels * 2 < hard.appels
+
+
+def test_the_engine_is_asked_for_what_the_runner_wants():
+    def costs(**wanted):
+        engine = FauxMoteur()
+        ask(engine=engine, **wanted)
+        return engine.couts
+
+    middle = lambda values: statistics.median(values)  # noqa: E731
+    assert middle(c.chemin for c in costs(part_chemin=0.0)) >= 10 and middle(c.route for c in costs(part_chemin=1.0)) >= 10
+    # un grand axe reste toujours pire qu'une petite route
+    assert all(c.grand >= 5 * c.route for c in costs(part_chemin=1.0))
+    assert all(c.montee > 0 for c in costs(cran_dplus=1)) and all(c.montee == 0 for c in costs(cran_dplus=3))
 
 
 def test_fresh_paths_first(usual):

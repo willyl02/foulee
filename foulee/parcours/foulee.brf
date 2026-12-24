@@ -1,12 +1,13 @@
 ---context:global
-# Foulée : courir à pied. Chaque recherche règle ces trois valeurs dans l'adresse (profile:nom=valeur).
+# Foulée : courir à pied. Chaque recherche règle ces trois valeurs, et uphillcost plus bas, dans l'adresse
+# (profile:nom=valeur).
 assign route_x = 1.0       # %route_x% | coût d'une petite route | number
 assign chemin_x = 1.0      # %chemin_x% | coût d'un chemin | number
 assign grand_x = 6.0       # %grand_x% | coût d'un grand axe | number
 
 assign downhillcost 0
 assign downhillcutoff 1.5
-assign uphillcost 0
+assign uphillcost 0        # un mètre de montée vaut tant de mètres de détour : pour qui veut du plat
 assign uphillcutoff 1.5
 assign validForFoot 1
 assign turnInstructionMode 0

@@ -51,9 +51,10 @@ export function mesurer(points, sol) {
 export const km = (m) => `${F.dec1(m / 1000)} km`;
 export const pct = (part) => `${Math.round((part || 0) * 100)} %`;
 export const dplus = (m) => (F.isNum(m) ? `${F.int(m)} m` : "–");
-/** « 54 % chemin · 43 % route · 3 % sol inconnu » */
+/** « 54 % chemin · 43 % route (dont 6 % de grand axe) · 3 % sol inconnu » */
 export function ground(m) {
-  return [[m.chemin, "chemin"], [m.route, "route"], [m.inconnu, "sol inconnu"]].filter(([v]) => v >= 0.005)
+  const main = m.grand_axe >= 0.005 ? ` (dont ${pct(m.grand_axe)} de grand axe)` : "";
+  return [[m.chemin, "chemin"], [m.route, `route${main}`], [m.inconnu, "sol inconnu"]].filter(([v]) => v >= 0.005)
     .map(([v, label]) => `${pct(v)} ${label}`).join(" · ");
 }
 
@@ -103,7 +104,7 @@ export function drawProfile(box, points, sol, onMove) {
   }
   box.innerHTML = `${alts ? `<svg class="pc-alt" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="aire" d="M0 ${H}L${line}L${W} ${H}Z"/><path class="trait" d="M${line}"/></svg>` : ""}
     <svg class="pc-sol" viewBox="0 0 ${W} 5" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>
-    <div class="pc-lu"><span data-lu>${alts ? `${F.int(low)} à ${F.int(high)} m d'altitude` : "Altitude inconnue ici"}</span><span class="pc-legende"><i class="sol-c"></i>chemin<i class="sol-r"></i>route</span></div>`;
+    <div class="pc-lu"><span data-lu>${alts ? `${F.int(low)} à ${F.int(high)} m d'altitude` : "Altitude inconnue ici"}</span><span class="pc-legende"><i class="sol-c"></i>chemin<i class="sol-r"></i>route${sol.includes("g") ? `<i class="sol-g"></i>grand axe` : ""}</span></div>`;
   const read = box.querySelector("[data-lu]");
   const idle = read.textContent;
   const names = { c: "chemin", r: "route", g: "grand axe", i: "sol inconnu" };

@@ -3,6 +3,7 @@ bout de carte inventé)."""
 from __future__ import annotations
 
 import json
+import urllib.parse
 
 import pytest
 
@@ -139,3 +140,23 @@ def test_the_same_question_is_asked_once(monkeypatch):
     for _ in range(3):
         engine.relier([(49.0, 3.0), (49.004, 3.0)])
     assert len(calls) == 1
+
+
+def test_swapped_costs_are_two_different_questions():
+    """BRouter 1.7.10 reconnaît un réglage à la somme de ses noms et de ses valeurs (RoutingContext.getKeyValueChecksum) :
+    « route 1, chemin 20 » et « route 20, chemin 1 » s'y confondent, et il ressert le réglage d'avant."""
+    def java_hash(text: str) -> int:
+        value = 0
+        for letter in text:
+            value = (31 * value + ord(letter)) & 0xFFFFFFFF
+        return value - (1 << 32) if value >> 31 else value
+
+    def seen_by_brouter(costs: Couts) -> int:
+        query = urllib.parse.urlsplit(Moteur("http://moteur")._question(LINE[:2], None, (), (), costs)).query
+        given = dict(part.removeprefix("profile:").split("=", 1) for part in query.split("&") if part.startswith("profile:"))
+        return sum(java_hash(k) + java_hash(v) for k, v in given.items())
+
+    assert "profile:uphillcost=60" in Moteur("http://moteur")._question(LINE[:2], None, (), (), Couts(montee=60))
+    values = (1.0, 1.1, 2.0, 2.71, 6.0, 20.0)
+    combos = [Couts(route=r, chemin=c, grand=g) for r in values for c in values for g in (1.5, 6.0)]
+    assert len({seen_by_brouter(c) for c in combos}) == len(combos)
