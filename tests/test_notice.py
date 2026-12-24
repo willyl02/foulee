@@ -56,7 +56,8 @@ def has(row: str, *values) -> None:
 
 def test_every_setting_of_parcours_has_its_line_in_the_notice():
     """Un réglage de plus dans « Parcours » ? Ajoute sa ligne au tableau de docs/notice/chapitres/16-parcours.html."""
-    asked = {f.name for f in dataclasses.fields(demande.Demande)} - {"zone", "interdits", "courbe"}     # la courbe se lit dans ses sorties
+    # la courbe et les vignes se lisent, « découvrir » est un bouton d'Explorer : rien à régler
+    asked = {f.name for f in dataclasses.fields(demande.Demande)} - {"zone", "interdits", "courbe", "vignes", "decouvrir"}
     known = {*page.KEPT, *page.SESSION, *asked, "carte_fond", prets.SETTING, "zone.nom", "zone.contour", "zone.interdits"}
     assert set(rows("data-p")) == known
 

@@ -25,6 +25,8 @@ from datetime import date, timedelta
 os.environ["FOULEE_DATA"] = tempfile.mkdtemp(prefix="foulee-notice-")
 os.environ["FOULEE_SECRETS"] = tempfile.mkdtemp(prefix="foulee-notice-secrets-")
 os.environ["FOULEE_DOMAINE"] = "foulee.test"
+if os.environ.get("FOULEE_PARCOURS"):
+    os.environ.setdefault("FOULEE_OVERPASS", "http://127.0.0.1:8799/api/interpreter")   # carte_demo.py, là aussi
 
 import requests
 import uvicorn

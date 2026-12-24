@@ -12,7 +12,7 @@ Chaque lot : code, tests, navigateur (démo), suite complète, envoi sur `beta`,
   `allure.py` (facteur de pente, plan d'allure), `calage.py` (blocs sur le tracé), `prets.py` (la veille).
 - [x] **Lot 3 — autour d'un parcours** (13, 15, 16)
   `importer.py` (GPX, sortie), `passages.py`, `variantes.py` (« Celui-là, mais… »).
-- [ ] **Lot 4 — les alentours** (17, 20, vignes)
+- [x] **Lot 4 — les alentours** (17, 20, vignes)
   `alentours.py` (Overpass), `explorer.py`.
 - [ ] **Lot 5 — notice, aide, confidentialité, captures, PDF**
 
@@ -32,3 +32,10 @@ Chaque lot : code, tests, navigateur (démo), suite complète, envoi sur `beta`,
   inconnu : jamais un chemin inventé.
 - **Lot 3.** Le plan d'allure ne prend le temps visé d'une course que si le parcours a sa distance (à 5 % près) ; sinon il le dit.
 - **Lot 3.** Un passage compte à partir de 85 % du parcours couru, et son temps est celui du parcours seul, pauses retirées.
+- **Lot 4.** Le serveur Overpass principal (overpass-api.de) est réservé à la communauté qui fait la carte : on interroge
+  Private.coffee, ouvert à tous les projets, puis dresel.systems. Un carreau à la fois, gardé 90 jours, commun à tous les comptes.
+- **Lot 4.** Croiser un chemin n'est pas le courir : moins de 130 m d'affilée ne comptent pas. Les impasses comptent dans la part
+  de chemins courus, mais « Un parcours qui en découvre » n'y va pas : une boucle ne fait pas demi-tour.
+- **Lot 4.** Pour découvrir, la part de chemin ne compte plus : ce qui reste à courir est ce qu'il est.
+- **Lot 4.** Les vignes et les vergers sortent de la « forêt » après coup, dans les mesures et le choix ; le moteur, lui, ne sait
+  pas les distinguer.

@@ -97,6 +97,26 @@ button.pc-champ:hover { border-color: var(--base); }
 
 .pc-resume { display: none; }
 .pc-avance { position: absolute; inset: 0 0 auto; height: 4px; z-index: 6; background: color-mix(in srgb, var(--gr-red) 18%, transparent); }
+/* les calques de la carte : ce qu'on croise, et ce qu'on a déjà couru */
+:root { --pc-fait: #1b7a56; --pc-reste: #a03cb4; }
+.pc-calques { position: absolute; z-index: 4; right: 12px; top: 12px; display: grid; gap: 6px; justify-items: end; }
+.pc-calques .btn { min-height: 34px; padding: 6px 11px; gap: 6px; background: var(--surface); box-shadow: var(--shadow); font-size: 13px; }
+.pc-calques .btn svg { width: 16px; height: 16px; }
+.pc-calques .btn[aria-pressed="true"] { background: var(--btn-ink); color: var(--btn-text); }
+.pc-explorer { display: grid; gap: 5px; justify-items: start; padding: 11px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); font-size: 13.5px; }
+.pc-explorer p { margin: 0; }
+.pc-explorer i { display: inline-block; width: 18px; height: 4px; margin: 0 7px 3px 0; border-radius: 3px; background: var(--pc-fait); }
+.pc-explorer i.reste { background: var(--pc-reste); }
+.pc-calques .pc-explorer .btn { margin-top: 4px; background: var(--btn-ink); box-shadow: none; }
+.pc-pt.lieu { display: grid; place-items: center; border: 0; border-radius: 50%; background: #fff; color: #1f6fc4; box-shadow: 0 0 0 1.5px currentColor, 0 1px 4px rgba(0, 0, 0, .35); cursor: pointer; }
+.pc-pt.lieu svg { width: 15px; height: 15px; }
+.pc-pt.lieu.vue { color: #7a4bb5; }
+.pc-pt.lieu.wc { color: #51615b; }
+.pc-pt.lieu.cimetiere { color: #6d8ba6; }
+.pc-loin .pc-pt.lieu { display: none; }
+.pc-croise { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 13px; color: var(--ink-2); }
+.pc-croise span { display: inline-flex; align-items: center; gap: 5px; }
+.pc-croise svg { flex: none; width: 15px; height: 15px; color: #3987e5; }
 .pc-avance span { display: block; height: 100%; width: 0; background: var(--gr-red); transition: width .4s ease; }
 .pc-barre { position: absolute; z-index: 5; left: 14px; right: 14px; top: 14px; padding: 11px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 9px; }
 .pc-barre:has(> span) { grid-template-columns: 1fr auto; align-items: center; width: fit-content; right: auto; max-width: calc(100% - 28px); }
@@ -221,6 +241,10 @@ button.pc-champ:hover { border-color: var(--base); }
   .pc-map { position: relative; flex: 1; min-height: 150px; }
   .pc-resume { position: absolute; z-index: 5; left: 12px; right: 12px; top: 12px; display: flex; justify-content: space-between; gap: 10px; padding: 11px 14px; border: 0; border-radius: 11px;
     background: var(--surface); box-shadow: var(--shadow); font-size: 14px; font-weight: 500; text-align: left; }
+  .pc-calques { top: 64px; }
+  .pc-calques > .btn { width: 38px; min-height: 38px; padding: 0; justify-content: center; }
+  .pc-calques > .btn span { display: none; }
+  .pc-explorer { padding: 9px 11px; font-size: 13px; }
   .pc-resume span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pc-resume i { font-style: normal; font-weight: 400; color: var(--muted); }
   .pc-fiche { position: relative; left: 0; top: 0; width: 100%; margin-top: -14px; border-radius: 16px 16px 0 0; padding: 10px 16px 12px; gap: 8px; box-shadow: 0 -4px 18px rgba(21, 32, 27, .14); }

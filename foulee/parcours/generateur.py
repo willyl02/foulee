@@ -24,7 +24,7 @@ from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from . import allure, calage, geo
+from . import alentours, allure, calage, geo
 from .demande import BALANCED, NEW, USUAL, Demande
 from .jugement import DOUBLE, DOUBLE_OK, SIX, Proposition, fideles, score, verdict
 from .moteur import HOME_M, TAKEN_M, Couts, PasDeChemin, Trace
@@ -39,6 +39,7 @@ SOON, LATER = 3, 8           # six propositions : on s'arrête au 3e lot si elle
 FINE = 0.2                   # « excellentes » : leur note moyenne (0 est parfait)
 LONG_S = 14                  # au-delà, on s'en tient à ce qu'on a trouvé
 TRIES = 5                    # une boucle se corrige jusqu'à cinq fois pour tomber sur la distance
+AROUND = 150                 # au plus tant de ronds « déjà couru » par étape
 STEP_M = 120                 # l'écart entre deux ronds « déjà pris »
 WORKERS = 2                  # le serveur a peu de cœurs, et le moteur n'en prend pas plus
 POOL, POOL_S = 4_000, 1.0     # les points de passage possibles, et le temps qu'on passe à les tirer
@@ -81,12 +82,17 @@ class _Recherche:
             self.around = min(self.around, 2 * math.pi * demande.rayon_m)
         self.ratio = 1.3                             # chemin / ligne droite, réappris à chaque lot
         # vers les chemins (+) ou vers les routes (-), franc aux deux bouts ; la nuit, vers les rues, sans s'y obliger
-        wish = -0.5 if demande.nuit else 2 * demande.part_chemin - 1
+        wish = -0.5 if demande.nuit else 0.0 if demande.decouvrir else 2 * demande.part_chemin - 1
         self.tilt = math.copysign(abs(wish) ** 1.5 * STEEP, wish)
         self.wanted = SIX                            # combien en montrer
         self.zigzag = 0                              # des points de plus, tant que la boucle reste trop courte
         self.end = time.monotonic() + limite_s
         self.pool = self._pool()
+        # « un parcours qui en découvre » (explorer.Carte) : il vise les voies jamais courues, et celles qui le sont coûtent plus
+        # cher, sauf au départ, où l'on n'a pas le choix
+        pieces, runs = getattr(frais, "a_decouvrir", None), getattr(frais, "deja_courus", None)
+        self.pieces = [x for x in pieces() if demande.permis(x[0]) and demande.permis(x[1])] if pieces else []
+        self.runs = [p for p in runs() if geo.metres(p, demande.depart) > HOME_M / 2] if runs else []
 
     # -------------------------------------------------- des points de passage
     def _pool(self) -> list[tuple[float, float]]:
@@ -105,8 +111,17 @@ class _Recherche:
                 pool.append(p)
         return pool or [tuple(d.depart)]
 
-    def _random_point(self) -> tuple[float, float]:
-        return self.rng.choice(self.pool)
+    def _some(self, count: int) -> list[tuple[float, float]]:
+        """``count`` points de passage. Pour découvrir : les deux bouts d'une voie jamais courue, et de ses voisines."""
+        if not self.pieces or not count:
+            return [self.rng.choice(self.pool) for _ in range(count)]
+        first = self.rng.choice(self.pieces)
+        near = [x for x in self.rng.sample(self.pieces, min(60, len(self.pieces)))
+                if x is not first and geo.metres(x[0], first[0]) < 0.2 * self.d.distance_m]
+        out = list(first)
+        while len(out) < count:
+            out += near.pop() if near else [self.rng.choice(self.pool)]
+        return out[:max(2, count)]
 
     def _ordered(self, stops: list) -> list:
         d = self.d
@@ -137,7 +152,7 @@ class _Recherche:
             counts = tuple(n + self.zigzag for n in (4, 5, 6, 7, 8))
         for tried in range(900):
             extra = self.rng.choice(counts)
-            stops = self._ordered([*fixed, *(self._random_point() for _ in range(extra))])
+            stops = self._ordered([*fixed, *self._some(extra)])
             if d.direction is not None and stops and not fixed:
                 middle = (statistics.mean(p[0] for p in stops), statistics.mean(p[1] for p in stops))
                 if abs((geo.bearing(d.depart, middle) - d.direction + 180) % 360 - 180) > 50:
@@ -171,6 +186,8 @@ class _Recherche:
         else:
             climb = {1: rng.uniform(60, 120), 2: rng.uniform(25, 80)}.get(d.cran_dplus, 0.0)
         extras = {name: size * rng.uniform(0.6, 1.4) for name, size in self._wishes().items()}
+        if self.runs:
+            extras["couru"] = rng.choice((1.0, 2.0, 4.0))
         if d.pente_max:                              # passer sous la pente voulue : au-delà, tout mètre se paie cher
             steep = rng.choice((150.0, 300.0))
             extras |= {"descente": steep, "pente": float(d.pente_max), "montee": steep} if not climb else {"montee": climb + 60}
@@ -195,6 +212,14 @@ class _Recherche:
         embranchement. Leur surcoût grandit d'autant."""
         return max(STEP_M, self.d.distance_m / 80)
 
+    def _run_around(self, a: Sequence[float], b: Sequence[float]) -> list:
+        """Les voies déjà courues autour d'une étape : le moteur relit chaque rond à chaque embranchement, on lui épargne le reste."""
+        if not self.runs:
+            return []
+        middle, reach = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), geo.metres(a, b) / 2 + 400
+        near = sorted((away, p) for p in self.runs if (away := geo.metres(p, middle)) < reach)
+        return [p for _, p in near[:AROUND]]
+
     def _loop(self, stops: Sequence, costs: Couts) -> Trace:
         """Le tracé par ces points, étape par étape."""
         d, route = self.d, self._route(stops)
@@ -205,7 +230,7 @@ class _Recherche:
             avoid = [p for p in taken if geo.metres(p, here) > STEP_M and not (last and geo.metres(p, place) < HOME_M / 2)]
             try:
                 leg = self.moteur.relier([here[:2], place], mur=d.zone, interdits=d.interdits, evites=d.evites, pris=avoid,
-                                         couts=costs, cercle=d.cercle, garder=False)
+                                         couts=costs, cercle=d.cercle, courus=self._run_around(here, place), garder=False)
             except PasDeChemin as exc:
                 if exc.raison == "arrivee" and not last:
                     continue                         # ce point n'est sur aucune voie : la boucle s'en passe
@@ -213,7 +238,7 @@ class _Recherche:
             points += leg.points[1:] if points else leg.points
             sol, traits = sol + leg.sol, traits + leg.traits
             taken += geo.resample([p[:2] for p in leg.points], self._step())
-        return Trace(points, sol, traits)
+        return alentours.sans_vignes(Trace(points, sol, traits), d.vignes)
 
     def _pull(self, point: Sequence[float], factor: float) -> tuple[float, float]:
         """Rapproche ou éloigne un point du départ (ou de la ligne A-B)."""
@@ -307,7 +332,7 @@ class _Recherche:
                         found.append(trace)
                 if out:
                     self.ratio = max(1.05, min(2.5, 0.4 * self.ratio + 0.6 * statistics.median(r for _, r in out)))
-                    if not d.nuit:
+                    if not d.sol_libre:
                         mean = statistics.mean(t.mesures()["chemin"] for t, _ in out)
                         self.tilt = max(-STEEP, min(STEEP, self.tilt + 1.2 * (d.part_chemin - mean)))
                 near = [t for t in found if self.near(t)]
@@ -321,8 +346,9 @@ class _Recherche:
                     self.zigzag = min(8, self.zigzag + 2)
                 if not near and batch >= better + 3:
                     break                            # la zone n'y suffit pas
-                if len(picked) == self.wanted and (batch + 1 >= LATER or (batch + 1 >= SOON and
-                                                                  statistics.mean(p.note for p in picked) < FINE)):
+                patient = BATCHES if self.pieces else LATER        # découvrir se mérite : on cherche jusqu'au bout
+                if len(picked) == self.wanted and (batch + 1 >= patient or (batch + 1 >= SOON and
+                                                                            statistics.mean(p.note for p in picked) < FINE)):
                     break
         return found
 

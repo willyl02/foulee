@@ -44,6 +44,8 @@ class Demande:
     allure_s: float | None = None                    # en mode « Temps » : l'allure à plat, en secondes au km…
     courbe: Sequence[tuple[float, float]] | None = None   # … et ce que la pente y change (allure.py) ; distance_m est alors à plat
     seance: object | None = None                     # les blocs à placer (calage.Seance)
+    decouvrir: bool = False                          # « un parcours qui en découvre » : le jamais couru passe avant tout (explorer.py)
+    vignes: frozenset[int] = frozenset()             # les cases de vigne et de verger, que la carte du moteur prend pour des bois
 
     def check(self) -> None:
         if len(self.zone) < 3:
@@ -74,6 +76,11 @@ class Demande:
     def minutes(self) -> float | None:
         """Le temps demandé ; None : c'est une distance qu'il a demandée."""
         return self.distance_m / 1000 * self.allure_s / 60 if self.courbe and self.allure_s else None
+
+    @property
+    def sol_libre(self) -> bool:
+        """La part de chemin ne compte pas : la nuit, on suit les lampadaires ; pour découvrir, les voies qui restent."""
+        return self.nuit or self.decouvrir
 
     @property
     def bouts(self) -> list:

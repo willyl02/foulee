@@ -12,8 +12,25 @@ from fastapi import Body, HTTPException, Request
 from fastapi.responses import Response
 
 from .. import coach, config, db, utilisateurs
-from ..parcours import (adresse, allure, conditions, fraicheur, importer, mes_parcours, moteur, page, passages, prets, recettes, recherches,
-                        tracer, zones)
+from ..parcours import (
+    adresse,
+    alentours,
+    allure,
+    conditions,
+    explorer,
+    fraicheur,
+    importer,
+    mes_parcours,
+    moteur,
+    page,
+    passages,
+    prets,
+    recettes,
+    recherches,
+    tracer,
+    zones,
+)
+from ..parcours.demande import NEW
 from ..parcours.moteur import MoteurArrete, ParcoursError
 from .commun import BUSY_DB, Contexte, coach_call
 
@@ -76,7 +93,13 @@ def install(ctx: Contexte) -> None:
             again = payload.get("encore") is True
             ready = payload.get("pret") if again else None               # « Encore », sur ceux préparés la veille
             seen = prets.traces(conn, day_of(ready.get("jour")), ready.get("seance")) if isinstance(ready, dict) else ()
-            recherches.lancer(owner(), wanted, engine, fraicheur.Carte(conn), encore=again, montres=seen, base=base, mais=str(payload.get("mais") or ""))
+            known = fraicheur.Carte(conn)
+            if payload.get("explorer") is True:          # « Un parcours qui en découvre » : neuf veut dire jamais couru
+                explorer.update(conn)
+                zone = {"contour": wanted.zone, "interdits": wanted.interdits}
+                known = explorer.Carte(conn, zone, alentours.carreaux(wanted.zone))
+                wanted.nouveaute, wanted.decouvrir = NEW, True
+            recherches.lancer(owner(), wanted, engine, known, encore=again, montres=seen, base=base, mais=str(payload.get("mais") or ""))
         run(action)
         return recherches.etat(owner())
 
@@ -119,6 +142,31 @@ def install(ctx: Contexte) -> None:
         if found is None:
             raise HTTPException(404, "Rien n'est prêt pour ce jour-là.")
         return found
+
+    # ---------------------------------------------------------------- les alentours, d'après OpenStreetMap
+    def ground(conn, zone_id: str) -> tuple[dict, list]:
+        zone = next((z for z in zones.liste(conn) if z["id"] == zone_id), None)
+        if zone is None:
+            raise HTTPException(404, "Cette zone n'existe plus.")
+        return zone, alentours.carreaux(zone["contour"])
+
+    @app.get("/api/parcours/alentours")
+    def parcours_around(zone: str) -> dict:
+        """L'eau, les toilettes, les points de vue de la zone, et la part de ses chemins déjà courus. La première fois, la lecture
+        prend une minute en tâche de fond : la page redemande tant que « attente » est vrai."""
+        def action(conn):
+            here, tiles = ground(conn, zone)
+            alentours.demander(tiles)
+            state, seen = alentours.etat(tiles), explorer.update(conn)
+            full = state["faits"] == state["total"]
+            return {**state, "attente": state["attente"] or (full and not seen), "points": alentours.points(tiles, here["contour"]),
+                    "bilan": explorer.bilan(conn, here, tiles) if full and seen else None}
+        return run(action)
+
+    @app.get("/api/parcours/explorer")
+    def parcours_explore(zone: str) -> dict:
+        """Les chemins et les rues de la zone, en bouts déjà courus ou pas encore."""
+        return run(lambda conn: explorer.carte(conn, *ground(conn, zone)))
 
     # ---------------------------------------------------------------- mes lieux, mes recettes
     @app.put("/api/parcours/lieux")

@@ -10,7 +10,7 @@ import { allures, fichier, passages } from "./parcours-course.js";
 import { formOf, kept as keptWishes, request } from "./parcours-demande.js";
 import { garder } from "./parcours-garder.js";
 import { renderMesParcours } from "./parcours-mes.js";
-import { dplus, drawProfile, effort, ground, km, mesurer, minutes, pct, shape } from "./parcours-outils.js";
+import { along, dplus, drawProfile, effort, ground, km, LIEUX, mesurer, minutes, pct, shape } from "./parcours-outils.js";
 import { panneau } from "./parcours-panneau.js";
 import { Tracer } from "./parcours-tracer.js";
 import { zoneEditor } from "./parcours-zones.js";
@@ -21,6 +21,9 @@ const MAIS = [["court", "Plus court", "plus courte", "plus courtes"], ["long", "
   ["chemin", "Plus de chemin", "avec plus de chemin", "avec plus de chemin"], ["route", "Plus de route", "avec plus de route", "avec plus de route"], ["ailleurs", "Passer ailleurs", "qui passe ailleurs", "qui passent ailleurs"]];
 const PACE = 330;  // 5:30 au km, tant qu'aucune sortie ne dit mieux
 const phone = () => window.matchMedia("(max-width: 900px)").matches;
+/** Une préférence de ce navigateur ; sans mémoire (navigation privée), la valeur d'office. */
+const seen = (key, fallback) => { try { return localStorage.getItem(`parcours.${key}`) ?? fallback; } catch { return fallback; } };
+const recall = (key, value) => { try { localStorage.setItem(`parcours.${key}`, value); } catch { /* tant pis */ } };
 
 export async function renderParcours(page, boot, { toast, params = new URLSearchParams(), keep }) {
   page.innerHTML = `<div class="pc pc-attente"><p class="hint">Ouverture de la carte…</p></div>`;
@@ -44,6 +47,8 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     seance: null,  // le parcours est pour cette séance du calendrier (son rang dans data.seances)
     caler: { actif: true, avant_min: 20, apres_min: 10 },  // placer ses efforts au bon endroit
     recette: null, conditions: null, ouvert: null,  // la recette suivie, le temps qu'il fera, le départ en train d'être choisi
+    alentours: null, lieux: seen("lieux", "1") === "1",  // l'eau, les points de vue… de la zone, et si on les montre
+    voies: null, decouvre: false,  // « Explorer » : les chemins de la zone, et la recherche de ceux qui manquent
     mais: null,  // « celui-là, mais… » : { mot, item }, le parcours dont on regarde les variantes
     puces: false,  // ses choix sont dépliés sur la fiche
     pret: null,  // la séance ({ jour, seance }) dont on regarde les parcours préparés la veille
@@ -62,6 +67,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     <section class="pc-scene">
       <div class="pc-map" aria-label="Carte"></div>
       <button type="button" class="pc-resume" hidden></button>
+      <div class="pc-calques" hidden></div>
       <div class="pc-avance" hidden><span></span></div>
       <div class="pc-barre" hidden></div>
       <div class="pc-fiche" hidden></div>
@@ -97,6 +103,60 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       drawPanel(); drawMap();
     });
     carte.routes(items(), S.sel, (i) => select(i), touchRoute);
+  }
+
+  // =============================================================== les alentours
+  /** L'eau, les points de vue et la part de chemins courus de cette zone. La première fois, le serveur les lit sur
+   *  OpenStreetMap en une minute : on redemande de temps en temps. */
+  async function around(turn = 0) {
+    const zone = S.zone?.id;
+    if (!zone) { S.alentours = null; drawLayers(); return; }
+    let found;
+    try { found = await api.get("/api/parcours/alentours", { zone }, { fresh: true }); } catch { return; }
+    if (!alive || S.zone?.id !== zone) return;
+    const news = !S.alentours || S.alentours.faits !== found.faits || Boolean(S.alentours.bilan) !== Boolean(found.bilan) || S.alentours.attente !== found.attente;
+    S.alentours = found;
+    if (news) { drawLayers(); if (!panel.contains(document.activeElement)) drawPanel(); drawSheet(); }
+    if (found.attente && turn < 60) setTimeout(() => { if (alive) around(turn + 1); }, turn ? 5000 : 2000);
+  }
+
+  function drawLayers() {
+    const box = $(".pc-calques"); const a = S.alentours;
+    box.hidden = !(a?.points.length || a?.bilan) || Boolean(S.tracer || S.cancel);
+    box.innerHTML = `${a?.points.length ? `<button type="button" class="btn" data-lieux aria-pressed="${S.lieux}" title="Eau, toilettes, points de vue">${icon("drop")}<span>Eau, vues</span></button>` : ""}
+      ${a?.bilan ? `<button type="button" class="btn" data-explorer aria-pressed="${Boolean(S.voies)}" title="Les chemins que tu as déjà courus">${icon("compass")}<span>Explorer</span></button>` : ""}<div class="pc-explorer" hidden></div>`;
+    carte.lieux(S.lieux && !S.tracer && !root.classList.contains("pc-edite") ? a?.points : [], (x) => {
+      if (f.passages.length >= 5) { toast("Cinq lieux où passer au plus.", { error: true }); return; }
+      setPlace("passage", [x.lat, x.lon]);
+      toast("Ajouté : la prochaine recherche y passera.");
+    });
+    carte.explorer(S.tracer ? null : S.voies);
+    drawExplorer();
+  }
+  $(".pc-calques").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b || "decouvrir" in b.dataset) return;
+    if ("lieux" in b.dataset) { S.lieux = !S.lieux; recall("lieux", S.lieux ? "1" : "0"); drawLayers(); } else explore();
+  });
+
+  /** « Explorer » : en couleur sur la carte, les chemins de la zone déjà courus, et ceux qui attendent. */
+  async function explore() {
+    if (S.voies) S.voies = null;
+    else {
+      try { S.voies = (await api.get("/api/parcours/explorer", { zone: S.zone.id }, { fresh: true })).voies; } catch (err) { say(err); return; }
+      if (!alive) return;
+      show("carte");
+    }
+    drawLayers(); drawPanel();
+  }
+  function drawExplorer() {
+    const box = $(".pc-explorer"); const b = S.alentours?.bilan;
+    if (!box) return;
+    box.hidden = !(S.voies && b);
+    if (box.hidden) return;
+    const left = b.chemins.total_m - b.chemins.courus_m;
+    box.innerHTML = `<p><i class="fait"></i>déjà couru</p><p><i class="reste"></i>${left > 500 ? `${km(left)} de chemins t'attendent` : "ce qui t'attend"}</p>
+      <button type="button" class="btn btn-small btn-primary" data-decouvrir ${S.search ? "disabled" : ""}>Un parcours qui en découvre</button>`;
+    box.querySelector("[data-decouvrir]").onclick = () => search(false, true);
   }
 
   function frame() {
@@ -140,8 +200,9 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     useZone(zone) {
       S.zone = zone;
       if (zone.depart && !(f.depart && inside(f.depart, zone.contour))) { f.depart = zone.depart; f.depart_nom = "Départ habituel"; }
-      clear(); drawPanel(); drawMap(); frame();
+      clear(); S.voies = null; S.alentours = null; drawLayers(); drawPanel(); drawMap(); frame(); around();
     },
+    explorer: () => explore(),
     drawResume(text) { $(".pc-resume").innerHTML = `<span>${F.escape(text)}</span><i>Modifier</i>`; },
   };
   const settings = panneau(ctx, panel);
@@ -156,8 +217,8 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     sheet.hidden = true;
     const names = { depart: "ton départ", arrivee: "ton arrivée", passage: "le lieu où passer" };
     const off = carte.pick((p) => { end(); setPlace(key, p, "Point sur la carte"); });
-    const end = () => { off(); S.cancel = null; bar.hidden = true; drawSheet(); if (phone()) show("reglages"); };
-    S.cancel = end; drawSheet();
+    const end = () => { off(); S.cancel = null; bar.hidden = true; drawSheet(); drawLayers(); if (phone()) show("reglages"); };
+    S.cancel = end; drawSheet(); drawLayers();
     bar.innerHTML = `<span>Touche la carte pour placer ${names[key]}.</span><button type="button" class="btn btn-small">Annuler</button>`;
     bar.hidden = false;
     bar.querySelector("button").onclick = end;
@@ -180,15 +241,15 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   function editZone(zone) {
     S.cancel?.(); stopTrace();
     show("carte"); root.classList.add("pc-edite");
-    carte.routes([], 0); carte.points({}); carte.zone(null, [], data.evites);
+    carte.routes([], 0); carte.points({}); carte.zone(null, [], data.evites); drawLayers();
     sheet.hidden = true;
     const first = !zone && !S.zone;
-    const end = () => { S.cancel = null; editor.stop(); root.classList.remove("pc-edite"); bar.hidden = true; drawPanel(); drawMap(); drawSheet(); frame(); if (phone()) show("reglages"); };
+    const end = () => { S.cancel = null; editor.stop(); root.classList.remove("pc-edite"); bar.hidden = true; drawPanel(); drawMap(); drawSheet(); drawLayers(); frame(); if (phone()) show("reglages"); };
     const editor = zoneEditor({ carte, bar, toast, depart: f.depart, draft: zone || { nom: first ? "Ma zone" : "", contour: null, interdits: [] }, count: data.zones.length,
       onCancel: () => end(),
       onDelete: async () => {
         if (!await confirm("Supprimer cette zone ?", `« ${zone.nom} » et ses secteurs à éviter seront effacés. Tes parcours enregistrés restent.`, "Supprimer")) return false;
-        await api.del(`/api/parcours/zones/${zone.id}`); data.zones = data.zones.filter((z) => z.id !== zone.id); S.zone = data.zones[0] || null; clear(); end(); toast("Zone supprimée.");
+        await api.del(`/api/parcours/zones/${zone.id}`); data.zones = data.zones.filter((z) => z.id !== zone.id); S.zone = data.zones[0] || null; S.voies = null; clear(); end(); toast("Zone supprimée."); around();
         return true;
       },
       onSave: async (draft) => {
@@ -196,7 +257,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
         const saved = await keepZone({ ...draft, depart: start });
         S.zone = saved;
         if (start && !f.depart) { f.depart = start; f.depart_nom = "Départ habituel"; }
-        clear(); end(); toast("Zone enregistrée.");
+        S.voies = null; clear(); end(); toast("Zone enregistrée."); around();
       } });
     S.cancel = end; drawSheet();
   }
@@ -209,7 +270,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   // =============================================================== la recherche
-  function clear() { S.props = []; S.constat = null; S.sel = 0; S.pret = null; S.mais = null; drawSheet(); drawStrip(); }
+  function clear() { S.props = []; S.constat = null; S.sel = 0; S.pret = null; S.mais = null; S.decouvre = false; drawSheet(); drawStrip(); }
 
   /** Les parcours préparés la veille, avec les réglages qui les ont faits : « Encore » en cherche d'autres du même genre. */
   async function ready({ jour, seance }, n = 0) {
@@ -227,7 +288,8 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     } catch (err) { say(err); }
   }
 
-  async function search(again = false) {
+  /** ``discover`` : « un parcours qui en découvre », les chemins jamais courus d'abord. */
+  async function search(again = false, discover = again === true && S.decouvre) {
     if (S.search) return;
     S.cancel?.(); stopTrace();
     if (!S.zone) { if (f.depart) { toast("D'abord ta zone : tes parcours resteront dedans."); editZone(null); } else toast("Dis d'abord d'où tu pars : la zone se dessinera autour.", { error: true }); return; }
@@ -235,13 +297,13 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     if (f.ab && !f.arrivee) { toast("Choisis ton arrivée, ou reviens à une boucle.", { error: true }); return; }
     try {
       if (!S.zone.id) S.zone = await keepZone({ ...S.zone, depart: S.zone.depart && inside(S.zone.depart, S.zone.contour) ? S.zone.depart : null });  // chercher dedans, c'est l'accepter
-      S.search = true; if (again !== true) clear(); drawMap(); drawPanel(); drawStrip();
+      S.search = true; if (again !== true) clear(); S.decouvre = discover; drawMap(); drawPanel(); drawStrip(); drawExplorer();
       state = await api.post("/api/parcours/recherche", {
-        ...request(f, S.zone, distance()), ...forSession(), zone: { contour: S.zone.contour, interdits: S.zone.interdits }, encore: again, ...(again === true && S.pret ? { pret: S.pret } : {}) });
+        ...request(f, S.zone, distance()), ...forSession(), zone: { contour: S.zone.contour, interdits: S.zone.interdits }, encore: again, ...(again === true && S.pret ? { pret: S.pret } : {}), ...(discover ? { explorer: true } : {}) });
       if (!alive) return;
       show("carte");
       await follow();
-    } catch (err) { say(err); } finally { S.search = false; if (alive) { $(".pc-avance").hidden = true; drawPanel(); drawStrip(); } }
+    } catch (err) { say(err); } finally { S.search = false; if (alive) { $(".pc-avance").hidden = true; drawPanel(); drawStrip(); drawExplorer(); } }
   }
 
   /** « Celui-là, mais… » : le même, changé d'un mot. ``again`` : d'autres variantes du même. */
@@ -342,7 +404,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       <div class="pc-cartes">${list.map((p, i) => `<button type="button" class="pc-carte" data-i="${i}" aria-pressed="${i === S.sel}">
         <span class="pc-haut"><b>${km(p.mesures.distance_m)}</b>${shape(p.points, 48)}</span>
         <span>${dplus(p.mesures.dplus)} D+</span><span>${pct(p.mesures.chemin)} chemin</span>${keptWishes(f, p.mesures).slice(0, 2).map((x) => `<span class="pc-tenu">${x}</span>`).join("")}
-        ${p.origine ? `<span class="pc-frais"><em>Celui de départ</em></span>` : p.fraicheur != null ? `<span class="pc-frais"><em>Fraîcheur ${pct(p.fraicheur)}</em><i><u style="width:${Math.round(p.fraicheur * 100)}%"></u></i></span>` : `<span class="pc-frais"><em>${F.escape(p.kept?.nom || p.nom || "Mon tracé")}</em></span>`}</button>`).join("")}</div>`;
+        ${p.origine ? `<span class="pc-frais"><em>Celui de départ</em></span>` : p.fraicheur != null ? `<span class="pc-frais"><em>${p.jamais ? "Jamais couru" : "Fraîcheur"} ${pct(p.fraicheur)}</em><i><u style="width:${Math.round(p.fraicheur * 100)}%"></u></i></span>` : `<span class="pc-frais"><em>${F.escape(p.kept?.nom || p.nom || "Mon tracé")}</em></span>`}</button>`).join("")}</div>`;
     carte.map.invalidateSize();
   }
   strip.addEventListener("click", (e) => {
@@ -370,6 +432,14 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     return `<p class="pc-blocs"><span>${c.cote ? `<b>${c.montees} montées</b> de ${Math.round(to - from)} m à ${F.dec1(c.pente)} %, au km ${F.dec1(from / 1000)}` : `<b>${F.escape(c.texte || c.titre)}</b>, du km ${F.dec1(from / 1000)} au km ${F.dec1(to / 1000)} : pente ${F.dec1(c.pente)} %, ${cross}`}</span></p>`;
   }
 
+  /** « Eau au km 4,2 et 9,8 · Point de vue au km 6 » : ce qu'on croise en chemin. */
+  function passed(item) {
+    if (!S.alentours?.points.length) return "";
+    item.croise ||= along(item.points, S.alentours.points);
+    const list = item.croise.map((x) => { const at = x.km.slice(0, 3).map((v) => F.dec1(v)); const last = at.pop(); return `<span>${icon(LIEUX[x.genre][1])}${LIEUX[x.genre][2]} au km ${at.length ? `${at.join(", ")} et ` : ""}${last}</span>`; });
+    return list.length ? `<p class="pc-croise">${list.join("")}</p>` : "";
+  }
+
   /** Le temps qu'il faudra : celui de la séance s'il est écrit ; sinon l'allure à plat, corrigée de la pente. */
   const time = (item) => (item.calage?.minutes ? [F.duration(item.calage.minutes * 60, { short: true }), "ta séance"]
     : [F.duration((effort(item.points, data.pentes) / 1000) * pace(), { short: true }), `à ${F.pace(1000 / pace())} à plat`]);
@@ -389,8 +459,9 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       <div class="pc-profil"></div>
       ${blocks(item.calage)}
       <p class="pc-sols">${[ground(m), F.isNum(m.pente_max) ? `pente ${Math.round(m.pente_max)} % au plus` : ""].filter(Boolean).join(" · ")}</p>
+      ${passed(item)}
       ${keptWishes(f, m).length ? `<p class="pc-tenus">${keptWishes(f, m).map((x) => `<span>${x}</span>`).join("")}</p>` : ""}
-      ${item.fraicheur != null ? `<div class="pc-frais"><em>Fraîcheur ${pct(item.fraicheur)}</em><small>pas pris depuis 3 mois</small><i><u style="width:${Math.round(item.fraicheur * 100)}%"></u></i></div>` : ""}
+      ${item.fraicheur != null ? `<div class="pc-frais"><em>${item.jamais ? "Jamais couru" : "Fraîcheur"} ${pct(item.fraicheur)}</em><small>${item.jamais ? "dans aucune de tes sorties" : "pas pris depuis 3 mois"}</small><i><u style="width:${Math.round(item.fraicheur * 100)}%"></u></i></div>` : ""}
       ${race ? `<p class="pc-date">${icon("flag")}${F.escape(race.nom)}${race.secondes ? ` : ${F.chrono(race.secondes)} visé` : ""}</p>` : ""}
       ${k?.date_prevue && k.date_prevue >= F.isoDate(new Date()) ? `<p class="pc-date">${icon("calendar")}Prévu ${F.escape(F.dateLong(k.date_prevue).toLowerCase())}</p>` : ""}
       <div class="pc-actions">
@@ -428,14 +499,14 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   });
 
   // =============================================================== à la main
-  function stopTrace() { if (!S.tracer) return; S.tracer.stop(); S.tracer = null; root.classList.remove("pc-edite"); bar.hidden = true; }
+  function stopTrace() { if (!S.tracer) return; S.tracer.stop(); S.tracer = null; root.classList.remove("pc-edite"); bar.hidden = true; drawLayers(); }
 
   function trace(item = null) {
     S.cancel?.(); stopTrace();
     show("carte"); root.classList.add("pc-edite"); sheet.hidden = true;
     carte.routes([], 0); carte.points({});
     const t = S.tracer = new Tracer(carte, { toast, onChange: () => drawBar(), onSelect: () => drawBar() });
-    $(".pc-resume").hidden = true;
+    $(".pc-resume").hidden = true; drawLayers();
     const drawBar = () => {
       if (S.tracer !== t) return;
       const has = t.legs.length > 0; const drawn = has ? t.trace() : null; const m = has ? mesurer(drawn.points, drawn.sol, drawn.traits) : null;
@@ -464,7 +535,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   // =============================================================== l'ouverture
-  drawPanel(); drawMap(); drawStrip(); frame();
+  drawPanel(); drawMap(); drawStrip(); frame(); around();
   settings.conditions();
   if (params.get("pret")) { await ready({ jour: params.get("pret"), seance: params.get("seance") }, Number(params.get("n")) || 0); return; }
   if (params.get("activite")) {

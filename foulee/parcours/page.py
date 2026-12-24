@@ -11,7 +11,7 @@ from typing import Any
 
 from .. import analysis, appariement, calendrier, db, esquisse, objectifs
 from ..garmin import seances
-from . import allure, calage, fraicheur, mes_parcours, recettes, zones
+from . import alentours, allure, calage, fraicheur, mes_parcours, recettes, zones
 from .demande import AMBIANCES, CHEMINS, PENTES, RAYONS, Demande
 from .moteur import ParcoursError
 
@@ -190,5 +190,7 @@ def demande(conn: sqlite3.Connection, raw: dict) -> Demande:
         chemins=raw["chemins"] if raw.get("chemins") in CHEMINS else "tous",
         pente_max=_number(raw["pente_max"], *PENTES, "Pente maximale") if raw.get("pente_max") is not None else None,
         rayon_m=_number(raw["rayon_m"], *RAYONS, "Rester près") if raw.get("rayon_m") is not None else None)
+    if {"foret", "sans_bois"} & set(wanted.ambiance):
+        wanted.vignes = alentours.vignes(alentours.carreaux(wanted.zone))
     wanted.check()
     return wanted

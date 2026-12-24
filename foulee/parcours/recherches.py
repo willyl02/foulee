@@ -84,7 +84,8 @@ def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False, mont
             del shown[:-SHOWN]
             batch = secrets.token_hex(3)
             tell(constat=found.constat, propositions=[
-                montrer(p.trace, id=f"{batch}-{n}", fraicheur=p.fraicheur, calage=p.calage, **({"origine": True} if base and not n else {}))
+                montrer(p.trace, id=f"{batch}-{n}", fraicheur=p.fraicheur, calage=p.calage, **({"origine": True} if base and not n else {}),
+                        **({"jamais": True} if hasattr(frais, "a_decouvrir") else {}))
                 for n, p in enumerate(found.propositions)])
         except ParcoursError as exc:
             tell(erreur=str(exc))

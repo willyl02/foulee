@@ -119,6 +119,29 @@ export function shape(points, size = 56) {
   return `<svg class="pc-forme" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true"><path d="M${line}"/><circle cx="${cx}" cy="${cy}" r="2.6"/></svg>`;
 }
 
+// Ce qu'on trouve en chemin (foulee/parcours/alentours.py) : son nom, son icône, et de quoi le dire sur la fiche d'un parcours
+export const LIEUX = { eau: ["Eau potable", "drop", "Eau"], cimetiere: ["Cimetière", "drop", "Cimetière"], wc: ["Toilettes", "wc", "Toilettes"], vue: ["Point de vue", "eye", "Point de vue"] };
+
+/** Les lieux à moins de 60 m du tracé, et à quel kilomètre : [{ genre, km: [4.2, 9.8] }]. */
+export function along(points, places) {
+  const found = {};
+  places.forEach((x) => {
+    const at = [x.lat, x.lon]; let run = 0; let best = 61; let where = 0;
+    for (let i = 1; i < points.length; i += 1) {
+      const step = metres(points[i - 1], points[i]);
+      const parts = Math.max(1, Math.ceil(step / 40));
+      for (let k = 1; k <= parts; k += 1) {
+        const t = k / parts; const p = [points[i - 1][0] + (points[i][0] - points[i - 1][0]) * t, points[i - 1][1] + (points[i][1] - points[i - 1][1]) * t];
+        const d = Math.abs(p[0] - at[0]) > 0.001 ? 99 : metres(p, at);
+        if (d < best) { best = d; where = run + step * t; }
+      }
+      run += step;
+    }
+    if (best <= 60) (found[x.genre] ||= []).push(where / 1000);
+  });
+  return Object.keys(LIEUX).filter((k) => found[k]).map((genre) => ({ genre, km: found[genre].sort((a, b) => a - b).filter((v, i, all) => !i || v - all[i - 1] > 0.15) }));
+}
+
 /** Le bout du tracé entre deux distances (en mètres). */
 export function between(points, from, to) {
   const out = []; let run = 0;

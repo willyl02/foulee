@@ -36,7 +36,7 @@
       <tr><td>Ton adresse e-mail, confirmée par un code à l'inscription</td><td>Te prévenir des séances et des messages de ton coach (tu coupes ces e-mails dans les réglages)</td><td>Le service que tu demandes (contrat)</td></tr>
       <tr><td>Tes données Garmin : activités (séances, fichiers de la montre avec le tracé GPS), journée (pas, calories, stress, Body Battery), sommeil, fréquence cardiaque et VFC, SpO2, respiration, VO2max, poids et composition corporelle, hydratation</td><td>Les afficher et calculer ta forme, ta charge, tes allures</td><td>Ton <strong>consentement explicite</strong> : ce sont des données de santé ; rien n'arrive tant que tu n'as pas activé « Recevoir mes données Garmin »</td></tr>
       <tr><td>Ce que tu partages avec ton coach, case par case</td><td>Le suivi par ton coach</td><td>Ton consentement, retirable à tout moment</td></tr>
-      <tr><td>Si tu utilises « Parcours » : tes zones, tes parcours et les endroits où tu ne veux plus passer</td><td>Te proposer des parcours, et éviter ceux que tu connais trop</td><td>Le service que tu demandes (contrat)</td></tr>
+      <tr><td>Si tu utilises « Parcours » : tes zones, tes parcours, les lieux et les réglages que tu gardes, et les endroits où tu ne veux plus passer</td><td>Te proposer des parcours, et éviter ceux que tu connais trop</td><td>Le service que tu demandes (contrat)</td></tr>
       <tr><td>Moins de 15 ans : l'e-mail d'un parent</td><td>Recueillir son accord</td><td>Obligation légale</td></tr>
       <tr><td>Journaux techniques (sans contenu de santé)</td><td>Sécurité, panne</td><td>Intérêt légitime</td></tr>
     </table>
@@ -51,7 +51,10 @@
         <strong>Cloudflare</strong> (connexion sécurisée HTTPS), <strong>Brevo</strong> (envoi des e-mails).</li>
     </ul>
     <p>Les parcours se calculent sur le serveur de Foulée : ton départ et ta zone n'en sortent pas, et ton coach ne les voit pas.
-      Une adresse que tu y cherches est demandée par le serveur au service de l'<strong>IGN</strong>, sans dire qui la cherche. Le
+      Une adresse que tu y cherches est demandée par le serveur au service de l'<strong>IGN</strong>, sans dire qui la cherche.
+      Les fontaines, les points de vue et les chemins de ta zone, le serveur les lit dans <strong>OpenStreetMap</strong>, par
+      grands rectangles de carte, les mêmes pour tout le monde (environ 5 km sur 4), chez <strong>Private.coffee</strong> ou, à
+      défaut, <strong>dresel.systems</strong> : ces deux services voient des rectangles, ni ta zone, ni ton nom, ni tes sorties. Le
       fond de carte se charge depuis <strong>OpenStreetMap</strong> ou l'IGN, comme sur tout site avec une carte (Réglages : tu
       choisis lequel, ou aucun).</p>
     <p>Garmin est la source de tes données Garmin ; Foulée ne lui transmet que les séances et les parcours que tu envoies sur ta montre. Certaines

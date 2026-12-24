@@ -24,6 +24,7 @@ TIMEOUT = 20
 FAR_M = 250                  # au-delà, le point demandé n'est pas sur un chemin : le moteur irait le chercher loin
 AVOID_M = 15                 # « Ne plus passer ici » : un rond assez petit pour laisser la rue d'à côté
 TAKEN_M = 25                 # « déjà pris » : un rond posé de loin en loin sur le tracé, où passer coûte plus cher
+RUN_M = 150                  # l'écart entre deux ronds « déjà couru »
 HOME_M = 1000                # l'impasse d'où l'on part se refait forcément : pas un passage en double
 KEPT = 256                   # réponses gardées (retoucher un tracé redemande souvent les mêmes bouts)
 NO_ALTITUDE = -8000          # BRouter écrit -8192 là où il n'a pas l'altitude
@@ -62,7 +63,8 @@ class Couts:
 
     Le reste s'ajoute, en part du coût : 2 rend la voie trois fois plus chère. ``sombre`` sans éclairage, ``boue`` boueuse,
     ``bruit`` bruyante, ``bois`` en forêt, ``clairiere`` hors forêt, ``sec`` loin de l'eau, ``sentier`` étroite, ``piste``
-    large. ``pente`` : la pente à partir de laquelle ``montee`` et ``descente`` se paient."""
+    large. ``pente`` : la pente à partir de laquelle ``montee`` et ``descente`` se paient. ``couru`` : ce que coûte en plus un
+    mètre déjà couru un jour, pour qui veut découvrir."""
     route: float = 1.0
     chemin: float = 1.0
     grand: float = 6.0
@@ -78,6 +80,7 @@ class Couts:
     piste: float = 0.0
     descente: float = 0.0
     pente: float = GENTLE
+    couru: float = 0.0
 
 
 EXTRAS = ("sombre", "boue", "bruit", "bois", "clairiere", "sec", "sentier", "piste")
@@ -228,7 +231,7 @@ class Moteur:
         self._lock = threading.Lock()
         self.sait: set[str] = set()                  # les balises calculées déjà vues : forest, river, noise
 
-    def _question(self, points, mur, interdits, evites, couts: Couts, pris=(), cercle=None) -> str:
+    def _question(self, points, mur, interdits, evites, couts: Couts, pris=(), cercle=None, courus=()) -> str:
         costs = [f"profile:route_x={couts.route:.2f}", f"profile:chemin_x={couts.chemin:.2f}",
                  f"profile:grand_x={couts.grand:.2f}", f"profile:uphillcost={couts.montee:.0f}",
                  *(f"profile:{name}_x={value:.2f}" for name in EXTRAS if (value := getattr(couts, name)))]
@@ -248,17 +251,19 @@ class Moteur:
         circles = [f"{_path([p])},{AVOID_M}" for p in evites]
         if couts.repris:
             circles += [f"{_path([p])},{TAKEN_M},{couts.repris:.0f}" for p in pris]
+        if couts.couru:                              # un rond tous les RUN_M : son surcoût vaut pour toute la voie
+            circles += [f"{_path([p])},{TAKEN_M},{couts.couru * RUN_M / (2 * TAKEN_M):.0f}" for p in courus]
         if circles:
             parts.append("nogos=" + "|".join(circles))
         return f"{self.url}/brouter?" + "&".join(parts)
 
     def relier(self, points: Sequence[Sequence[float]], *, mur: Sequence | None = None, interdits: Sequence = (),
                evites: Sequence = (), pris: Sequence = (), couts: Couts = Couts(), cercle: tuple | None = None,
-               garder: bool = True) -> Trace:
+               courus: Sequence = (), garder: bool = True) -> Trace:
         """Le tracé qui passe par ``points``, dans l'ordre. ``evites`` : là, jamais ; ``pris`` : là, de préférence ailleurs
-        (Couts.repris). ``cercle`` (son centre, son rayon en mètres) : un second mur, pour rester près du départ.
+        (Couts.repris) ; ``courus`` : pareil, pour ce qui a déjà été couru un jour (Couts.couru). ``cercle`` (son centre, son rayon en mètres) : un second mur, pour rester près du départ.
         ``garder`` : la réponse resservira (retouche à la main)."""
-        url = self._question(points, mur, interdits, evites, couts, pris, cercle)
+        url = self._question(points, mur, interdits, evites, couts, pris, cercle, courus)
         if garder:
             with self._lock:
                 if url in self._kept:

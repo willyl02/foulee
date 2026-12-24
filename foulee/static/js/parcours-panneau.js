@@ -6,7 +6,7 @@ import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { inside } from "./parcours-carte.js";
 import { CAPS, CHEMINS, CRANS, ENVIES, extras, formOf, NOUVEAU, request, TERRAINS, toggle, wants } from "./parcours-demande.js";
-import { km, metres, minutes, parseMinutes, pct } from "./parcours-outils.js";
+import { km, LIEUX, metres, minutes, parseMinutes, pct } from "./parcours-outils.js";
 
 const seg = (name, value, options) => `<div class="segmented pc-seg" role="group">${options.map(([k, label]) =>
   `<button type="button" data-${name}="${k}" aria-pressed="${k === value}">${label}</button>`).join("")}</div>`;
@@ -80,8 +80,26 @@ export function panneau(ctx, panel) {
     return `<div class="pc-lieu"><span class="pc-lab">Zone</span>
         ${S.zone ? `<div class="pc-champ pc-zone">${zones.length > 1 ? `<select data-zone aria-label="Ma zone">${zones.map((z) => `<option value="${z.id}" ${z.id === S.zone.id ? "selected" : ""}>${F.escape(z.nom)}</option>`).join("")}</select>` : `<span>${F.escape(S.zone.nom)}</span>`}
           <span class="pc-ligne"><button type="button" class="pc-lien" data-zone-edit>Modifier</button>${S.zone.id ? `<button type="button" class="pc-lien" data-zone-new>Autre zone</button>` : ""}</span></div>
-        ${guess ? `<p class="hint">Dessinée d'après tes sorties : corrige-la si tu veux, tes parcours n'en sortiront jamais.</p>` : ""}`
+        ${guess ? `<p class="hint">Dessinée d'après tes sorties : corrige-la si tu veux, tes parcours n'en sortiront jamais.</p>` : explored()}`
     : `<button type="button" class="btn btn-primary btn-block" data-zone-new>${icon("edit")}Dessiner ma zone</button><p class="hint">Tes parcours resteront dedans : dessine le secteur où tu aimes courir.</p>`}</div>`;
+  }
+
+  /** « Tu as couru 57 % de ses chemins » : ce qu'OpenStreetMap en dit, dès que c'est lu (une minute, la première fois). */
+  function explored() {
+    const a = S.alentours;
+    if (a?.bilan) {
+      const { chemins, rues } = a.bilan; const part = (x) => (x.total_m ? pct(x.courus_m / x.total_m) : null);
+      const said = [part(chemins) && `${part(chemins)} de ses chemins`, part(rues) && `${part(rues)} de ses rues`].filter(Boolean).join(" et ");
+      return said ? `<p class="hint">Tu as couru ${said}. <button type="button" class="pc-lien" data-explorer>${S.voies ? "Cacher" : "Voir sur la carte"}</button></p>` : "";
+    }
+    if (a?.attente) return `<p class="hint">Je lis les chemins de ta zone sur OpenStreetMap, une fois pour toutes : ${a.faits} morceau${a.faits > 1 ? "x" : ""} sur ${a.total}…</p>`;
+    return a && a.faits < a.total ? `<p class="hint">OpenStreetMap ne répond pas pour l'instant : les fontaines, les points de vue et « Explorer » reviendront. Le reste marche.</p>` : "";
+  }
+
+  /** Le nom d'un lieu où passer, s'il vient de la carte des alentours. */
+  function stopName(p, i) {
+    const known = (S.alentours?.points || []).find((x) => metres([x.lat, x.lon], p) < 20);
+    return known ? F.escape(known.nom || LIEUX[known.genre][0]) : `Lieu ${i + 1}`;
   }
 
   /** « Aujourd'hui vers 18 h : il fera nuit, 14 mm de pluie en trois jours. » et de quoi cocher ce qui va avec. */
@@ -109,7 +127,7 @@ export function panneau(ctx, panel) {
         <label class="pc-glisse"><span class="pc-lab">Rester près du départ</span><b data-vu="rayon">${f.rayon_m == null ? "Libre" : `à ${near} km au plus`}</b><input type="range" data-rayon min="${RAYON[0]}" max="${RAYON[1]}" step="1" value="${near}"></label>
         <label class="field"><span>D+ visé (en mètres)</span><input type="number" data-dplus min="0" max="5000" step="10" placeholder="Laisse vide pour suivre le curseur" value="${f.dplus_m ?? ""}"></label>
         <label class="field"><span>Partir plutôt vers</span><select data-cap>${CAPS.map(([v, label]) => `<option value="${v ?? ""}" ${v === f.direction ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-        <div class="field"><span>Passer par</span>${f.passages.map((_, i) => `<span class="pc-ligne pc-passage">Lieu ${i + 1}<button type="button" class="pc-lien" data-passage-non="${i}">Enlever</button></span>`).join("")}
+        <div class="field"><span>Passer par</span>${f.passages.map((p, i) => `<span class="pc-ligne pc-passage">${stopName(p, i)}<button type="button" class="pc-lien" data-passage-non="${i}">Enlever</button></span>`).join("")}
           ${f.passages.length < 5 ? `<button type="button" class="btn btn-small" data-viser="passage">${icon("plus")}Un lieu sur la carte</button>` : ""}</div>
         <label class="check"><input type="checkbox" data-axes ${f.eviter_grands_axes ? "checked" : ""}><span>Éviter les grands axes <small>(en orange et en jaune sur la carte)</small></span></label>
         <label class="check"><input type="checkbox" data-doubles ${f.accepter_doubles ? "checked" : ""}>Accepter de repasser au même endroit</label>
@@ -225,6 +243,7 @@ export function panneau(ctx, panel) {
     else if ("adapter" in d) { touched(); S.conditions.conseils.forEach((c) => toggle(f, c.cle, true)); draw(); }
     else if (d.chemins) { touched(); f.chemins = d.chemins; draw(); }
     else if ("repere" in d) { f.temps = true; f.minutes = data.seances[S.seance].repere.minutes; draw(); conditions(); }
+    else if ("explorer" in d) ctx.explorer();
     else if ("tracer" in d) ctx.trace(); else if ("importer" in d) ctx.importer();
     else if ("zoneEdit" in d) ctx.editZone(S.zone);
     else if ("zoneNew" in d) ctx.editZone(null);

@@ -92,7 +92,7 @@ class FauxMoteur:
                 + (couts.bois if on(voies.BOIS) else couts.clairiere) + (0 if on(voies.EAU) else couts.sec)
                 + {"s": couts.sentier, "c": couts.piste}.get(ground, 0))
 
-    def relier(self, points, *, mur=None, interdits=(), evites=(), pris=(), couts=Couts(), cercle=None, garder=True) -> Trace:
+    def relier(self, points, *, mur=None, interdits=(), evites=(), pris=(), couts=Couts(), cercle=None, courus=(), garder=True) -> Trace:
         self.appels += 1
         self.couts.append(couts)
         if self.arrete:
@@ -102,6 +102,7 @@ class FauxMoteur:
         price = {"c": couts.chemin, "s": couts.chemin, "r": couts.route, "g": couts.grand}
         gentle = couts.pente / 100 if couts.pente > 1.5 else 0
         taken = self._taken(pris) if couts.repris else ()
+        run = self._taken(courus) if couts.couru else ()
         path, sol, traits = [stops[0]], [], []
         for start, end in zip(stops, stops[1:]):
             best, came, todo = {start: 0.0}, {}, [(0.0, start)]
@@ -117,6 +118,8 @@ class FauxMoteur:
                              + couts.montee * max(0, up - size * gentle) + couts.descente * max(0, -up - size * gentle))
                     if (node, near) in taken:
                         total += couts.repris * 100
+                    if (node, near) in run:
+                        total += couts.couru * size
                     if total < best.get(near, 1e12):
                         best[near], came[near] = total, node
                         heapq.heappush(todo, (total, near))

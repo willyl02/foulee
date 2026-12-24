@@ -1,6 +1,7 @@
 // La carte des parcours : le fond, la zone (tout le reste est grisé), les tracés proposés, le départ, et les poignées pour
 // corriger un contour. Leaflet, comme la carte d'une séance.
-import { between } from "./parcours-outils.js";
+import { icon } from "./icons.js";
+import { between, LIEUX } from "./parcours-outils.js";
 import { TILES } from "./tiles-activity.js";
 
 const WORLD = [[-85, -360], [85, -360], [85, 360], [-85, 360]];
@@ -17,10 +18,13 @@ export class Carte {
     // les chemins viennent d'OpenStreetMap même sur le fond de l'IGN : sa licence demande de le dire
     if (choice) L.tileLayer(choice[0], choice[1]).addTo(this.map);
     if (fond !== "osm") this.map.attributionControl.addAttribution("Chemins : © OpenStreetMap");
-    this.layers = { zone: L.layerGroup(), pales: L.layerGroup(), choisi: L.layerGroup(), points: L.layerGroup(), edition: L.layerGroup() };
+    this.layers = { zone: L.layerGroup(), voies: L.layerGroup(), lieux: L.layerGroup(), pales: L.layerGroup(), choisi: L.layerGroup(), points: L.layerGroup(), edition: L.layerGroup() };
     Object.values(this.layers).forEach((g) => g.addTo(this.map));
     this.cursor = null;
     this.map.fitBounds(FRANCE);
+    // de loin, les fontaines et les points de vue ne seraient qu'un tas d'icônes
+    const near = () => el.classList.toggle("pc-loin", this.map.getZoom() < 13);
+    this.map.on("zoomend", near); near();
     this.observer = new ResizeObserver(() => this.map.invalidateSize());
     this.observer.observe(el);
   }
@@ -37,6 +41,36 @@ export class Carte {
     if (cercle) L.circle(cercle[0], { radius: cercle[1], color: css("--s1"), weight: 2, dashArray: "6 6", fill: false, interactive: false }).addTo(g);
     interdits.forEach((a) => L.polygon(a, { color: css("--gr-red"), weight: 1.5, dashArray: "4 4", fillColor: css("--gr-red"), fillOpacity: 0.16, interactive: false }).addTo(g));
     evites.forEach((e) => L.marker([e.lat, e.lon], { icon: dot("evite", 16, "×"), interactive: false, keyboard: false }).addTo(g));
+  }
+
+  /** « Explorer » : les chemins et les rues de la zone, courus ou pas encore ([[genre, couru, points, …]]) ; null : on l'enlève. */
+  explorer(voies) {
+    const g = this.layers.voies.clearLayers();
+    if (!voies) return;
+    this.canvas ||= L.canvas({ padding: 0.4 });  // des milliers de bouts : dessinés d'un coup, pas un par un
+    const lines = (yes) => voies.filter(([, done]) => done === yes).map(([, , points]) => points);
+    [[0, "--pc-reste", 3], [1, "--pc-fait", 3.5]].forEach(([yes, color, weight]) => L.polyline(lines(yes), { renderer: this.canvas, color: css(color), weight, opacity: 0.9, lineCap: "round", interactive: false }).addTo(g));
+  }
+
+  /** L'eau, les toilettes, les points de vue : ``onPass(lieu)`` ajoute l'endroit au parcours cherché. */
+  lieux(list, onPass) {
+    const g = this.layers.lieux.clearLayers();
+    (list || []).forEach((x) => {
+      const [name, ico] = LIEUX[x.genre];
+      const mark = L.marker([x.lat, x.lon], { icon: dot(`lieu ${x.genre}`, 24, icon(ico)), title: x.nom || name, alt: x.nom || name }).addTo(g);
+      mark.on("click", () => {
+        const box = document.createElement("div");
+        box.className = "pc-bulle";
+        const text = document.createElement("p");
+        text.textContent = [x.nom || name, x.nom && x.genre !== "vue" ? name.toLowerCase() : "", x.genre === "cimetiere" ? "souvent un robinet" : ""].filter(Boolean).join(", ");
+        const go = document.createElement("button");
+        go.type = "button"; go.className = "btn btn-small"; go.textContent = "Passer par là";
+        box.append(text, go);
+        // la bulle ne se cache ni sous la barre du haut, ni sous les boutons de droite
+        const popup = L.popup({ closeButton: false, offset: [0, -8], autoPanPaddingTopLeft: [20, 110], autoPanPaddingBottomRight: [130, 20] }).setLatLng([x.lat, x.lon]).setContent(box).openOn(this.map);
+        go.onclick = () => { popup.remove(); onPass(x); };
+      });
+    });
   }
 
   points({ depart, arrivee, passages = [] }, onDrag) {

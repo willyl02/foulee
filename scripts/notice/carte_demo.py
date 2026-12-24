@@ -6,7 +6,8 @@ des bois, une rivière), lui donne un relief de vallée, des noms inventés, et 
 (forêt, eau, bruit), puis sert, sur la machine seulement :
 
 - BRouter, la version du serveur (scripts/installer-parcours.sh), sur 127.0.0.1:17779 ;
-- le fond de carte, dans le style d'OpenStreetMap, sur 127.0.0.1:8799.
+- le fond de carte, dans le style d'OpenStreetMap, sur 127.0.0.1:8799 ; et, à la même adresse, ce qu'un serveur Overpass dirait
+  des alentours (fontaines, points de vue, chemins).
 
     uv run --no-project --with osmium --with pillow --with numpy --with scipy python scripts/notice/carte_demo.py DOSSIER
 
@@ -14,6 +15,7 @@ Il faut Java et unzip. DOSSIER garde ce qui est fabriqué (deux minutes la premi
 
 import hashlib
 import io
+import json
 import math
 import os
 import re
@@ -24,6 +26,7 @@ import urllib.request
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import numpy as np
 import osmium
@@ -341,8 +344,42 @@ class Tiles:
                           stroke_width=round(side / 256 * 1.8), stroke_fill="#ffffffd0")
 
 
+# De quoi s'arrêter, dans les villages inventés : (le village, ce que c'est, son nom)
+STOPS = [("Saint-Aubin", {"amenity": "drinking_water"}, "Fontaine de la place"), ("Vieux-Moutiers", {"landuse": "cemetery"}, ""),
+         ("Les Essarts", {"amenity": "drinking_water"}, ""), ("Les Essarts", {"amenity": "toilets"}, ""),
+         ("Les Bruyères", {"tourism": "viewpoint"}, "Table d'orientation"), ("Laval-le-Haut", {"tourism": "viewpoint"}, "Belvédère"),
+         ("Le Pré-Long", {"amenity": "drinking_water"}, "Source du Pré-Long"), ("Le Chêne", {"tourism": "viewpoint"}, ""),
+         ("La Tuilerie", {"landuse": "cemetery"}, ""), ("Le Trou d'Enfer", {"tourism": "viewpoint"}, "Le Saut")]
+
+
+def around(content: Content, south: float, west: float, north: float, east: float) -> list[dict]:
+    """Ce que rendrait un serveur Overpass (foulee/parcours/alentours.py) pour ce rectangle."""
+    runnable = {"track", "path", "footway", "cycleway", "residential", "living_street", "unclassified"}
+    out = [{"type": "way", "id": k, "tags": {"highway": kind}, "nodes": [round(lat * 1e7) * 10 ** 10 + round(lon * 1e7) for lon, lat in points], "geometry": [{"lat": lat, "lon": lon} for lon, lat in points]}
+           for k, (kind, points, box, _) in enumerate(content.lines)
+           if kind in runnable and box[0] <= east and box[2] >= west and box[1] <= north and box[3] >= south]
+    where = {name: (lat, lon) for _, name, lon, lat in content.places}
+    for k, (village, tags, name) in enumerate(STOPS):
+        lat, lon = where[village]
+        # au bord de la voie la plus proche, pas au milieu d'un champ
+        lat, lon = min(((p[1], p[0]) for kind, points, *_ in content.lines if kind in runnable for p in points),
+                       key=lambda p: abs(math.hypot(p[0] - lat, (p[1] - lon) * 0.64) - 0.0012 * (k % 3)))
+        if south <= lat < north and west <= lon < east:
+            out.append({"type": "node", "id": 10 ** 9 + k, "lat": lat, "lon": lon, "tags": {**tags, **({"name": name} if name else {})}})
+    return out
+
+
 class Handler(BaseHTTPRequestHandler):
     tiles: Tiles
+
+    def do_POST(self):  # noqa: N802
+        query = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())["data"][0]
+        box = [float(x) for x in re.search(r"bbox:([^\]]+)", query)[1].split(",")]
+        body = json.dumps({"elements": around(self.tiles.content, *box)}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_GET(self):  # noqa: N802
         z, x, y = (int(v) for v in re.fullmatch(r"/(\d+)/(\d+)/(\d+)(?:\.png)?", self.path.partition("?")[0]).groups())

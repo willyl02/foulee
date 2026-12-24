@@ -89,7 +89,7 @@ def _stable(m: dict, d: Demande) -> float:
 
 
 def ground_gap(m: dict, d: Demande) -> float:
-    return 0.0 if d.nuit else abs(_stable(m, d) - d.part_chemin)
+    return 0.0 if d.sol_libre else abs(_stable(m, d) - d.part_chemin)
 
 
 def climb_gap(good: list[Proposition], d: Demande) -> Callable[[Proposition], float]:
@@ -245,7 +245,7 @@ def verdict(d: Demande, traces: list[Trace], near: list[Trace], fair: list[Propo
                          "double, ou agrandis la zone."}
     said = _wishes(d, chosen, known)
     share = min((_stable(p.mesures, d) for p in fair), key=lambda x: abs(x - d.part_chemin))
-    gap = 0.0 if d.nuit else abs(share - d.part_chemin)
+    gap = 0.0 if d.sol_libre else abs(share - d.part_chemin)
     levers = _levers(d, near, gap) if gap else []
     if gap > OFF_SHARE:
         few, best = ("seulement ", "Le moins") if share > d.part_chemin else ("", "Le mieux")
