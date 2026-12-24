@@ -99,6 +99,7 @@ export function watchSummary(res) {
   if (res.envoyees?.length) parts.push(`Sur la montre de ${list(res.envoyees)}.`);
   if (res.non_reliees?.length) parts.push(`${list(res.non_reliees)} : montre non reliée.`);
   if (res.refusees?.length) parts.push(`${list(res.refusees)} préfère${res.refusees.length > 1 ? "nt" : ""} l'envoyer lui-même.`);
+  if (res.passees?.length) parts.push(res.passees.length > 1 ? `${res.passees.length} séances à une date passée : pas sur la montre.` : "Date passée : pas sur la montre.");
   if (res.erreurs?.length) parts.push(res.erreurs.join(" · "));
   return parts.join(" ") || "Rien à envoyer.";
 }

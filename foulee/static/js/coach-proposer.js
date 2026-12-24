@@ -382,7 +382,7 @@ export async function renderEditor(ctx) {
       else ids = ((await rpost("propositions", body)).propositions || []).map((p) => p.id);
       const names = list.map((s) => s.nom.split(" ")[0]);
       let watched = "";
-      if ($("[data-to-watch]")?.checked && list.some((s) => watchers.includes(s))) {
+      if ($("[data-to-watch]")?.checked && list.some((s) => watchers.some((w) => w.id === s.id))) {  // « chosen » rend des copies : on compare les numéros
         try { watched = ` ${watchSummary(await api.post("/api/coach/montres", { propositions: ids }))}`; }
         catch (err) { watched = ` Montres : ${err.message}`; }
       }

@@ -808,13 +808,17 @@ def coach_send(conn: sqlite3.Connection, coach: sqlite3.Row, proposal_ids: list[
     if not ids:
         raise GarminError("Aucune séance à envoyer.")
     _settings()
-    result = {"envoyees": [], "non_reliees": [], "refusees": [], "erreurs": []}
+    result = {"envoyees": [], "non_reliees": [], "refusees": [], "passees": [], "erreurs": []}
+    today = store.local_now().date().isoformat()
     for proposal_id in dict.fromkeys(ids):
         row = conn.execute("SELECT p.*, c.nom AS eleve_nom FROM propositions p JOIN comptes c ON c.id = p.eleve_id "
                            "WHERE p.id = ? AND p.coach_id = ?", (proposal_id, coach["id"])).fetchone()
         if row is None:
             continue
         name = row["eleve_nom"]
+        if row["date"] < today:  # une semaine de plan déjà commencée : Garmin mettrait la séance passée à aujourd'hui
+            result["passees"].append(name)
+            continue
         link = link_row(conn, row["eleve_id"])
         if link is None:
             result["non_reliees"].append(name)

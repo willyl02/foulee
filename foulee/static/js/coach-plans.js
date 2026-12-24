@@ -620,7 +620,7 @@ async function renderPlan(ctx, who) {
       <section class="coach-card"><h2>${icon("calendar")}Semaine par semaine</h2>
       ${readOnly ? "" : saved ? `<p class="hint">${icon("grip")}Glisse une séance par sa petite main vers un autre jour de sa semaine ; « Envoyer la semaine » quand elle te va.</p>`
         : `<p class="hint">${icon("info")}Enregistre le plan pour envoyer ses semaines dans ${coachMode ? `le calendrier de ${F.escape(first)}` : "ton calendrier"}.</p>`}
-      ${!coachMode && !readOnly && saved && ["eleve", "solo"].includes(who.me.role) ? `<label class="co-check pl-watch"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi les séances sur ma montre (calendrier Garmin Connect)</span></label>` : ""}
+      ${!coachMode && !readOnly && saved ? `<label class="co-check pl-watch"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi les séances sur ma montre (calendrier Garmin Connect)</span></label>` : ""}
       <div class="pl-weeks">${plan.semaines.map(weekRow).join("")}</div></section>`;
   }
 
@@ -657,11 +657,23 @@ async function renderPlan(ctx, who) {
     dialog.showModal();
   }
 
+  /** La montre n'est pas (ou plus) reliée : où aller, sous la semaine qu'on voulait envoyer. */
+  function linkFirst(num, res) {
+    out.querySelector(".pl-link")?.remove();
+    out.querySelector(`[data-week-row="${num}"]`)?.insertAdjacentHTML("beforeend", `<p class="at-link pl-link" role="status">${icon("watch")}<span>${F.escape(res.raison || "Relie d'abord ton compte Garmin Connect (une seule fois) :")}
+      <a href="${F.escape(res.adresse || "")}" target="_blank" rel="noopener">ouvrir Garmin Connect</a>, accepte, puis renvoie la semaine. Ou décoche « Envoyer aussi les séances sur ma montre » : elle ira seulement dans ton calendrier.</span></p>`);
+  }
+
   async function sendWeek(button, num) {
     button.disabled = true;
     try {
       if (!coachMode) {  // mon plan : dans mon calendrier, et sur ma montre si je le veux
         const res = await api.post(`/api/plans/${saved.id}/semaines/${num}/envoi`, { montre: Boolean(out.querySelector("[data-to-watch]")?.checked) });
+        if (res.a_relier) {  // rien n'est parti : la semaine reste à envoyer
+          linkFirst(num, res);
+          button.disabled = false;
+          return;
+        }
         saved = res.plan;
         current = { ...current, semaines: mergeSent(current.semaines, saved.semaines) };
         toast(`Semaine ${num} : ${res.seances} séance${res.seances > 1 ? "s" : ""} dans ton calendrier${res.montre ? `, ${res.montre} sur ta montre` : ""}.${res.erreurs?.length ? ` ${res.erreurs.join(" · ")}` : ""}`);
@@ -695,6 +707,7 @@ async function renderPlan(ctx, who) {
       history.replaceState(null, "", `${home}?id=${saved.id}`);
       if (!quiet) toast("Plan enregistré : envoie-le semaine par semaine, quand tu es d'accord avec chacune.");
       if (wasNew && button) {
+        page.querySelector(".head h1").textContent = "Plan d'entraînement";
         button.innerHTML = `${icon("check")}Enregistrer`;
         button.insertAdjacentHTML("beforebegin", `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>`);
       }
@@ -895,9 +908,11 @@ async function renderPlan(ctx, who) {
       } else out.querySelector(`[data-week-row="${bar.dataset.week}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
     } else if (!e.target.closest(".pl-chart") && picked) { picked = null; drawOut(); }
   });
-  page.addEventListener("click", async (e) => {
+  // Sur l'en-tête, refait à chaque plan, et pas sur la page, qui reste : sinon « Enregistrer » et « Supprimer » agissent
+  // aussi sur les plans ouverts avant celui-ci
+  page.querySelector(".head").addEventListener("click", async (e) => {
     if (e.target.closest("[data-save]")) save(e.target.closest("[data-save]"));
-    else if (e.target.closest("[data-drop]") && saved && confirm(`Supprimer le plan « ${saved.titre} » ? Les séances déjà envoyées restent dans son calendrier.`)) {
+    else if (e.target.closest("[data-drop]") && saved && confirm(`Supprimer le plan « ${saved.titre} » ? Les séances déjà envoyées restent dans ${coachMode ? "son" : "ton"} calendrier.`)) {
       await rdel(`plans/${saved.id}`);
       toast("Plan supprimé.");
       location.hash = home;

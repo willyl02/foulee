@@ -351,6 +351,37 @@ def test_coach_sends_edits_and_deletes(relay, fake):
     assert relay.post("/api/v1/garmin/coach", headers=lucas, json={"propositions": [p2]}).status_code == 403
 
 
+def test_past_sessions_stay_off_the_watch(relay, fake):
+    """Une semaine de plan envoyée alors qu'elle est commencée : Garmin mettait ses jours passés à aujourd'hui."""
+    sophie = token(relay, "sophie")
+    lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
+    accept(relay, fake, relay.post("/api/v1/garmin/relier", headers=lucas).json()["adresse"])
+    gone = propose(relay, sophie, lucas_id, day=date.today() - timedelta(days=1))
+    soon = propose(relay, sophie, lucas_id, day=date.today() + timedelta(days=1))
+    res = relay.post("/api/v1/garmin/coach", headers=sophie, json={"propositions": [gone, soon]}).json()
+    assert res["envoyees"] == ["Lucas B."] and res["passees"] == ["Lucas B."] and len(fake.workouts) == 1
+
+
+def test_my_plan_week_waits_for_the_watch(relay, fake):
+    """« Envoyer la semaine », aussi sur ma montre, sans liaison avec Garmin : rien ne part et rien n'est marqué envoyé
+    (Foulée annonçait « 4 séances sur ta montre »). La liaison faite, la même semaine part, une seule fois."""
+    code = relay.post("/api/v1/invitations", headers=token(relay, "sophie")).json()["invitation"]["code"]
+    params = {"distance": "10k", "date_course": (date.today() + timedelta(weeks=12)).isoformat(), "vma_kmh": 14,
+              "volume_depart_km": 25, "seances": 4, "renfo": {"inclus": True, "mode": "seances", "duree_min": 20}}
+    with db.session() as conn:
+        coach.join(conn, ADDRESS, code=code, ident="lucas", name="Lucas B.", password=PASSWORD)
+        plan = coach._authed(conn, "POST", "/api/v1/plans", {"parametres": params})["plan"]
+        first = coach.send_my_plan_week(conn, plan["id"], 1, watch=True)
+        assert first["a_relier"] and first["adresse"] and not fake.workouts
+        assert not coach._authed(conn, "GET", f"/api/v1/plans/{plan['id']}")["plan"]["semaines"][0]["envoi"]
+    accept(relay, fake, first["adresse"])
+    with db.session() as conn:
+        sent = coach.send_my_plan_week(conn, plan["id"], 1, watch=True)
+        assert sent["montre"] == sent["seances"] == len(fake.workouts) and sent["plan"]["semaines"][0]["envoi"]
+        with pytest.raises(coach.CoachError, match="déjà envoyée"):
+            coach.send_my_plan_week(conn, plan["id"], 1, watch=True)
+
+
 def test_unlink_and_leaving_revoke_at_garmin(relay, fake):
     sophie = token(relay, "sophie")
     lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")

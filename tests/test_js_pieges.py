@@ -25,3 +25,18 @@ def test_no_current_target_after_await():
             if first >= 0 and f"{name}.currentTarget" in body[first:]:
                 found.append(f"{path.name}:{line}")
     assert not found, "e.currentTarget utilisé après un await : " + ", ".join(found)
+
+
+def test_no_listener_on_the_page_itself():
+    """#page reste d'une page à l'autre : un écouteur posé dessus survit, et agit encore sur ce qu'on a quitté.
+    (« Enregistrer » un plan enregistrait aussi celui ouvert avant ; « Supprimer » proposait de supprimer les deux.)"""
+    found = [f"{path.name}:{i}" for path in sorted(JS.glob("*.js"))
+             for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+             if re.search(r"\bpage\.addEventListener\(", line)]
+    assert not found, "écouteur posé sur la page, qui reste : " + ", ".join(found)
+
+
+def test_students_for_the_watch_are_compared_by_id():
+    """Les élèves choisis sont des copies (avec leur VMA) : comparés tels quels, aucun n'avait de montre reliée, et la
+    séance du coach n'arrivait jamais sur la montre, sans que rien le dise."""
+    assert "watchers.includes(" not in (JS / "coach-proposer.js").read_text(encoding="utf-8")

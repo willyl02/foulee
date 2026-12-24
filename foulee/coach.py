@@ -598,15 +598,44 @@ def my_plan_data(conn: sqlite3.Connection) -> dict:
 
 
 def send_my_plan_week(conn: sqlite3.Connection, plan_id: int, num: int, watch: bool = False) -> dict:
-    """Une semaine de mon plan : marquée envoyée au relais, ses séances dans mon calendrier (uid « plan:… »), et sur
-    ma montre si je le demande (par le relais du club, comme les séances de l'Atelier)."""
+    """Une semaine de mon plan : sur ma montre si je le demande (par le relais du club, comme les séances de
+    l'Atelier), puis marquée envoyée au relais, et ses séances dans mon calendrier (uid « plan:… »).
+
+    La montre d'abord : si la liaison avec Garmin est à faire ou à refaire, rien n'est marqué envoyé (une semaine ne
+    s'envoie qu'une fois), et la réponse dit où aller (« a_relier »)."""
     from . import calendrier, metrics, renfo_seances
 
-    res = _authed(conn, "POST", f"/api/v1/plans/{int(plan_id)}/semaines/{int(num)}/envoi", {})
-    week = res.get("semaine") or {}
-    vma = (res.get("plan") or {}).get("parametres", {}).get("vma_kmh") or db.get_settings(conn).get("vma_kmh")
-    stamp = db.now_iso()
+    plan = _authed(conn, "GET", f"/api/v1/plans/{int(plan_id)}").get("plan") or {}
+    week = next((w for w in plan.get("semaines") or [] if w.get("num") == int(num)), None)
+    if week is None:
+        raise CoachError("Semaine introuvable.", 404)
+    if week.get("envoi"):
+        raise CoachError(f"La semaine {num} est déjà envoyée.")
+    vma = (plan.get("parametres") or {}).get("vma_kmh") or db.get_settings(conn).get("vma_kmh")
     sessions = [x for x in week.get("seances") or [] if x.get("type") != "course"]
+    sent_watch, errors = 0, []
+    if watch:
+        today = date.today().isoformat()
+        for k, item in enumerate(sessions):
+            if item["date"] < today:  # semaine déjà commencée : Garmin mettrait ses jours passés à aujourd'hui
+                continue
+            try:
+                if item.get("renfo"):
+                    one = renfo_seances.to_item({**item["renfo"], "titre": item["titre"]}, item["date"])
+                else:
+                    one = {"date": item["date"], "titre": item["titre"], "sport": item.get("sport") or "course",
+                           "blocs": item["blocs"], "consigne": item.get("consigne"), "vma_kmh": vma}
+                # une clé par séance du plan : deux footings le même jour restent deux ; la semaine renvoyée remplace
+                answer = garmin_personal(conn, {**one, "cle": f"plan-{int(plan_id)}-{int(num)}-{k}"})
+            except (CoachError, renfo_seances.SessionError) as exc:
+                errors.append(f"{item['titre']} : {exc}")
+                continue
+            if answer.get("a_relier"):
+                return {"a_relier": True, "adresse": answer.get("adresse"), "raison": answer.get("raison")}
+            sent_watch += 1
+
+    res = _authed(conn, "POST", f"/api/v1/plans/{int(plan_id)}/semaines/{int(num)}/envoi", {})
+    stamp = db.now_iso()
     if calendrier.ready(conn):
         for k, item in enumerate(sessions):
             lines = [block_text(b, vma) for b in item.get("blocs") or []]
@@ -618,20 +647,6 @@ def send_my_plan_week(conn: sqlite3.Connection, plan_id: int, num: int, watch: b
                                              "\n".join(lines)[:2000] or None, None, "seance",
                                              item.get("sport") if item.get("sport") in metrics.SPORTS else None,
                                              f"plan:{int(plan_id)}:{int(num)}:{k}", stamp))
-    sent_watch, errors = 0, []
-    if watch:
-        for k, item in enumerate(sessions):
-            try:
-                if item.get("renfo"):
-                    one = renfo_seances.to_item({**item["renfo"], "titre": item["titre"]}, item["date"])
-                else:
-                    one = {"date": item["date"], "titre": item["titre"], "sport": item.get("sport") or "course",
-                           "blocs": item["blocs"], "consigne": item.get("consigne"), "vma_kmh": vma}
-                # une clé par séance du plan : deux footings le même jour restent deux ; la semaine renvoyée remplace
-                garmin_personal(conn, {**one, "cle": f"plan-{int(plan_id)}-{int(num)}-{k}"})
-                sent_watch += 1
-            except (CoachError, renfo_seances.SessionError) as exc:
-                errors.append(f"{item['titre']} : {exc}")
     conn.commit()
     return {"plan": res.get("plan"), "seances": len(sessions), "montre": sent_watch, "erreurs": errors[:3]}
 
