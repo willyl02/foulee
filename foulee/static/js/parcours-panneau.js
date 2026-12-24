@@ -142,6 +142,7 @@ export function panneau(ctx, panel) {
       ${options()}
       <button type="button" class="btn btn-primary btn-block pc-go" data-go ${S.search ? "disabled" : ""}>${S.search ? "Je cherche…" : "Proposer des parcours"}</button>
       <button type="button" class="btn btn-block" data-tracer>Tracer à la main</button>
+      <p class="pc-liens"><button type="button" class="pc-lien" data-importer>Importer un fichier GPX</button></p>
       ${data.moteur.repond ? "" : `<p class="hint error">Le calcul des parcours ne répond pas pour l'instant. Tes parcours gardés restent là.</p>`}`;
     ctx.drawResume([S.zone?.nom, f.temps ? minutes(f.minutes) : km(f.distance_m), f.nuit ? "de nuit" : `${TERRAINS[f.terrain][0].toLowerCase()} · ${pct(f.part_chemin)} chemin`].filter(Boolean).join(" · "));
   }
@@ -224,7 +225,7 @@ export function panneau(ctx, panel) {
     else if ("adapter" in d) { touched(); S.conditions.conseils.forEach((c) => toggle(f, c.cle, true)); draw(); }
     else if (d.chemins) { touched(); f.chemins = d.chemins; draw(); }
     else if ("repere" in d) { f.temps = true; f.minutes = data.seances[S.seance].repere.minutes; draw(); conditions(); }
-    else if ("tracer" in d) ctx.trace();
+    else if ("tracer" in d) ctx.trace(); else if ("importer" in d) ctx.importer();
     else if ("zoneEdit" in d) ctx.editZone(S.zone);
     else if ("zoneNew" in d) ctx.editZone(null);
     else if (d.forme) { touched(); f.ab = d.forme === "ab"; draw(); ctx.drawMap(); } else if (d.mode) { if (d.mode === "distance" && f.temps) f.distance_m = Math.round(ctx.distance() / 500) * 500; f.temps = d.mode === "temps"; draw(); } else if (d.terrain) { touched(); f.terrain = d.terrain; [, f.part_chemin] = TERRAINS[d.terrain]; f.allure_s = null; draw(); } else if (d.ouvrir) {

@@ -192,6 +192,7 @@ export const seance_resume = {
         <div class="act-src">${F.escape(sessionSource(a))}${strava}</div>
         ${notes ? `<div class="act-desc" title="${F.escape(notes)}">${F.escape(notes)}</div>` : ""}
         ${a.telechargement && a.telechargement !== "ok" ? `<div class="act-desc">Fichier FIT : ${F.escape(a.telechargement)}</div>` : ""}
+        ${ctx.boot.en_ligne?.nouveautes?.parcours && FOOT_SPORTS.includes(a.sport) && a.start_lat != null && a.has_streams === 1 ? `<a class="btn btn-small act-parcours" href="#/parcours?activite=${encodeURIComponent(a.id)}">${icon("map")}En faire un parcours</a>` : ""}
         ${a.strava_message ? `<div class="act-desc">Strava : ${F.escape(a.strava_message)}</div>` : ""}
       </div>
       <div class="figures">${keyFigures(a, { extra: true })}</div>

@@ -495,6 +495,11 @@ function route() {
     location.replace(goals ? `#/vue/${encodeURIComponent(goals.id)}` : "#/reglages?section=objectif");
     return;
   }
+  if (path === "/seance") {  // une séance précise, d'où qu'on vienne (« Mes passages ») : la vue qui en montre le détail
+    const target = state.views.find((v) => v.spec.tuiles.some((t) => t.type.startsWith("seance_")));
+    location.replace(target ? `#/vue/${encodeURIComponent(target.id)}?seance=${encodeURIComponent(params.get("id") || "")}` : "#/");
+    return;
+  }
   const siteMatch = path.match(/^\/site\/([^/]+)/);
   if (siteMatch) { showPartner(decodeURIComponent(siteMatch[1])); return; }
   const match = path.match(/^\/vue\/([^/]+)/);

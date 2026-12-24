@@ -155,6 +155,15 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-frais small { text-align: right; color: var(--muted); font-size: 12.5px; }
 .pc-frais i { grid-column: 1 / -1; height: 5px; border-radius: 5px; background: var(--hair); overflow: hidden; }
 .pc-frais u { display: block; height: 100%; background: var(--s3); }
+.pc-liens { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; font-size: 13.5px; }
+.pc-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.pc-plan .table td:first-child, .pc-plan .table th:first-child { width: 3em; }
+.pc-courbes { display: block; width: 100%; height: auto; margin-bottom: 4px; }
+.pc-courbes path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.pc-courbes path.allure { stroke: var(--s1); }
+.pc-courbes path.fc { stroke: var(--gr-red); }
+.pc-courbes circle.allure, .pc-legende i.allure { fill: var(--s1); background: var(--s1); }
+.pc-courbes circle.fc, .pc-legende i.fc { fill: var(--gr-red); background: var(--gr-red); }
 .pc-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .pc-actions .btn { padding: 8px 6px; }
 
@@ -186,6 +195,8 @@ button.pc-champ:hover { border-color: var(--base); }
 .pm-tete a { display: inline-flex; align-items: center; gap: 4px; margin-top: 7px; font-size: 14px; color: var(--ink-2); text-decoration: none; }
 .pm-tete a svg { width: 16px; height: 16px; }
 .pm-tete [data-favoris][aria-pressed="true"] { background: var(--btn-ink); color: var(--btn-text); }
+.pm-outils { flex-wrap: wrap; justify-content: flex-start; }
+.act-parcours { justify-self: start; margin-top: 8px; }
 .pm-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; }
 .pm-item { display: flex; align-items: center; gap: 6px; padding: 10px 10px 10px 12px; border-radius: 13px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); }
 .pm-ouvre { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; text-decoration: none; }

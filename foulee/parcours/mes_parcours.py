@@ -10,7 +10,7 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 from .. import calendrier, db
-from . import geo, voies
+from . import geo, passages, voies
 from .moteur import ParcoursError, Trace
 
 MAX_ROUTES, MAX_POINTS = 300, 20_000
@@ -70,6 +70,11 @@ def _infos(raw: Any, old: dict) -> dict:
     """D'où vient le parcours, et ce qu'on y a attaché : seulement ce que Foulée connaît, et court."""
     raw = raw if isinstance(raw, dict) else {}
     out = {k: v for k, v in {**old, **raw}.items() if k in INFOS and v not in (None, "", [], {})}
+    if "course" in out:
+        race = out["course"] if isinstance(out["course"], dict) else {}
+        seconds = race.get("secondes")
+        out["course"] = {**{k: str(race.get(k) or "")[:80] for k in ("id", "nom", "date")},
+                         "secondes": round(seconds) if isinstance(seconds, (int, float)) and 60 <= seconds <= 360_000 else None}
     if len(json.dumps(out)) > 6000:
         raise ParcoursError("Ce parcours est illisible : recharge la page et recommence.")
     return out
@@ -101,6 +106,7 @@ def save(conn: sqlite3.Connection, raw: Any) -> dict:
     if old:
         conn.execute("UPDATE parcours SET nom = ?, note = ?, favori = ?, infos = ?, points = ?, sol = ?, traits = ?, mesures = ?, "
                      "modifie_le = ? WHERE id = ?", (*values, old["id"]))
+        passages.forget(conn, old["id"])
         _refresh_event(conn, old["id"])
         return get(conn, old["id"])
     if conn.execute("SELECT COUNT(*) FROM parcours").fetchone()[0] >= MAX_ROUTES:
@@ -114,6 +120,7 @@ def save(conn: sqlite3.Connection, raw: Any) -> dict:
 def delete(conn: sqlite3.Connection, ident: str) -> None:
     conn.execute("DELETE FROM calendar_events WHERE uid = ?", (f"parcours:{ident}",))
     conn.execute("DELETE FROM parcours WHERE id = ?", (ident,))
+    passages.forget(conn, ident)
 
 
 # ------------------------------------------------------------------ à une date

@@ -10,8 +10,8 @@ Chaque lot : code, tests, navigateur (démo), suite complète, envoi sur `beta`,
   constats), `conditions.py`, `recettes.py`, `page.py`, `api/parcours.py` ; `parcours-panneau.js`.
 - [x] **Lot 2 — la séance** (14, 11, 12)
   `allure.py` (facteur de pente, plan d'allure), `calage.py` (blocs sur le tracé), `prets.py` (la veille).
-- [ ] **Lot 3 — autour d'un parcours** (13, 15, 16)
-  `importer.py` (GPX, sortie), `passages.py`, « Celui-là, mais… ».
+- [x] **Lot 3 — autour d'un parcours** (13, 15, 16)
+  `importer.py` (GPX, sortie), `passages.py`, `variantes.py` (« Celui-là, mais… »).
 - [ ] **Lot 4 — les alentours** (17, 20, vignes)
   `alentours.py` (Overpass), `explorer.py`.
 - [ ] **Lot 5 — notice, aide, confidentialité, captures, PDF**
@@ -26,3 +26,9 @@ Chaque lot : code, tests, navigateur (démo), suite complète, envoi sur `beta`,
 - **Lot 2.** Les parcours de la veille demandent une zone enregistrée, et se cherchent un compte après l'autre, à leur tour parmi
   les recherches du serveur. Une séance changée depuis est refaite ; une séance qui a son parcours, non.
 - **Lot 2.** Deux tracés se comparent au mètre près (cinq décimales) : un parcours revenu de la page se reconnaît.
+- **Lot 3.** « Celui-là, mais… » garde ce qu'on n'a pas demandé de changer (la part de chemin, le relief), et le parcours de
+  départ reste en tête de liste pour comparer. Il ne remplace pas les réglages retenus de la page.
+- **Lot 3.** Un tracé importé se pose sur les voies de la carte bout par bout ; là où elle n'en a pas, il reste tel quel, au sol
+  inconnu : jamais un chemin inventé.
+- **Lot 3.** Le plan d'allure ne prend le temps visé d'une course que si le parcours a sa distance (à 5 % près) ; sinon il le dit.
+- **Lot 3.** Un passage compte à partir de 85 % du parcours couru, et son temps est celui du parcours seul, pauses retirées.

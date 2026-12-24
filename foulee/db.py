@@ -17,9 +17,9 @@ from typing import Any, Iterator
 
 from . import config
 
-SCHEMA_VERSION = 9  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
+SCHEMA_VERSION = 10  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
 # 4 : exercices relus, seulement pour la musculation et le cardio (0.6.0b4) ; 5 : table des séries (exercise_sets) ;
-# 6 : pauses comptées comme des séries (exercise_sets.pauses) ; 7 : tables du générateur de parcours ; 8 et 9 : leurs suites
+# 6 : pauses comptées comme des séries (exercise_sets.pauses) ; 7 : tables du générateur de parcours ; 8 à 10 : leurs suites
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -273,6 +273,13 @@ CREATE TABLE IF NOT EXISTS parcours_pentes (
     activity_id TEXT PRIMARY KEY,
     jour        TEXT NOT NULL,
     contenu     TEXT NOT NULL             -- JSON : {pente : [nombre de mesures, facteur de temps au kilomètre]}
+);
+-- Chaque fois qu'un parcours gardé a été couru (parcours/passages.py) ; contenu NULL : cette sortie n'y est pas passée
+CREATE TABLE IF NOT EXISTS parcours_passages (
+    parcours_id TEXT NOT NULL,
+    activity_id TEXT NOT NULL,
+    contenu     TEXT,
+    PRIMARY KEY (parcours_id, activity_id)
 );
 -- Les départs qui ont un nom, et les réglages gardés sous un nom
 CREATE TABLE IF NOT EXISTS parcours_lieux (

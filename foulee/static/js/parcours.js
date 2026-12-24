@@ -5,8 +5,10 @@ import * as api from "./api.js";
 import { confirm, openDialog } from "./editor.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
-import { Carte, inside } from "./parcours-carte.js";
+import { Carte, circle, inside } from "./parcours-carte.js";
+import { allures, fichier, passages } from "./parcours-course.js";
 import { formOf, kept as keptWishes, request } from "./parcours-demande.js";
+import { garder } from "./parcours-garder.js";
 import { renderMesParcours } from "./parcours-mes.js";
 import { dplus, drawProfile, effort, ground, km, mesurer, minutes, pct, shape } from "./parcours-outils.js";
 import { panneau } from "./parcours-panneau.js";
@@ -14,6 +16,9 @@ import { Tracer } from "./parcours-tracer.js";
 import { zoneEditor } from "./parcours-zones.js";
 
 const LEVERS = { grands_axes: "Accepter les grands axes", doubles: "Accepter de repasser" };
+// « Celui-là, mais… » (foulee/parcours/variantes.py) : la puce, et comment s'appellent une variante, puis plusieurs
+const MAIS = [["court", "Plus court", "plus courte", "plus courtes"], ["long", "Plus long", "plus longue", "plus longues"], ["plat", "Plus plat", "plus plate", "plus plates"],
+  ["chemin", "Plus de chemin", "avec plus de chemin", "avec plus de chemin"], ["route", "Plus de route", "avec plus de route", "avec plus de route"], ["ailleurs", "Passer ailleurs", "qui passe ailleurs", "qui passent ailleurs"]];
 const PACE = 330;  // 5:30 au km, tant qu'aucune sortie ne dit mieux
 const phone = () => window.matchMedia("(max-width: 900px)").matches;
 
@@ -39,6 +44,8 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     seance: null,  // le parcours est pour cette séance du calendrier (son rang dans data.seances)
     caler: { actif: true, avant_min: 20, apres_min: 10 },  // placer ses efforts au bon endroit
     recette: null, conditions: null, ouvert: null,  // la recette suivie, le temps qu'il fera, le départ en train d'être choisi
+    mais: null,  // « celui-là, mais… » : { mot, item }, le parcours dont on regarde les variantes
+    puces: false,  // ses choix sont dépliés sur la fiche
     pret: null,  // la séance ({ jour, seance }) dont on regarde les parcours préparés la veille
     form: formOf(last),
   };
@@ -127,7 +134,8 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   // =============================================================== les réglages
   const ctx = {
     S, data, toast, say, phone, pace, distance, alive: () => alive, drawMap: () => drawMap(), frame: () => frame(), clear: () => clear(),
-    search: () => search(), ready: (which) => ready(which), trace: () => trace(), editZone: (z) => editZone(z), aim: (key) => aim(key), avoided: () => avoided(),
+    search: () => search(), importer: () => importer(), redraw: () => { drawSheet(); drawStrip(); drawPanel(); },
+    kept: (item, k) => keeper.kept(item, k), like: (item, name) => like(item, name), ready: (which) => ready(which), trace: () => trace(), editZone: (z) => editZone(z), aim: (key) => aim(key), avoided: () => avoided(),
     look: (p) => carte.map.setView(p, 14), center: () => { const c = carte.map.getCenter(); return [c.lat, c.lng]; },
     useZone(zone) {
       S.zone = zone;
@@ -139,6 +147,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   const settings = panneau(ctx, panel);
   const drawPanel = () => settings.draw();
   const { setPlace } = settings;
+  const keeper = garder(ctx);
   $(".pc-resume").addEventListener("click", () => show("reglages"));
 
   function aim(key) {
@@ -200,7 +209,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   // =============================================================== la recherche
-  function clear() { S.props = []; S.constat = null; S.sel = 0; S.pret = null; drawSheet(); drawStrip(); }
+  function clear() { S.props = []; S.constat = null; S.sel = 0; S.pret = null; S.mais = null; drawSheet(); drawStrip(); }
 
   /** Les parcours préparés la veille, avec les réglages qui les ont faits : « Encore » en cherche d'autres du même genre. */
   async function ready({ jour, seance }, n = 0) {
@@ -235,6 +244,45 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     } catch (err) { say(err); } finally { S.search = false; if (alive) { $(".pc-avance").hidden = true; drawPanel(); drawStrip(); } }
   }
 
+  /** « Celui-là, mais… » : le même, changé d'un mot. ``again`` : d'autres variantes du même. */
+  async function vary(mot, again = false) {
+    if (S.search) return;
+    const item = again ? S.mais.item : current();
+    try {
+      S.search = true; drawPanel(); drawStrip();
+      state = await api.post("/api/parcours/recherche", { ...request(f, S.zone, distance()), ...forSession(), zone: S.zone?.contour ? { contour: S.zone.contour, interdits: S.zone.interdits } : { contour: circle(item.points[0], 5000) },
+        depart: item.points[0].slice(0, 2), arrivee: null, base: { points: item.points, sol: item.sol, traits: item.traits || "" }, mais: mot, encore: again });
+      if (!alive) return;
+      S.mais = { mot, item }; S.puces = false;
+      await follow();
+    } catch (err) { say(err); } finally { S.search = false; if (alive) { $(".pc-avance").hidden = true; drawPanel(); drawStrip(); drawSheet(); } }
+  }
+
+  /** Des boucles d'entraînement qui ressemblent à une course : la même part de chemin, le même dénivelé au kilomètre. */
+  function like(item, name) {
+    const m = item.mesures;
+    f.temps = false; f.ab = false; f.distance_m = Math.round(Math.min(distance(), m.distance_m) / 500) * 500 || 5000;
+    f.dplus_m = F.isNum(m.dplus) ? Math.round((m.dplus / m.distance_m) * f.distance_m / 10) * 10 : null;
+    f.part_chemin = Math.round(m.chemin * 20) / 20; f.terrain = m.chemin > 0.65 ? "trail" : m.chemin > 0.3 ? "mixte" : "route";
+    f.chemins = m.sentier > 0.2 && m.sentier > m.chemin / 2 ? "sentiers" : "tous";
+    S.seance = null; S.plus = true; S.manuel = null;
+    toast(`Réglé comme ${name ? `« ${name} »` : "ce parcours"} : ${pct(f.part_chemin)} de chemin${f.dplus_m == null ? "" : `, ${f.dplus_m} m de D+ pour ${km(f.distance_m)}`}.`);
+    drawPanel(); search();
+  }
+
+  /** Un tracé venu d'ailleurs prend la tête, pas encore enregistré. */
+  function adopt(found) {
+    clear();
+    S.manuel = { ...found, fraicheur: null, kept: null }; S.sel = 0;
+    show("carte"); drawMap(); drawSheet(); drawStrip(); frame();
+    const lost = found.mesures.inconnu;
+    toast(lost > 0.3 ? `Tracé prêt. La carte ne reconnaît pas ${pct(lost)} de ses chemins : là, le sol reste inconnu.` : "Tracé prêt : enregistre-le s'il te plaît.");
+  }
+  async function importer() {
+    const found = await fichier(toast);
+    if (found && alive) adopt(found);
+  }
+
   /** La séance choisie, et ses efforts à placer. L'échauffement n'est envoyé que si le calendrier ne le donne pas. */
   function forSession() {
     const s = data.seances[S.seance];
@@ -258,9 +306,10 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
   function receive() {
     if (state.propositions.length || state.constat?.quoi !== "fini") {
-      S.props = state.propositions;
-      if (S.manuel?.kept && !S.manuel.change) S.manuel = null;  // enregistré, il se retrouve ; sinon il reste là, en tête
-      S.sel = S.manuel && S.props.length ? 1 : 0;
+      const kin = Boolean(state.propositions[0]?.origine);  // des variantes : le parcours de départ reste en tête
+      S.props = kin && S.manuel ? state.propositions.slice(1) : state.propositions;
+      if (!kin && S.manuel?.kept && !S.manuel.change) S.manuel = null;  // enregistré, il se retrouve ; sinon il reste là, en tête
+      S.sel = (kin || S.manuel) && items().length > 1 ? 1 : 0;
     }
     S.constat = state.constat;
     drawMap(); drawSheet(); drawStrip(); frame();
@@ -279,6 +328,9 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       ${c.quoi === "fini" ? "" : f.rayon_m && ["distance", "temps"].includes(c.quoi) ? `<button type="button" class="btn btn-small" data-loin>Aller plus loin</button>` : `<button type="button" class="btn btn-small" data-agrandir>Agrandir la zone</button>`}</span></div>`;
   }
 
+  /** « 3 variantes plus courtes » */
+  const kin = (n) => { const [, , one, many] = MAIS.find(([key]) => key === S.mais.mot); return n > 1 ? `${n} variantes ${many}` : `Une variante ${one}`; };
+
   function drawStrip() {
     const list = items();
     strip.hidden = !list.length && !S.constat;
@@ -286,17 +338,17 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     if (strip.hidden) { carte.map.invalidateSize(); return; }
     const n = S.props.length;
     strip.innerHTML = `${verdict()}
-      <div class="pc-ligne pc-tete"><b>${n ? `${n} proposition${n > 1 ? "s" : ""} dans ta zone` : list.length ? "Mon tracé" : "Pas de proposition"}</b>${n ? `<button type="button" class="btn btn-small" data-encore ${S.search ? "disabled" : ""}>${icon("sync")}Encore</button>` : ""}</div>
+      <div class="pc-ligne pc-tete"><b>${n && S.mais ? kin(n - (S.props[0].origine ? 1 : 0)) : n ? `${n} proposition${n > 1 ? "s" : ""} dans ta zone` : list.length ? "Mon tracé" : "Pas de proposition"}</b>${n ? `<button type="button" class="btn btn-small" data-encore ${S.search ? "disabled" : ""}>${icon("sync")}Encore</button>` : ""}</div>
       <div class="pc-cartes">${list.map((p, i) => `<button type="button" class="pc-carte" data-i="${i}" aria-pressed="${i === S.sel}">
         <span class="pc-haut"><b>${km(p.mesures.distance_m)}</b>${shape(p.points, 48)}</span>
         <span>${dplus(p.mesures.dplus)} D+</span><span>${pct(p.mesures.chemin)} chemin</span>${keptWishes(f, p.mesures).slice(0, 2).map((x) => `<span class="pc-tenu">${x}</span>`).join("")}
-        ${p.fraicheur != null ? `<span class="pc-frais"><em>Fraîcheur ${pct(p.fraicheur)}</em><i><u style="width:${Math.round(p.fraicheur * 100)}%"></u></i></span>` : `<span class="pc-frais"><em>${p.kept ? F.escape(p.kept.nom) : "Mon tracé"}</em></span>`}</button>`).join("")}</div>`;
+        ${p.origine ? `<span class="pc-frais"><em>Celui de départ</em></span>` : p.fraicheur != null ? `<span class="pc-frais"><em>Fraîcheur ${pct(p.fraicheur)}</em><i><u style="width:${Math.round(p.fraicheur * 100)}%"></u></i></span>` : `<span class="pc-frais"><em>${F.escape(p.kept?.nom || p.nom || "Mon tracé")}</em></span>`}</button>`).join("")}</div>`;
     carte.map.invalidateSize();
   }
   strip.addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.i) select(Number(b.dataset.i));
-    else if ("encore" in b.dataset) search(true);
+    else if ("encore" in b.dataset) { if (S.mais) vary(S.mais.mot, true); else search(true); }
     else if ("agrandir" in b.dataset) editZone(S.zone);
     else if ("loin" in b.dataset) { f.rayon_m = null; drawPanel(); drawMap(); search(); }
     else if (b.dataset.levier) {
@@ -329,6 +381,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     sheet.hidden = !item || Boolean(S.tracer || S.cancel);
     if (sheet.hidden) return;
     const m = item.mesures; const n = items().length; const k = item.kept;
+    const race = k?.infos?.course || item.course;
     sheet.innerHTML = `
       ${n > 1 ? `<div class="pc-ligne pc-pages"><button type="button" class="btn btn-ghost icon-btn" data-avant aria-label="Parcours précédent">${icon("left")}</button><b>Parcours ${S.sel + 1} sur ${n}</b><button type="button" class="btn btn-ghost icon-btn" data-apres aria-label="Parcours suivant">${icon("right")}</button></div>` : ""}
       ${k ? `<div class="pc-ligne pc-nom"><b>${F.escape(k.nom)}</b><button type="button" class="btn btn-ghost icon-btn pc-etoile" data-etoile aria-pressed="${k.favori}" aria-label="Favori">${icon("star")}</button></div>` : ""}
@@ -338,21 +391,33 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       <p class="pc-sols">${[ground(m), F.isNum(m.pente_max) ? `pente ${Math.round(m.pente_max)} % au plus` : ""].filter(Boolean).join(" · ")}</p>
       ${keptWishes(f, m).length ? `<p class="pc-tenus">${keptWishes(f, m).map((x) => `<span>${x}</span>`).join("")}</p>` : ""}
       ${item.fraicheur != null ? `<div class="pc-frais"><em>Fraîcheur ${pct(item.fraicheur)}</em><small>pas pris depuis 3 mois</small><i><u style="width:${Math.round(item.fraicheur * 100)}%"></u></i></div>` : ""}
+      ${race ? `<p class="pc-date">${icon("flag")}${F.escape(race.nom)}${race.secondes ? ` : ${F.chrono(race.secondes)} visé` : ""}</p>` : ""}
       ${k?.date_prevue && k.date_prevue >= F.isoDate(new Date()) ? `<p class="pc-date">${icon("calendar")}Prévu ${F.escape(F.dateLong(k.date_prevue).toLowerCase())}</p>` : ""}
       <div class="pc-actions">
         <button type="button" class="btn ${k && !item.change ? "" : "btn-primary"}" data-garder>${k && !item.change ? `${icon("check")}Enregistré` : k ? "Enregistrer les changements" : "Enregistrer"}</button>
         <button type="button" class="btn" data-montre>${icon("watch")}Vers la montre</button>
         <button type="button" class="btn" data-retoucher>${icon("edit")}Retoucher</button>
         <button type="button" class="btn" data-date>${icon("calendar")}${k?.date_prevue ? "Changer la date" : "Prévoir une date"}</button>
-      </div>`;
+      </div>
+      <p class="pc-liens"><button type="button" class="pc-lien" data-puces aria-expanded="${S.puces}">Celui-là, mais…</button><button type="button" class="pc-lien" data-allures>Plan d'allure</button>${item.passages?.length ? `<button type="button" class="pc-lien" data-passages>${item.passages.length > 1 ? `Couru ${item.passages.length} fois` : "Couru une fois"}</button>` : ""}</p>
+      ${S.puces ? `<div class="pc-puces" role="group" aria-label="Celui-là, mais…">${MAIS.map(([key, label]) => `<button type="button" class="pc-puce" data-mais="${key}" ${S.search ? "disabled" : ""}>${label}</button>`).join("")}</div>` : ""}`;
+    if (k && item.passages === undefined) runs(item);
     drawProfile(sheet.querySelector(".pc-profil"), item.points, item.sol, (p) => carte.follow(p), item.calage?.blocs);
   }
   sheet.addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     const d = b.dataset;
     if ("avant" in d) select(S.sel - 1); else if ("apres" in d) select(S.sel + 1);
-    else if ("retoucher" in d) trace(current()); else if ("garder" in d) save(current(), { again: true }); else if ("montre" in d) watch(current()); else if ("date" in d) plan(current()); else if ("etoile" in d) star(current());
+    else if ("retoucher" in d) trace(current()); else if ("garder" in d) keeper.save(current(), { again: true }); else if ("montre" in d) keeper.watch(current()); else if ("date" in d) keeper.plan(current()); else if ("etoile" in d) keeper.star(current());
+    else if ("puces" in d) { S.puces = !S.puces; drawSheet(); } else if (d.mais) vary(d.mais); else if ("allures" in d) allures(ctx, current()); else if ("passages" in d) passages(current());
   });
+
+  /** Combien de fois je l'ai couru : cherché dans mes sorties, sans retarder la fiche. */
+  async function runs(item) {
+    item.passages = null;
+    try { item.passages = (await api.get(`/api/parcours/mes/${item.kept.id}/passages`, null, { fresh: true })).passages; } catch { return; }
+    if (alive && item.passages.length && current() === item) drawSheet();
+  }
   // sur le téléphone, on passe d'un parcours à l'autre du doigt (hors du profil, qui se lit aussi du doigt)
   let swipe = null;
   sheet.addEventListener("touchstart", (e) => { swipe = e.target.closest(".pc-profil") ? null : [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
@@ -361,108 +426,6 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     const dx = e.changedTouches[0].clientX - swipe[0]; const dy = e.changedTouches[0].clientY - swipe[1];
     if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) select(S.sel + (dx < 0 ? 1 : -1));
   });
-
-  // =============================================================== garder, prévoir, envoyer
-  const body = (item) => ({ points: item.points, sol: item.sol, traits: item.traits || "", infos: { source: item.source || "recherche", ...(item.calage ? { blocs: item.calage } : {}) } });
-  const wasKept = (item, kept) => {
-    item.kept = kept; item.change = false;
-    data.parcours = [kept, ...data.parcours.filter((p) => p.id !== kept.id)];
-    drawSheet(); drawStrip(); drawPanel();
-    return kept;
-  };
-
-  /** Le parcours gardé, en demandant son nom la première fois ; null si on renonce. */
-  function save(item, { again = false, title = "Enregistrer ce parcours" } = {}) {
-    if (item.kept && item.change) return api.put(`/api/parcours/mes/${item.kept.id}`, body(item)).then((k) => { toast("Changements enregistrés."); return wasKept(item, k); }).catch((err) => { say(err); return null; });
-    if (item.kept && !again) return Promise.resolve(item.kept);
-    const k = item.kept;
-    const loop = !f.ab;
-    return new Promise((ok) => {
-      const dlg = openDialog(`<form class="dlg" method="dialog"><div class="dlg-head"><h2>${k ? "Ce parcours" : title}</h2></div><div class="dlg-body">
-        <label class="field"><span>Nom</span><input type="text" name="nom" maxlength="80" required value="${F.escape(k?.nom || `${loop ? "Boucle" : "Parcours"} de ${km(item.mesures.distance_m)}`)}"></label>
-        <label class="field"><span>Note (facultatif)</span><textarea name="note" rows="2" maxlength="1000" placeholder="Boueux l'hiver, fontaine au km 6…">${F.escape(k?.note || "")}</textarea></label>
-        <label class="check"><input type="checkbox" name="favori" ${k?.favori ? "checked" : ""}>Dans mes favoris</label></div>
-        <div class="dlg-foot"><button type="button" class="btn" data-non>Annuler</button><button type="submit" class="btn btn-primary">Enregistrer</button></div></form>`);
-      let kept = null;
-      dlg.querySelector("[data-non]").onclick = () => dlg.close();
-      dlg.querySelector("input[name=nom]").select();
-      dlg.querySelector("form").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const form = new FormData(e.target);
-        const values = { nom: form.get("nom"), note: form.get("note"), favori: form.get("favori") === "on" };
-        try {
-          kept = k ? await api.put(`/api/parcours/mes/${k.id}`, values) : await api.post("/api/parcours/mes", { ...values, ...body(item) });
-          wasKept(item, kept); dlg.close(); toast("Enregistré dans tes parcours.");
-        } catch (err) { say(err); }
-      });
-      dlg.addEventListener("close", () => ok(kept));
-    });
-  }
-
-  async function star(item) {
-    try { wasKept(item, await api.put(`/api/parcours/mes/${item.kept.id}`, { favori: !item.kept.favori })); } catch (err) { say(err); }
-  }
-
-  async function plan(item) {
-    const kept = await save(item, { title: "Garde-le d'abord sous un nom" });
-    if (!kept) return;
-    const today = F.isoDate(new Date());
-    const wanted = data.seances[S.seance];  // choisie dans les réglages : c'est pour elle
-    const dlg = openDialog(`<form class="dlg" method="dialog"><div class="dlg-head"><h2>Quand le cours-tu ?</h2><p>« ${F.escape(kept.nom)} » ira dans ton calendrier Foulée.</p></div><div class="dlg-body">
-      <label class="field"><span>Jour</span><input type="date" name="date" required min="${today}" value="${kept.date_prevue && kept.date_prevue >= today ? kept.date_prevue : wanted?.date || F.isoDate(F.addDays(new Date(), 1))}"></label><div data-seances></div></div>
-      <div class="dlg-foot">${kept.date_prevue ? `<button type="button" class="btn btn-danger" data-retirer>Retirer la date</button>` : ""}<button type="button" class="btn" data-non>Annuler</button><button type="submit" class="btn btn-primary">Prévoir</button></div></form>`);
-    const day = dlg.querySelector("[name=date]"); const box = dlg.querySelector("[data-seances]");
-    const sessions = async () => {
-      if (!day.value) return;
-      const asked = day.value;
-      const list = await api.get("/api/parcours/seances", { jour: asked }).catch(() => []);
-      if (asked !== day.value) return;
-      box.innerHTML = list.length ? `<div class="field"><span>Ce jour-là, tu as déjà</span>
-        ${list.map((s, i) => `<label class="check"><input type="radio" name="seance" value="${F.escape(s.cle)}" ${(kept.seance ? kept.seance === s.cle : wanted?.date === asked ? wanted.cle === s.cle : i === 0) ? "checked" : ""}>L'attacher à « ${F.escape(s.titre)} »</label>`).join("")}
-        <label class="check"><input type="radio" name="seance" value="">En faire une sortie à part</label></div>` : "";
-    };
-    day.addEventListener("change", sessions); sessions();
-    dlg.querySelector("[data-non]").onclick = () => dlg.close();
-    const send = async (values, text) => { try { wasKept(item, await api.put(`/api/parcours/mes/${kept.id}/date`, values)); dlg.close(); toast(text); } catch (err) { say(err); } };
-    dlg.querySelector("[data-retirer]")?.addEventListener("click", () => send({ date: null }, "Date retirée."));
-    dlg.querySelector("form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      send({ date: day.value, seance: new FormData(e.target).get("seance") || null }, `Prévu ${F.dateLong(day.value).toLowerCase()}.`);
-    });
-  }
-
-  function download(item) {
-    api.postForFile("/api/parcours/gpx", { ...body(item), nom: item.kept?.nom || `Boucle de ${km(item.mesures.distance_m)}` }).then(({ blob, name }) => {
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob); link.download = name; document.body.append(link); link.click();
-      setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 1000);
-    }).catch(say);
-  }
-
-  function watch(item) {
-    const sent = item.kept?.envoi;
-    const dlg = openDialog(`<div class="dlg"><div class="dlg-head"><h2>Vers la montre</h2><p>${sent ? "Déjà envoyé : le renvoyer remplace celui de ta montre." : "Il arrive dans le menu Parcours de ta montre Garmin, à sa prochaine synchro."}</p></div>
-      <div class="dlg-body" data-corps><button type="button" class="btn btn-primary btn-block" data-envoyer>${icon("watch")}${sent ? "Renvoyer" : "Envoyer"} sur ma montre</button>
-      <button type="button" class="btn btn-block" data-gpx style="margin-top:8px">${icon("download")}Télécharger le fichier GPX</button><p class="hint" style="margin-top:10px">Le GPX s'importe dans Garmin Connect (Entraînement → Parcours) ou dans une autre appli.</p></div>
-      <div class="dlg-foot"><button type="button" class="btn" data-non>Fermer</button></div></div>`);
-    dlg.querySelector("[data-non]").onclick = () => dlg.close();
-    dlg.querySelector("[data-gpx]").onclick = () => download(item);
-    const go = dlg.querySelector("[data-envoyer]");
-    go.onclick = async () => {
-      const kept = item.kept && !item.change ? item.kept : await save(item, { title: "Garde-le d'abord sous un nom" });
-      if (!kept) return;
-      go.disabled = true; go.textContent = "Envoi…";
-      try {
-        const res = await api.post(`/api/parcours/mes/${kept.id}/montre`);
-        if (res.a_relier) {
-          dlg.querySelector("[data-corps]").innerHTML = `<p>${F.escape(res.raison || "Relie d'abord ta montre : Garmin te demande ton accord, puis tu reviens ici.")}</p><a class="btn btn-primary btn-block" href="${F.escape(res.adresse)}">Ouvrir la page de Garmin</a><p class="hint">Au retour, rouvre ce parcours et envoie-le.</p>`;
-          return;
-        }
-        wasKept(item, { ...kept, envoi: res.envoi }); dlg.close();
-        toast("Envoyé. Synchronise ta montre : il sera dans le menu Parcours.");
-      } catch (err) { say(err); go.disabled = false; go.textContent = "Réessayer"; }
-    };
-  }
 
   // =============================================================== à la main
   function stopTrace() { if (!S.tracer) return; S.tracer.stop(); S.tracer = null; root.classList.remove("pc-edite"); bar.hidden = true; }
@@ -504,6 +467,11 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   drawPanel(); drawMap(); drawStrip(); frame();
   settings.conditions();
   if (params.get("pret")) { await ready({ jour: params.get("pret"), seance: params.get("seance") }, Number(params.get("n")) || 0); return; }
+  if (params.get("activite")) {
+    toast("Lecture du tracé…");
+    try { const found = await api.post("/api/parcours/importer", { activite: params.get("activite") }); if (alive) adopt(found); } catch (err) { say(err); }
+    return;
+  }
   const wanted = params.get("id");
   if (wanted) {
     try {

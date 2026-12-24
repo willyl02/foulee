@@ -184,7 +184,7 @@ def seed_routes(account_id: int) -> None:
     """« Parcours » : une année de sorties sur les chemins de la carte d'exemple, une séance prévue sans durée, et des
     parcours gardés."""
     from foulee import calendrier, fitfile
-    from foulee.parcours import geo, mes_parcours, page, prets, zones
+    from foulee.parcours import allure, geo, mes_parcours, page, prets, zones
     from foulee.parcours.generateur import Demande, chercher
     from foulee.parcours.moteur import actuel
     from foulee.relais import service
@@ -203,20 +203,37 @@ def seed_routes(account_id: int) -> None:
         conn.execute("DELETE FROM streams WHERE activity_id IN (SELECT id FROM activities WHERE sport IN ('course','trail','marche'))")
         conn.execute("UPDATE activities SET has_streams = 0, start_lat = NULL, start_lon = NULL WHERE sport IN ('course','trail','marche')")
 
-        def outing(ident, day, name, points, metres_, seconds):
+        def recorded(trace, seconds, heart):
+            """Ce que la montre en aurait gardé, une mesure par seconde : plus lent dans les montées, le cœur qui suit."""
+            rng, points, run = random.Random(round(seconds)), geo.dense(trace.points, 3), 0.0
+            levels = geo.filled([p[2] for p in points])
+            steps = [(geo.metres(a, b), allure.facteur(allure.REFERENCE, (y - z) / max(1.0, geo.metres(a, b)) * 100))
+                     for a, b, z, y in zip(points, points[1:], levels, levels[1:])]
+            unit, out, clock, tick = seconds / sum(size * slow for size, slow in steps), {k: [] for k in ("t", "lat", "lon", "alt", "dist", "hr", "spd")}, 0.0, 0
+            for point, level, (size, slow) in zip(points, levels, steps):
+                while tick <= clock:
+                    for key, value in zip(out, (tick, round(point[0], 6), round(point[1], 6), round(level, 1), round(run, 1),
+                                                round(heart - 12 * 2.7 ** (-tick / 240) + 9 * (slow - 1) + rng.uniform(-1, 1)), round(1 / (unit * slow), 2))):
+                        out[key].append(value)
+                    tick += 1
+                run += size
+                clock += size * slow * unit
+            return out
+
+        def outing(ident, day, name, trace, metres_, seconds, heart=146):
+            points = trace.points
             conn.execute("INSERT OR REPLACE INTO activities(id, source, source_id, date, start_local, sport, name, distance_m, duration_s, "
                          "moving_s, avg_speed, start_lat, start_lon, has_streams) VALUES (?,'garmin',?,?,?,'course',?,?,?,?,?,?,?,1)",
                          (f"garmin:{ident}", ident, day.isoformat(), f"{day} 09:00:00", name, metres_, seconds, seconds,
                           metres_ / seconds, points[0][0], points[0][1]))
-            conn.execute("INSERT OR REPLACE INTO streams VALUES (?,?)", (f"garmin:{ident}", fitfile.pack_streams(
-                {"t": list(range(len(points))), "lat": [p[0] for p in points], "lon": [p[1] for p in points]})))
+            conn.execute("INSERT OR REPLACE INTO streams VALUES (?,?)", (f"garmin:{ident}", fitfile.pack_streams(recorded(trace, seconds, heart))))
 
-        for n in range(34):
-            route = found[(n * 5) % len(found)]
+        for n in range(34):                                # une sortie sur cinq sur « son » tour : « Mes passages » a de quoi montrer
+            route = usual if n % 5 == 1 else found[(n * 5) % len(found)]
             size = route.mesures["distance_m"]
-            outing(f"p{n}", today - timedelta(days=4 + 9 * n), "Footing", geo.resample(route.trace.points, 12), size, size * 0.325)
-        outing("ef", today - timedelta(days=7), "Endurance fondamentale", geo.resample(usual.trace.points, 12),
-               45 * 60 / 0.325, 45 * 60)
+            outing(f"p{n}", today - timedelta(days=4 + 9 * n), "Footing", route.trace, size, size * (0.318 + 0.0009 * n + 0.004 * (n % 3)),
+                   heart=143 + n // 4 + n % 3)
+        outing("ef", today - timedelta(days=7), "Endurance fondamentale", small.trace, 45 * 60 / 0.325, 45 * 60)
         conn.execute("DELETE FROM calendar_events WHERE date BETWEEN ? AND ? AND uid NOT LIKE 'coach:%'",
                      ((today + timedelta(days=2)).isoformat(), (today + timedelta(days=4)).isoformat()))
         conn.execute(calendrier.INSERT, ((today + timedelta(days=2)).isoformat(), None, None, 1, "Endurance fondamentale", None, None,

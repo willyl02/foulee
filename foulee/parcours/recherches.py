@@ -13,6 +13,7 @@ from typing import Any
 from .demande import Demande
 from .generateur import chercher
 from .moteur import ParcoursError, Trace
+from .variantes import demande_pour, varier
 
 AT_ONCE = 2
 KEPT_S = 3600
@@ -55,9 +56,11 @@ def montrer(trace: Trace, **more: Any) -> dict:
             "traits": trace.traits, "mesures": {**trace.mesures(), "pente_max": trace.pente_max}}
 
 
-def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False, montres: Sequence[Trace] = ()) -> None:
-    """``encore`` : sans remontrer ce qui l'a déjà été, ni ``montres`` (les parcours préparés la veille)."""
-    demande.check()                                  # une demande impossible se dit tout de suite
+def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False, montres: Sequence[Trace] = (),
+           base: Trace | None = None, mais: str = "") -> None:
+    """``encore`` : sans remontrer ce qui l'a déjà été, ni ``montres`` (les parcours préparés la veille). ``base`` et ``mais`` :
+    « celui-là, mais plus court » (variantes.py)."""
+    (demande_pour(demande, base, mais) if base else demande).check()     # une demande impossible se dit tout de suite
     now = time.time()
     with _LOCK:
         for old in [k for k, job in _JOBS.items() if now - job["le"] > KEPT_S and not job["etat"]["en_cours"]]:
@@ -75,12 +78,14 @@ def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False, mont
     def run() -> None:
         try:
             with _TURN:
-                found = chercher(demande, moteur, frais=frais, deja=list(shown), suivi=lambda part: tell(progression=round(part, 2)))
-            shown.extend(p.trace for p in found.propositions)
+                options = {"frais": frais, "deja": list(shown), "suivi": lambda part: tell(progression=round(part, 2))}
+                found = varier(base, mais, demande, moteur, **options) if base else chercher(demande, moteur, **options)
+            shown.extend(p.trace for p in found.propositions[1 if base else 0:])
             del shown[:-SHOWN]
             batch = secrets.token_hex(3)
             tell(constat=found.constat, propositions=[
-                montrer(p.trace, id=f"{batch}-{n}", fraicheur=p.fraicheur, calage=p.calage) for n, p in enumerate(found.propositions)])
+                montrer(p.trace, id=f"{batch}-{n}", fraicheur=p.fraicheur, calage=p.calage, **({"origine": True} if base and not n else {}))
+                for n, p in enumerate(found.propositions)])
         except ParcoursError as exc:
             tell(erreur=str(exc))
         except Exception:  # noqa: BLE001 — une panne d'ici ne doit pas laisser la page tourner sans fin

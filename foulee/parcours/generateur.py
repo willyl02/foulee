@@ -83,6 +83,7 @@ class _Recherche:
         # vers les chemins (+) ou vers les routes (-), franc aux deux bouts ; la nuit, vers les rues, sans s'y obliger
         wish = -0.5 if demande.nuit else 2 * demande.part_chemin - 1
         self.tilt = math.copysign(abs(wish) ** 1.5 * STEEP, wish)
+        self.wanted = SIX                            # combien en montrer
         self.zigzag = 0                              # des points de plus, tant que la boucle reste trop courte
         self.end = time.monotonic() + limite_s
         self.pool = self._pool()
@@ -312,7 +313,7 @@ class _Recherche:
                 near = [t for t in found if self.near(t)]
                 picked = choix(near)
                 shown = max(shown, len(picked))
-                suivi(min(0.99, max((batch + 1) / BATCHES, (time.monotonic() - began) / LONG_S, 0.9 * shown / SIX)))
+                suivi(min(0.99, max((batch + 1) / BATCHES, (time.monotonic() - began) / LONG_S, 0.9 * shown / self.wanted)))
                 size = max(map(self.size, found), default=0.0)
                 if size > longest * 1.02:
                     longest, better = size, batch
@@ -320,7 +321,7 @@ class _Recherche:
                     self.zigzag = min(8, self.zigzag + 2)
                 if not near and batch >= better + 3:
                     break                            # la zone n'y suffit pas
-                if len(picked) == SIX and (batch + 1 >= LATER or (batch + 1 >= SOON and
+                if len(picked) == self.wanted and (batch + 1 >= LATER or (batch + 1 >= SOON and
                                                                   statistics.mean(p.note for p in picked) < FINE)):
                     break
         return found

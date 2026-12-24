@@ -9,7 +9,7 @@ import statistics
 from datetime import date, timedelta
 from typing import Any
 
-from .. import appariement, calendrier, db, esquisse
+from .. import analysis, appariement, calendrier, db, esquisse, objectifs
 from ..garmin import seances
 from . import allure, calage, fraicheur, mes_parcours, recettes, zones
 from .demande import AMBIANCES, CHEMINS, PENTES, RAYONS, Demande
@@ -101,6 +101,16 @@ def last(conn: sqlite3.Connection, today: date | None = None) -> dict | None:
     return value
 
 
+def courses(conn: sqlite3.Connection, today: date) -> list[dict]:
+    """Ses objectifs à venir : un parcours peut être celui de l'une de ces courses."""
+    settings = db.get_settings(conn)
+    goals = [objectifs.describe({**(settings.get("objectif") or {}), "id": objectifs.PRINCIPAL}, settings, today),
+             *(objectifs.describe(g, settings, today) for g in settings.get("objectifs_secondaires") or [])]
+    return [{"id": g["id"], "nom": g["nom"], "date": g["date"], "distance_m": round(g["distance_km"] * 1000) if g.get("distance_km") else None,
+             "secondes": analysis.parse_hms(g.get("temps_cible") or "")}
+            for g in goals if g and g["statut"] in ("a_venir", "jour_j")]
+
+
 def page(conn: sqlite3.Connection, today: date | None = None) -> dict:
     today = today or date.today()
     fraicheur.update(conn, today)
@@ -110,7 +120,7 @@ def page(conn: sqlite3.Connection, today: date | None = None) -> dict:
             "lieux": recettes.lieux(conn), "recettes": recettes.recettes(conn),
             "parcours": mes_parcours.liste(conn), "derniere": last(conn, today), "allures": paces(conn),
             "pentes": allure.courbe(conn),
-            "seances": planned(conn, today),
+            "seances": planned(conn, today), "courses": courses(conn, today),
             "traces": conn.execute("SELECT COUNT(*) FROM parcours_cases_vues").fetchone()[0]}
 
 

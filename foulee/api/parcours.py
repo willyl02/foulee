@@ -12,7 +12,8 @@ from fastapi import Body, HTTPException, Request
 from fastapi.responses import Response
 
 from .. import coach, config, db, utilisateurs
-from ..parcours import adresse, conditions, fraicheur, mes_parcours, moteur, page, prets, recettes, recherches, tracer, zones
+from ..parcours import (adresse, allure, conditions, fraicheur, importer, mes_parcours, moteur, page, passages, prets, recettes, recherches,
+                        tracer, zones)
 from ..parcours.moteur import MoteurArrete, ParcoursError
 from .commun import BUSY_DB, Contexte, coach_call
 
@@ -65,7 +66,9 @@ def install(ctx: Contexte) -> None:
     @app.post("/api/parcours/recherche")
     def parcours_search(payload: dict = Body(...)) -> dict:
         def action(conn):
-            wanted = page.read_request(conn, payload)
+            # « Celui-là, mais… » part d'un parcours : ses réglages à lui ne remplacent pas ceux de la page
+            base = mes_parcours.read_trace(payload["base"]) if payload.get("base") else None
+            wanted = page.demande(conn, payload) if base else page.read_request(conn, payload)
             engine = moteur.actuel()
             if engine is None:
                 raise MoteurArrete()
@@ -73,7 +76,7 @@ def install(ctx: Contexte) -> None:
             again = payload.get("encore") is True
             ready = payload.get("pret") if again else None               # « Encore », sur ceux préparés la veille
             seen = prets.traces(conn, day_of(ready.get("jour")), ready.get("seance")) if isinstance(ready, dict) else ()
-            recherches.lancer(owner(), wanted, engine, fraicheur.Carte(conn), encore=again, montres=seen)
+            recherches.lancer(owner(), wanted, engine, fraicheur.Carte(conn), encore=again, montres=seen, base=base, mais=str(payload.get("mais") or ""))
         run(action)
         return recherches.etat(owner())
 
@@ -187,6 +190,45 @@ def install(ctx: Contexte) -> None:
             mes_parcours.delete(conn, route_id)
         run(action)
         return {"ok": True}
+
+    @app.get("/api/parcours/mes/{route_id}/passages")
+    def parcours_runs(route_id: str) -> dict:
+        """Chaque fois que je l'ai couru : le temps, l'allure et le cœur."""
+        def action(conn):
+            kept(conn, route_id)
+            done = passages.update(conn, [route_id], budget_s=8)
+            return {"passages": passages.liste(conn, route_id), "complet": done}
+        return run(action)
+
+    @app.get("/api/parcours/passages")
+    def parcours_runs_all() -> dict:
+        """Pour la liste : combien de fois chacun a été couru."""
+        def action(conn):
+            done = passages.update(conn)
+            return {"parcours": passages.resume(conn), "complet": done}
+        return run(action)
+
+    # d'ailleurs : un fichier GPX, ou une de mes sorties
+    @app.post("/api/parcours/importer")
+    def parcours_import(payload: dict = Body(...)) -> dict:
+        def action(conn):
+            if payload.get("activite"):
+                return "sortie", *importer.lire_sortie(conn, payload["activite"])
+            return "gpx", *importer.lire_gpx(payload.get("gpx"))
+        source, name, points = run(action, readonly=True)
+        try:
+            trace = importer.reconnaitre(points, moteur.actuel())
+        except ParcoursError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return recherches.montrer(trace, nom=name, source=source)
+
+    @app.post("/api/parcours/allures")
+    def parcours_paces(payload: dict = Body(...)) -> list[dict]:
+        """Le plan d'allure d'un parcours pour un temps visé, kilomètre par kilomètre."""
+        def action(conn):
+            seconds = page._number(payload.get("secondes"), 60, 360_000, "Temps visé")
+            return allure.splits(mes_parcours.read_trace(payload).points, allure.courbe(conn), seconds)
+        return run(action, readonly=True)
 
     # à une date : attaché à la séance de course de ce jour-là, ou en sortie à part dans le calendrier
     @app.get("/api/parcours/seances")
