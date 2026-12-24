@@ -22,7 +22,9 @@ export const momentOf = (d) => (d.prevues.some((p) => p.statut !== "fait") ? "av
 export function nextText(n, view) {
   if (!n) return "";
   const what = `${dayLabel(n.date)}, ${F.escape(n.titre)}`;
-  return `${n.type === "course" ? "Prochaine course" : "Prochaine séance"} : ${view ? `<a href="#/vue/${encodeURIComponent(view)}?jour=${encodeURIComponent(n.date)}">${what}</a>` : `<b>${what}</b>`}${n.minutes ? ` (≈ ${dur(n.minutes * 60)})` : ""}.`;
+  const time = n.minutes ? dur(n.minutes * 60) : "", bare = (text) => text.replace(/\s/g, "");
+  const said = bare(n.titre).includes(bare(time));  // « Sortie longue 1 h 20 » : son titre a déjà tout dit
+  return `${n.type === "course" ? "Prochaine course" : "Prochaine séance"} : ${view ? `<a href="#/vue/${encodeURIComponent(view)}?jour=${encodeURIComponent(n.date)}">${what}</a>` : `<b>${what}</b>`}${said ? "" : ` (≈ ${time})`}.`;
 }
 
 /** Le prévu face au fait : [quoi, prévu, fait], seulement ce qui se compare. */

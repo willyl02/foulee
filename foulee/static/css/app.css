@@ -3276,6 +3276,7 @@ body:not(.is-home) .only-home, body.is-home .not-home { display: none; }
 @media (max-width: 700px) {
   .demo-strip.two-acts > span { flex: 1 1 calc(100% - 32px); }
   .demo-strip.two-acts > span + .btn { margin-left: 18px; }
+  .demo-strip.two-acts > .icon-btn { margin-left: auto; }
 }
 .demo-strip.coach-news.good > svg { color: var(--good); }
 .todo { margin: 16px 0 8px; padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--hair); }

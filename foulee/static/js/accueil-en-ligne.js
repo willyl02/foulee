@@ -25,7 +25,7 @@ function coachBanner(state) {
     const name = F.escape(reponse.nom);
     const close = `<button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button>`;
     if (reponse.repasse) {  // l'administrateur a « repassé élève » son compte de coach
-      return `<div class="demo-strip coach-news">${icon("info")}<span><b>Ton compte n'est plus celui d'un coach.</b> ${reponse.nom ? `${name} est maintenant ton coach.` : "Tes séances, tes plans et tes réglages restent."}</span>
+      return `<div class="demo-strip coach-news two-acts">${icon("info")}<span><b>Ton compte n'est plus celui d'un coach.</b> ${reponse.nom ? `${name} est maintenant ton coach.` : "Tes séances, tes plans et tes réglages restent."}</span>
           <a class="btn btn-ghost" href="${reponse.nom ? "#/coach" : alone("coach")}" data-coach-seen>${reponse.nom ? "Voir" : "Choisir un coach"}</a>${close}</div>`;
     }
     if (reponse.reprend) {
@@ -33,13 +33,13 @@ function coachBanner(state) {
           <a class="btn btn-ghost" href="#/coach/partage" data-coach-seen>Choisir</a>${close}</div>`;
     }
     if (reponse.retire) {
-      return `<div class="demo-strip coach-news">${icon("info")}<span><b>Tu n'es plus dans le groupe ${F.de(name)}${name}.</b> Ton compte et tes données restent ; tu peux choisir un autre coach.</span>
+      return `<div class="demo-strip coach-news two-acts">${icon("info")}<span><b>Tu n'es plus dans le groupe ${F.de(name)}${name}.</b> Ton compte et tes données restent ; tu peux choisir un autre coach.</span>
           <a class="btn btn-ghost" href="${alone("coach")}" data-coach-seen>Choisir un autre coach</a><button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button></div>`;
     }
     return reponse.accepte
       ? `<div class="demo-strip coach-news good">${icon("check")}<span><b>${name} est maintenant ton coach.</b> Ses séances arriveront dans « Mon coach » et dans ton calendrier.</span>
           <a class="btn btn-ghost" href="#/coach" data-coach-seen>Voir</a><button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button></div>`
-      : `<div class="demo-strip coach-news">${icon("info")}<span><b>${name} ne peut pas te prendre dans son groupe.</b> Tu peux demander à un autre coach.</span>
+      : `<div class="demo-strip coach-news two-acts">${icon("info")}<span><b>${name} ne peut pas te prendre dans son groupe.</b> Tu peux demander à un autre coach.</span>
           <a class="btn btn-ghost" href="${alone("coach")}" data-coach-seen>Choisir un autre coach</a><button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button></div>`;
   }
   if (!demande) return "";

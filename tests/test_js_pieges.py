@@ -243,6 +243,7 @@ console.log(momentOf({ prevues: [], faites: [] }), momentOf({ prevues: [plan("au
 const text = (n, view) => console.log(nextText(n, view).replace(/<[^>]+>/g, ""));
 text({ date: F.isoDate(F.addDays(new Date(), 1)), titre: "Seuil 3 × 10 min", type: "seance", minutes: 65 }, "calendrier");
 text({ date: "2099-04-05", titre: "10 km d'<Ici>", type: "course", minutes: null }, "calendrier");
+text({ date: "2099-04-05", titre: "Sortie longue 1 h 20", type: "seance", minutes: 80 }, "calendrier");
 console.log(nextText({ date: "2099-04-05", titre: "Footing", type: "seance" }, "calendrier").includes('href="#/vue/calendrier?jour=2099-04-05"'),
   nextText({ date: "2099-04-05", titre: "Footing", type: "seance" }).includes("href"), nextText(null) === "");
 const quiet = (d, boot) => console.log(quietText(d, boot, "calendrier").replace(/<[^>]+>/g, ""));
@@ -263,6 +264,7 @@ console.log(feelText({ rpe: 7, note: "jambes lourdes", envoye_le: "x" }, true), 
         "rien avant apres apres avant apres",
         "Prochaine séance : demain, Seuil 3 × 10 min (≈ 1 h 05).",
         "Prochaine course : dimanche 5 avril, 10 km d&#39;&lt;Ici&gt;.",
+        "Prochaine séance : dimanche 5 avril, Sortie longue 1 h 20.",
         "true false true",
         "Rien de prévu aujourd'hui. Prochaine séance : dimanche 5 avril, Footing.",
         "Rien de prévu aujourd'hui, ni dans les trois semaines qui viennent.",

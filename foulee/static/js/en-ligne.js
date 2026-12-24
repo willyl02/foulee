@@ -62,8 +62,8 @@ function watchStrip(boot, empty) {
   if (!g.relie || !g.donnees) {
     if (!listsWatch(boot)) return "";
     return g.relie
-      ? strip("not-home", "Ta montre est reliée : autorise la réception de tes données pour les voir ici.", go("Autoriser") + close("donnees"))
-      : strip("not-home", "Relie ta montre Garmin : tes données arriveront à chaque synchro.", go("Relier ma montre") + close("montre"));
+      ? strip("not-home two-acts", "Ta montre est reliée : autorise la réception de tes données pour les voir ici.", go("Autoriser") + close("donnees"))
+      : strip("not-home two-acts", "Relie ta montre Garmin : tes données arriveront à chaque synchro.", go("Relier ma montre") + close("montre"));
   }
   if (empty) return strip("", "C'est prêt : tes données arriveront à la prochaine synchro de ta montre (appli Garmin Connect ouverte).");
   return "";
