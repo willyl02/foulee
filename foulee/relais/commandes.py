@@ -47,8 +47,19 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         ("sudo systemctl restart foulee-relais", "Relancer le relais",
          "Quelques secondes de coupure. Les données envoyées par Garmin pendant ce temps reviennent ensuite."),
     ]),
-    ("Sauvegardes", "Elles se font et se restaurent dans la rubrique « Sauvegardes » de cette page ; SSH sert pour les "
-     "archives de plus de 100 Mo, que Cloudflare ne laisse pas passer.", [
+    ("Sauvegardes", "Elles se font et se restaurent dans la rubrique « Sauvegardes » de cette page. SSH sert à tout ce qui demande "
+     "ta clé de secours, et aux archives de plus de 100 Mo, que Cloudflare ne laisse pas passer.", [
+        ("sudo foulee relais drive", "Donner l'accès à ton Google Drive",
+         "Pour la copie chiffrée de chaque nuit. L'ID client et le code secret créés chez Google se tapent ici, jamais ailleurs ; la "
+         "suite est dans la rubrique « Sauvegardes »."),
+        ("sudo foulee relais drive verifier", "La dernière copie s'ouvre-t-elle ?",
+         "Elle revient du Drive, s'ouvre avec ta clé de secours et se lit en entier, sans rien changer. À faire une fois après la mise en "
+         "place, puis de temps en temps."),
+        ("sudo foulee relais drive restaurer", "Se servir d'une copie",
+         "Tout remettre sur un serveur neuf, ou ranger une nuit dans la rubrique « Sauvegardes » pour n'en reprendre qu'une partie."),
+        ("sudo install -o foulee -m 600 ~/NOM.zip.age /var/lib/foulee/sauvegardes/", "Donner une copie téléchargée à la main",
+         "Sur un serveur neuf, pas encore relié à ton Drive : télécharge la dernière copie sur ton PC, envoie-la (scp NOM.zip.age "
+         "UTILISATEUR@ADRESSE-DE-LA-VM:), pose-la ici, puis lance la commande du dessus."),
         ("sudo ls -lh /var/lib/foulee/sauvegardes", "Les sauvegardes gardées sur le serveur",
          "Les mêmes que dans la rubrique « Sauvegardes », avec leur taille."),
         ("sudo install -o $USER -m 600 /var/lib/foulee/sauvegardes/NOM.zip ~/", "Préparer une grosse sauvegarde à récupérer",

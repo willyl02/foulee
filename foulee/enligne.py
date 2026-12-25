@@ -35,6 +35,7 @@ from . import (
     enligne_admin_code,
     enligne_depart,
     enligne_donnees,
+    enligne_drive,
     enligne_push,
     enligne_recap,
     enligne_retours,
@@ -625,6 +626,7 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
     enligne_admin_api.install(app)
     enligne_admin_code.install(app)
+    enligne_drive.install(app)
     enligne_donnees.install(app)
     enligne_depart.install(app, throttle)
     enligne_retours.install(app)

@@ -45,7 +45,8 @@
       <li><strong>Toi</strong>, et <strong>ton coach</strong> pour ce que tu as choisi de partager.</li>
       <li>L'administrateur de Foulée, seulement pour faire fonctionner le service (comptes, pannes).</li>
       <li>Nos prestataires techniques, qui n'utilisent rien pour eux-mêmes : <strong>Oracle Cloud Infrastructure</strong> (le serveur),
-        <strong>Cloudflare</strong> (connexion sécurisée HTTPS), <strong>Brevo</strong> (envoi des e-mails).</li>
+        <strong>Cloudflare</strong> (connexion sécurisée HTTPS), <strong>Brevo</strong> (envoi des e-mails), <strong>Google Drive</strong>
+        (la copie de secours du serveur : elle y arrive chiffrée, et Google ne peut pas la lire).</li>
     </ul>
     <p>Une notification passe par celui qui a fait ton navigateur : <strong>Google</strong>, <strong>Apple</strong>, <strong>Mozilla</strong> ou
       <strong>Microsoft</strong>. Elle part chiffrée pour ton appareil : il la transporte sans pouvoir la lire. Si tu choisis plutôt
@@ -86,8 +87,9 @@
         groupe y reste, sans ton nom. Nous gardons seulement le numéro de ton ancien compte et ses dates, pour qu'une sauvegarde
         ne le fasse pas revenir.</li>
       <li>Un appareil averti est oublié dès que tu l'arrêtes, que tu te déconnectes ou que tu changes de mot de passe.</li>
-      <li>Une sauvegarde du serveur est faite chaque nuit et remplacée par la suivante : une donnée effacée peut y rester un jour
-        de plus.</li>
+      <li>Une sauvegarde du serveur est faite chaque nuit. Sur place, elle remplace celle de la veille. Une copie chiffrée part aussi sur
+        le Google Drive de l'administrateur, qui en garde les quatorze dernières nuits et en a seul la clé. Une donnée effacée peut donc
+        y rester deux semaines de plus.</li>
       <li>Une copie chiffrée de ce que Garmin envoie est gardée 7 jours au plus, pour réparer un import raté.</li>
     </ul>
 

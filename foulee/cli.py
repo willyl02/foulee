@@ -917,6 +917,10 @@ def cmd_relais(args: argparse.Namespace) -> int:
         return _relay_garmin(args)
     if action == "email":
         return _relay_email(args)
+    if action == "drive":
+        from . import cli_drive
+
+        return cli_drive.run(args.identifiant, _say, _ask)
     with store.session() as conn:
         if action == "comptes":
             rows = store.accounts(conn)
@@ -1107,7 +1111,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("relais", help="le relais du club (coach et élèves) : le lancer, gérer ses comptes")
     p.add_argument("action", choices=["serveur", "admin", "coach", "comptes", "groupes", "mot-de-passe", "desactiver",
-                                      "reactiver", "supprimer", "code-admin", "garmin", "email", "basculer-eleve"],
+                                      "reactiver", "supprimer", "code-admin", "garmin", "email", "drive", "basculer-eleve"],
                    help="serveur : lancer le relais ; admin / coach : créer un compte coach ; comptes : la liste ; "
                         "groupes : chaque coach et ses élèves ; "
                         "mot-de-passe, desactiver, reactiver, supprimer : sur un compte (identifiant) ; "
@@ -1119,6 +1123,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "Garmin a planifiées pour lui ; « garmin rejouer IDENTIFIANT » : ranger à nouveau "
                         "dans son espace ce que la file garde) ; "
                         "email : le service d'envoi d'e-mails (« email tester ADRESSE », « email retirer ») ; "
+                        "drive : l'accès au Google Drive où part la copie chiffrée de chaque nuit (« drive verifier » : la "
+                        "dernière s'ouvre-t-elle ? ; « drive restaurer » : en reprendre une partie, ou tout) ; "
                         "basculer-eleve ANCIEN ADMIN : l'élève ANCIEN passe sur le compte administrateur ADMIN "
                         "(double casquette), sans que son coach voie de différence")
     p.add_argument("identifiant", nargs="?", help="identifiant du compte visé")

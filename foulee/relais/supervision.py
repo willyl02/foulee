@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import courriel, garmin_recus, hotes, store
+from . import copies, courriel, garmin_recus, hotes, store
 
 _LOCK = threading.Lock()
 _PREVIOUS: dict = {"cpu": None, "net": None, "at": None}
@@ -275,8 +275,10 @@ def neighbours() -> dict:
             update = None
     with store.session() as conn:
         last_push = garmin_recus.last_push(conn)
+    sent = copies.ready()
     return {"relais": _service_state("foulee-relais"), "mise_a_jour": update, "garmin_dernier_envoi": last_push,
-            "courriel": courriel.ready()}
+            "courriel": courriel.ready(), "drive": {"pret": sent, "dernier": (copies.state().get("dernier") or {}).get("le"),
+                                                    "nuits_ratees": copies.missed() if sent else 0}}
 
 
 def snapshot() -> dict:

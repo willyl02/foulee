@@ -640,7 +640,7 @@ ses voisins. Les pastilles sont relues en direct.</span></div>
 <div class="sc-wrap" id="schema"></div>
 <p class="sc-legend"><span><i class="ok"></i>en marche</span><span><i class="warn"></i>à surveiller</span>
 <span><i class="bad"></i>en panne ou injoignable</span><span><i class="unknown"></i>pas d'information</span>
-<span><i class="soon"></i>à venir</span><span>Pointillés estompés : la version installée, en fin de vie.</span></p>
+<span>Pointillés estompés : la version installée, en fin de vie.</span></p>
 <div class="sv-head"><h3><span class="live" aria-hidden="true"></span>Supervision de la VM</h3>
 <span class="hint" id="sv-heure">lecture…</span><button type="button" class="small" id="sv-pause">Pause</button></div>
 <div class="sv" id="supervision"></div></div>
@@ -725,8 +725,9 @@ proposées en ligne.</p>
 <label>Message affiché<textarea id="mt-texte" data-svc="message_maintenance" data-manual="1" maxlength="300" placeholder="Foulée en ligne est en maintenance : reviens dans un moment."></textarea></label>
 <div class="inline"><button id="mt-message" type="button">Enregistrer le message</button></div></div>
 </section>
-{_section("sauvegardes", "Sauvegardes", "Sauvegarder, télécharger, restaurer.")}
-<div class="card" id="sauvegardes"><h2>Sauvegardes</h2>
+{_section("sauvegardes", "Sauvegardes", "Ce qui reste si quelque chose casse, et comment le remettre.")}
+<div class="card" id="drive"><h2>Copie sur ton Google Drive</h2><p class="hint">Chargement…</p></div>
+<div class="card" id="sauvegardes"><h2>Sur le serveur</h2>
 <p class="hint">Une sauvegarde complète, ou une partie seulement : la base du relais (comptes, coachs, codes,
 messages), les réglages du service, les espaces des membres (leurs données), les secrets. Elle se télécharge chez toi ;
 la restauration remet tout ou partie d'une sauvegarde, après en avoir fait une de sécurité.</p>
@@ -751,6 +752,7 @@ gardée ; celles que tu fais à la main ne sont jamais effacées.</p>
 {_commands_card()}
 </section>""",
                 script=ADMIN_SCRIPT + f'<script type="module" src="{statique.url("/static/js/admin-serveur.js")}"></script>'
+                f'<script type="module" src="{statique.url("/static/js/admin-drive.js")}"></script>'
                 f'<script type="module" src="{statique.url("/static/js/admin-club.js")}"></script>'
                 f'<script type="module" src="{statique.url("/static/js/admin-retours.js")}"></script>'
                 f'<script type="module" src="{statique.url("/static/js/admin-securite.js")}"></script>')
