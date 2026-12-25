@@ -366,7 +366,8 @@ def install(ctx: Contexte) -> None:
     @app.get("/api/jour")
     def get_today(day: str | None = None) -> dict:
         with db.session(readonly=True, strava=True) as conn:
-            return jour.day_page(conn, db.get_settings(conn), _day(day) or date.today())
+            return {**jour.day_page(conn, db.get_settings(conn), _day(day) or date.today()),
+                    "partage_ressenti": coach.shares_feeling(conn)}
 
     @app.get("/api/jour/meteo")
     def get_today_weather(day: str | None = None) -> dict:
@@ -377,7 +378,10 @@ def install(ctx: Contexte) -> None:
     def put_feel(activity_id: str, payload: dict = Body(...)) -> dict:
         try:
             with db.session() as conn:
-                return {"ressenti": jour.save_feel(conn, activity_id, payload)}
+                feel = jour.save_feel(conn, activity_id, payload)
+                conn.commit()                    # noté, quoi qu'il arrive ensuite chez son coach
+                coach.share_feel(conn, activity_id)
+                return {"ressenti": feel}
         except jour.DayError as exc:
             raise HTTPException(400, str(exc)) from None
 

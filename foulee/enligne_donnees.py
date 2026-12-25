@@ -37,7 +37,7 @@ CHUNK = 256 * 1024
 FIT, RAW = "Fichiers de la montre", "Données brutes"
 NIGHT = ("Sommeil", "Récupération")
 KINDS = {"seance": "séance", "course": "course", "autre": "autre"}
-SHARED = {"seances": "tes séances des 4 dernières semaines", "objectif": "ton objectif et ta VMA", "gps": "le tracé GPS de tes séances",
+SHARED = {"seances": "tes séances des 4 dernières semaines", "ressenti": "ton ressenti", "objectif": "ton objectif et ta VMA", "gps": "le tracé GPS de tes séances",
           "sante": "ton sommeil, ta VFC et ta FC de repos", "poids": "ton poids", "zones": "tes zones cardio"}
 ABOUT = {
     "Séances.csv": "toutes tes séances, une par ligne",

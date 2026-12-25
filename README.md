@@ -717,7 +717,7 @@ Les données vivent dans `/var/lib/foulee`, la clé et l'empreinte du mot de pas
 Un coach et ses élèves se relient par un **relais** : un petit serveur sur Internet, en HTTPS, que leurs
 Foulée appellent. Chacun garde Foulée et tout son historique chez lui ; le relais ne garde que les comptes,
 les codes d'invitation, les messages, les séances proposées et l'extrait que chaque élève choisit de partager
-(séances des 4 dernières semaines en résumé, objectif, VMA ; GPS, sommeil, VFC, poids et zones cardio en option, jamais
+(séances des 4 dernières semaines en résumé, objectif, VMA ; ressenti, GPS, sommeil, VFC, poids et zones cardio en option, jamais
 Strava). Le relais, c'est Foulée lui-même, en « mode relais » : il ne lit rien chez Garmin (il peut seulement, si
 l'élève le relie, déposer les séances du coach dans son calendrier Garmin : voir « Sur la montre » plus bas).
 
@@ -762,7 +762,10 @@ notée dans `DONNEES/maj/refusee` pour que la nuit suivante ne la reprenne pas.
 **Ce que fait le coach** (page « Mes élèves ») :
 - le tableau de bord du groupe : pour chaque élève sa dernière séance, sa semaine jour par jour (fait, manqué,
   prévu), sa charge sur 7 jours, sa VMA, son objectif et le compte à rebours, l'équilibre avant / arrière de
-  son renfo, les messages non lus, et l'alerte « 6 jours sans séance » ;
+  son renfo et les messages non lus. Rangés **« à voir d'abord »** (`foulee/relais/attention.py`) : ceux qui ont écrit sans être
+  lus, noté 8 sur 10 ou plus leur dernière séance, manqué deux séances en 7 jours, rien fait depuis 5 jours, ou dont la
+  récupération est basse trois matins de suite, la raison écrite sur leur carte ; un mot du coach, et chacun retrouve sa place.
+  Ou par groupe de niveau, ou par nom ;
 - la **fiche** d'un élève : sa semaine (son plan Garmin et les séances proposées, face à ce qu'il a fait,
   semaine après semaine), ses séances des 4 dernières semaines, son objectif et l'allure qui va avec, ses
   objectifs secondaires, l'équilibre avant / arrière de son renfo (rapport, tendance, paire par paire, ce
@@ -783,8 +786,8 @@ notée dans `DONNEES/maj/refusee` pour que la nuit suivante ne la reprenne pas.
   répétitions, % de VMA ou zone de FC, récupération), des exemples et ses séances types ; chacun la reçoit avec
   **ses** allures ;
 - **en prépa spécifique** : l'étoile d'une carte (ou de la fiche) range l'élève dans une section épinglée en haut de
-  « Mes élèves », la course la plus proche d'abord, avec les séances prévues faites et la charge sur 4 semaines. L'alerte
-  vient dès 3 jours sans séance, ou 2 séances manquées dans la semaine. L'élève le lit dans « Mon coach » ; les autres,
+  « Mes élèves », la course la plus proche d'abord, avec les séances prévues faites et la charge sur 4 semaines. Il passe
+  « à voir d'abord » dès 3 jours sans séance. L'élève le lit dans « Mon coach » ; les autres,
   non. Le repère (`eleves_suivi.prepa_par`) ne suit pas l'élève chez un autre coach ;
 - **groupes de niveau et bibliothèque** (page « Groupes et séances types ») : des groupes bornés par la VMA (nom,
   VMA mini et maxi, couleur ; ou trois groupes proposés d'après les VMA du groupe), la VMA du **test au club** de

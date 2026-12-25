@@ -7,7 +7,7 @@ import { levelChip } from "./coach-reglages.js";
 import { pickPlan } from "./coach-groupe.js";
 import { icon, retour } from "./icons.js";
 import {
-  avatar, blocksHtml, card, renfoHtml, dayLabel, dur, km, loading, mountThread, oneColumn, rdel, rget, sessionFigures, splitProposals,
+  avatar, blocksHtml, card, feeling, renfoHtml, dayLabel, dur, km, loading, mountThread, oneColumn, rdel, rget, sessionFigures, splitProposals,
   sportIcon, statusChip, traceSvg, watchLine, watchSummary, zoneProfilesHTML, myCoachHome, prepButton, rput,
 } from "./coach-ui.js";
 import { beam, headline, pairs } from "./tiles-renfo.js";
@@ -17,7 +17,7 @@ const DOW = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 
 function shareSummary(accord) {
   if (!accord) return "rien encore : le choix n'est pas fait";
-  const items = [accord.seances && "séances", accord.objectif && "objectif et VMA", accord.seances && accord.gps && (accord.masquer ? "tracés (départ et arrivée masqués)" : "tracés"),
+  const items = [accord.seances && "séances", accord.seances && accord.ressenti && "ressenti", accord.objectif && "objectif et VMA", accord.seances && accord.gps && (accord.masquer ? "tracés (départ et arrivée masqués)" : "tracés"),
     accord.sante && "sommeil et VFC", accord.poids && "poids", accord.zones && "zones cardio"].filter(Boolean);
   return items.length ? items.join(", ") : "rien";
 }
@@ -69,6 +69,7 @@ function dayCell(day, sid) {
 function sessionRow(s, href) {
   return `<a class="co-sess" href="${href}"><span class="co-ico">${sportIcon(s.sport)}</span>
     <div><b>${F.escape(s.nom || s.sport_label || "Séance")}</b><div class="co-meta">${F.escape([dayLabel(s.date), sessionFigures(s)].filter(Boolean).join(" · "))}</div>
+      ${feeling(s) ? `<div class="co-feel co-rpe" title="Son ressenti">${F.escape(feeling(s))}</div>` : ""}
       ${s.note ? `<div class="co-feel">« ${F.escape(s.note)} »</div>` : ""}</div>
     <span class="co-sess-tail">${s.trace ? `<span class="co-chip" title="Tracé GPS partagé">${icon("map")}</span>` : ""}${s.messages ? `<span class="co-chip">${icon("chat")}${s.messages}</span>` : ""}${icon("right")}</span></a>`;
 }
@@ -283,6 +284,7 @@ export async function renderSession(ctx, sid, key) {
     <div class="co-grid2">
       <div class="co-page">
         <section class="coach-card"><div class="co-stats">${stats.map(([k, v]) => `<div><small>${k}</small><b>${F.escape(v)}</b></div>`).join("")}</div>
+          ${feeling(s) ? `<p class="co-said">${icon(s.effort >= 8 ? "flame" : "heart")}<span><small>${coachSide ? "Son ressenti" : "Ton ressenti"}</small>${F.escape(feeling(s))}</span></p>` : ""}
           ${s.description ? `<blockquote class="co-quote">${F.escape(s.description)}</blockquote>` : ""}</section>
         ${prop ? `<section class="coach-card"><h2>${icon("layers")}Ce qui était proposé : ${F.escape(prop.titre)}</h2>${prop.renfo ? renfoHtml(prop.renfo) : blocksHtml(prop.blocs, data.vma_kmh)}
           ${prop.consigne ? `<p class="co-consigne">« ${F.escape(prop.consigne)} »</p>` : ""}</section>` : ""}

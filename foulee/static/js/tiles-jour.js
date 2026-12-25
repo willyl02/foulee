@@ -2,7 +2,7 @@
 // avant, le conseil de la nuit, la séance, ses allures et le meilleur moment (poste, météo) ; après, le prévu face au
 // fait et le ressenti (pour le coach).
 import * as api from "./api.js";
-import { blocksHtml, blockSize, dayLabel, dur, km as kmText, paceFor, sportIcon } from "./coach-ui.js";
+import { blocksHtml, blockSize, dayLabel, dur, km as kmText, myCoachHome, paceFor, RPE, sportIcon } from "./coach-ui.js";
 import * as F from "./format.js";
 import { analysisHTML, wireAnalysis } from "./fractions.js";
 import { icon } from "./icons.js";
@@ -11,7 +11,6 @@ import { sketchSVG } from "./sketch.js";
 import { zoneTableHTML } from "./zone-table.js";
 
 const LEVEL_ICON = { feu: "check", fait: "check", doucement: "flat", repos: "warning" };
-const RPE = ["", "Très facile", "Facile", "Facile", "Modéré", "Modéré", "Soutenu", "Difficile", "Difficile", "Très difficile", "Maximal"];
 const LAST_HOUR = 21;      // la dernière heure de la météo du jour
 const STILL = ["renfo", "souplesse"];  // le cœur n'y dit pas l'effort : le temps par zone reste replié
 
@@ -95,10 +94,11 @@ function plannedCard(p, vma, day) {
   </article>`;
 }
 
-/** Le ressenti donné, en une ligne : « 7/10, difficile · « jambes lourdes » · envoyé à ton coach ». */
-export const feelText = (feel, linked) => [feel.rpe ? `${feel.rpe}/10, ${RPE[feel.rpe].toLowerCase()}` : "",
+/** Le ressenti donné, en une ligne : « 7/10, difficile · « jambes lourdes » · envoyé à ton coach ». ``shared`` : son coach le voit
+ *  d'office (« Mon partage »), sans rien envoyer. */
+export const feelText = (feel, linked, shared = false) => [feel.rpe ? `${feel.rpe}/10, ${RPE[feel.rpe].toLowerCase()}` : "",
   feel.note ? `« ${feel.note.length > 60 ? `${feel.note.slice(0, 58).trim()}…` : feel.note} »` : "",
-  !linked ? "" : !feel.envoye_le ? "pas encore envoyé à ton coach" : feel.a_renvoyer ? "changé depuis l'envoi à ton coach" : "envoyé à ton coach"]
+  !linked ? "" : shared ? "ton coach le voit" : !feel.envoye_le ? "pas encore envoyé à ton coach" : feel.a_renvoyer ? "changé depuis l'envoi à ton coach" : "envoyé à ton coach"]
   .filter(Boolean).join(" · ");
 
 function doneCard(a, d, linked, wide) {
@@ -117,11 +117,12 @@ function doneCard(a, d, linked, wide) {
         <tbody>${rows.map((r) => `<tr><th scope="row">${r[0]}</th><td>${F.escape(r[1])}</td><td>${F.escape(r[2])}</td></tr>`).join("")}</tbody></table>` : ""}
       ${a.parcours ? `<p class="sj-vs is-route">${icon("map")}<span>Sur ton parcours <a href="#/parcours?id=${F.escape(a.parcours.id)}">${F.escape(a.parcours.nom)}</a>, ${a.parcours.tours > 1 ? `${a.parcours.tours} tours` : `en ${F.chrono(a.parcours.secondes)}`}</span></p>` : ""}
     </div>
-    <details class="sj-feel"${given ? "" : " open"}><summary><span class="sj-label">Ton ressenti</span><span data-sum>${F.escape(feelText(feel, linked))}</span><span class="sj-edit">Modifier</span></summary>
+    <details class="sj-feel"${given ? "" : " open"}><summary><span class="sj-label">Ton ressenti</span><span data-sum>${F.escape(feelText(feel, linked, d.partage_ressenti))}</span><span class="sj-edit">Modifier</span></summary>
       <div class="sj-rpe" role="radiogroup" aria-label="Ressenti de 1 (très facile) à 10 (maximal)">${[...Array(10)].map((_, i) => `<button type="button" role="radio" aria-checked="${feel.rpe === i + 1}" data-rpe="${i + 1}" title="${RPE[i + 1]}">${i + 1}</button>`).join("")}</div>
       <span class="sj-rpe-word" data-word>${feel.rpe ? RPE[feel.rpe] : "de 1 (très facile) à 10 (maximal)"}</span>
       <textarea rows="1" maxlength="500" data-note aria-label="Un mot sur la séance" placeholder="Un mot : jambes lourdes, bonnes sensations…">${F.escape(feel.note || "")}</textarea>
-      <div class="sj-send">${linked ? `<button class="btn btn-small" type="button" data-coach>${icon("chat")}${feel.envoye_le ? "Renvoyer à mon coach" : "Envoyer à mon coach"}</button>` : ""}
+      <div class="sj-send">${linked && !d.partage_ressenti ? `<button class="btn btn-small" type="button" data-coach>${icon("chat")}${feel.envoye_le ? "Renvoyer à mon coach" : "Envoyer à mon coach"}</button>` : ""}
+        ${linked && d.partage_ressenti ? `<span class="hint">Ton coach voit ta note et ton mot (<a href="${myCoachHome()}/partage">ton partage</a>).</span>` : ""}
         <span class="hint" data-saved>${given ? "Enregistré" : ""}</span></div>
     </details>
     ${a.zones_fc ? `<details class="sj-more sj-zones"${wide && !STILL.includes(a.sport) ? " open" : ""}><summary>${icon("heart")}Temps par zone FC</summary>${zoneTableHTML(a.zones_fc, "fc", { title: "Temps par zone FC" })}</details>` : ""}
@@ -267,7 +268,7 @@ export const jour = {
       const saved = card.querySelector("[data-saved]");
       const note = card.querySelector("[data-note]");
       let rpe = (d.faites.find((x) => x.id === id)?.ressenti || {}).rpe || null;
-      const tell = (feel) => { card.querySelector("[data-sum]").textContent = feelText(feel, linked); };  // la ligne, une fois replié
+      const tell = (feel) => { card.querySelector("[data-sum]").textContent = feelText(feel, linked, d.partage_ressenti); };  // la ligne, une fois replié
       const save = async () => {
         try {
           tell((await api.put(`/api/jour/ressenti/${encodeURIComponent(id)}`, { rpe, note: note.value })).ressenti);
@@ -292,7 +293,8 @@ export const jour = {
           clearTimeout(timer);
           await save();
           await api.post(`/api/jour/ressenti/${encodeURIComponent(id)}/coach`, {});
-          ctx.toast("Envoyé à ton coach, dans votre conversation.");
+          ctx.toast("Envoyé à ton coach, dans votre conversation.", d.partage_ressenti === false
+            ? { lien: [`${myCoachHome()}/partage`, "Le partager à chaque séance ?"] } : {});
           btn.innerHTML = `${icon("chat")}Renvoyer à mon coach`;
           tell({ rpe, note: note.value.trim(), envoye_le: true });
           card.querySelector(".sj-feel").open = false;  // c'est fait : la carte se referme sur l'essentiel

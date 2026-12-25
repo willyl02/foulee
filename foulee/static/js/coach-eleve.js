@@ -14,6 +14,7 @@ import { ask, askErase } from "./fenetres.js";
 
 const CHOICES = [
   ["seances", "Tes séances des 4 dernières semaines", "En résumé : date, sport, distance, durée, allure, FC, charge, effet d'entraînement, tours, renfo, ta description. Jamais celles venues de Strava."],
+  ["ressenti", "… avec ton ressenti", "Ta note de 1 à 10 et ton mot, sous chaque séance : ton coach voit tout de suite si c'était dur.", "sub"],
   ["objectif", "Ton objectif et ta VMA", "La course visée, sa date et ton temps visé : ton coach calcule tes allures."],
   ["gps", "Le tracé GPS de tes séances", "Une version simplifiée de chaque parcours, sans fond de carte."],
   ["masquer", "… en masquant le départ et l'arrivée", "Les 500 premiers et derniers mètres restent cachés : ta maison n'apparaît pas.", "sub"],
@@ -28,12 +29,14 @@ export function choicesHTML(values) {
     <input type="checkbox" data-a="${key}" ${values[key] ? "checked" : ""}><span class="co-sw" aria-hidden="true"></span><div><b>${title}</b><span>${text}</span></div></label>`).join("")}</div>`;
 }
 
-/** Pas de tracé sans les séances, pas de masquage sans tracé. */
+/** Ni tracé ni ressenti sans les séances, pas de masquage sans tracé. */
 export function wireChoices(root) {
   const box = (key) => root.querySelector(`[data-a="${key}"]`);
   const sync = () => {
-    box("gps").disabled = !box("seances").checked;
-    if (!box("seances").checked) box("gps").checked = false;
+    ["gps", "ressenti"].forEach((key) => {
+      box(key).disabled = !box("seances").checked;
+      if (!box("seances").checked) box(key).checked = false;
+    });
     box("masquer").disabled = !box("gps").checked;
     root.querySelectorAll(".co-toggle").forEach((l) => l.classList.toggle("off", l.querySelector("input").disabled));
   };
@@ -46,7 +49,7 @@ export const readChoices = (root) => Object.fromEntries(CHOICES.map(([key]) => [
 function shareList(accord) {
   if (!accord) return `<p class="co-empty">Tu n'as encore rien choisi : ton coach ne voit rien.</p>`;
   const yes = (v, extra = "") => (v ? `<span class="co-chip good">${icon("check")}oui${extra}</span>` : `<span class="co-chip">non</span>`);
-  return `<dl class="co-dl wide"><dt>Séances (4 semaines)</dt><dd>${yes(accord.seances)}</dd><dt>Objectif, VMA</dt><dd>${yes(accord.objectif)}</dd>
+  return `<dl class="co-dl wide"><dt>Séances (4 semaines)</dt><dd>${yes(accord.seances)}</dd><dt>Ton ressenti</dt><dd>${yes(accord.ressenti)}</dd><dt>Objectif, VMA</dt><dd>${yes(accord.objectif)}</dd>
     <dt>Tracés GPS</dt><dd>${yes(accord.gps, accord.gps && accord.masquer ? ", départ et arrivée masqués" : "")}</dd>
     <dt>Sommeil, VFC</dt><dd>${yes(accord.sante)}</dd><dt>Poids</dt><dd>${yes(accord.poids)}</dd>
     <dt>Zones cardio</dt><dd>${yes(accord.zones)}</dd></dl>`;

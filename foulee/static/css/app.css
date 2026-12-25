@@ -2539,6 +2539,10 @@ a.co-pl:hover { box-shadow: inset 3px 0 0 var(--good), 0 0 0 1px var(--base); }
 .co-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px 10px; }
 .co-stats small { display: block; color: var(--muted); font-size: 12.5px; }
 .co-stats b { font: 600 22px/1.2 var(--font-figures); color: var(--ink); }
+.co-rpe { font-style: normal; }
+.coach-card .co-said { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0 0; }
+.co-said svg { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--ink-2); }
+.co-said small { display: block; color: var(--muted); font-size: 12.5px; }
 .co-quote { margin: 14px 0 0; padding: 8px 12px; border-left: 3px solid var(--base); color: var(--ink-2); font-style: italic; white-space: pre-line; }
 .co-consigne { margin: 10px 0 0; color: var(--ink-2); font-style: italic; }
 .co-table-wrap { overflow-x: auto; }
@@ -2703,8 +2707,11 @@ a.co-pl:hover { box-shadow: inset 3px 0 0 var(--good), 0 0 0 1px var(--base); }
 [data-students] { display: grid; gap: 22px; }
 .co-level-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; padding-bottom: 8px; border-bottom: 1px solid var(--hair); }
 .co-level-head > b { display: inline-flex; align-items: center; gap: 7px; font-size: 16px; }
-.co-level-head > b svg { width: 17px; height: 17px; color: var(--warn); fill: currentColor; }
-.co-prep { margin-bottom: 26px; }
+.co-level-head > b svg { width: 17px; height: 17px; color: var(--warn); }
+.co-prep .co-level-head > b svg { fill: currentColor; }   /* l'étoile, pleine */
+.co-first, .co-prep { margin-bottom: 26px; }
+a.co-chip { text-decoration: none; }
+a.co-chip:hover { text-decoration: underline; }
 .co-flags .co-chip { white-space: normal; border-radius: 12px; }  /* une alerte double tient dans la carte */
 .co-flags .co-chip svg { flex: none; }
 .co-inprep { flex: 1 0 100%; display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: 14px; }

@@ -10,7 +10,7 @@
     <div>
       <h3 data-ix="carte d'un élève">La carte d'un élève</h3>
       <ul>
-        <li><b>Sa dernière séance</b>, et quand ses données sont arrivées.</li>
+        <li><b>Sa dernière séance</b>, son ressenti s'il le partage, et quand ses données sont arrivées.</li>
         <li><b>Sa semaine</b> : vert, faite ; cadre bleu, prévue ; rouge, manquée.</li>
         <li><b>Ses chiffres</b> : séances, prévues, charge sur 7 jours, VMA.</li>
         <li><b>Son objectif</b> et le compte à rebours, avec « + Plan ».</li>
@@ -20,11 +20,23 @@
     </div>
     {{FIG:coach-carte||78}}
   </div>
-  <p>Range les cartes par <b>groupe</b> de niveau, par <b>VMA</b> ou par <b>nom</b>. Une alerte s'affiche après <b>5 jours</b> sans séance.</p>
+  <h3 id="voir-dabord" data-ix="à voir d'abord (Mes élèves);ranger mes élèves">Ranger : « à voir d'abord »</h3>
+  <p>C'est le rangement de départ : ceux qui ont besoin de toi passent devant, avec la raison écrite sur leur carte. Les autres suivent, par groupe de niveau. Tu peux aussi ranger <b>par groupe</b> ou <b>par nom</b> ; ton choix est
+    gardé dans ce navigateur.</p>
+  <table class="ref wrap">
+    <tr><th>Sur sa carte</th><th>Quand</th><th>Il faut qu'il partage</th></tr>
+    <tr><td>T'a écrit : pas encore lu</td><td>Un message t'attend, dans votre conversation ou sous une de ses séances.</td><td>Rien</td></tr>
+    <tr><td>Séance très dure : 9 sur 10</td><td>La dernière séance qu'il a notée, dans les cinq derniers jours, vaut 8 ou plus. Son mot s'affiche au survol.</td><td>Ses séances, avec son ressenti</td></tr>
+    <tr><td>2 séances manquées en 7 jours</td><td>Au moins deux séances prévues, les tiennes ou celles de son plan, n'ont pas été faites.</td><td>Ses séances</td></tr>
+    <tr><td>6 jours sans séance</td><td>Rien depuis <b>5 jours</b> ; <b>3 jours</b> s'il est en prépa spécifique.</td><td>Ses séances</td></tr>
+    <tr><td>Nuits courtes, 3 de suite ; VFC basse ; FC de repos haute</td><td>Trois matins de suite, son sommeil est court (moins de 6 heures, et trois quarts d'heure de moins que d'habitude), sa VFC est 10 % plus basse, ou sa FC de repos 4 battements plus haute que d'habitude.</td><td>Son sommeil et sa VFC</td></tr>
+  </table>
+  <div class="tip"><b>Un mot de ta part, et il retrouve sa place.</b> Dès que tu lui as écrit, la raison reste sur sa carte, en gris, mais il ne passe plus devant. Ce qui compte reste en haut : une longue absence que tu connais déjà n'y revient pas chaque
+    matin.</div>
   <h3 id="prepa" data-ix="prépa spécifique (étoile)">L'étoile : en prépa spécifique</h3>
   {{FIG:coach-prepa|« En prépa spécifique » : une section à part, tout en haut.|135}}
-  <p>Un clic sur l'<b>étoile</b> d'un élève : il passe en tête, la course la plus proche d'abord. Sa carte montre en plus ses séances prévues faites et sa charge sur 4 semaines. L'alerte vient plus tôt :
-    dès <b>3 jours</b> sans séance, ou <b>2 séances prévues manquées</b> dans la semaine. « Proposer à tous » envoie la même séance à toute la section. L'élève le voit chez lui ; pas les autres.</p>
+  <p>Un clic sur l'<b>étoile</b> d'un élève : il passe en tête, la course la plus proche d'abord. Sa carte montre en plus ses séances prévues faites et sa charge sur 4 semaines. Il passe « à voir d'abord » plus tôt que les
+    autres : dès <b>3 jours</b> sans séance. « Proposer à tous » envoie la même séance à toute la section. L'élève le voit chez lui ; pas les autres.</p>
 
   <h2 id="inviter" data-ix="retirer un élève;inviter un élève;demande d'un élève;code d'invitation (coach)">Faire entrer un élève</h2>
   {{FIG:coach-inviter|Un code par élève, avec son message tout prêt et son QR code.|130}}
@@ -50,7 +62,7 @@
   </ul>
   <h3 data-ix="séance d'un élève (analyse)">Une de ses séances</h3>
   {{FIG:coach-seance|L'analyse fraction par fraction, les chiffres, les tours, et le fil de la séance.|140}}
-  <p>La même analyse que chez lui (<a href="#fractions" data-r></a>). À côté, le <b>fil de la séance</b> : écris-lui dessous, il le retrouve au même endroit. Son ressenti y arrive quand il te l'envoie.</p>
+  <p>La même analyse que chez lui (<a href="#fractions" data-r></a>). À côté, le <b>fil de la séance</b> : écris-lui dessous, il le retrouve au même endroit. Son <b>ressenti</b> s'affiche sous les chiffres s'il le partage ; sinon, il arrive dans votre conversation quand il te l'envoie.</p>
 
   <h2 id="proposer" data-ix="proposer une séance;séance pour un groupe">Proposer une séance de course</h2>
   {{FIG:coach-proposer|Pour qui, quel jour, la séance en blocs ; à droite, les allures de chacun.|140}}

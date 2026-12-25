@@ -362,7 +362,7 @@ SHARE_DAYS = 28
 TRACE_POINTS = 400
 MASK_RADIUS_M = 500
 ACCORD_DEFAULT = {"seances": True, "objectif": True, "gps": False, "masquer": True, "sante": False, "poids": False,
-                  "zones": False}
+                  "zones": False, "ressenti": False}
 KEEP_META = ("relais_adresse", "relais_compte", "relais_relie_le", "relais_accord")
 
 
@@ -481,6 +481,10 @@ def _shared_session(conn: sqlite3.Connection, row: sqlite3.Row, accord: dict, fl
                      "kg": info["charge_max_kg"], "chaine": chain.get("chaine_nom"), "famille": chain.get("famille")})
     if sets:
         item["renfo"] = sets
+    if accord.get("ressenti"):
+        feel = conn.execute("SELECT rpe, note FROM ressentis WHERE activity_id = ?", (row["id"],)).fetchone()
+        if feel:
+            item.update(effort=feel["rpe"], ressenti=feel["note"])
     if accord.get("gps") and row["has_streams"]:
         trace = trace_points(analysis.load_streams(conn, row["id"]), accord.get("masquer", True))
         if trace:
@@ -780,6 +784,26 @@ def exchange(conn: sqlite3.Connection, *, force: bool = False) -> dict:
     conn.commit()
     result["propositions"] = len(page.get("propositions") or [])
     return result
+
+
+def shares_feeling(conn: sqlite3.Connection) -> bool | None:
+    """Partage-t-il son ressenti avec son coach ? None : pas de coach, ou il n'a encore rien choisi."""
+    accord = local_accord(conn) if student_side(conn) else None
+    return None if accord is None else accord["ressenti"]
+
+
+def share_feel(conn: sqlite3.Connection, activity_id: str) -> None:
+    """Il vient de noter une séance : son coach la voit tout de suite, sans attendre la prochaine synchro. Le relais en panne
+    n'empêche pas de noter : elle partira avec le prochain extrait."""
+    try:
+        if not shares_feeling(conn):
+            return
+        feel = conn.execute("SELECT rpe, note FROM ressentis WHERE activity_id = ?", (activity_id,)).fetchone()
+        data = _authed(conn, "PUT", "/api/v1/partage/ressenti", {"cle": activity_id, "effort": feel["rpe"], "ressenti": feel["note"]})
+        if not data.get("recu"):          # une séance toute fraîche, pas encore dans l'extrait
+            exchange(conn)
+    except Exception as exc:
+        log.info("Ressenti non envoyé au relais : %s", exc)
 
 
 def exchange_quietly(conn: sqlite3.Connection) -> None:

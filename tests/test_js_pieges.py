@@ -258,7 +258,7 @@ show({ duree_s: 3480, distance_km: 11.8, efforts: { distance_m: 6010, duree_s: 1
 show({ duree_s: 3480, distance_km: 11.8 }, { blocs });
 console.log(face({ duree_s: 10 }, null, 15).length);
 console.log(feelText({ rpe: 7, note: "jambes lourdes", envoye_le: "x" }, true), "|", feelText({ rpe: 3, envoye_le: "x", a_renvoyer: true }, true), "|",
-  feelText({ rpe: 1 }, true), "|", feelText({ note: "n".repeat(80) }, false).length);
+  feelText({ rpe: 1 }, true), "|", feelText({ note: "n".repeat(80) }, false).length, "|", feelText({ rpe: 2 }, true, true));
 """).splitlines()
     assert out == [
         "rien avant apres apres avant apres",
@@ -275,7 +275,7 @@ console.log(feelText({ rpe: 7, note: "jambes lourdes", envoye_le: "x" }, true), 
         "",
         "0",
         "7/10, difficile · « jambes lourdes » · envoyé à ton coach | 3/10, facile · changé depuis l'envoi à ton coach | "
-        "1/10, très facile · pas encore envoyé à ton coach | 63",
+        "1/10, très facile · pas encore envoyé à ton coach | 63 | 2/10, facile · ton coach le voit",
     ]
 
 

@@ -41,6 +41,7 @@ from foulee.vitrine import create_site_app
 from foulee.withings import vue as withings_vue
 
 OUT = sys.argv[1]
+os.makedirs(OUT, exist_ok=True)
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8798
 PASSWORD = "un-mot-de-passe-de-demo"
 APP = f"http://127.0.0.1:{PORT}"
@@ -149,11 +150,18 @@ def call(who: str, method: str, path: str, host: str = "app.foulee.test", **kwar
     return res.json() if res.content else {}
 
 
-# Les élèves partagent avec leur coach (séances, objectif, forme)
+# Ce que Hugo a pensé de sa dernière séance, et ses trois dernières nuits : « Mes élèves » le met « à voir d'abord »
+with espaces.using(runners["hugo"]["id"]), db.session() as conn:
+    last = conn.execute("SELECT id FROM activities ORDER BY start_local DESC LIMIT 1").fetchone()["id"]
+    conn.execute("INSERT INTO ressentis(activity_id, rpe, note, modifie_le) VALUES (?, 9, 'Vidé dès le deuxième bloc.', ?)", (last, db.now_iso()))
+    for back, hours in enumerate((5.2, 5.6, 5.3)):
+        night = (date.today() - timedelta(days=back)).isoformat()  # noqa: DTZ011
+        db.put_daily(conn, night, {"sleep_s": round(hours * 3600)})
+# Les élèves partagent avec leur coach (séances, ressenti, objectif, forme)
 for ident in runners:
     call(ident, "GET", "/api/bootstrap")
-    call(ident, "PUT", "/api/coach/accord", json={"seances": True, "objectif": True, "gps": False, "masquer": True,
-                                                   "sante": True, "poids": False, "zones": True})
+    call(ident, "PUT", "/api/coach/accord", json={"seances": True, "ressenti": True, "objectif": True, "gps": False,
+                                                   "masquer": True, "sante": True, "poids": False, "zones": True})
 # La coach propose des séances et écrit
 alex_bearer = {"Authorization": f"Bearer {tokens['alex']}"}
 call("alex", "GET", "/api/bootstrap")

@@ -2,19 +2,60 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
-import { avatar, dayLabel, fail, prepButton, rdel, rget, rpost, rput, sessionFigures, sportIcon } from "./coach-ui.js";
+import { avatar, dayLabel, fail, feeling, prepButton, rdel, rget, rpost, rput, sessionFigures, sportIcon } from "./coach-ui.js";
 import { levelChip, levelRange } from "./coach-reglages.js";
 import { ask } from "./fenetres.js";
 
 const DOW = ["L", "M", "M", "J", "V", "S", "D"];
 const state = { order: null };
+const ORDERS = { voir: "à voir d'abord", groupe: "par groupe", nom: "par nom" };
+const ORDER_KEY = "foulee-coach-rangement";   // une clé neuve : « à voir d'abord » se présente une fois à tous les coachs
 
-/** Rangement de « Mes élèves » : par groupe (s'il y en a), par VMA ou par nom ; retenu dans ce navigateur. */
+/** Rangement de « Mes élèves » : à voir d'abord, par groupe ou par nom ; retenu dans ce navigateur. */
 function readOrder() {
   if (state.order) return state.order;
-  try { state.order = localStorage.getItem("foulee-coach-ordre"); } catch (e) { state.order = null; }
-  if (!["groupe", "vma", "nom"].includes(state.order)) state.order = "groupe";
+  try { state.order = localStorage.getItem(ORDER_KEY); } catch (e) { state.order = null; }
+  if (!ORDERS[state.order]) state.order = "voir";
   return state.order;
+}
+
+const byName = (a, b) => a.nom.localeCompare(b.nom, "fr");
+const byVma = (a, b) => (b.vma_kmh || 0) - (a.vma_kmh || 0) || byName(a, b);
+const nextRace = (s) => { const race = s.prochain || s.objectif; return race?.dans_jours >= 0 ? race.dans_jours : Infinity; };
+
+/** Les élèves, section par section : ceux à voir d'abord, ceux en prépa spécifique (la course la plus proche en tête), puis les
+ *  autres, par groupe de niveau. Personne n'y est deux fois. */
+export function sections(list, order) {
+  const known = ORDERS[order] ? order : "voir";
+  const first = known === "voir" ? list.filter((s) => s.a_voir != null).sort((a, b) => a.a_voir - b.a_voir) : [];
+  const left = list.filter((s) => !first.includes(s));
+  const prep = left.filter((s) => s.prepa).sort((a, b) => (nextRace(a) === nextRace(b) ? 0 : nextRace(a) - nextRace(b)) || byName(a, b));
+  const others = left.filter((s) => !s.prepa);
+  const out = [{ genre: "voir", eleves: first }, { genre: "prepa", eleves: prep }];
+  if (known === "nom") out.push({ genre: "tous", eleves: others.sort(byName) });
+  else {
+    const levels = new Map();
+    others.sort(byVma).forEach((s) => {
+      const key = s.niveau?.id ?? null;
+      if (!levels.has(key)) levels.set(key, { genre: key === null ? "reste" : "niveau", niveau: s.niveau, eleves: [] });
+      levels.get(key).eleves.push(s);
+    });
+    out.push(...[...levels.values()].sort((a, b) => (a.genre === "reste") - (b.genre === "reste")));
+  }
+  return out.filter((section) => section.eleves.length);
+}
+
+const REASON_ICON = { message: "chat", dur: "flame", manque: "calendar", absent: "clock", recup: "moon" };
+
+/** Pourquoi cet élève passe devant, une pastille par raison ; pâle quand son coach lui a écrit depuis. */
+function reasonChips(s) {
+  if (!s.raisons) return s.alerte ? `<span class="co-chip warn">${icon("warning")}${F.escape(s.alerte)}</span>` : "";  // un relais d'avant
+  return s.raisons.map((r) => {
+    const text = `${icon(REASON_ICON[r.cle] || "warning")}${F.escape(r.texte)}`;
+    if (r.cle === "message") return `<a class="co-chip warn" href="#/coach/messages?fil=eleve-${s.id}">${text}</a>`;
+    const title = [r.detail ? `« ${r.detail} »` : "", r.vu ? "Tu lui as écrit depuis." : ""].filter(Boolean).join(" ");
+    return `<span class="co-chip${r.vu ? "" : " warn"}"${title ? ` title="${F.escape(title)}"` : ""}>${text}</span>`;
+  }).join("");
 }
 const STRIP = { fait: "fait", manque: "manqué", prevu: "prévu", repos: "rien de prévu" };
 
@@ -64,7 +105,7 @@ function card(s, plans) {
   const week = s.semaine || {};
   const waiting = !s.accord;
   const flags = [
-    s.alerte ? `<span class="co-chip warn">${icon("warning")}${F.escape(s.alerte)}</span>` : "",
+    reasonChips(s),
     waiting ? `<span class="co-chip">${icon("lock")}En attente de son accord de partage</span>` : "",
     !s.actif ? `<span class="co-chip red">désactivé</span>` : "",
   ].join("");
@@ -74,7 +115,7 @@ function card(s, plans) {
       ${s.non_lus ? `<a class="co-badge" href="#/coach/messages?fil=eleve-${s.id}" title="${s.non_lus} message${s.non_lus > 1 ? "s" : ""} non lu${s.non_lus > 1 ? "s" : ""}">${s.non_lus}</a>` : ""}${prepButton(s)}</header>
     ${flags ? `<div class="co-flags">${flags}</div>` : ""}
     <div class="co-last">${last ? `<span class="co-ico">${sportIcon(last.sport)}</span><div><b>${F.escape(last.nom || last.sport_label || "Séance")}</b>
-        <span>${F.escape([dayLabel(last.date), sessionFigures(last, { te: false })].filter(Boolean).join(" · "))}</span></div>`
+        <span>${F.escape([dayLabel(last.date), sessionFigures(last, { te: false })].filter(Boolean).join(" · "))}</span>${last.effort ? `<span class="co-rpe">Son ressenti : ${F.escape(feeling(last))}</span>` : ""}</div>`
       : `<span class="co-ico">${icon("activity")}</span><div><b class="muted">Aucune séance partagée</b><span>sur les 4 dernières semaines</span></div>`}</div>
     ${s.bande ? strip(s.bande) : ""}
     <dl class="co-facts">
@@ -102,12 +143,12 @@ function kpis(students) {
   const unread = students.filter((s) => s.non_lus);
   const next = (s) => s.prochain || s.objectif;  // le plus proche de ses objectifs (relais 0.8.1 et plus)
   const races = students.filter((s) => next(s)?.dans_jours >= 0).sort((a, b) => next(a).dans_jours - next(b).dans_jours);
-  const watch = students.filter((s) => s.alerte);
+  const watch = students.filter((s) => (s.raisons ? s.a_voir != null : s.alerte)).sort((a, b) => a.a_voir - b.a_voir);
   return `<div class="co-kpis">
     <div class="co-kpi"><small>Séances cette semaine</small><b>${done}</b><span>${planned ? `${plannedDone} sur ${planned} prévues faites` : "rien de prévu"}</span></div>
     <div class="co-kpi"><small>Messages non lus</small><b>${unread.reduce((a, s) => a + s.non_lus, 0)}</b><span>${unread.length ? F.escape(unread.map((s) => s.nom.split(" ")[0]).join(", ")) : "tout est lu"}</span></div>
     <div class="co-kpi"><small>Prochaine course</small><b>${races.length ? countdown(next(races[0]).dans_jours) : "–"}</b><span>${races.length ? F.escape(`${races[0].nom.split(" ")[0]} · ${next(races[0]).nom}`) : "aucun objectif daté"}</span></div>
-    <div class="co-kpi${watch.length ? " warn" : ""}"><small>À surveiller</small><b>${watch.length}</b><span>${watch.length ? F.escape(watch.map((s) => `${s.nom.split(" ")[0]} : ${s.alerte}`).join(", ")) : "personne"}</span></div>
+    <div class="co-kpi${watch.length ? " warn" : ""}"><small>À voir d'abord</small><b>${watch.length}</b><span>${watch.length ? F.escape(watch.map((s) => s.nom.split(" ")[0]).join(", ")) : "personne"}</span></div>
   </div>`;
 }
 
@@ -126,7 +167,7 @@ export async function renderGroup(ctx) {
       <div data-requests></div>
       <div data-kpis></div>
       <div class="co-order"><span>Ranger</span><div class="segmented small" role="group" aria-label="Ranger les élèves">
-        <button type="button" data-order="groupe">par groupe</button><button type="button" data-order="vma">par VMA</button><button type="button" data-order="nom">par nom</button></div>
+        ${Object.entries(ORDERS).map(([key, label]) => `<button type="button" data-order="${key}">${label}</button>`).join("")}</div>
         <a class="co-order-link" href="#/coach/proposer?mode=groupes" data-per-group hidden>${icon("layers")}Une séance par groupe</a>
         <a class="co-order-link" href="#/coach/reglages">${icon("settings")}Groupes de niveau</a></div>
       <div data-students><p class="computed co-wait">Chargement du groupe…</p></div>
@@ -141,7 +182,7 @@ export async function renderGroup(ctx) {
 
   const studentsBox = page.querySelector("[data-students]");
   page.querySelectorAll("[data-order]").forEach((b) => b.addEventListener("click", () => {
-    try { localStorage.setItem("foulee-coach-ordre", b.dataset.order); } catch (e) { /* rangement du moment seulement */ }
+    try { localStorage.setItem(ORDER_KEY, b.dataset.order); } catch (e) { /* rangement du moment seulement */ }
     state.order = b.dataset.order;
     drawStudents(lastList);
   }));
@@ -158,38 +199,29 @@ export async function renderGroup(ctx) {
     // Deux groupes de niveau ou plus : une séance différente pour chacun, en un seul envoi
     const perGroup = page.querySelector("[data-per-group]");
     if (perGroup) perGroup.hidden = new Set(list.filter((s) => s.niveau).map((s) => s.niveau.id)).size < 2;
-    const byVma = (a, b) => (b.vma_kmh || 0) - (a.vma_kmh || 0) || a.nom.localeCompare(b.nom, "fr");
-    // En prépa spécifique : à part, tout en haut, la course la plus proche d'abord ; ils ne sont pas répétés plus bas
-    const raceIn = (s) => ((s.prochain || s.objectif)?.dans_jours >= 0 ? (s.prochain || s.objectif).dans_jours : Infinity);
-    const prep = list.filter((s) => s.prepa).sort((a, b) => (raceIn(a) === raceIn(b) ? 0 : raceIn(a) - raceIn(b)) || a.nom.localeCompare(b.nom, "fr"));
-    const others = list.filter((s) => !s.prepa);
-    const sorted = [...others].sort(order === "nom" ? (a, b) => a.nom.localeCompare(b.nom, "fr") : byVma);
-    const prepHtml = prep.length ? `<section class="co-prep"><header class="co-level-head"><b>${icon("star")}En prépa spécifique</b>
-        <span>${prep.length} élève${prep.length > 1 ? "s" : ""} que tu suis de plus près</span>
-        ${prep.length > 1 ? `<a class="btn btn-small btn-ghost" href="#/coach/proposer?eleves=${prep.map((s) => s.id).join(",")}">${icon("plus")}Proposer à tous</a>` : ""}</header>
-      <div class="co-students">${prep.map((m) => card(m, lastPlans)).join("")}</div></section>` : "";
-    let html = "";
-    if (order === "groupe" && others.some((s) => s.niveau)) {
-      const sections = new Map();
-      sorted.forEach((s) => {
-        const key = s.niveau ? `g${s.niveau.id}` : "aucun";
-        if (!sections.has(key)) sections.set(key, { level: s.niveau, list: [] });
-        sections.get(key).list.push(s);
-      });
-      const keys = [...sections.keys()].sort((a, b) => (a === "aucun") - (b === "aucun"));
-      html = keys.map((key) => {
-        const { level, list: members } = sections.get(key);
-        const vmas = members.map((m) => m.vma_kmh).filter(F.isNum);
-        return `<section class="co-level"><header class="co-level-head">${level ? levelChip(level) : `<b>Sans groupe</b>`}
-            <span>${F.escape(level ? levelRange(level) : "VMA inconnue ou hors des bornes")} · ${members.length} élève${members.length > 1 ? "s" : ""}${vmas.length ? ` · VMA ${F.dec1(Math.min(...vmas))}–${F.dec1(Math.max(...vmas))}` : ""}</span>
-            ${level ? `<a class="btn btn-small btn-ghost" href="#/coach/proposer?groupe=${level.id}">${icon("plus")}Proposer au groupe</a>` : ""}</header>
-          <div class="co-students">${members.map((m) => card(m, lastPlans)).join("")}</div></section>`;
-      }).join("");
-    } else if (others.length) {
-      html = `<section>${prep.length ? `<header class="co-level-head"><b>Les autres élèves</b><span>${others.length} élève${others.length > 1 ? "s" : ""}</span></header>` : ""}
-        <div class="co-students">${sorted.map((m) => card(m, lastPlans)).join("")}</div></section>`;
-    }
-    studentsBox.innerHTML = list.length ? prepHtml + html
+    const shown = sections(list, order), levelled = shown.some((s) => s.genre === "niveau");
+    const count = (members) => F.count(members.length, "élève");
+    const heads = {
+      voir: ({ eleves }) => `<b>${icon("eye")}À voir d'abord</b><span>${count(eleves)} · un mot de ta part, et chacun retrouve sa place</span>`,
+      prepa: ({ eleves }) => `<b>${icon("star")}En prépa spécifique</b><span>${count(eleves)} que tu suis de plus près</span>
+        ${eleves.length > 1 ? `<a class="btn btn-small btn-ghost" href="#/coach/proposer?eleves=${eleves.map((s) => s.id).join(",")}">${icon("plus")}Proposer à tous</a>` : ""}`,
+      niveau: ({ niveau, eleves }) => {
+        const vmas = eleves.map((m) => m.vma_kmh).filter(F.isNum);
+        return `${levelChip(niveau)}<span>${F.escape(levelRange(niveau))} · ${count(eleves)}${vmas.length ? ` · VMA ${F.dec1(Math.min(...vmas))}–${F.dec1(Math.max(...vmas))}` : ""}</span>
+          <a class="btn btn-small btn-ghost" href="#/coach/proposer?groupe=${niveau.id}">${icon("plus")}Proposer au groupe</a>`;
+      },
+      // des groupes existent : il n'est dans aucun ; sinon, ce sont simplement les autres
+      reste: ({ eleves }) => (levelled ? `<b>Sans groupe</b><span>VMA inconnue ou hors des bornes · ${count(eleves)}</span>`
+        : shown.length > 1 ? `<b>Les autres élèves</b><span>${count(eleves)}</span>` : ""),
+      tous: ({ eleves }) => (shown.length > 1 ? `<b>Les autres élèves</b><span>${count(eleves)}</span>` : ""),
+    };
+    const FRAME = { voir: "co-first", prepa: "co-prep", niveau: "co-level" };
+    const html = shown.map((section) => {
+      const head = heads[section.genre](section);
+      return `<section class="${FRAME[section.genre] || (levelled ? "co-level" : "")}">${head ? `<header class="co-level-head">${head}</header>` : ""}
+        <div class="co-students">${section.eleves.map((m) => card(m, lastPlans)).join("")}</div></section>`;
+    }).join("");
+    studentsBox.innerHTML = list.length ? html
       : `<div class="co-empty-big">${icon("club")}<b>Personne pour l'instant</b><span>Invite ton premier élève : il te suffit de lui donner un code.</span></div>`;
     studentsBox.querySelectorAll("[data-student]").forEach((el) => el.addEventListener("click", (e) => {
       if (e.target.closest("a, button")) return;

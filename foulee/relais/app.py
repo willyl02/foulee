@@ -421,6 +421,10 @@ def create_relay_app() -> FastAPI:
     def put_share(request: Request, payload: dict = Body(...)) -> dict:
         return run(request, lambda conn, me: club.receive_share(conn, me["id"], payload), role="eleve")
 
+    @app.put("/api/v1/partage/ressenti")
+    def put_feel(request: Request, payload: dict = Body(...)) -> dict:
+        return run(request, lambda conn, me: club.receive_feel(conn, me["id"], payload), role="eleve")
+
     @app.get("/api/v1/moi/coach")
     def my_coach(request: Request) -> dict:
         return run(request, lambda conn, me: club.my_page(conn, me), role="eleve")

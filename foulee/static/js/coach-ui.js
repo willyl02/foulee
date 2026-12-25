@@ -57,6 +57,12 @@ export function km(meters) {
 
 export const dur = (seconds) => (F.isNum(seconds) && seconds > 0 ? F.duration(seconds, { short: true }) : "");
 
+/** Le ressenti d'une séance, de 1 à 10 : le mot qui va avec la note. */
+export const RPE = ["", "Très facile", "Facile", "Facile", "Modéré", "Modéré", "Soutenu", "Difficile", "Difficile", "Très difficile", "Maximal"];
+
+/** « 9/10, très difficile · « Vidé après le 6e » » : ce que l'élève en a dit, s'il le partage. */
+export const feeling = (s) => [s.effort ? `${s.effort}/10, ${RPE[s.effort].toLowerCase()}` : "", s.ressenti ? `« ${s.ressenti} »` : ""].filter(Boolean).join(" · ");
+
 /** « 12,4 km · 57 min · 4:38 /km · FC 158 » */
 export function sessionFigures(s, { te = true } = {}) {
   return [km(s.distance_m), dur(s.duree_s), s.allure || (s.vitesse_kmh && !["course", "trail"].includes(s.sport) ? `${F.dec1(s.vitesse_kmh)} km/h` : ""),
