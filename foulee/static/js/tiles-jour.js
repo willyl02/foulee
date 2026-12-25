@@ -80,9 +80,11 @@ const readyHTML = (day, found) => (found ? `<div class="sj-prets"><b>${found.par
 function plannedCard(p, vma, day) {
   const sent = p.coach;
   const race = p.type === "course";
+  const goal = (race && p.objectif) || {};  // sa distance, le temps visé et l'allure à tenir : ce qu'on cherche le matin d'une course
   return `<article class="sj-plan${p.statut === "fait" ? " done" : ""}">
-    <header><span class="co-ico">${sportIcon(p.sport)}</span><div><b>${F.escape(p.titre)}</b>
-      <span>${[race ? "ta course" : p.coach ? "de ton coach" : p.sortie ? "ton parcours" : "ton plan", p.heure ? `à ${p.heure}` : "", race && p.lieu ? p.lieu.slice(0, 60) : "", p.minutes ? `≈ ${F.duration(p.minutes * 60, { short: true })}` : ""].filter(Boolean).map(F.escape).join(" · ")}</span></div>
+    <header><span class="co-ico">${race ? icon("flag") : sportIcon(p.sport)}</span><div><b>${F.escape(p.titre)}</b>
+      <span>${[race ? "ta course" : p.coach ? "de ton coach" : p.sortie ? "ton parcours" : "ton plan", p.heure ? `à ${p.heure}` : "", race && p.lieu ? p.lieu.slice(0, 60) : "",
+        goal.distance_km ? `${F.dec1(goal.distance_km).replace(",0", "")} km` : "", goal.temps_cible ? `visé ${goal.temps_cible}` : "", goal.allure_cible || "", p.minutes ? `≈ ${F.duration(p.minutes * 60, { short: true })}` : ""].filter(Boolean).map(F.escape).join(" · ")}</span></div>
       ${p.statut === "fait" ? `<span class="sj-chip ok">${icon("check")}Faite</span>` : ""}</header>
     ${p.blocs?.length ? `<div class="sj-sk">${sketchSVG(p.blocs, { vma, height: 30, approx: p.esquisse_approchee })}</div>${p.esquisse_approchee ? `<p class="sj-desc">Profil deviné du nom de la séance : ton calendrier ne donne ni sa durée ni son contenu.</p>` : blocksHtml(p.blocs, vma)}`
       : p.description ? `<p class="sj-desc">${F.escape(p.description.slice(0, 400))}</p>` : ""}

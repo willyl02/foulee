@@ -149,7 +149,7 @@ export const forme = {
     const d = await ctx.get("/api/forme");
     if (!d.signaux.length) return message(body, d.resume);
     const today = F.isoDate(new Date());
-    ctx.sub(`${d.verdict === "bon" ? "Feu vert" : d.verdict === "moyen" ? "À surveiller" : d.verdict === "alerte" ? "Journée facile" : ""} · indicatif`);
+    ctx.sub(`${d.verdict === "bon" ? "Feu vert" : d.verdict === "moyen" ? "À surveiller" : d.verdict === "alerte" ? "Doucement" : ""} · indicatif`);
     body.classList.add("scroll");
     body.innerHTML = `<div class="form-day">
       <p class="form-verdict ${d.verdict || ""}" title="${F.escape(d.note)}">${icon(STATE_ICON[d.verdict] || "info")}<span>${F.escape(d.bref)}</span></p>
