@@ -93,6 +93,7 @@ if grep -q "(admin)" <<<"$ACCOUNTS"; then
     say "$ACCOUNTS"
 else
     say "Tu es l'administrateur du relais, et aussi un coach : choisis ton identifiant, ton nom et ton mot de passe."
+    say "(Tu remets un serveur perdu ? Crée quand même un compte : la copie gardée sur ton Google Drive le remplacera.)"
     /usr/local/bin/foulee relais admin <"$TTY" || say "Compte non créé : relance « sudo foulee relais admin » quand tu veux."
 fi
 
@@ -107,6 +108,7 @@ say "  sudo foulee relais coach                        créer un compte coach"
 say "  sudo foulee relais mot-de-passe IDENTIFIANT     changer le mot de passe d'un compte"
 say "  sudo foulee relais desactiver IDENTIFIANT       bloquer un compte (reactiver pour le rouvrir)"
 say "  sudo foulee relais email                        brancher le service d'envoi d'e-mails (Brevo…)"
+say "  sudo foulee relais drive restaurer              remettre un serveur perdu, depuis la copie de ton Google Drive"
 say "  systemctl status foulee-relais                  état du relais (journalctl -u foulee-relais -n 50)"
 say "  sudo bash $ROOT/scripts/mettre-a-jour-serveur.sh   mettre à jour tout de suite"
 say "(Ces commandes te sont rappelées à chaque connexion SSH.)"

@@ -73,6 +73,13 @@ def isolated(tmp_path, monkeypatch):
         raise AssertionError("Appel au vrai Garmin pendant les tests")
 
     monkeypatch.setattr(relay_garmin, "transport", no_garmin)
+    # La copie des sauvegardes : jamais le vrai Google (test_drive branche un faux)
+    from foulee.relais import drive
+
+    def no_google(*args, **kwargs):
+        raise AssertionError("Appel au vrai Google pendant les tests")
+
+    monkeypatch.setattr(drive, "transport", no_google)
     # Les parcours : jamais le vrai moteur de chemins, ni la recherche d'adresse de l'IGN
     from foulee.parcours import adresse, moteur
 

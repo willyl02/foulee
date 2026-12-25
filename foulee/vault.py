@@ -54,6 +54,9 @@ SECRETS = {
     "relais-push-cle": ("relais-push-cle", "relais-push-cle", None),
     # et le service d'envoi d'e-mails (serveur SMTP, identifiant, clé SMTP, expéditeur)
     "relais-email": ("relais-email", "relais-email", None),
+    # le Google Drive de l'administrateur, où partent les sauvegardes (relais/drive.py) : identifiant et secret de l'accès,
+    # jeton, et la moitié de clé qui ferme (celle qui ouvre n'est pas ici)
+    "relais-drive": ("relais-drive", "relais-drive", None),
 }
 # un exemplaire par profil (l'appli Strava : un pour l'installation)
 PER_PROFILE = {"garmin", "withings", "strava", "calendrier", "relais"}

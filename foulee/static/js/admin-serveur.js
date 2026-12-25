@@ -80,7 +80,7 @@ const NODES = {
     "Relais Foulée : comptes, coachs, séances, messages", "Appli en ligne : l'espace de chaque membre", "Site vitrine, sauvegardes",
     { t: "…", id: "vm-live" }, { t: "", id: "vm-up" }]],
   github: [C.gh, "GitHub", ["les versions de Foulée", { t: "mise à jour chaque nuit", id: "gh-l2" }]],
-  proxmox: [C.px, "Proxmox · maison", ["sauvegardes automatiques", "à venir"], { dashed: true }],
+  drive: [C.px, "Google Drive", ["copie chiffrée, chaque nuit", { t: "…", id: "drive-l2" }]],
   brevo: [C.mail, "Brevo · e-mails", [{ t: "inscriptions, notifications", id: "mail-l1" }]],
   ntfy: [C.ntfy, "Notifications", ["Google, Apple, Mozilla… ou ntfy"], { status: false }],
   withings: [C.wi, "Withings", ["balance, tension, sommeil"], { status: false }],
@@ -98,7 +98,7 @@ function wideSchema() {
   ${box("web", 20, 40, 230, 112)}${box("claude", 20, 176, 230, 86)}${box("local", 20, 286, 230, 112)}
   ${box("montre", 20, 532, 230, 84)}
   ${box("cloudflare", 330, 40, 440, 118)}${box("vm", 330, 214, 440, 180)}
-  ${box("github", 330, 476, 205, 86)}${box("proxmox", 565, 476, 205, 86)}
+  ${box("github", 330, 476, 205, 86)}${box("drive", 565, 476, 205, 86)}
   ${box("brevo", 850, 40, 250, 72)}${box("ntfy", 850, 130, 250, 72)}${box("withings", 850, 220, 250, 72)}
   ${box("garmin", 850, 400, 250, 120)}
   <g class="sc-flows">
@@ -107,7 +107,7 @@ function wideSchema() {
     ${flow("M250 342 C300 342 300 145 330 145", "faded")}
     ${flow("M550 158 V214", "tunnel both", "tunnel sortant, chiffré", 560, 190, "start")}
     ${flow("M432 476 V394", "", "mise à jour", 440, 440, "start")}
-    ${flow("M668 394 V476", "soon", "sauvegardes", 676, 440, "start")}
+    ${flow("M668 394 V476", "", "sauvegardes", 676, 440, "start")}
     ${flow("M770 262 C812 262 812 76 850 76", "", "e-mails", 818, 160)}
     ${flow("M770 282 C820 282 820 166 850 166")}
     ${flow("M770 302 C826 302 826 256 850 256", "both")}
@@ -126,7 +126,7 @@ function tallSchema() {
   <rect x="4" y="140" width="424" height="508" rx="16" class="sc-cloud"/>
   <text x="220" y="160" text-anchor="middle" class="sc-zone">INTERNET</text>
   ${box("cloudflare", 16, 174, 400, 104)}${box("vm", 16, 320, 400, 184)}
-  ${box("github", 16, 548, 190, 86)}${box("proxmox", 226, 548, 190, 86)}
+  ${box("github", 16, 548, 190, 86)}${box("drive", 226, 548, 190, 86)}
   <text x="220" y="676" text-anchor="middle" class="sc-zone">LES SERVICES</text>
   ${box("brevo", 10, 688, 205, 72)}${box("ntfy", 225, 688, 205, 72)}
   ${box("withings", 10, 770, 205, 72)}${box("garmin", 225, 770, 205, 106)}
@@ -137,7 +137,7 @@ function tallSchema() {
     ${flow("M327 118 V174", "", "MCP", 335, 152, "start")}
     ${flow("M216 278 V320", "tunnel both", "tunnel sortant, chiffré", 234, 303, "start")}
     ${flow("M111 548 V504", "", "mise à jour", 119, 530, "start")}
-    ${flow("M321 504 V548", "soon", "sauvegardes", 329, 530, "start")}
+    ${flow("M321 504 V548", "", "sauvegardes", 329, 530, "start")}
     ${flow("M416 420 H433 V688", "both", "e-mails, notifications, Withings, Garmin", 426, 666, "end")}
     ${flow("M112 916 V890 H327 V876", "", "synchro de la montre", 220, 884)}
     ${flow("M430 968 H437 V226 H416", "faded")}
@@ -161,6 +161,13 @@ function setStatus(id, level, title) {
 }
 function setText(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
 const UPDATE = { verifie: "vérifiée", termine: "faite", en_cours: "en cours", erreur: "en erreur" };
+
+/** La copie de chaque nuit : sa pastille, et ce qu'on en dit. */
+function driveState(d) {
+  if (!d?.pret) return ["unknown", "pas encore en place"];
+  if (d.nuits_ratees) return [d.nuits_ratees > 1 ? "bad" : "warn", d.dernier ? `dernière : ${when(d.dernier)}` : "la première n'est pas partie"];
+  return ["ok", `partie ${when(d.dernier)}`];
+}
 
 function paintSchema(d) {
   const m = d.machine, cf = d.cloudflare, v = d.voisins;
@@ -187,7 +194,9 @@ function paintSchema(d) {
     since == null ? "aucune donnée reçue" : `dernières données reçues : ${when(lastPush)}`);
   setStatus("brevo", v.courriel ? "ok" : "unknown", v.courriel ? "service d'envoi configuré" : "pas de service d'envoi");
   setText("mail-l1", v.courriel ? "inscriptions, notifications" : "pas encore configuré");
-  setStatus("proxmox", "soon", "à venir : les sauvegardes automatiques");
+  const [driveLevel, driveText] = driveState(v.drive);
+  setStatus("drive", driveLevel, driveText);
+  setText("drive-l2", driveText);
 }
 
 // ------------------------------------------------------------------ la supervision
@@ -260,7 +269,7 @@ function paintSupervision(d) {
       <div><b>Mise à jour (GitHub)</b>${up ? `${dot(up.statut === "erreur" ? "bad" : up.statut === "en_cours" ? "warn" : "ok", `${esc(UPDATE[up.statut] || up.statut)} · ${when(up.horodatage)}`)}<span class="hint">${esc(up.message)}</span>` : dot("unknown", "pas encore notée")}</div>
       <div><b>Garmin : dernières données</b>${lastPush?.le ? `${dot("ok", when(lastPush.le))}<span class="hint">${esc((lastPush.types || []).join(", "))}</span>` : dot("unknown", "aucune pour l'instant")}</div>
       <div><b>E-mails (Brevo)</b>${v.courriel ? dot("ok", "configurés") : dot("unknown", "pas configurés")}</div>
-      <div><b>Proxmox</b>${dot("soon", "à venir")}<span class="hint">les sauvegardes automatiques</span></div></div>`, "full"),
+      <div><b>Copie sur Google Drive</b>${dot(...driveState(v.drive))}</div></div>`, "full"),
   ].join("");
   setText("sv-heure", `mis à jour à ${new Date().toLocaleTimeString("fr-FR")}`);
 }
@@ -334,8 +343,9 @@ function paintBackups() {
   const job = bk.travail || {};
   $("#bk-libre").textContent = `Libre sur le serveur : ${bytes(bk.libre)}`;
   $("#bk-go").disabled = running();
-  $("#bk-job").innerHTML = job.etat && job.etat !== "libre" ? `<div class="bk-job ${job.etat}">
-      <b>${job.action === "restauration" ? "Restauration" : "Sauvegarde"} : ${job.etat === "en_cours" ? "en cours…" : job.etat === "termine" ? "terminée" : "erreur"}</b>
+  // une copie partie sur le Drive se dit dans sa carte ; ici, seulement tant qu'elle empêche d'autre chose
+  $("#bk-job").innerHTML = job.etat && job.etat !== "libre" && (job.action !== "envoi" || running()) ? `<div class="bk-job ${job.etat}">
+      <b>${{ restauration: "Restauration", envoi: "Copie sur ton Google Drive" }[job.action] || "Sauvegarde"} : ${job.etat === "en_cours" ? "en cours…" : job.etat === "termine" ? "terminée" : "erreur"}</b>
       <span>${esc(job.message || "")}</span>
       ${job.etat === "en_cours" && job.total ? `<div class="bar"><i style="width:${Math.round((100 * job.fait) / job.total)}%"></i></div>` : ""}</div>` : "";
   $("#bk-rows").innerHTML = bk.sauvegardes.length ? bk.sauvegardes.map((b) => `<tr${b.nom === restoring ? ' class="chosen"' : ""}>
@@ -343,6 +353,7 @@ function paintBackups() {
       <td>${b.parties.map((p) => `<span class="chip ${p === "secrets" ? "warn" : "good"}">${esc(partName(p))}</span>`).join(" ")}
         ${/-auto(-\d+)?\.zip$/.test(b.nom) ? '<br><span class="hint">automatique, de la nuit : remplacée par la suivante</span>' : ""}
         ${b.origine === "securite" ? '<br><span class="hint">de sécurité, faite avant une restauration</span>' : ""}
+        ${b.origine === "drive" ? '<br><span class="hint">revenue de ton Google Drive, ouverte : supprime-la quand tu as fini</span>' : ""}
         ${b.parties.includes("espaces") ? `<br><span class="hint">${count(b.espaces, "espace")} · ${count(b.comptes, "compte")}</span>` : ""}</td>
       <td class="nowrap">${bytes(b.taille)}</td><td class="hint">${esc(b.foulee || "")}</td>
       <td><div class="actions"><a class="btn small" href="/api/en-ligne/admin/sauvegardes/fichier/${encodeURIComponent(b.nom)}" download>Télécharger</a>
@@ -358,18 +369,20 @@ function openRestore(name) {
   const b = bk.sauvegardes.find((x) => x.nom === name);
   if (!b) return;
   restoring = name;
+  const parts = b.parties.filter((p) => p !== "secrets" || b.origine !== "drive");   // la clé de secours ne se tape pas dans une page
   $$("#bk-rows tr").forEach((r) => r.classList.toggle("chosen", !!r.querySelector(`[data-restore="${CSS.escape(name)}"]`)));
   const area = $("#bk-restore");
   area.innerHTML = `<div class="bk-restore-card"><h3>Restaurer la sauvegarde du ${esc(when(b.cree_le))}</h3>
     <p class="warn-box">Ce que tu restaures <b>remplace l'état actuel</b>. Avant, une sauvegarde de sécurité est faite, et
       Foulée en ligne passe en maintenance le temps de la restauration (la réception des données Garmin continue).</p>
-    <div class="bk-parts">${b.parties.map((p) => `<label class="sw"><input type="checkbox" data-rs-part="${p}" ${p !== "secrets" ? "checked" : ""}>
+    <div class="bk-parts">${parts.map((p) => `<label class="sw"><input type="checkbox" data-rs-part="${p}" ${p !== "secrets" ? "checked" : ""}>
       <div><b>${esc(partName(p))}</b><span>${esc(partHelp(p))}</span></div></label>`).join("")}</div>
+    ${parts.length < b.parties.length ? `<p class="hint">« ${esc(partName("secrets"))} » demande ta clé de secours : cette partie se remet sur le serveur, avec <code>sudo foulee relais drive restaurer</code>.</p>` : ""}
     ${b.parties.includes("espaces") ? `<div class="rs-members"><label class="check"><input type="radio" name="rs-who" value="tous" checked> Les données de tous les membres de la sauvegarde (${b.membres.length})</label>
       <label class="check"><input type="radio" name="rs-who" value="certains"> Seulement celles de certains membres</label>
       <div class="rs-list" hidden>${b.membres.map((mb) => `<label class="check"><input type="checkbox" data-rs-member="${mb.id}"> ${esc(mb.nom)} <span class="hint">(${esc(mb.identifiant)})</span></label>`).join("")}</div>
       <p class="hint">Un membre supprimé depuis n'est pas recréé par ses données seules : restaure aussi « ${esc(partName("relais"))} ».</p></div>` : ""}
-    ${b.parties.includes("secrets") ? `<label class="rs-pass" hidden>Mot de passe des secrets (celui donné à la sauvegarde)<input type="password" id="rs-pass" autocomplete="off"></label>` : ""}
+    ${parts.includes("secrets") ? `<label class="rs-pass" hidden>Mot de passe des secrets (celui donné à la sauvegarde)<input type="password" id="rs-pass" autocomplete="off"></label>` : ""}
     ${b.parties.includes("relais") ? `<p class="hint">« ${esc(partName("relais"))} » remet aussi les sessions de l'époque : tu devras peut-être te reconnecter.</p>` : ""}
     <label>Pour confirmer, tape RESTAURER<input type="text" id="rs-confirm" autocomplete="off" spellcheck="false"></label>
     <div class="inline"><button type="button" class="danger" style="width:auto" id="rs-go" ${running() ? "disabled" : ""}>Restaurer</button>

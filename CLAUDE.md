@@ -27,22 +27,22 @@ des versions. Lis la partie du README qui touche à ce que tu modifies.
 | Où | Quoi |
 |---|---|
 | `foulee/enligne.py` | Foulée en ligne : connexion, inscription (code + e-mail vérifié), mot de passe oublié, montre du compte, synchro automatique, lancement du serveur |
-| `foulee/enligne_*.py` | Autour : `_compte` (la session, l'espace du compte), `_pages` (HTML des pages sans connexion), `_club` (réglages du club diffusés), `_accueil` (la demande au coach et « À compléter » sur l'accueil), `_recap` (l'e-mail du dimanche), `_retours` (« Un bug, une idée ? »), `_push` (les appareils à avertir), `_admin` (la page `/admin`), `_admin_api` (`/api/en-ligne/admin/...`), `_admin_code` (le code par e-mail pour y entrer), `_donnees` (« Télécharger mes données »), `_depart` (« Supprimer mon compte », avec `relais/departs.py`) |
+| `foulee/enligne_*.py` | Autour : `_compte` (la session, l'espace du compte), `_pages` (HTML des pages sans connexion), `_club` (réglages du club diffusés), `_accueil` (la demande au coach et « À compléter » sur l'accueil), `_recap` (l'e-mail du dimanche), `_retours` (« Un bug, une idée ? »), `_push` (les appareils à avertir), `_drive` (relier le Google Drive de l'administrateur), `_admin` (la page `/admin`), `_admin_api` (`/api/en-ligne/admin/...`), `_admin_code` (le code par e-mail pour y entrer), `_donnees` (« Télécharger mes données »), `_depart` (« Supprimer mon compte », avec `relais/departs.py`) |
 | `foulee/web.py` | L'entrée de l'interface, commune à la version en ligne et à la version installée : contrôle des requêtes, profil visé |
 | `foulee/api/` | L'API de l'interface (`/api/...`), par sujet : `tableau`, `profils`, `machine`, `services`, `coachs` ; `commun.py` pour ce qu'elles partagent. Une nouvelle adresse va dans la partie de son sujet, et se classe dans `tests/test_enligne.py` |
 | `foulee/francais.py`, `foulee/saisie.py` | L'élision et les espaces insécables des textes écrits en Python ; une demande mal remplie : la réponse en français |
 | `foulee/statique.py`, `foulee/reseau.py` | Le cache des fichiers de l'interface ; les adresses données par les membres (Internet seulement) |
-| `foulee/relais/` | Le relais : `store.py` (base `relais.db`, schéma et migrations), `service.py` (réglages du service), `espaces.py` (un espace par compte), `club.py` et `attention.py` (« Mes élèves », « à voir d'abord »), `garmin.py` / `garmin_recus.py` (appli Garmin du club, données reçues), `notifs.py` et `push.py` (« M'avertir sur ce téléphone »), `courriel.py`, `hotes.py` (aiguillage relais./app./www.), `supervision.py`, `sauvegarde.py`, `commandes.py` |
+| `foulee/relais/` | Le relais : `store.py` (base `relais.db`, schéma et migrations), `service.py` (réglages du service), `espaces.py` (un espace par compte), `club.py` et `attention.py` (« Mes élèves », « à voir d'abord »), `garmin.py` / `garmin_recus.py` (appli Garmin du club, données reçues), `notifs.py` et `push.py` (« M'avertir sur ce téléphone »), `courriel.py`, `hotes.py` (aiguillage relais./app./www.), `supervision.py`, `sauvegarde.py`, `copies.py` (la copie chiffrée de chaque nuit, avec `drive.py` pour Google et `cadenas.py` pour le chiffrement ; `foulee/cli_drive.py` pour les commandes), `commandes.py` |
 | `foulee/parcours/`, `foulee/api/parcours.py`, `static/js/parcours*.js` | Le générateur de parcours : `moteur.py` (BRouter, un programme à part, sur le serveur), `generateur.py` (composer) et `jugement.py` (noter, choisir), `voies.py`, `zones.py`, `fraicheur.py`, `mes_parcours.py` ; autour : `calage.py` (la séance), `allure.py` (la pente), `prets.py` (la veille), `variantes.py`, `importer.py`, `passages.py`, `alentours.py` et `explorer.py` (OpenStreetMap) |
 | `foulee/garmin/`, `foulee/withings/`, `foulee/strava/` | Les clients des services (le vrai Garmin : 0,4 s de politesse entre deux appels) |
 | `foulee/db.py`, `foulee/sync.py`, `foulee/metrics.py` | La base de chaque membre, la synchro, le catalogue des métriques |
 | `foulee/calendrier.py`, `foulee/esquisse.py`, `foulee/appariement.py` | Le calendrier relié ; une séance lue dans son texte (ses blocs, et sa durée seulement si elle est écrite) ; le prévu face au fait |
 | `foulee/mcp_server.py`, `foulee/claude_en_ligne.py` | Le connecteur Claude (outils MCP) |
-| `foulee/static/js/` | L'interface : `app.js` (coquille, menu, bandeaux, panne de réseau), `settings-*.js`, `coach-*.js`, `tiles-*.js`, `admin-serveur.js` (schéma, supervision, sauvegardes de `/admin`) ; et partout : `fenetres.js` (poser une question), `garde.js` (quitter sans enregistrer), `focus.js` (garder le champ en cours), `barre.js` (au téléphone : les quatre boutons du bas, le nom de la page en haut), `avertir.js` (les notifications, côté navigateur), `typographie.js` (les espaces insécables, posées toutes seules), `format.js` (dates, durées, `F.de` / `F.count`) |
+| `foulee/static/js/` | L'interface : `app.js` (coquille, menu, bandeaux, panne de réseau), `settings-*.js`, `coach-*.js`, `tiles-*.js`, `admin-serveur.js` (schéma, supervision, sauvegardes de `/admin`), `admin-drive.js` et `cle-secours.js` (la copie sur Google Drive, et sa clé, qui ne quitte pas le navigateur) ; et partout : `fenetres.js` (poser une question), `garde.js` (quitter sans enregistrer), `focus.js` (garder le champ en cours), `barre.js` (au téléphone : les quatre boutons du bas, le nom de la page en haut), `avertir.js` (les notifications, côté navigateur), `typographie.js` (les espaces insécables, posées toutes seules), `format.js` (dates, durées, `F.de` / `F.count`) |
 | `foulee/site/` | Le site vitrine (www.), ses images (`scripts/notice/captures_site.py` les refait) et les PDF publiés |
 | `docs/notice/`, `docs/presentation-acct/` | La notice et la présentation (HTML → PDF avec `scripts/notice/pdf.py`) |
 | `scripts/` | Installation et mise à jour du serveur (`installer-relais.sh`, `mettre-a-jour-serveur.sh`, `maj_serveur.py`), captures (`scripts/notice/`) |
-| `tests/` | pytest : un faux Garmin et un faux Withings, jamais les vrais services |
+| `tests/` | pytest : un faux Garmin, un faux Withings, un faux Google, jamais les vrais services |
 
 Données sur le serveur : `/var/lib/foulee` (`relais.db`, `comptes/compte-N/`, `secrets/`, `sauvegardes/`, `maj/etat.json`,
 `canal-maj`). Le service tourne sous l'utilisateur `foulee`, `ProtectSystem=strict` : il n'écrit que là.
@@ -82,11 +82,13 @@ produit en Python (les fichiers de `static/` se relisent seuls).
 
 - **Aucun secret** dans le code, les tests, les commits, les fichiers du projet ni la conversation : clé API Garmin,
   Client Secret Garmin, secret Withings, Client Secret Strava, jetons, adresse du calendrier, jeton du tunnel
-  Cloudflare, sujet ntfy, clé SMTP, mot de passe d'administration. Ils se tapent par William, dans les commandes
-  prévues (`foulee relais garmin`, `foulee relais email`, …), et vivent dans `/var/lib/foulee/secrets`. Si un message
-  d'erreur en contient un, ne le recopie pas.
+  Cloudflare, sujet ntfy, clé SMTP, code secret Google, mot de passe d'administration. Ils se tapent par William, dans
+  les commandes prévues (`foulee relais garmin`, `foulee relais email`, `foulee relais drive`…), et vivent dans
+  `/var/lib/foulee/secrets`. Si un message d'erreur en contient un, ne le recopie pas.
+- **La clé de secours des copies** (`AGE-SECRET-KEY-1…`) ne vit que chez William : jamais écrite sur le serveur, jamais
+  envoyée par la page d'administration, jamais demandée dans la conversation.
 - Les tests ne touchent **jamais** au vrai registre, au Gestionnaire d'identification, au Trousseau, à la config de
-  Claude Desktop, ni aux vrais services (Garmin, Withings, Strava) : tout passe par les faux de `tests/conftest.py`.
+  Claude Desktop, ni aux vrais services (Garmin, Withings, Strava, Google) : tout passe par les faux de `tests/conftest.py`.
 - **Le dépôt est public.** Rien de personnel dedans : pas de nom de famille, de numéro de licence, de coordonnées
   privées, de prénoms de coachs ou de membres réels, de données réelles d'un membre (captures comprises : noms et
   photos floutés). Les démos et les captures utilisent des comptes fictifs.

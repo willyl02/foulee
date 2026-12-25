@@ -228,7 +228,6 @@ def seed_routes(account_id: int) -> None:
     from foulee.parcours import allure, geo, mes_parcours, page, passages, prets, recettes, zones
     from foulee.parcours.generateur import Demande, chercher
     from foulee.parcours.moteur import actuel
-    from foulee.relais import service
 
     zone = [(50.0425, 11.475), (50.0425, 11.520), (50.034, 11.541), (50.012, 11.546), (49.996, 11.531), (49.990, 11.505), (49.997, 11.474),
             (50.015, 11.466)]
@@ -238,7 +237,6 @@ def seed_routes(account_id: int) -> None:
                               rng=random.Random(k)).propositions)
     small, usual, long_one, tarmac = (tour[0] for tour in tours)
     found, kept_tracks = [route for tour in tours for route in tour], []
-    with store.session() as conn:
     with espaces.using(account_id), db.session() as conn:
         # les fractions des dernières semaines gardent leurs courbes, posées sur une boucle de la carte ; le reste s'efface
         loop = geo.dense(tours[2][1].trace.points, 3)

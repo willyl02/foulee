@@ -219,6 +219,19 @@ def _forget_note(account_id: int) -> None:
         _save([n for n in _notes() if n["id"] != account_id])
 
 
+def export() -> str:
+    """Pour les sauvegardes : elles emportent la liste des départs avec la base."""
+    return json.dumps(_notes())
+
+
+def adopt(text: str) -> None:
+    """Sur un serveur neuf, la liste vient de la sauvegarde qu'on y remet. Ailleurs, celle d'ici fait foi : elle connaît aussi ceux qui
+    ont finalement gardé leur compte."""
+    with _LOCK:
+        if not _ledger().exists():
+            _ledger().write_text(text, encoding="utf-8")
+
+
 def reapply() -> int:
     """Après la remise en place d'une sauvegarde : ceux qui avaient supprimé leur compte entre-temps ne reviennent pas."""
     count = 0

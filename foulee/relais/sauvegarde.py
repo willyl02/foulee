@@ -16,10 +16,13 @@ grosse archive dépasserait le délai d'une requête (100 s chez Cloudflare).
 
 Chaque nuit à 4 h 30, une sauvegarde automatique (tout, sauf les secrets : leur mot de passe n'est connu que de
 l'administrateur). Une seule est gardée, la dernière ; celles faites à la main et celles de sécurité ne bougent pas.
+Puis une copie chiffrée, secrets compris, part sur son Google Drive s'il l'a relié (copies.py).
 """
 from __future__ import annotations
 
 import base64
+import contextlib
+import io
 import json
 import logging
 import os
@@ -35,7 +38,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .. import __version__, config
-from . import departs, espaces, service, store
+from . import cadenas, departs, espaces, service, store
 
 FORMAT = 1
 PARTS = {
@@ -102,6 +105,19 @@ def _open(blob: bytes, passphrase: str) -> bytes:
         return AESGCM(_key(passphrase, salt)).decrypt(nonce, body, b"foulee-secrets")
     except InvalidTag:
         raise BackupError("Mot de passe des secrets incorrect.") from None
+
+
+LOCKED = "secrets/secrets.age"                     # dans une copie du Drive : fermés par la clé de secours (cadenas.py)
+
+
+def _open_secrets(archive: zipfile.ZipFile, passphrase: str | None) -> dict:
+    """Les secrets d'une archive, ouverts par leur mot de passe, ou par la clé de secours s'ils reviennent du Drive."""
+    if LOCKED not in archive.namelist():
+        return json.loads(_open(archive.read("secrets/secrets.bin"), passphrase))
+    try:
+        return json.loads(b"".join(cadenas.ouvrir(io.BytesIO(archive.read(LOCKED)), passphrase)))
+    except cadenas.CadenasError as exc:
+        raise BackupError(f"Les secrets de cette copie s'ouvrent avec ta clé de secours. {exc}") from None
 
 
 # ------------------------------------------------------------------ le travail en cours
@@ -179,31 +195,43 @@ def clean_parts(parts) -> list[str]:
     return chosen
 
 
-def create(parts, passphrase: str | None = None, *, origin: str = "manuelle") -> Path:
-    """Fait l'archive (dans le fil appelant) et renvoie son chemin."""
+def create(parts, passphrase: str | None = None, *, origin: str = "manuelle", lock: str | None = None) -> Path:
+    """Fait l'archive (dans le fil appelant) et renvoie son chemin. ``lock`` : fermée par ce cadenas (un .zip.age), sans rien
+    écrire de lisible sur le disque ; les secrets y ont le même, à eux."""
     parts = clean_parts(parts)
-    if "secrets" in parts and len(passphrase or "") < MIN_PASSPHRASE:
+    if "secrets" in parts and not lock and len(passphrase or "") < MIN_PASSPHRASE:
         raise BackupError(f"Les secrets se chiffrent par un mot de passe de {MIN_PASSPHRASE} caractères au moins.")
-    base = store.db_path().parent
-    stamp = time.strftime("%Y-%m-%d-%H%M%S")
+    stamp = store.local_now().strftime("%Y-%m-%d-%H%M%S")      # l'heure du club : la nuit d'une copie se lit dans son nom
     kind = "complete" if set(parts) >= {"relais", "espaces"} else "partielle"
-    suffix = {"manuelle": "", "securite": "-avant-restauration", "auto": "-auto"}.get(origin, "")
-    name = f"foulee-sauvegarde-{stamp}-{kind}{suffix}.zip"
+    suffix = {"manuelle": "", "securite": "-avant-restauration", "auto": "-auto", "drive": "-drive"}.get(origin, "")
+    name = f"foulee-sauvegarde-{stamp}-{kind}{suffix}.zip{'.age' if lock else ''}"
     target, n = folder() / name, 1
     while target.exists():                 # deux sauvegardes dans la même seconde
         n += 1
         target = folder() / name.replace(".zip", f"-{n}.zip")
-    temporary = target.with_suffix(".zip.tmp")
-    accounts = _accounts()
+    temporary = target.with_name(target.name + ".tmp")
+    try:
+        _write(temporary, parts, passphrase, origin, lock)
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)               # ratée en route : son reste ne remplit pas le disque
+    return target
+
+
+def _write(temporary: Path, parts: list[str], passphrase: str | None, origin: str, lock: str | None) -> None:
+    base = store.db_path().parent
     manifest = {"format": FORMAT, "foulee": __version__, "cree_le": store.now(), "parties": parts,
-                "origine": origin, "comptes": accounts, "espaces": []}
-    with tempfile.TemporaryDirectory(prefix="foulee-sauvegarde-") as work, \
-            zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+                "origine": origin, "comptes": _accounts(), "espaces": []}
+    with tempfile.TemporaryDirectory(prefix="foulee-sauvegarde-") as work, open(temporary, "wb") as raw, \
+            (cadenas.Fermer(raw, lock) if lock else contextlib.nullcontext(raw)) as out, \
+            zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         work = Path(work)
         if "relais" in parts:
             _progress("Copie de la base du relais…")
             _snapshot(store.db_path(), work / "relais.db")
             archive.write(work / "relais.db", "relais/relais.db")
+            archive.writestr("relais/departs.json", departs.export())
         if "reglages" in parts:
             with store.session() as conn:
                 meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")
@@ -230,12 +258,15 @@ def create(parts, passphrase: str | None = None, *, origin: str = "manuelle") ->
         if "secrets" in parts:
             vault = {p.name: base64.b64encode(p.read_bytes()).decode("ascii")
                      for p in sorted(_secrets_dir().glob("*")) if p.is_file()}
-            archive.writestr("secrets/secrets.bin", _seal(json.dumps(vault).encode("utf-8"), passphrase))
+            if lock:
+                closed = io.BytesIO()
+                with cadenas.Fermer(closed, lock) as inner:
+                    inner.write(json.dumps(vault).encode("utf-8"))
+                archive.writestr(LOCKED, closed.getvalue())
+            else:
+                archive.writestr("secrets/secrets.bin", _seal(json.dumps(vault).encode("utf-8"), passphrase))
             manifest["secrets"] = len(vault)
         archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=1))
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, target)
-    return target
 
 
 def start_backup(parts, passphrase: str | None = None) -> dict:
@@ -277,11 +308,21 @@ def start_auto() -> dict:
     return _start("sauvegarde", work)
 
 
-def start_ticker(every: int = 60) -> None:
-    """Le tour de la sauvegarde de la nuit, en tâche de fond, pendant que le relais tourne."""
-    def loop() -> None:
-        for leftover in folder().glob("*.zip.tmp"):     # coupée par un redémarrage : elle va être refaite
+def clean_leftovers() -> None:
+    """Ce qu'un redémarrage a coupé en route : cela va être refait. Une copie du Drive posée là à la main (.zip.age) ne bouge pas."""
+    for pattern in ("*.zip.tmp", "*.age.tmp", "*-drive.zip.age"):
+        for leftover in folder().glob(pattern):
             leftover.unlink(missing_ok=True)
+    for work in folder().glob("verification-*"):
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def start_ticker(every: int = 60) -> None:
+    """Le tour des sauvegardes de la nuit, en tâche de fond, pendant que le relais tourne : ici, puis sur le Drive."""
+    from . import copies
+
+    def loop() -> None:
+        clean_leftovers()
         while True:
             pause = every
             try:
@@ -297,6 +338,10 @@ def start_ticker(every: int = 60) -> None:
             except Exception:  # le relais continue quoi qu'il arrive
                 log.exception("Sauvegarde automatique")
                 pause = RETRY
+            try:
+                copies.tick()
+            except Exception:
+                log.exception("Copie sur le Drive")
             time.sleep(pause)
 
     threading.Thread(target=loop, name="sauvegarde-auto", daemon=True).start()
@@ -405,8 +450,7 @@ def restore(name: str, parts, *, accounts=None, passphrase: str | None = None) -
     with zipfile.ZipFile(path) as archive, tempfile.TemporaryDirectory(prefix="foulee-restauration-") as work:
         work = Path(work)
         names = [n for n in archive.namelist() if _safe_member(n)]
-        secrets_blob = archive.read("secrets/secrets.bin") if "secrets" in parts else None
-        vault = json.loads(_open(secrets_blob, passphrase)) if secrets_blob else None   # avant de rien toucher
+        vault = _open_secrets(archive, passphrase) if "secrets" in parts else None      # avant de rien toucher
         if "relais" in parts:
             _progress("Restauration de la base du relais…")
             archive.extract("relais/relais.db", work)
@@ -419,6 +463,8 @@ def restore(name: str, parts, *, accounts=None, passphrase: str | None = None) -
                 src.close()
             with store.session():        # le schéma d'une sauvegarde plus ancienne se complète ici
                 pass
+            if "relais/departs.json" in names:
+                departs.adopt(archive.read("relais/departs.json").decode("utf-8"))
         if "reglages" in parts:
             meta = json.loads(archive.read("reglages/meta.json"))
             with store.session() as conn:
@@ -493,7 +539,7 @@ def start_restore(name: str, parts, *, accounts=None, passphrase: str | None = N
         raise BackupError("Le mot de passe des secrets est demandé.")
     if "secrets" in parts:
         with zipfile.ZipFile(path_of(name)) as archive:
-            _open(archive.read("secrets/secrets.bin"), passphrase)      # mauvais mot de passe : refus tout de suite
+            _open_secrets(archive, passphrase)      # mauvais mot de passe : refus tout de suite
 
     def work():
         _progress("Sauvegarde de sécurité de l'état actuel…")

@@ -215,7 +215,7 @@ sauvegarde, `departs.reapply()` les referme. Le seul administrateur ne peut pas 
 
 Dans `/admin` (`static/js/admin-serveur.js`, `static/css/admin-serveur.css`) : un
 schéma animé de qui parle à qui (membres, Cloudflare, VM du relais, GitHub, Brevo, les notifications, Withings, Garmin, la version
-installée en fin de vie, Proxmox à venir), en largeur ou en hauteur au téléphone, avec des pastilles d'état relues
+installée en fin de vie, Google Drive), en largeur ou en hauteur au téléphone, avec des pastilles d'état relues
 toutes les 5 secondes ; dessous, la supervision de la VM (`foulee/relais/supervision.py`,
 `GET /api/en-ligne/admin/supervision`) : processeur (et temps volé par l'hyperviseur), mémoire, disques, réseau, le
 processus du relais, la taille des données, le service `cloudflared`, ses connexions (`/ready` de ses métriques, sur
@@ -230,6 +230,42 @@ téléchargée peut être renvoyée (100 Mo au plus derrière Cloudflare). **Cha
 sauvegarde automatique (`start_ticker`, lancé avec le serveur) : tout sauf les secrets, dont le mot de passe n'est connu
 que de l'administrateur. Une seule est gardée (`…-auto.zip`), l'ancienne effacée une fois la nouvelle finie ; celles
 faites à la main et celles de sécurité ne bougent pas. Serveur éteint à cette heure-là : elle se fait à son retour.
+
+**La copie sur le Google Drive de l'administrateur** (`foulee/relais/copies.py`) part juste après, si elle est réglée. Tout y est, secrets
+compris : sans la clé qui chiffre les autorisations Garmin, chaque membre devrait relier sa montre. L'archive s'écrit directement dans un
+cadenas (`foulee/relais/cadenas.py`) au format ouvert [age](https://age-encryption.org) : le serveur n'a que la moitié de clé qui ferme.
+Celle qui ouvre naît dans le navigateur de l'administrateur (`static/js/cle-secours.js`), qui la range et la redonne avant que rien ne
+parte ; elle ne sert ensuite que dans les commandes du serveur. `foulee/relais/drive.py` parle à Google : autorisation `drive.file`
+(Foulée ne voit que ses propres fichiers), envoi par morceaux qui reprend après une coupure, contrôle de l'empreinte à l'arrivée. Une
+copie par jour reste, sur les quatorze derniers. Après un échec, elle réessaie de moins en moins souvent ; au bout de deux nuits manquées,
+l'administrateur reçoit un e-mail. Où elle en est : `sauvegardes/drive.json`. La mise en place se fait dans `/admin` → Sauvegardes, en
+quatre étapes (`foulee/enligne_drive.py`, `static/js/admin-drive.js`) : l'accès créé chez Google en mode « Personnel », le secret tapé sur
+le serveur (`foulee/cli_drive.py`), la clé, le Drive relié.
+
+```bash
+sudo foulee relais drive             # donner l'accès créé chez Google (ID client, code secret)
+sudo foulee relais drive verifier    # la dernière copie s'ouvre-t-elle ? Elle se lit en entier, sans rien changer
+sudo foulee relais drive restaurer   # en ranger une dans /admin, ou tout remettre
+```
+
+### Le serveur a disparu : tout remettre
+
+Il te faut ta clé de secours et ton Google Drive.
+
+1. Une machine neuve, et la commande d'[installation](#installer-le-serveur). À la fin, crée un compte quelconque : la copie le remplacera.
+2. Dans Cloudflare (Zero Trust → Networks → Tunnels), le même tunnel : colle sur la machine la commande qu'il donne pour Debian.
+3. Dans Google Drive, dossier « Foulée », télécharge la dernière copie (`….zip.age`). Depuis ton ordinateur, envoie-la, puis pose-la :
+
+   ```bash
+   scp NOM.zip.age UTILISATEUR@ADRESSE-DE-LA-VM:                                    # sur ton ordinateur
+   sudo install -o foulee -m 600 ~/NOM.zip.age /var/lib/foulee/sauvegardes/         # sur la machine
+   ```
+
+4. `sudo foulee relais drive restaurer`, puis « 2. Tout remettre », et ta clé.
+5. `sudo systemctl restart foulee-relais` : comptes, séances, réglages et montres reliées sont là, et les copies de nuit reprennent.
+6. Si tu proposes « Parcours », son moteur se réinstalle : `sudo bash /opt/foulee/scripts/installer-parcours.sh`.
+
+Sans Foulée, le programme `age` ouvre aussi une copie : `age -d -i cle-de-secours-foulee.txt -o copie.zip NOM.zip.age`.
 
 ### L'inscription et la mise en route
 
@@ -1256,7 +1292,7 @@ Dans un terminal :
 | `reparse` | Reconstruire les tables depuis les réponses brutes (après une mise à jour de Foulée) |
 | `claude-config` | Montrer où Claude Desktop range sa configuration et si Foulée y figure ; `--ecrire` pour l'ajouter, `--retirer` pour l'enlever |
 | `acces-reseau` | Sur un serveur : choisir le mot de passe de l'accès par le réseau local |
-| `relais` | Sur la machine du relais du club : `relais serveur` le lance ; `relais admin` / `relais coach` créent un compte coach ; `relais comptes` les liste ; `relais groupes` montre chaque coach et ses élèves ; `relais email` branche le service d'envoi d'e-mails (`email tester ADRESSE`, `email retirer`) ; `relais mot-de-passe`, `desactiver`, `reactiver`, `supprimer` + identifiant. Ces commandes s'affichent à chaque connexion SSH à la machine du relais |
+| `relais` | Sur la machine du relais du club : `relais serveur` le lance ; `relais admin` / `relais coach` créent un compte coach ; `relais comptes` les liste ; `relais groupes` montre chaque coach et ses élèves ; `relais email` branche le service d'envoi d'e-mails (`email tester ADRESSE`, `email retirer`) ; `relais drive` donne l'accès au Google Drive où part la copie de chaque nuit (`drive verifier`, `drive restaurer`) ; `relais mot-de-passe`, `desactiver`, `reactiver`, `supprimer` + identifiant. Ces commandes s'affichent à chaque connexion SSH à la machine du relais |
 | `reset-views` | Restaurer les vues d'origine |
 | `forget-key` | Supprimer la clé de ce PC |
 
