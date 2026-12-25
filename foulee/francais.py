@@ -15,6 +15,12 @@ def de(name: str | None) -> str:
     return f"d'{name}" if re.match(r"[aeiou]|y[^aeiouy]", plain) else f"de {name}"
 
 
+def inside(label: str) -> str:
+    """Un libellé au milieu d'une phrase : « score de sommeil », mais « FC de repos » et « Body Battery au réveil »."""
+    first = label.split(" ", 1)[0]
+    return label[:1].lower() + label[1:] if first[1:].islower() and first != "Body" else label
+
+
 NBSP = "\u00a0"
 # Dans une page : ce qui n'est pas du texte (balises, et l'intérieur de celles qu'on ne lit pas), ou le texte lui-même
 _MARKUP = re.compile(r"<(script|style|textarea|code|pre)\b.*?</\1>|<[^>]*>|[^<]+", re.S | re.I)

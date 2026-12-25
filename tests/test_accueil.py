@@ -71,6 +71,7 @@ def test_day_form_reads_each_signal_against_habits():
     assert states == {"resting_hr": "alerte", "hrv_night": "alerte", "sleep_s": "alerte", "sleep_score": "alerte",
                       "bb_wake": "alerte"}
     assert form["verdict"] == "alerte" and "journée facile" in form["resume"]
+    assert "(FC de repos, VFC de la nuit, durée de sommeil, score de sommeil, Body Battery au réveil)" in form["resume"]
     assert "pas un avis médical" in form["note"]
 
 

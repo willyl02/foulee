@@ -15,7 +15,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any, Iterable
 
-from . import db, fitfile, metrics, renfo, schedule, zones as zone_methods
+from . import db, fitfile, francais, metrics, renfo, schedule, zones as zone_methods
 
 # ======================================================================
 #  Dates
@@ -1681,7 +1681,7 @@ def day_form(conn: sqlite3.Connection, day: date | None, settings: dict) -> dict
         add("sleep_spo2_avg", spo2, when, "bon" if spo2 >= 94 else "moyen" if spo2 >= 90 else "alerte",
             "95 % et plus = habituel", "", _graph(conn, "sleep_spo2_avg", when, 14, seuil=95, legende="14 nuits, repère à 95 %"))
     states = [i["etat"] for i in items if i["etat"]]
-    watch = [i["label"].lower() for i in items if i["etat"] in ("moyen", "alerte")]
+    watch = [francais.inside(i["label"]) for i in items if i["etat"] in ("moyen", "alerte")]
     if not states:
         verdict, summary = None, "Pas encore de mesures de la nuit : synchronise ta montre."
     elif states.count("alerte") >= 2 or (states.count("alerte") and states.count("moyen") >= 2):

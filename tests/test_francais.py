@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from foulee.francais import de, spaces
+from foulee.francais import de, inside, spaces
 
 JS = Path(__file__).resolve().parent.parent / "foulee" / "static" / "js"
 NB = "\u00a0"
@@ -18,6 +18,13 @@ NB = "\u00a0"
                                         ("Œdipe", "d'Œdipe"), ("", "de ")])
 def test_elision(name, said):
     assert de(name) == said
+
+
+def test_a_label_inside_a_sentence():
+    """La forme du jour écrivait « à surveiller : fc de repos »."""
+    assert [inside(label) for label in ("FC de repos", "VFC de la nuit", "SpO2 moyenne de la nuit", "Body Battery au réveil",
+                                        "Score de sommeil", "Écart", "")] == [
+        "FC de repos", "VFC de la nuit", "SpO2 moyenne de la nuit", "Body Battery au réveil", "score de sommeil", "écart", ""]
 
 
 def test_spaces_that_do_not_break():
