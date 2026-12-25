@@ -1,4 +1,4 @@
-"""0.8.2 : correctifs relevés par William et Jason (objectif par défaut, profils lus sans mise à niveau…)."""
+"""0.8.2 : correctifs relevés par William et Simon (objectif par défaut, profils lus sans mise à niveau…)."""
 
 import json
 
@@ -82,7 +82,7 @@ def test_the_coach_gets_zones_and_a_light_curve(monkeypatch):
 
 
 def test_free_reps_end_at_the_lap_key():
-    """Demande de Jason : des répétitions « libres », sans temps ni distance (sur piste, de ligne à ligne)."""
+    """Demande de Simon : des répétitions « libres », sans temps ni distance (sur piste, de ligne à ligne)."""
     from foulee import coach, garmin_training, workout_fit
     from foulee.relais import club
 

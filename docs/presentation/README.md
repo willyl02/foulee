@@ -1,4 +1,8 @@
-# Le manuel de Foulée
+# Le manuel de la version installée
+
+> Cette version (Windows, Mac) n'est plus suivie depuis la 0.8.6, et ce manuel non plus. Pour Foulée en ligne :
+> [la notice](https://www.foulee-coach.com/notice.pdf), [le guide de l'élève](https://www.foulee-coach.com/guide-eleve.pdf) et
+> [le guide du coach](https://www.foulee-coach.com/guide-coach.pdf).
 
 [**Foulee-manuel.pdf**](Foulee-manuel.pdf) : un seul document pour la présentation, l'installation et
 l'utilisation de Foulée et de Foulée Coach (79 pages, A4). La version de Foulée qu'il décrit est sur sa couverture

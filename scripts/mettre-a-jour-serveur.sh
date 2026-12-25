@@ -5,6 +5,8 @@
 #
 #   mettre-a-jour-serveur.sh                 canal choisi dans les Réglages (stable par défaut)
 #   mettre-a-jour-serveur.sh --canal beta    dernière bêta (branche beta du dépôt)
+#   mettre-a-jour-serveur.sh --force         même si les tests de GitHub ont échoué
+# Si la nouvelle version ne démarre pas, celle d'avant est remise toute seule.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -9,6 +9,9 @@ Le calendrier publié par Garmin Connect ne contient que ce qui vient : les séa
 au nom de l'entraînement) et les événements (courses : heure, lieu). Foulée garde donc les jours passés tels
 qu'il les a lus, pour dire ensuite « fait » ou « manqué », et remplace le reste à chaque lecture. Un agenda
 qui publie aussi son passé (Google…) est remplacé sur toute la période qu'il couvre.
+
+Quelques jours sans lecture (ordinateur éteint, sauvegarde ancienne remise en place) laissent donc un trou que Garmin
+ne rendra jamais : fill_gaps le comble avec les séances suivies sur la montre, dont l'activité garde le nom.
 """
 
 from __future__ import annotations
@@ -24,9 +27,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable
 from urllib.parse import urlsplit
 
-import requests
-
-from . import __version__, appariement, config, db, metrics, vault
+from . import __version__, appariement, config, db, esquisse, metrics, reseau, vault
 
 LOG = logging.getLogger("foulee.calendrier")
 
@@ -134,7 +135,10 @@ def _fetch(url: str) -> str:
     headers = {"User-Agent": f"Foulee/{__version__} (calendrier iCal)",
                "Accept": "text/calendar, text/plain;q=0.8, */*;q=0.5"}
     try:
-        response = requests.get(url, headers=headers, timeout=TIMEOUT, stream=True)
+        response = reseau.get(url, headers=headers, timeout=TIMEOUT, stream=True)
+    except reseau.InternalAddress:
+        raise CalendarError("Ce lien mène à une adresse interne, pas à un calendrier publié sur Internet : colle le lien "
+                            "de publication de ton agenda.") from None
     except Exception as exc:  # le message d'origine (requests, urllib3) recopie l'adresse : jamais affiché
         raise CalendarError(f"Calendrier injoignable ({type(exc).__name__}) : vérifie la connexion à Internet, "
                             "puis réessaie.") from None
@@ -563,9 +567,10 @@ def _end(event: dict) -> str | None:
     return _iso(end)
 
 
-# les séances venues du coach (coach:ID) et celles de mon plan d'entraînement (plan:…) : pas celles du calendrier
-# relié, qu'une relecture remplace
-NOT_COACH = "COALESCE(uid, '') NOT LIKE 'coach:%' AND COALESCE(uid, '') NOT LIKE 'plan:%'"
+# les séances venues du coach (coach:ID), celles de mon plan d'entraînement (plan:…) et mes parcours prévus
+# (parcours:ID) : pas celles du calendrier relié, qu'une relecture remplace
+OURS = ("coach:", "plan:", "parcours:")
+NOT_COACH = " AND ".join(f"COALESCE(uid, '') NOT LIKE '{prefix}%'" for prefix in OURS)
 INSERT = ("INSERT INTO calendar_events(date, start_local, end_local, all_day, title, description, location, kind, "
           "sport, uid, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 
@@ -693,9 +698,117 @@ def resort(conn: sqlite3.Connection) -> int:
     return changed
 
 
+GAPS_KEY = "calendrier_trous"   # les périodes sans lecture du calendrier : [[premier jour, dernier jour], …]
+REBUILT = "fait:"               # uid d'une séance prévue retrouvée d'après l'activité qui l'a suivie
+MOVE_DAYS = 6                   # une séance faite à quelques jours de sa date prévue : la même, déplacée
+
+
+def _note_gap(conn: sqlite3.Connection, today: date) -> None:
+    """Retient les jours passés sans aucune lecture depuis la dernière : l'activité peut n'arriver qu'après."""
+    try:
+        last = date.fromisoformat((db.get_meta(conn, "calendrier_lu_le") or "")[:10])
+    except ValueError:  # première lecture
+        return
+    first, end = last + timedelta(days=1), today - timedelta(days=1)
+    if first > end:
+        return
+    gaps = _noted_gaps(conn)
+    gaps.append([first.isoformat(), end.isoformat()])
+    db.set_meta(conn, GAPS_KEY, json.dumps(gaps[-20:]))
+
+
+def _noted_gaps(conn: sqlite3.Connection) -> list[list[str]]:
+    try:
+        return [g for g in json.loads(db.get_meta(conn, GAPS_KEY) or "[]") if isinstance(g, list) and len(g) == 2]
+    except (TypeError, ValueError):
+        return []
+
+
+def _gap_days(conn: sqlite3.Connection, today: date) -> set[str]:
+    """Les jours passés où le calendrier n'a pas été lu : ceux qu'on a notés, et ceux que trahit une séance lue avant
+    son jour et jamais relue ce jour-là (les trous d'avant cette note)."""
+    spans = _noted_gaps(conn)
+    rows = conn.execute("SELECT date, substr(fetched_at, 1, 10) AS lu FROM calendar_events WHERE date < ? AND "
+                        "fetched_at IS NOT NULL AND COALESCE(uid, '') NOT LIKE ? AND " + NOT_COACH,
+                        (today.isoformat(), REBUILT + "%")).fetchall()
+    reads = sorted({r[0] for r in conn.execute(
+        "SELECT DISTINCT substr(fetched_at, 1, 10) FROM calendar_events WHERE fetched_at IS NOT NULL AND "
+        "COALESCE(uid, '') NOT LIKE ? AND " + NOT_COACH, (REBUILT + "%",))})
+    for read in {r["lu"] for r in rows if r["date"] > r["lu"]}:
+        following = next((x for x in reads if x > read), today.isoformat())
+        spans.append([(date.fromisoformat(read) + timedelta(days=1)).isoformat(),
+                      (date.fromisoformat(following) - timedelta(days=1)).isoformat()])
+    days: set[str] = set()
+    for first, last in spans:
+        day, end = date.fromisoformat(first), min(date.fromisoformat(last), today - timedelta(days=1))
+        while day <= end:
+            days.add(day.isoformat())
+            day += timedelta(days=1)
+    return days
+
+
+def fill_gaps(conn: sqlite3.Connection, today: date | None = None) -> int:
+    """Remet les séances prévues des jours où le calendrier n'a pas été lu, d'après l'entraînement que la montre a
+    suivi. Une séance prévue lue avant le trou et faite un autre jour y est déplacée. Une séance manquée pendant le
+    trou reste inconnue : plus rien n'en parle. Renvoie le nombre de séances remises ou déplacées."""
+    conn.execute("DELETE FROM calendar_events WHERE uid LIKE ? AND substr(uid, ?) NOT IN (SELECT id FROM activities)",
+                 (REBUILT + "%", len(REBUILT) + 1))
+    days = _gap_days(conn, today or date.today())
+    if not days or conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'garmin_workouts'"
+                                ).fetchone() is None:  # créée à la première synchro Garmin
+        return 0
+    span = (min(days), max(days))
+    done = []
+    for row in conn.execute("SELECT a.id, a.date, a.sport, a.name, w.json FROM activities a JOIN garmin_workouts w ON w.id = "
+                            "'activite:' || a.id WHERE w.status = 200 AND a.date BETWEEN ? AND ? ORDER BY a.start_local",
+                            span).fetchall():
+        try:
+            workout = json.loads(row["json"] or "null")
+        except (TypeError, ValueError):
+            continue
+        # sans le FIT, le « nom de l'entraînement » n'est que celui de l'activité : il ne prouve rien
+        if row["date"] not in days or not isinstance(workout, dict) or workout.get("_source") == "intervalles":
+            continue
+        title = " ".join(str(workout.get("workoutName") or "").split())
+        # la montre coupe le nom à une trentaine de caractères ; celui de l'activité est entier
+        full = row["name"] or ""
+        if len(title) >= 30 and title in full:
+            title = full[full.index(title):]
+        if appariement.norm(title):
+            done.append((row, title))
+    events = [r for r in conn.execute("SELECT * FROM calendar_events WHERE date BETWEEN ? AND ? AND kind <> 'autre' "
+                                      "ORDER BY date, id", span).fetchall() if r["date"] in days]
+    used: set[int] = set()
+
+    def take(title: str, fits) -> sqlite3.Row | None:
+        found = next((e for e in events if e["id"] not in used and fits(e)
+                      and appariement.norm(e["title"]) == appariement.norm(title)), None)
+        if found is not None:
+            used.add(found["id"])
+        return found
+
+    missing = [(row, title) for row, title in done if take(title, lambda e, d=row["date"]: e["date"] == d) is None]
+    for row, title in missing:
+        day = date.fromisoformat(row["date"])
+        old = take(title, lambda e, d=day: not (e["uid"] or "").startswith((*OURS, REBUILT))
+                   and abs((date.fromisoformat(e["date"]) - d).days) <= MOVE_DAYS)
+        if old is not None:
+            conn.execute("UPDATE calendar_events SET date = ? WHERE id = ?", (row["date"], old["id"]))
+        else:
+            conn.execute(INSERT, (row["date"], None, None, 1, title[:200], None, None, "seance", row["sport"],
+                                  f"{REBUILT}{row['id']}", db.now_iso()))
+    if missing:
+        LOG.info("Calendrier : %s séance(s) prévue(s) retrouvée(s) sur des jours sans lecture", len(missing))
+    return len(missing)
+
+
 def apply(conn: sqlite3.Connection, events: list[dict], info: dict) -> dict[str, Any]:
     """Range un calendrier lu : ses événements, l'heure de lecture et ce qu'on sait de lui (nom, Garmin)."""
+    if info.get("garmin"):  # un autre agenda publie son passé : rien n'y manque
+        _note_gap(conn, date.today())
     summary = store(conn, events)
+    if info.get("garmin"):
+        fill_gaps(conn)
     db.set_meta(conn, "calendrier_lu_le", db.now_iso())
     db.set_meta(conn, "calendrier_info", json.dumps(info, ensure_ascii=False))
     conn.commit()
@@ -718,7 +831,7 @@ def forget(conn: sqlite3.Connection) -> None:
     forget_url()
     if ready(conn):
         conn.execute("DELETE FROM calendar_events WHERE " + NOT_COACH)
-    for key in ("calendrier_lu_le", "calendrier_info", "calendrier_lie_le", REFUSED):
+    for key in ("calendrier_lu_le", "calendrier_info", "calendrier_lie_le", GAPS_KEY, REFUSED):
         db.delete_meta(conn, key)
 
 
@@ -754,109 +867,6 @@ def _fits(planned: str | None, done: str | None) -> bool:
     if not planned:
         return True
     return done in COMPATIBLE.get(planned, (planned,))
-
-
-# ------------------------------------------------------------- esquisse
-# De quoi dessiner une séance prévue en petit (des barres : largeur = durée, hauteur = intensité) : les blocs du
-# coach tels quels, ou ceux qu'on lit dans le texte d'une séance du calendrier Garmin (« 5 × 200 m à 100 % VMA »).
-_NUM = r"(\d+(?:[.,]\d+)?)"
-_REPS = re.compile(r"(?<![\d.,])(\d{1,2})\s*[x×]\s*(?=\d)", re.I)
-_DIST = re.compile(_NUM + r"\s*(km|m)\b(?!\s*(?:in|n)\b)", re.I)
-_TIME = re.compile(r"(?:(\d+)\s*h\s*(\d{1,2})?\b|" + _NUM + r"\s*(?:min|mn|'|’)|" + _NUM + r"\s*(?:s|sec|\")\b)", re.I)
-_PCT = re.compile(r"(\d{2,3})\s*%\s*(?:de\s+(?:la\s+)?)?vma", re.I)
-_ZONE = re.compile(r"\bz(?:one)?\s*(?:fc\s*)?([1-5])\b", re.I)
-_REST = re.compile(r"r[ée]cup\w*\s*:?\s*" + _NUM + r"\s*(min|mn|'|s|sec)?", re.I)
-# L'intensité devinée du nom de la séance : complète les blocs sans % de VMA, ou, sans aucun chiffre, donne une
-# séance type (dessinée en pointillé : approchée)
-_E = {"genre": "echauffement", "duree_min": 20, "pct_vma": 65}
-_C = {"genre": "calme", "duree_min": 10, "pct_vma": 60}
-_KEYWORDS = [
-    (r"\bvma\b|fractionn|\bpiste\b|interval|c[ôo]tes", 100,
-     [_E, {"genre": "corps", "repetitions": 8, "duree_min": 1.5, "pct_vma": 100, "recup_min": 1.5}, _C]),
-    (r"seuil|tempo|allure semi|\bas\s?21", 85,
-     [_E, {"genre": "corps", "repetitions": 2, "duree_min": 10, "pct_vma": 85, "recup_min": 3}, _C]),
-    (r"allure marathon|\bam\b|\bas\s?42", 80, [_E, {"genre": "corps", "duree_min": 30, "pct_vma": 80}, _C]),
-    (r"endurance active|\bea\b|\bactive\b", 75, [{"genre": "corps", "duree_min": 50, "pct_vma": 75}]),
-    (r"endurance|footing|\bef\b|sortie longue|\bsl\b|r[ée]cup", 65, [{"genre": "corps", "duree_min": 50, "pct_vma": 65}]),
-]
-
-
-def _minutes(match: re.Match) -> float:
-    hours, mins, num, secs = match.group(1), match.group(2), match.group(3), match.group(4)
-    if hours:
-        return int(hours) * 60 + int(mins or 0)
-    if num:
-        return float(num.replace(",", "."))
-    return float(secs.replace(",", ".")) / 60
-
-
-def _block_of(text: str) -> dict | None:
-    genre = "echauffement" if re.search(r"[ée]chauff", text, re.I) else \
-        "calme" if re.search(r"retour au calme|\brac\b|calme", text, re.I) else "corps"
-    rest = _REST.search(text)
-    head = text[:rest.start()] if rest else text
-    block: dict[str, Any] = {"genre": genre}
-    reps = _REPS.search(head)
-    if reps:
-        block["repetitions"] = max(1, min(50, int(reps.group(1))))
-    dist = _DIST.search(head)
-    time = _TIME.search(head)
-    if dist and (not time or dist.start() < time.start()):
-        value = float(dist.group(1).replace(",", "."))
-        block["distance_m"] = value * 1000 if dist.group(2).lower() == "km" else value
-    elif time:
-        block["duree_min"] = round(_minutes(time), 2)
-    pct = _PCT.search(text)
-    zone = _ZONE.search(text)
-    if pct:
-        block["pct_vma"] = int(pct.group(1))
-    elif zone:
-        block["zone_fc"] = int(zone.group(1))
-    if rest:
-        value = float(rest.group(1).replace(",", "."))
-        block["recup_min"] = value / 60 if (rest.group(2) or "").lower() in ("s", "sec") else value
-    if "duree_min" not in block and "distance_m" not in block and reps:
-        bare = re.search(r"[x×]\s*(\d{3,5})\b", head, re.I)  # « 3 x 3000 » : des mètres
-        if bare:
-            block["distance_m"] = float(bare.group(1))
-    if "duree_min" not in block and "distance_m" not in block:
-        return None
-    return block
-
-
-PLAN_CODE = re.compile(r"^\s*\d+\s*km-s\d+-\d+-", re.I)  # « 21KM-S3-4-… » : le code du plan, pas une distance
-
-
-def sketch_blocks(title: str, description: str | None) -> tuple[list[dict], bool]:
-    """(blocs, approché) d'une séance prévue : lus ligne à ligne dans son texte ; à défaut, un seul bloc dont
-    l'intensité vient du nom (« Endurance fondamentale », « VMA courte »…), approché=True. ([], False) sinon."""
-    blocks = []
-    for line in re.split(r"[\n;]|\s\+\s|\s/\s|,\s+(?!r[ée]cup)|\.\s+(?=[A-ZÉÈÀ«])", f"{description or ''}"):
-        line = line.strip(" -•·*.")
-        if line and (block := _block_of(line)):
-            blocks.append(block)
-    title = PLAN_CODE.sub("", title or "")
-    named = [b for part in re.split(r"\s\+\s|,\s+(?!r[ée]cup)", title) if (b := _block_of(part))]
-    if not blocks:
-        blocks = named
-    elif named and not any(b["genre"] == "corps" for b in blocks):
-        # « Côtes 8 × 1 min » : le corps de séance est dans le nom, l'échauffement et le retour au calme dans le texte
-        at = next((i for i, b in enumerate(blocks) if b["genre"] == "calme"), len(blocks))
-        blocks[at:at] = [b for b in named if b["genre"] == "corps"]
-    if description and (pct := _PCT.search(description)):
-        for block in blocks:
-            if block["genre"] == "corps" and not block.get("pct_vma") and not block.get("zone_fc"):
-                block["pct_vma"] = int(pct.group(1))
-    keyword = next(((pct, model) for pattern, pct, model in _KEYWORDS if re.search(pattern, title, re.I)), None)
-    if blocks:
-        if keyword:
-            for block in blocks:
-                if block["genre"] == "corps" and not block.get("pct_vma") and not block.get("zone_fc"):
-                    block["pct_vma"] = keyword[0]
-        return blocks, False
-    if keyword:
-        return [dict(b) for b in keyword[1]], True
-    return [], False
 
 
 # ------------------------------------------------------------- liens faits à la main
@@ -944,6 +954,34 @@ def reset_links(conn: sqlite3.Connection, activity_id: str) -> int:
     return conn.execute("DELETE FROM calendar_links WHERE activity_id = ?", (activity_id,)).rowcount
 
 
+def _removable(row: Any, garmin: bool) -> bool:
+    """Une séance passée du calendrier Garmin : lui ne la publie plus, Foulée seul la garde, elle ne reviendra pas. Un
+    autre agenda la redonnerait à la lecture suivante ; celles du coach, de mon plan et mes parcours se retirent là où ils vivent."""
+    return garmin and row["kind"] != "autre" and not (row["uid"] or "").startswith(OURS)
+
+
+def remove_missed(conn: sqlite3.Connection, event_id: int, today: date | None = None) -> dict:
+    """Retire du calendrier une séance manquée (annulée ou déplacée dans Garmin après la dernière lecture)."""
+    row = conn.execute("SELECT * FROM calendar_events WHERE id = ?", (event_id,)).fetchone()
+    if row is None:
+        raise ValueError("Cette séance n'est plus dans le calendrier.")
+    day = date.fromisoformat(row["date"])
+    state = next((p["statut"] for p in plan(conn, day, day, today) if p["id"] == event_id), None)
+    if state != "manque" or not _removable(row, bool(feed_info(conn).get("garmin"))):
+        raise ValueError("Seule une séance manquée de ton calendrier Garmin se retire ici.")
+    conn.execute("DELETE FROM calendar_events WHERE id = ?", (event_id,))
+    return {"date": row["date"], "titre": row["title"]}
+
+
+def _from_garmin(workout: dict, vma: float | None, running: bool = True) -> esquisse.Sketch | None:
+    """Une séance lue chez Garmin, étape par étape."""
+    from .garmin import seances as garmin_seances
+
+    blocks, seconds = garmin_seances.blocks_of(workout, vma), garmin_seances.seconds_of(workout)
+    return esquisse.Sketch(blocks, minutes=round(seconds / 60) if seconds else esquisse.duration(blocks, vma, running)) \
+        if blocks else None
+
+
 def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = None,
          activities: list | None = None) -> list[dict]:
     """Événements de la période, chacun avec son état : « fait » (une séance du même sport ce jour-là),
@@ -968,7 +1006,7 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
     coach_rows = [r for r in events if (r["uid"] or "").startswith("coach:")]
     events = [r for r in events if (r["uid"] or "").startswith("coach:") or not any(
         appariement.same_session(c["title"], c["date"], r["title"], r["date"]) for c in coach_rows)]
-    sketches = {}
+    sketches: dict[int, esquisse.Sketch] = {}
     # Les séances du calendrier Garmin lues chez Garmin (garmin.seances) : leur vrai contenu, et leur vrai sport
     # (une séance de renfo nommée « 5x10 Squat… » n'est pas une course)
     from .garmin import seances as garmin_seances
@@ -987,14 +1025,16 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
     for row in events:
         if row["kind"] != "seance" or row["sport"] in ("renfo", "souplesse"):
             continue
+        running = row["sport"] in (None, *metrics.RUNNING_SPORTS)
         workout = garmin.get(garmin_seances.workout_id(row["uid"]) or "")
-        if workout and (blocks := garmin_seances.blocks_of(workout, vma)):
-            sketches[row["id"]] = (blocks, False)
+        if workout and (sketch := _from_garmin(workout, vma, running)):
+            sketches[row["id"]] = sketch
             continue
         uid = row["uid"] or ""
         coach_item = proposals.get(int(uid[6:])) if uid.startswith("coach:") and uid[6:].isdigit() else None
-        sketches[row["id"]] = (coach_item.get("blocs") or [], False) if coach_item else \
-            sketch_blocks(row["title"], row["description"])
+        blocks = coach_item.get("blocs") or [] if coach_item else None
+        sketches[row["id"]] = esquisse.read(row["title"], row["description"], vma, running) if blocks is None else \
+            esquisse.Sketch(blocks, minutes=esquisse.duration(blocks, vma, running))
 
     def seconds(a: Any) -> float | None:
         keys = a.keys() if hasattr(a, "keys") else ()
@@ -1020,8 +1060,9 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
         if act is not None:
             manual[row["id"]] = act
     taken = {a["id"] for a in manual.values()}
+    nothing = esquisse.Sketch([])
     candidates = [{"cle": row["id"], "date": row["date"], "titre": row["title"], "sport": row["sport"],
-                   "type": row["kind"], "blocs": sketches.get(row["id"], ([], False))[0]}
+                   "type": row["kind"], "blocs": sketches.get(row["id"], nothing).blocks}
                   for row in events if row["kind"] != "autre" and row["id"] not in manual]
     done = [{"cle": a["id"], "date": a["date"], "sport": a["sport"], "nom": a["name"], "duree_s": seconds(a), "row": a}
             for a in activities if a["id"] not in taken]
@@ -1032,13 +1073,13 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
     followed = garmin_seances.followed(conn, [a["id"] for a in matched.values()])
     for row in events:
         act = matched.get(row["id"])
-        blocks, approx = sketches.get(row["id"], ([], False))
-        if act is not None and act["id"] in followed and (approx or not blocks) and row["kind"] == "seance" \
+        sketch = sketches.get(row["id"], nothing)
+        if act is not None and act["id"] in followed and (sketch.guessed or not sketch.blocks) and row["kind"] == "seance" \
                 and row["sport"] not in ("renfo", "souplesse"):
-            real = garmin_seances.blocks_of(followed[act["id"]], vma)
-            if real:
-                sketches[row["id"]] = (real, False)
+            sketches[row["id"]] = _from_garmin(followed[act["id"]], vma) or sketch
     out = []
+    routes = _routes(conn, start, end)
+    from_garmin = bool(feed_info(conn).get("garmin"))
     for row in events:
         day = date.fromisoformat(row["date"])
         done = matched.get(row["id"])
@@ -1059,11 +1100,28 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
             "lien": "manuel" if row["id"] in manual else "auto" if done is not None else None,
         })
         item = out[-1]
-        blocks, approx = sketches.get(row["id"], ([], False))
-        if blocks:
-            item["blocs"] = blocks
-            item["esquisse_approchee"] = approx
+        if state == "manque" and _removable(row, from_garmin):
+            item["retirable"] = True
+        if (row["uid"] or "").startswith("parcours:"):
+            item["sortie"] = True                    # créée par un parcours : à moi seul (coach.snapshot)
+        if route := routes.get((event_key(row), row["date"])):
+            item["parcours"] = route
+        sketch = sketches.get(row["id"], nothing)
+        item["minutes"], item["distance_m"] = sketch.minutes, sketch.distance_m
+        if sketch.blocks:
+            item["blocs"] = sketch.blocks
+            item["esquisse_approchee"] = sketch.guessed
     return out
+
+
+def _routes(conn: sqlite3.Connection, start: date, end: date) -> dict[tuple[str, str], dict]:
+    """Les parcours prévus sur la période, par séance (celle qu'ils ont créée, ou celle à laquelle ils sont attachés)."""
+    try:
+        rows = conn.execute("SELECT id, nom, seance, date_prevue FROM parcours WHERE date_prevue BETWEEN ? AND ?",
+                            (start.isoformat(), end.isoformat())).fetchall()
+    except sqlite3.OperationalError:                 # l'espace d'un autre profil, pas encore mis à niveau
+        return {}
+    return {(r["seance"] or f"parcours:{r['id']}", r["date_prevue"]): {"id": r["id"], "nom": r["nom"]} for r in rows}
 
 
 def tally(items: list[dict]) -> dict:
@@ -1105,7 +1163,7 @@ def status(conn: sqlite3.Connection, *, with_link: bool = False) -> dict[str, An
         has_coach = False
     info = feed_info(conn)
     relay = db.get_meta(conn, "relais_compte") is not None  # mode coach ou élève : la vue est là aussi
-    out = {"lie": bool(url) or has_coach or relay or (demo and has_events), "coach": has_coach, "relais": relay,
+    out = {"lie": bool(url) or has_coach or relay or (demo and has_events), "a_lien": bool(url), "coach": has_coach, "relais": relay,
            "demo": demo,
            "nom": info.get("nom"),
            "garmin": bool(info.get("garmin")), "lu_le": db.get_meta(conn, "calendrier_lu_le"),

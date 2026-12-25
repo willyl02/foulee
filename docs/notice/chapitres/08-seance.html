@@ -1,0 +1,76 @@
+<section class="chapter" id="seance" data-part="Tes vues">
+  <h1>Séance : une séance à la loupe</h1>
+  <p class="lead">Tout ce que ta montre a enregistré sur une séance, et ce que Foulée en tire. Les flèches et la liste, en haut,
+    passent d'une séance à l'autre. Une tuile sans rien à montrer s'efface : pas de carte pour du renfo, pas d'exercices pour un
+    footing.</p>
+  <h2>Le résumé</h2>
+  {{FIG:seance-resume|Les chiffres clés : distance, durée, allure, FC, dénivelé, charge, effets, découplage.}}
+  <p>L'allure est <b>réelle</b>. L'allure ajustée à la pente, calculée par Garmin, existe aussi comme métrique
+    (<a href="#metriques" data-r></a>). Sous le titre : la date, le sport, la description si tu en as écrit une dans Garmin Connect, et <b>« Ton parcours »</b>, avec ton temps
+    dessus, quand tu as suivi un de ceux que tu gardes (<a href="#parcours-suivi" data-r></a>).</p>
+  <h3 id="decouplage" data-ix="découplage cardiaque;dérive cardiaque">Le découplage</h3>
+  <p>À allure égale, ton cœur monte-t-il au fil de la séance ? Foulée compare la première et la seconde moitié. <b>Moins de 5 %</b> :
+    dérive faible, ton endurance tient. <b>5 à 10 %</b> : modérée. <b>Plus de 10 %</b> : marquée (chaleur, soif, fatigue, ou départ
+    trop rapide). Ça se lit sur une sortie longue ou un footing régulier, pas sur du fractionné.</p>
+  <h2 id="effet" data-ix="effet d'entraînement (Training Effect);Training Effect;effet aérobie;effet anaérobie">L'effet d'entraînement</h2>
+  {{FIG:seance-effet|Deux jauges de 0 à 5, et l'avantage principal de la séance.}}
+  <p>C'est le <b>Training Effect</b> de ta montre, avec les couleurs de Garmin Connect. L'effet <b>aérobie</b> dit ce que la séance apporte
+    à ton endurance ; l'<b>anaérobie</b>, à tes efforts brefs et très intenses. Les petits traits autour des jauges sont tes séances du même
+    sport des 4 semaines d'avant : tu vois si celle-ci sort de l'ordinaire.</p>
+  <table class="ref">
+    <tr><th>Note</th><th>Garmin dit</th><th>En clair</th></tr>
+    <tr><td>0 à 0,9</td><td>Aucune amélioration</td><td>Trop court ou trop facile pour peser.</td></tr>
+    <tr><td>1 à 1,9</td><td>Faible avantage</td><td>Un petit plus.</td></tr>
+    <tr><td>2 à 2,9</td><td>Maintien</td><td>Entretient ton niveau.</td></tr>
+    <tr><td>3 à 3,9</td><td>Impact</td><td>Te fait progresser.</td></tr>
+    <tr><td>4 à 4,9</td><td>Fort impact</td><td>Te fait nettement progresser : prévois la récupération.</td></tr>
+    <tr><td>5</td><td>Effort trop soutenu</td><td>Plusieurs jours de récupération, à ne pas répéter souvent.</td></tr>
+  </table>
+  {{REF:avantages}}
+  <h2 data-ix="temps par zone (séance)">Le temps par zone</h2>
+  {{FIG:seance-zones|Les zones de FC, et pour la course à pied les zones d'allure, de la plus dure à la plus facile.}}
+  <p>Pour chaque zone : ses bornes, le temps passé et sa part de la séance. « Sous la zone 1 » : le temps où ton cœur battait plus doucement encore (la récup entre deux séries de renfo). Les zones sont celles de tes réglages
+    (<a href="#zones-fc" data-r></a>, <a href="#zones-allure" data-r></a>) : change-les, tes séances sont recalculées.</p>
+  <h2 id="fractions" data-ix="fraction par fraction (analyse);fractionné (analyser)">L'analyse fraction par fraction</h2>
+  {{FIG:seance-fractions|Une colonne par tour, aussi large que sa durée, au-dessus des courbes d'allure et de FC.}}
+  <p>Pour chaque tour : le temps, l'<b>allure</b> (bleu), la <b>FC moyenne</b> (orange), la zone de cette FC et la part du tour passée dans
+    cette zone. Survole les courbes pour lire l'instant exact. Une répétition qui faiblit se voit d'un coup d'œil.</p>
+  <ul>
+    <li><b>Zoomer</b> : les boutons + et −, ou la barre de défilement sous le graphique ; au clavier, <kbd>←</kbd> <kbd>→</kbd> pour glisser,
+      <kbd>Page préc.</kbd> <kbd>Page suiv.</kbd> pour sauter d'un écran, <kbd>Origine</kbd> et <kbd>Fin</kbd> pour les bouts.</li>
+    <li><b>« En faire un parcours »</b>, sous le titre d'une course : pour la refaire, la retoucher ou l'envoyer sur ta montre (<a href="#parcours-importer" data-r></a>). Le bouton n'est là que si « Parcours » t'est ouvert.</li>
+    <li><b>Les tours</b> sont ceux de ta montre : la touche Lap, ou les étapes d'un entraînement envoyé par Foulée.</li>
+  </ul>
+  <h2 data-ix="carte (tracé GPS);courbes d'une séance">Le tracé et les courbes</h2>
+  <div class="duo">
+    {{FIG:seance-carte|Le tracé GPS. Le fond de carte se choisit dans les Réglages.}}
+    {{FIG:seance-courbes|FC, allure et altitude ; d'autres courbes au choix en réglant la tuile.}}
+  </div>
+  <p>Les deux sont liés : survole les courbes, un point se déplace sur la carte. En réglant la tuile, choisis tes courbes et l'axe,
+    <b>temps</b> ou <b>distance</b>.</p>
+  <h2>Les autres mesures et les tours</h2>
+  {{FIG:seance-mesures|La dynamique de course, la puissance, la respiration, l'effet sur ta Body Battery… selon ta montre.}}
+  {{FIG:seance-tours|Les tours, avec leur type : échauffement, effort, récup, retour au calme.}}
+  <p>Sans tours, la tuile peut découper la séance au kilomètre (réglage « Tours » ou « Kilomètres »).</p>
+
+  <h2 id="seance-renfo" data-ix="séance de renfo (analyse);exercices de renfo (séance faite)">Une séance de renfo</h2>
+  {{FIG:seance-renfo|Les séries, le tonnage, l'équilibre avant / arrière, les exercices et la carte du corps.}}
+  <p>Chaque exercice, ses séries (« 3 × 10 »), sa charge, son tonnage et son temps d'effort. Seules les séries que tu as
+    vraiment faites comptent : les pauses et les étapes passées sans mouvement sont laissées de côté.</p>
+  <h3 id="resume-strava" data-ix="Strava (résumé d'une séance de renfo);résumé de la séance">Le résumé, à coller dans Strava</h3>
+  <p>« Résumé de la séance » écrit ta séance en texte : <b>Détaillé</b>, série par série, ou <b>Compact</b>, une ligne par exercice.
+    Retouche-le si tu veux, puis <b>« Copier pour Strava »</b> et colle-le dans la description. Foulée retient ton choix.</p>
+  <h3 id="effort-recup" data-ix="force estimée (1RM);tonnage;effort et récup">Effort et récup</h3>
+  {{FIG:seance-renfo-mesures|« Effort et récup » : quatre familles de mesures propres au renfo.}}
+  <table class="ref wrap">
+    <tr><td>Travail et récup</td><td>Le temps passé à travailler et à récupérer, la durée moyenne d'une série et d'une récup, le tonnage par
+      minute, la charge moyenne, la plus grosse série.</td></tr>
+    <tr><td>Cœur</td><td>Ta FC en fin de série, et de combien elle redescend pendant la récup.</td></tr>
+    <tr><td>Ce que ça t'a coûté</td><td>L'effet sur ta Body Battery, les calories.</td></tr>
+    <tr><td>Force estimée</td><td>La charge que tu soulèverais une seule fois, d'après ta meilleure série de 12 répétitions au plus (formule d'Epley). Un repère pour suivre
+      ta progression, pas une charge à essayer.</td></tr>
+  </table>
+  <div class="tip"><b>Pas de détail d'exercices ?</b> Lance l'activité « Musculation » sur ta montre et choisis l'exercice à chaque série, ou
+    suis une séance envoyée depuis l'Atelier. Tu peux aussi compléter la séance après coup dans l'appli Garmin Connect : la synchro
+    suivante reprend tes corrections.</div>
+</section>

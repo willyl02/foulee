@@ -139,18 +139,19 @@ export function transferPanel(box, boot, { toast, onImported }) {
       <div class="inline-actions"><button class="btn btn-primary" type="button" data-go>${icon("check")}Importer</button>
         <button class="btn btn-ghost" type="button" data-cancel>Annuler</button><span class="hint" data-file-name></span></div>
     </fieldset>
-    <p class="hint">Le fichier ne contient ni ta clé Garmin, ni tes mots de passe ou jetons. Le dossier des données et le canal de mises à jour restent propres à chaque installation.</p>`;
+    <p class="hint">Le fichier ne contient ni ta clé Garmin, ni tes mots de passe ou jetons.${boot.machine === "en_ligne" ? ` Pour emporter aussi tes séances et tes mesures : <a href="#/reglages?section=en-ligne">Mon compte</a>, « Télécharger mes données ».` : " Le dossier des données et le canal de mises à jour restent propres à chaque installation."}</p>`;
   let data = null;
   const parts = box.querySelector("[data-parts]");
   box.querySelector("[data-import]").addEventListener("click", () => box.querySelector("[data-file]").click());
   box.querySelector("[data-file]").addEventListener("change", async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    try {
-      data = JSON.parse(await file.text());
-      if (data?.foulee_reglages !== 1) throw new Error("ce fichier n'est pas un export de réglages Foulée");
-    } catch (err) {
-      toast(`Import impossible : ${err.message}`, { error: true });
+    e.target.value = "";  // le même fichier, choisi de nouveau après « Annuler », doit se relire
+    try { data = JSON.parse(await file.text()); } catch (err) { data = null; }
+    if (data?.foulee_reglages !== 1) {
+      data = null;
+      parts.hidden = true;
+      toast("Ce fichier n'est pas une sauvegarde de réglages Foulée (celle que donne « Exporter mes réglages »).", { error: true });
       return;
     }
     parts.hidden = false;
@@ -164,7 +165,7 @@ export function transferPanel(box, boot, { toast, onImported }) {
     const chosen = [...parts.querySelectorAll("input:checked")].filter((c) => !c.closest("label").hidden).map((c) => c.value);
     try {
       const report = await api.post("/api/reglages/import", { donnees: data, parties: chosen });
-      toast(`Importé : ${report.reglages} réglage(s), ${report.vues} vue(s)${report.photo ? ", la photo" : ""}${report.logo ? ", les logos" : ""}.${report.ignores.length ? ` Ignoré : ${report.ignores.join(", ")}.` : ""}`);
+      toast(`Importé : ${F.count(report.reglages, "réglage")}, ${F.count(report.vues, "vue")}${report.photo ? ", la photo" : ""}${report.logo ? ", les logos" : ""}.${report.ignores.length ? ` Ignoré : ${report.ignores.join(", ")}.` : ""}`);
       parts.hidden = true;
       onImported?.();
     } catch (err) { toast(`Import impossible : ${err.message}`, { error: true }); }

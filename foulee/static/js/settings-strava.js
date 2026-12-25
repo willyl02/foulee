@@ -4,6 +4,7 @@ import * as api from "./api.js";
 import { copyText } from "./feedback.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { ask } from "./fenetres.js";
 
 const POLL = 1500;
 const ext = (href, text) => `<a href="${F.escape(href)}" target="_blank" rel="noopener">${text}${icon("external")}</a>`;
@@ -305,7 +306,7 @@ export async function stravaPanel(box, boot, { toast, onChange, startSync }) {
       follow();
     });
     box.querySelector("[data-disconnect]")?.addEventListener("click", async () => {
-      if (!window.confirm("Déconnecter Strava ? Foulée retire son accès chez Strava et oublie tes séances Strava (Strava ne permet pas de les garder). Tes séances Garmin ne bougent pas, et l'appli Strava reste enregistrée pour te reconnecter en un clic.")) return;
+      if (!(await ask("Déconnecter Strava ? Foulée retire son accès chez Strava et oublie tes séances Strava (Strava ne permet pas de les garder). Tes séances Garmin ne bougent pas, et l'appli Strava reste enregistrée pour te reconnecter en un clic.", "Déconnecter"))) return;
       try {
         const res = await api.del("/api/strava");
         info = { ...info, ...res };
@@ -319,7 +320,7 @@ export async function stravaPanel(box, boot, { toast, onChange, startSync }) {
       }
     });
     box.querySelector("[data-forget-app]")?.addEventListener("click", async () => {
-      if (!window.confirm("Oublier l'appli Strava ? Les profils connectés à Strava ne pourront plus se synchroniser tant qu'une appli n'est pas enregistrée de nouveau.")) return;
+      if (!(await ask("Oublier l'appli Strava ? Les profils connectés à Strava ne pourront plus se synchroniser tant qu'une appli n'est pas enregistrée de nouveau.", "Oublier"))) return;
       try {
         info = { ...info, ...(await api.del("/api/strava/appli")) };
         editingApp = false;

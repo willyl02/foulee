@@ -29,18 +29,20 @@ export function connPills(list = [], busy = false) {
 function detail(c, { busy, demo, local }) {
   const lines = [];
   if (busy) lines.push(`<p class="conn-busy">${icon("sync")}Synchro en cours…</p>`);
-  if (c.etat === "ko" || demo) lines.push(`<p>${F.escape(c.texte)}</p>`);
+  if (c.etat === "ko" || demo || c.pousse) lines.push(`<p>${F.escape(c.texte)}</p>`);
   if (c.erreur) lines.push(`<p class="conn-err">${F.escape(c.erreur)}<small>${F.escape(F.relative(c.derniere))}</small></p>`);
   if (c.depuis) lines.push(`<p class="conn-note">Depuis le ${F.escape(F.dateTime(c.depuis))}.</p>`);
-  if (!demo && c.etat !== "attente" && !(c.bloque && !c.derniere_reussie)) {
+  if (c.pousse) {  // en ligne, Garmin envoie de lui-même : son dernier envoi, si on le connaît
+    if (c.derniere_reussie) lines.push(`<p class="conn-note">Dernières données reçues ${F.escape(F.relative(c.derniere_reussie))}.</p>`);
+  } else if (!demo && c.etat !== "attente" && !(c.bloque && !c.derniere_reussie)) {
     lines.push(`<p class="conn-note">${c.derniere_reussie ? `Dernière synchro réussie : ${F.escape(F.relative(c.derniere_reussie))}.` : "Aucune synchro réussie pour l'instant."}</p>`);
   }
   if (c.alertes) lines.push(`<p class="conn-note">${c.alertes} alerte${c.alertes > 1 ? "s" : ""} dans le journal de la dernière synchro (le reste est à jour).</p>`);
   const actions = [];
   // Le calendrier se relit seul (« Actualiser ») ; les autres pastilles lancent toute la synchro
   const own = c.cle === "calendrier";
-  if (!demo && !c.bloque) actions.push(`<button class="btn" type="button" data-conn-sync="${own ? F.escape(c.cle) : ""}"${busy ? " disabled" : ""}>${icon("sync")}${c.etat === "ko" ? "Réessayer" : own ? "Actualiser" : "Synchroniser"}</button>`);
-  if (!demo && c.reglages && (local || c.cle !== "garmin")) {
+  if (!demo && !c.bloque && c.relisible !== false) actions.push(`<button class="btn" type="button" data-conn-sync="${own ? F.escape(c.cle) : ""}"${busy ? " disabled" : ""}>${icon("sync")}${c.etat === "ko" ? "Réessayer" : own ? "Actualiser" : "Synchroniser"}</button>`);
+  if (!demo && c.reglages && (local || c.reglages !== "cle")) {  // la clé ne se règle que depuis la machine elle-même
     actions.push(`<a class="btn btn-ghost" href="#/reglages?section=${F.escape(c.reglages)}">${icon("settings")}Réglages ${F.escape(c.nom)}</a>`);
   }
   return `<div class="conn-pop-head"><i class="conn-dot is-${F.escape(c.etat)}" aria-hidden="true"></i><b>${F.escape(c.nom)}</b><span>${F.escape(WORD[c.etat] || "")}</span></div>

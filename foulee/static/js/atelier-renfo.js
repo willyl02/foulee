@@ -112,7 +112,7 @@ export function drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onC
   results();
   const refilter = () => { onFilters?.(f); results(); };
   box.querySelector("[data-xq]").addEventListener("input", (e) => { f.q = e.target.value; refilter(); });
-  box.querySelector("[data-xmuscle]").addEventListener("change", (e) => { f.muscle = e.target.value; drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onClose, limits }); onFilters?.(f); });
+  box.querySelector("[data-xmuscle]").addEventListener("change", (e) => { f.muscle = e.target.value; drawPicker(box, cat, f, gear, { onAdd, onPreview, onFilters, onClose, onFavorite, limits }); onFilters?.(f); });
   box.querySelector("[data-xlim]")?.addEventListener("change", (e) => { f.limites = e.target.checked; refilter(); });
   box.querySelector("[data-xfam]").addEventListener("change", (e) => { f.famille = e.target.value; refilter(); });
   box.querySelector("[data-xmine]")?.addEventListener("change", (e) => { f.mine = e.target.checked; refilter(); });

@@ -5,11 +5,12 @@
 // Pour un coach (« Proposer une séance » → Renfo), la même page compose une séance de renfo pour ses élèves : « Pour
 // qui » en tête, « Ce que l'élève verra » à droite, la même bibliothèque que pour soi, et « Envoyer à … ».
 import * as api from "./api.js";
-import { B, blockForm, clone, EXAMPLES, readBlock, SPORTS } from "./bloc-editor.js";
-import { avatar, blocksHtml, renfoHtml, rpost, rput, sportIcon, totalMinutes, watchSummary } from "./coach-ui.js";
+import { B, blockForm, clone, EXAMPLES, readBlock, showRest, SPORTS } from "./bloc-editor.js";
+import { avatar, blocksHtml, dayStillAhead, renfoHtml, rpost, rput, sportIcon, totalMinutes, watchSummary } from "./coach-ui.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { allMuscles, avoided, drawPicker, entryOf, gearDialog, limitsSummary, loadCatalogue, RUNNER_MUSCLES } from "./atelier-renfo.js";
+import { suggestNames } from "./atelier-suggest.js";
 import { animButton, drawThumbs, installAnimTips, thumbHTML, tipOf } from "./renfo-anim.js";
 import { openDialog } from "./editor.js";
 import { bodyMap, legend, mark } from "./bodymap.js";
@@ -17,6 +18,9 @@ import { gearOk, gearSummary, gearText } from "./renfo-materiel.js";
 import { takePending } from "./renfo-seance.js";
 import { sketchSVG } from "./sketch.js";
 import { beam, headline, targetLabel } from "./tiles-renfo.js";
+import { ask, askText } from "./fenetres.js";
+import { keepFocus } from "./focus.js";
+import { guard, release } from "./garde.js";
 
 const RUN_SPORTS = SPORTS.filter(([k]) => k !== "renfo");
 const RUN_EXAMPLES = EXAMPLES.filter((e) => e.sport !== "renfo");
@@ -34,7 +38,8 @@ const blankRun = () => ({ id: "", titre: "", sport: "course", consigne: "", bloc
 const blankRenfo = (conf) => ({ id: "", titre: "", consigne: "", echauffement: conf.echauffement !== false, etirements: conf.etirements !== false, exercices: [], circuit: null });
 const setsOf = (s) => s.exercices.reduce((a, e) => a + (s.circuit ? s.circuit.tours : e.series), 0);
 
-/** Durée estimée d'une séance de renfo : 40 s par série (ou la durée écrite), la récup, 30 s entre deux exercices. */
+/** Durée estimée d'une séance de renfo : 40 s par série (ou la durée écrite), la récup, 30 s entre deux exercices.
+ *  La même règle que renfo_catalogue.py (seconds_of), qui propose des séances de la durée demandée. */
 function renfoMinutes(s) {
   let sec = (s.echauffement ? 300 : 0) + (s.etirements ? 300 : 0);
   if (s.circuit) {  // en circuit : une série de chaque exercice par tour, la transition, puis le repos du tour
@@ -102,17 +107,17 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   }
 
   page.innerHTML = pour ? `<div class="at at-pour">${pour.top}<section class="coach-card at-who" data-who></section>
-    <div class="at-grid"><aside class="at-lib" data-lib></aside><section class="at-edit coach-card" data-edit></section><aside class="at-side" data-side></aside></div></div>`
+    <div class="at-grid"><aside class="at-lib" aria-label="Séances" data-lib></aside><section class="at-edit coach-card" data-edit></section><aside class="at-side" aria-label="Aperçu" data-side></aside></div></div>`
     : `<div class="at">
     <header class="at-head">
       <div class="at-title"><h1>${icon("atelier")}Atelier</h1>
         <p>Compose tes séances, de course ou de renfo : garde-les, reprends-les, et envoie-les sur ta montre au jour de ton choix.</p></div>
-      <div class="segmented at-tabs" role="tablist" aria-label="Sorte de séance">${TABS.map(([k, ico, label]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.tab === k}" aria-pressed="${S.tab === k}">${icon(ico)}${label}</button>`).join("")}</div>
+      <div class="segmented at-tabs" role="tablist" aria-label="Sorte de séance">${TABS.map(([k, ico, label]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${icon(ico)}${label}</button>`).join("")}</div>
     </header>
     <div class="at-grid">
-      <aside class="at-lib" data-lib></aside>
+      <aside class="at-lib" aria-label="Séances" data-lib></aside>
       <section class="at-edit coach-card" data-edit></section>
-      <aside class="at-side" data-side></aside>
+      <aside class="at-side" aria-label="Aperçu" data-side></aside>
     </div>
   </div>`;
   const $ = (sel) => page.querySelector(sel);
@@ -137,7 +142,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         ${limitsSummary(conf, CAT.options) ? `<p class="at-gear-sum">${icon("warning")}<span>À éviter : ${F.escape(limitsSummary(conf, CAT.options))}</span></p>` : ""}</section>`}
       <section class="at-box at-prop"><div class="at-box-h"><h2>${pour ? "Une séance toute prête" : "Une séance pour moi"}</h2></div>
         <label class="field"><span>Objectif</span><select data-prop-focus>${CAT.focus.map((x) => `<option value="${x.cle}" ${S.prop.focus === x.cle ? "selected" : ""}>${F.escape(x.nom)}</option>`).join("")}</select></label>
-        <div class="segmented at-prop-dur" role="radiogroup" aria-label="Durée">${CAT.durees.map((d) => `<button type="button" role="radio" data-pdur="${d}" aria-pressed="${S.prop.duree === d}" aria-checked="${S.prop.duree === d}">${d} min</button>`).join("")}</div>
+        <div class="segmented at-prop-dur" role="radiogroup" aria-label="Durée">${CAT.durees.map((d) => `<button type="button" role="radio" data-pdur="${d}" aria-checked="${S.prop.duree === d}">${d} min</button>`).join("")}</div>
         <button type="button" class="btn btn-primary btn-block" data-propose>${icon("bulb")}${S.prop.faite ? "Une autre proposition" : "Proposer une séance"}</button>
         <p class="hint">${F.escape(CAT.focus.find((x) => x.cle === S.prop.focus)?.pour || "")} ${pour ? "Avec ton matériel et à ton niveau (Réglages → Renfo) : ajuste-la pour tes élèves." : `Avec ${F.escape(gearOf() == null ? "tout le matériel" : gearOf().length ? "ton matériel" : "le poids du corps")}, à ton niveau.`}</p></section>` : "";
     $("[data-lib]").innerHTML = `${extra}
@@ -145,7 +150,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         ${mine.length ? mine.map((s) => `<div class="at-mine">${item(`data-mine="${F.escape(s.id)}"`, course ? sportIcon(s.sport) : icon("dumbbell"), s.titre,
           course ? `${s.blocs.length} bloc${s.blocs.length > 1 ? "s" : ""} · ≈ ${F.duration(totalMinutes(s.blocs, data.vma).minutes * 60, { short: true })}`
             : `${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""} · ≈ ${renfoMinutes(s)} min`, s.id === current.id, s.exercices)}<button type="button" class="co-mini at-mine-del" data-drop="${F.escape(s.id)}" title="Supprimer « ${F.escape(s.titre)} »" aria-label="Supprimer « ${F.escape(s.titre)} »">${icon("trash")}</button></div>`).join("")
-          : `<p class="hint">Pas encore de séance à toi : pars d'une séance toute faite, ajuste-la, puis « Enregistrer ».</p>`}
+          : `<p class="hint">Pas encore de séance à toi : pars d'une séance toute faite, ajuste-la, puis « Garder dans mes séances ».</p>`}
       </section>
       ${(data.partagees?.[S.tab] || []).length ? `<section class="at-box"><div class="at-box-h"><h2>Partagées avec moi</h2></div>
         ${data.partagees[S.tab].map((s, i) => item(`data-shared="${i}"`, course ? sportIcon(s.sport) : icon("dumbbell"), s.titre,
@@ -154,7 +159,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       <section class="at-box"><div class="at-box-h"><h2>Toutes faites</h2></div>
         ${course ? RUN_EXAMPLES.map((e, i) => item(`data-example="${i}"`, sportIcon(e.sport), e.titre, `≈ ${F.duration(totalMinutes(e.blocs, data.vma).minutes * 60, { short: true })}`)).join("")
           : data.modeles_renfo.map((t, i) => item(`data-template="${i}"`, icon("dumbbell"), t.titre,
-            `≈ ${t.duree_min} min${(CAT ? missingOf(t) : t.materiel_manquant).length ? " · matériel à prévoir" : ""}${CAT && avoidedOf(t).length ? " · à adapter" : ""}`, false, t.exercices)).join("")}
+            `≈ ${renfoMinutes(t)} min${(CAT ? missingOf(t) : t.materiel_manquant).length ? " · matériel à prévoir" : ""}${CAT && avoidedOf(t).length ? " · à adapter" : ""}`, false, t.exercices)).join("")}
       </section>
       ${!course ? `<section class="at-box"><div class="at-box-h"><h2>D'après une séance faite</h2></div>
         ${data.faites.length ? data.faites.slice(0, 8).map((f, i) => item(`data-done="${i}"`, icon("activity"), f.nom,
@@ -169,12 +174,13 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const current = course ? S.course : S.renfo;
     const mine = (course ? data.seances : data.renfo).some((s) => s.id === current.id);
     const shared = !pour && boot.en_ligne && (boot.utilisateurs || []).length > 1;
-    const send = pour ? `<p class="hint at-send-hint">« ${mine ? "Enregistrer" : "Garder dans mes séances"} » la range dans ta bibliothèque, la même que pour tes séances à toi (Atelier). L'envoi aux élèves : en haut de la page.</p>` : "";
     if (pour) return `<div class="at-actions"><div class="at-save">
         <button type="button" class="btn" data-save>${icon("check")}${mine ? "Enregistrer" : "Garder dans mes séances"}</button>
         ${mine ? `<button type="button" class="btn" data-save-as>${icon("copy")}Enregistrer sous…</button>` : ""}
         <button type="button" class="btn btn-ghost" data-print title="La fiche de la séance, avec les dessins : à imprimer, ou « Enregistrer au format PDF » dans la fenêtre d'impression">${icon("print")}Fiche à imprimer</button>
-      </div>${send}</div>`;
+      </div>
+      <p class="hint at-send-hint">« ${mine ? "Enregistrer" : "Garder dans mes séances"} » la range dans ta bibliothèque, la même que pour tes séances à toi (Atelier).</p>
+      <div class="at-send co-sendbar"><button type="button" class="btn btn-primary" data-pour-send>${icon("check")}<span data-send-label>${F.escape(sendLabel())}</span></button></div></div>`;
     return `<div class="at-actions">
       ${shared ? `<label class="check at-share"><input type="checkbox" data-f="partage" ${current.partage ? "checked" : ""}> Visible depuis mes autres comptes de ce navigateur
         <small>(${F.escape((boot.utilisateurs || []).filter((u) => !u.courant).map((u) => u.prenom).join(", "))}) : à reprendre, ou à envoyer sur leur montre. Enregistre pour partager.</small></label>` : ""}
@@ -215,7 +221,6 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       drawBlocks();
     } else {
       const s = S.renfo;
-      const names = [...new Set(data.bibliotheque.flatMap((f) => f.exercices.map((e) => e.nom)))];
       box.innerHTML = `<h2>${icon("dumbbell")}${s.id && data.renfo.some((x) => x.id === s.id) ? "Ma séance de renfo" : "Nouvelle séance de renfo"}</h2>
         <label class="field"><span>Nom</span><input type="text" data-f="titre" maxlength="80" value="${F.escape(s.titre)}" placeholder="ex. Renfo arrière"></label>
         <div class="rs-list" data-list></div>
@@ -226,7 +231,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
           <option value="__libre">Un autre exercice (à écrire)</option></select>`}</div>
         <div class="xp" data-xp ${S.xp.open && CAT ? "" : "hidden"}></div>
         <div class="rs-circuit${s.circuit ? " on" : ""}">
-          <label class="check"><input type="checkbox" data-f="circuit" ${s.circuit ? "checked" : ""}> <b>En circuit</b> : les exercices s'enchaînent, une série chacun, puis le tour recommence</label>
+          <label class="check"><input type="checkbox" data-f="circuit" ${s.circuit ? "checked" : ""}><span><b>En circuit</b> : les exercices s'enchaînent, une série chacun, puis le tour recommence</span></label>
           ${s.circuit ? `<div class="rs-circuit-f"><label class="field"><span>Tours</span><input type="number" data-f="tours" min="2" max="10" value="${s.circuit.tours}"></label>
             <label class="field"><span>Repos entre les tours (s)</span><input type="number" data-f="repos_tours" min="0" max="600" step="15" value="${s.circuit.repos_s}"></label>
             <p class="hint">La « récup » de chaque exercice devient la transition vers le suivant (15 s suffisent).</p></div>` : ""}
@@ -234,7 +239,6 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         <div class="rs-opts"><label class="check"><input type="checkbox" data-f="echauffement" ${s.echauffement !== false ? "checked" : ""}> Échauffement de 5 min au début</label>
           <label class="check"><input type="checkbox" data-f="etirements" ${s.etirements !== false ? "checked" : ""}> Étirements de 5 min à la fin</label></div>
         <label class="field"><span>Consigne (facultatif)</span><input type="text" data-f="consigne" maxlength="500" value="${F.escape(s.consigne || "")}" placeholder="Ce qui compte, en une phrase"></label>
-        <datalist id="at-names">${names.map((n) => `<option value="${F.escape(n)}">`).join("")}</datalist>
         ${actionsHTML(false)}`;
       drawRows();
       drawPickerPanel();
@@ -260,21 +264,21 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     box.innerHTML = s.blocs.map((b, i) => blockForm(b, i, s.blocs.length)).join("");
     box.querySelectorAll("[data-block]").forEach((el) => {
       const i = Number(el.dataset.block);
-      el.addEventListener("input", () => { readRun(); drawSide(); });
+      el.addEventListener("input", () => { showRest(el); readRun(); drawSide(); });
       el.addEventListener("change", (e) => {
         readRun();
-        if (["effort", "repetitions", "genre", "unit", "restunit"].includes(e.target.dataset.k)) {
+        if (["effort", "genre", "unit", "restunit"].includes(e.target.dataset.k)) {
           if (e.target.dataset.k === "effort" && e.target.value === "vma" && !s.blocs[i].pct_vma) s.blocs[i].pct_vma = 70;
-          drawBlocks();
+          keepFocus(box, drawBlocks);
         } else drawSide();
       });
-      el.querySelector("[data-del]").addEventListener("click", () => { readRun(); s.blocs.splice(i, 1); drawBlocks(); });
-      el.querySelector("[data-dup]").addEventListener("click", () => { readRun(); s.blocs.splice(i + 1, 0, clone(s.blocs[i])); drawBlocks(); });
+      el.querySelector("[data-del]").addEventListener("click", () => { readRun(); s.blocs.splice(i, 1); keepFocus(box, drawBlocks); });
+      el.querySelector("[data-dup]").addEventListener("click", () => { readRun(); s.blocs.splice(i + 1, 0, clone(s.blocs[i])); keepFocus(box, drawBlocks); });
       el.querySelectorAll("[data-move]").forEach((btn) => btn.addEventListener("click", () => {
         readRun();
         const j = i + Number(btn.dataset.move);
         [s.blocs[i], s.blocs[j]] = [s.blocs[j], s.blocs[i]];
-        drawBlocks();
+        keepFocus(box, drawBlocks);
       }));
     });
     drawSide();
@@ -303,6 +307,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         series: Math.max(1, Math.min(10, Number(row.querySelector("[data-r=series]")?.value ?? before[Number(row.dataset.row)]?.series) || 1)),
         reps: row.querySelector("[data-r=reps]").value.trim(),
         recup_s: Math.max(0, Math.min(600, Number(row.querySelector("[data-r=recup]").value) || 0)),
+        ...(row.querySelector("[data-lap]").getAttribute("aria-pressed") === "true" ? { recup_libre: true } : {}),
       };
       // l'exercice de Garmin suit le nom : renommé à la main, il se retrouve par son nouveau nom (ou plus du tout)
       const key = entryOf(CAT, { nom: e.nom, garmin: row.dataset.garmin })?.cle;
@@ -310,17 +315,24 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       return e;
     }).filter((e) => e.nom);
   }
+  /** La place d'une ligne dans la séance : une ligne encore sans nom n'y est pas (readRenfo la laisse de côté). */
+  function placeOf(row) {
+    return [...$("[data-list]").querySelectorAll("[data-row]")].filter((r) => r.querySelector("[data-r=nom]").value.trim()).indexOf(row);
+  }
   function drawRows() {
     const s = S.renfo;
     const list = $("[data-list]");
+    const rest = s.circuit ? "Transition (s)" : "Récup (s)";
+    // le nom de chaque case, au-dessus d'elle quand la séance tient sur deux lignes par exercice (écran étroit)
+    const cell = (cls, label, field) => `<label class="rs-cell ${cls}"><small>${label}</small>${field}</label>`;
     list.classList.toggle("rs-is-circuit", Boolean(s.circuit));
-    list.innerHTML = s.exercices.length ? `<div class="rs-head"><span class="rs-c-name">Exercice</span><span class="rs-c-series">${s.circuit ? "Tours" : "Séries"}</span><span class="rs-c-reps">Répétitions ou durée</span><span class="rs-c-kg">Charge (kg)</span><span class="rs-c-recup">${s.circuit ? "Transition (s)" : "Récup (s)"}</span></div>
+    list.innerHTML = s.exercices.length ? `<div class="rs-head"><span class="rs-c-name">Exercice</span><span class="rs-c-series">${s.circuit ? "Tours" : "Séries"}</span><span class="rs-c-reps">Répétitions ou durée</span><span class="rs-c-kg">Charge (kg)</span><span class="rs-c-recup">${rest}</span></div>
       ${s.exercices.map((e, i) => { const x = entryOf(CAT, e); const lacks = x && !gearOk(x.materiel, gearOf()); return `<div class="rs-row" data-row="${i}" data-garmin="${F.escape(e.garmin || "")}">
-        ${thumbHTML(x)}<span class="rs-name"><input type="text" data-r="nom" list="at-names" maxlength="60" value="${F.escape(e.nom)}" aria-label="Exercice">${animButton(x)}</span>
-        ${s.circuit ? `<input type="number" class="rs-c-series" value="${s.circuit.tours}" disabled title="En circuit : une série par tour" aria-label="Tours">` : `<input type="number" class="rs-c-series" data-r="series" min="1" max="10" value="${e.series}" aria-label="Séries">`}
-        <input type="text" class="rs-c-reps" data-r="reps" maxlength="40" value="${F.escape(e.reps || "")}" placeholder="15, 10 par jambe, 30 s" aria-label="Répétitions ou durée">
-        <input type="text" class="rs-c-kg" inputmode="decimal" data-r="kg" maxlength="6" value="${e.charge_kg ? String(e.charge_kg).replace(".", ",") : ""}" placeholder="—" aria-label="Charge en kilos">
-        <input type="number" class="rs-c-recup" data-r="recup" min="0" max="600" step="15" value="${e.recup_s ?? conf.recup_s ?? 45}" aria-label="${s.circuit ? "Transition" : "Récupération"} en secondes">
+        ${thumbHTML(x)}<span class="rs-name"><input type="text" data-r="nom" maxlength="60" value="${F.escape(e.nom)}" aria-label="Exercice" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rs-suggest" aria-autocomplete="list" placeholder="Écris : squat, élastique, fessiers…">${animButton(x)}</span>
+        ${cell("rs-c-series", s.circuit ? "Tours" : "Séries", s.circuit ? `<input type="number" value="${s.circuit.tours}" disabled title="En circuit : une série par tour" aria-label="Tours">` : `<input type="number" data-r="series" min="1" max="10" value="${e.series}" aria-label="Séries">`)}
+        ${cell("rs-c-reps", "Répétitions ou durée", `<input type="text" data-r="reps" maxlength="40" value="${F.escape(e.reps || "")}" placeholder="15, 10 par jambe, 30 s" aria-label="Répétitions ou durée">`)}
+        ${cell("rs-c-kg", "Charge<i> (kg)</i>", `<input type="text" inputmode="decimal" data-r="kg" maxlength="6" value="${e.charge_kg ? String(e.charge_kg).replace(".", ",") : ""}" placeholder="—" aria-label="Charge en kilos">`)}
+        <div class="rs-cell rs-c-recup"><small>${rest}</small><span class="rs-rest"><input type="number" data-r="recup" min="0" max="600" step="15" value="${e.recup_s ?? conf.recup_s ?? 45}" aria-label="${s.circuit ? "Transition" : "Récupération"} en secondes" ${e.recup_libre ? "hidden" : ""}><button type="button" class="rs-lap" data-lap="${i}" aria-pressed="${Boolean(e.recup_libre)}" title="${e.recup_libre ? "Revenir à une récup chronométrée" : "Récup libre : jusqu'à l'appui sur la touche Lap"}">${e.recup_libre ? "Touche Lap" : "Lap"}</button></span></div>
         <span class="rs-tools">${lacks ? `<span class="co-mini rs-warn" title="${F.escape(`Matériel : ${gearText(x.materiel, CAT.labels)} — pas dans ton matériel`)}">${icon("warning")}</span>` : ""}${x && avoided(x, conf) ? `<span class="co-mini rs-warn" title="À éviter pour toi (Réglages → Renfo) : ⟳ pour un exercice proche">${icon("info")}</span>` : ""}${x && CAT ? `<button type="button" class="co-mini" data-swap="${i}" title="Remplacer par un exercice proche">${icon("sync")}</button>` : ""}<button type="button" class="co-mini" data-del-row="${i}" title="Retirer">${icon("trash")}</button><button type="button" class="co-mini rs-grip" data-grip="${i}" title="Glisse pour changer l'ordre (ou ↑ ↓ au clavier)" aria-label="Déplacer « ${F.escape(e.nom)} »">${icon("grip")}</button></span>
         <div class="rs-prog" data-prog="${i}" hidden></div>
       </div>`; }).join("")}` : `<p class="co-empty">Aucun exercice : ajoute-en ci-dessous, fais-toi proposer une séance, ou pars d'une séance toute faite.</p>`;
@@ -403,7 +415,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   // La dernière fois et le conseil de progression, sous chaque exercice
   function drawProgress(list) {
     $("[data-list]")?.querySelectorAll("[data-prog]").forEach((box) => {
-      const p = list[Number(box.dataset.prog)];
+      const p = list[placeOf(box.closest("[data-row]"))];
       box.hidden = !p?.conseil;
       if (!p?.conseil) { box.innerHTML = ""; return; }
       const c = p.conseil;
@@ -478,17 +490,33 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       return conf.favoris;
     } catch (err) { toast(err.message, { error: true }); return null; }
   }
+  /** Un exercice choisi sous le nom qu'on tape : la ligne devient cet exercice (la charge de l'ancien ne le suit pas). */
+  function pickName(row, entry) {
+    const before = row.dataset.garmin;
+    row.querySelector("[data-r=nom]").value = entry.nom;
+    row.dataset.garmin = entry.cle || "";
+    const at = placeOf(row);
+    const fresh = row.hasAttribute("data-fresh");
+    readRenfo();
+    const e = S.renfo.exercices[at];
+    if (fresh) e.reps = entry.reps || e.reps;
+    if (before !== (entry.cle || "")) delete e.charge_kg;
+    drawRows();
+    $("[data-list]").querySelector(`[data-row="${at}"] [data-r=series], [data-row="${at}"] [data-r=reps]`)?.focus();
+  }
   function addExercise(entry) {
     readRenfo();
     const rest = conf.recup_s ?? 45;
     const timed = entry && /\bs\b/.test(entry.reps || "");
+    // toute la séance est à la touche Lap : le nouvel exercice aussi
+    const lap = S.renfo.exercices.length && S.renfo.exercices.every((x) => x.recup_libre) ? { recup_libre: true } : {};
     S.renfo.exercices.push(entry
       ? { nom: entry.nom, series: entry.conseille && entry.series !== 3 ? entry.series : levelSeries, reps: entry.reps,
-        recup_s: timed ? Math.min(30, rest) : rest, ...(entry.cle ? { garmin: entry.cle } : {}) }
-      : { nom: "", series: levelSeries, reps: "12", recup_s: rest });
+        recup_s: timed ? Math.min(30, rest) : rest, ...lap, ...(entry.cle ? { garmin: entry.cle } : {}) }
+      : { nom: "", series: levelSeries, reps: "12", recup_s: rest, ...lap });
     drawRows();
     const last = $("[data-list]").querySelector("[data-row]:last-child");
-    if (!entry) last?.querySelector("[data-r=nom]")?.focus();
+    if (!entry) { last?.setAttribute("data-fresh", ""); last?.querySelector("[data-r=nom]")?.focus(); }
     else { last?.classList.add("rs-new"); toast(`« ${entry.nom} » ajouté à ta séance.`); }
   }
   function drawPickerPanel() {
@@ -522,7 +550,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const view = e.target.closest("[data-view]");
     if (view) {
       S.view = view.dataset.view;
-      side.querySelectorAll("[data-view]").forEach((x) => { const on = x.dataset.view === S.view; x.setAttribute("aria-selected", String(on)); x.setAttribute("aria-pressed", String(on)); });
+      side.querySelectorAll("[data-view]").forEach((x) => { const on = x.dataset.view === S.view; x.setAttribute("aria-selected", String(on)); });
       $("[data-recup]").hidden = S.view !== "recup";
       $("[data-week]").hidden = S.view !== "semaine";
       $("[data-balance]").hidden = S.view !== "seance";
@@ -544,14 +572,16 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   side.addEventListener("mouseleave", () => $("[data-list]")?.querySelectorAll(".rs-hl").forEach((r) => r.classList.remove("rs-hl")));
 
   async function propose(button) {
+    if (!(await mayReplace())) return;
     button.disabled = true;
     try {
       const r = await api.post("/api/renfo/proposer", { focus: S.prop.focus, duree: S.prop.duree, graine: Date.now() % 1000003 });
-      S.renfo = { ...blankRenfo(conf), titre: r.titre, consigne: r.consigne, exercices: r.exercices };
+      S.renfo = { ...blankRenfo(conf), titre: r.titre, consigne: r.consigne, exercices: r.exercices, echauffement: r.echauffement, etirements: r.etirements };
       S.prop.faite = true;
       S.link = null;
       drawLib();
       drawEdit();
+      mark();
       toast(`${r.exercices.length} exercices proposés : ajuste-les, puis garde la séance si elle te plaît.`);
       if (window.innerWidth < 900) $("[data-edit]").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
@@ -588,7 +618,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     side.innerHTML = `${studentView}<section class="coach-card at-preview"><h2>${icon("balance")}${pour ? "La séance" : "Ta séance"}${pour ? "" : `<span class="at-streak" data-streak hidden></span>`}</h2>
       <p class="at-sum">${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""}${s.circuit ? ` en circuit × ${s.circuit.tours}` : ""} · ${setsOf(s)} séries · ≈ ${renfoMinutes(s)} min</p>
       <div class="at-alert" data-alert hidden></div>
-      ${CAT && !pour ? `<div class="segmented at-view" role="tablist" aria-label="Carte">${[["seance", "Ta séance"], ["semaine", "Ta semaine"], ["recup", "Récupération"]].map(([k, l]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${S.view === k}" aria-pressed="${S.view === k}">${l}</button>`).join("")}</div>` : ""}
+      ${CAT && !pour ? `<div class="segmented at-view" role="tablist" aria-label="Carte">${[["seance", "Ta séance"], ["semaine", "Ta semaine"], ["recup", "Récupération"]].map(([k, l]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${S.view === k}">${l}</button>`).join("")}</div>` : ""}
       <div class="at-bm" data-bm>${bm.html || ""}</div>
       <div data-recup ${S.view === "recup" ? "" : "hidden"}></div>
       <div data-week ${S.view === "semaine" ? "" : "hidden"}></div>
@@ -629,7 +659,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
           ${avatar(x.nom, { size: "sm" })}<span>${F.escape(x.nom)}${x.montre?.relie && x.montre.coach_peut_envoyer ? `<i class="co-watchmini" title="Montre Garmin reliée">${icon("watch")}</i>` : ""}<small>${x.niveau ? F.escape(x.niveau.nom) : "sans groupe"}</small></span></label>`).join("")}</div>
         <div class="at-who-foot">
           <label class="field"><span>Date de la séance</span><input type="date" data-who-date value="${who.date}"></label>
-          ${!edit && students.length > 1 ? `<button type="button" class="btn btn-ghost btn-small" data-who-all>Tout le groupe</button><button type="button" class="btn btn-ghost btn-small" data-who-none>Personne</button>` : ""}
+          ${!edit && students.length > 1 ? `<span class="at-who-all"><button type="button" class="btn btn-ghost btn-small" data-who-all>Tout le groupe</button><button type="button" class="btn btn-ghost btn-small" data-who-none>Personne</button></span>` : ""}
           ${watchers.length && !edit?.montre ? `<label class="co-check"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi sur leur montre Garmin (élèves qui l'ont reliée : ${F.escape(watchers.map((w) => w.nom.split(" ")[0]).join(", "))})</span></label>` : ""}
           ${edit?.montre ? `<p class="hint">${icon("watch")} Déjà sur sa montre : elle y sera remplacée par la version modifiée.</p>` : ""}
         </div>` : `<p class="co-empty">Ton groupe est vide : <a href="#/coach">invite un élève</a> d'abord.</p>`}`;
@@ -639,9 +669,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         const members = students.filter((x) => x.niveau?.id === Number(btn.dataset.levelPick));
         btn.setAttribute("aria-pressed", String(members.length > 0 && members.every((x) => who.eleves.has(x.id))));
       });
-      const label = page.querySelector("[data-send-label]");
-      const chosen = students.filter((x) => who.eleves.has(x.id));
-      if (label) label.textContent = edit ? "Enregistrer" : chosen.length > 1 ? `Envoyer à ${chosen.length} élèves` : chosen.length ? `Envoyer à ${chosen[0].nom.split(" ")[0]}` : "Envoyer";
+      page.querySelectorAll("[data-send-label]").forEach((el) => { el.textContent = sendLabel(); });
       drawSide();
     };
     box.addEventListener("change", (e) => {
@@ -661,10 +689,16 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       else return;
       sync();
     });
-    page.querySelector("[data-pour-send]")?.addEventListener("click", (e) => sendToStudents(e.currentTarget));
+    // « Envoyer » est en haut, et sous la séance, qui se redessine : on écoute la page
+    page.querySelector(".at-pour").addEventListener("click", (e) => { if (e.target.closest("[data-pour-send]")) sendToStudents(); });
     sync();
   }
-  async function sendToStudents(button) {
+  function sendLabel() {
+    const chosen = pour.students.filter((x) => who.eleves.has(x.id));
+    return pour.edit ? "Enregistrer" : chosen.length > 1 ? `Envoyer à ${chosen.length} élèves` : chosen.length ? `Envoyer à ${chosen[0].nom.split(" ")[0]}` : "Envoyer";
+  }
+  async function sendToStudents() {
+    const busy = (on) => page.querySelectorAll("[data-pour-send]").forEach((btn) => { btn.disabled = on; });
     readRenfo();
     const s = S.renfo;
     const ids = pour.students.filter((x) => who.eleves.has(x.id)).map((x) => x.id);
@@ -672,9 +706,10 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     if (!s.titre) { toast("Donne un titre à la séance."); $('[data-f="titre"]').focus(); return; }
     if (!s.exercices.length) { toast("Ajoute au moins un exercice."); return; }
     if (!who.date) { toast("Choisis la date de la séance."); return; }
+    if (!pour.edit && !(await dayStillAhead(who.date))) return;
     const body = { eleves: ids, date: who.date, titre: s.titre, sport: "renfo",
       renfo: { exercices: s.exercices, echauffement: s.echauffement !== false, etirements: s.etirements !== false, circuit: s.circuit || null, consigne: s.consigne || "" } };
-    button.disabled = true;
+    busy(true);
     try {
       let sent = [];
       if (pour.edit) { await rput(`propositions/${pour.edit.id}`, body); sent = [pour.edit.id]; }
@@ -686,10 +721,11 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         catch (err) { watched = ` Montres : ${err.message}`; }
       }
       toast((pour.edit ? "Séance modifiée." : `Séance envoyée à ${names.length > 2 ? `${names.length} élèves` : names.join(" et ")} : elle arrive dans ${names.length > 1 ? "leur" : "son"} calendrier.`) + watched);
+      release();
       location.hash = ids.length === 1 ? `#/coach/eleve/${ids[0]}` : "#/coach";
     } catch (err) {
       toast(err.message, { error: true });
-      button.disabled = false;
+      busy(false);
     }
   }
 
@@ -710,7 +746,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       return `<article class="ps-ex">
         <div class="ps-pic">${thumbHTML(x, { still: true, nom: e.nom })}</div>
         <div class="ps-txt"><h3><span class="ps-n">${i + 1}</span>${F.escape(e.nom)}</h3>
-          <p class="ps-dose"><b>${rounds ? F.escape(e.reps || "—") : `${sets} × ${F.escape(e.reps || "—")}`}</b>${e.charge_kg ? ` · ${kg(e.charge_kg)} kg` : ""} · ${rounds ? "transition" : "récup"} ${e.recup_s ?? 45} s</p>
+          <p class="ps-dose"><b>${rounds ? F.escape(e.reps || "—") : `${sets} × ${F.escape(e.reps || "—")}`}</b>${e.charge_kg ? ` · ${kg(e.charge_kg)} kg` : ""} · ${rounds ? "transition" : "récup"} ${e.recup_libre ? "libre (touche Lap)" : `${e.recup_s ?? 45} s`}</p>
           ${tip ? `<p class="ps-tip">${F.escape(tip)}</p>` : ""}
           ${muscles ? `<p class="ps-mus">${F.escape(muscles)}</p>` : ""}
           <p class="ps-boxes" aria-label="${sets} ${rounds ? "tours" : "séries"} à cocher">${"<i></i>".repeat(sets)}</p></div>
@@ -740,6 +776,23 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   // ------------------------------------------------------------ actions
   const current = () => (S.tab === "course" ? S.course : S.renfo);
   const read = () => (S.tab === "course" ? readRun() : readRenfo());
+
+  // Chaque séance telle qu'elle s'est ouverte, a été gardée ou envoyée : au-delà, il y a du travail à perdre
+  const opened = {};
+  const mark = () => { read(); opened[S.tab] = JSON.stringify(current()); };
+  const changed = (tab) => tab in opened && JSON.stringify(tab === "course" ? S.course : S.renfo) !== opened[tab];
+  guard(() => {
+    if (!$("[data-edit]")?.isConnected) return null;
+    read();
+    if (!TABS.some(([tab]) => changed(tab))) return null;
+    return pour ? { titre: "Quitter sans envoyer la séance ?", texte: "Ce que tu as composé sera perdu." }
+      : { titre: "Quitter sans garder ta séance ?", texte: "Tes changements seront perdus. « Garder dans mes séances » les enregistre." };
+  });
+  /** Une autre séance prend la place de celle qu'on compose : on demande si elle a changé. */
+  async function mayReplace() {
+    read();
+    return !changed(S.tab) || ask("Remplacer la séance en cours ? Tes changements ne sont pas gardés.", "Remplacer");
+  }
   const valid = () => {
     read();
     const s = current();
@@ -759,12 +812,12 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const mine = S.tab === "course" ? data.seances : data.renfo;
     let target = { ...clone(s) };
     if (asNew) {
-      const name = window.prompt("Nom de la nouvelle séance :", `${s.titre} (2)`);
-      if (!name || !name.trim()) return;
-      target = { ...target, id: "", titre: name.trim().slice(0, 80) };
+      const name = await askText("Nom de la nouvelle séance", { value: `${s.titre} (2)` });
+      if (!name) return;
+      target = { ...target, id: "", titre: name.slice(0, 80) };
     }
     const same = mine.find((x) => x.titre.toLowerCase() === target.titre.toLowerCase() && x.id !== target.id);
-    if (same && !window.confirm(`Tu as déjà une séance « ${same.titre} » : la remplacer ?`)) return;
+    if (same && !(await ask(`Remplacer « ${same.titre} » ? Tu as déjà une séance de ce nom.`, "Remplacer"))) return;
     if (same) target.id = same.id;
     const known = mine.some((x) => x.id === target.id);
     const list = known ? mine.map((x) => (x.id === target.id ? target : x)) : [...mine, target];
@@ -775,13 +828,14 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       toast(`« ${kept.titre} » est dans tes séances.`);
       drawLib();
       drawEdit();
+      mark();
     } catch (err) { toast(err.message, { error: true }); }
   }
   async function drop(id = current().id) {
     const mine = S.tab === "course" ? data.seances : data.renfo;
     const s = mine.find((x) => x.id === id) || current();
     const open = current().id === s.id;
-    if (!window.confirm(`Supprimer « ${s.titre} » de tes séances ?`)) return;
+    if (!(await ask(`Supprimer « ${s.titre} » de tes séances ?`, "Supprimer"))) return;
     try {
       await store(mine.filter((x) => x.id !== s.id));
       if (open) { if (S.tab === "course") S.course = { ...clone(S.course), id: "" }; else S.renfo = { ...clone(S.renfo), id: "" }; }
@@ -798,8 +852,14 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     try {
       const res = await api.post(S.tab === "course" ? "/api/atelier/seance/montre" : "/api/renfo/seance/montre", { seance: s, date: day });
       if (res.envoi) {
+        mark();
         S.link = null;
-        toast(`« ${s.titre} » est dans ton calendrier Garmin pour le ${F.dateLong(res.envoi.date, { weekday: true })} : synchronise ta montre.`);
+        const when = F.dateLong(res.envoi.date, { weekday: true });
+        // « confirme » : Foulée a relu la planification chez Garmin (true), ne l'y a pas trouvée (false), ne sait pas
+        if (res.envoi.confirme === false) toast(`Garmin a accepté « ${s.titre} », mais ne la montre pas au ${when}. Recharge ton calendrier Garmin Connect dans une minute ; si elle n'y est pas, renvoie-la.`, { error: true });
+        else if (res.envoi.remplace) toast(`« ${s.titre} » remplace celle déjà envoyée pour le ${when} : synchronise ta montre.`);
+        else toast(res.envoi.confirme ? `Garmin confirme : « ${s.titre} » est planifiée le ${when}. Synchronise ta montre.`
+          : `« ${s.titre} » est envoyée à Garmin pour le ${when} : recharge ton calendrier Garmin Connect, puis synchronise ta montre.`);
       } else if (res.a_relier) {
         S.link = `${icon("watch")}<span>${F.escape(res.raison || "Relie d'abord ton compte Garmin Connect (une seule fois) :")} <a href="${F.escape(res.adresse)}" target="_blank" rel="noopener">ouvrir Garmin Connect</a>, accepte, puis renvoie la séance.</span>`;
         const link = $("[data-link]");
@@ -813,6 +873,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     if (!valid()) return;
     try {
       download(await api.postForFile(S.tab === "course" ? "/api/atelier/seance.fit" : "/api/renfo/seance.fit", { seance: current() }));
+      mark();
       toast("Fichier .fit téléchargé : montre branchée en USB, copie-le dans le dossier GARMIN\\NewFiles.");
     } catch (err) { toast(err.message, { error: true }); }
   }
@@ -868,14 +929,30 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       const del = e.target.closest("[data-del-row]");
       const apply = e.target.closest("[data-apply]");
       const swap = e.target.closest("[data-swap]");
-      if (apply) { applyAdvice(Number(apply.dataset.apply)); return; }
-      if (swap) { swapExercise(Number(swap.dataset.swap)); return; }
-      if (!del) return;
+      const lap = e.target.closest("[data-lap]");
+      const clicked = apply || lap || swap || del;
+      if (!clicked) return;
+      const at = placeOf(clicked.closest("[data-row]"));  // -1 : une ligne encore sans nom
+      if (lap) {
+        readRenfo();
+        const x = S.renfo.exercices[at];
+        if (!x) return;
+        if (x.recup_libre) delete x.recup_libre; else x.recup_libre = true;
+        drawRows();
+        list.querySelector(`[data-lap="${at}"]`)?.focus();
+        return;
+      }
+      if (apply) { applyAdvice(at); return; }
+      if (swap) { swapExercise(at); return; }
       readRenfo();
-      S.renfo.exercices.splice(Number(del.dataset.delRow), 1);
+      if (at >= 0) S.renfo.exercices.splice(at, 1);
       drawRows();
     });
-    sortable(list, (from, to) => {
+    suggestNames(list, { cat: () => CAT, gear: gearOf, onPick: pickName });
+    sortable(list, (a, b) => {
+      const rows = list.querySelectorAll("[data-row]");
+      const from = placeOf(rows[a]), to = placeOf(rows[b]);
+      if (from < 0 || to < 0) return;
       readRenfo();
       const ex = S.renfo.exercices;
       ex.splice(to, 0, ex.splice(from, 1)[0]);
@@ -909,7 +986,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   $("[data-lib]").addEventListener("change", (e) => {
     if (e.target.matches("[data-prop-focus]")) { S.prop.focus = e.target.value; S.prop.faite = false; drawLib(); }
   });
-  $("[data-lib]").addEventListener("click", (e) => {
+  $("[data-lib]").addEventListener("click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.gearEdit !== undefined) {
@@ -952,11 +1029,12 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       next = { ...blankRenfo(conf), titre: `${f.nom}`.slice(0, 80), exercices: clone(f.exercices) };
       note = `Les exercices de ta séance du ${F.dateLong(f.date, { weekday: false })} : ajuste-les, puis garde-la sous un nom à toi.`;
     }
-    if (!next) return;
+    if (!next || !(await mayReplace())) return;
     if (course) S.course = next; else S.renfo = next;
     S.link = null;
     drawLib();
     drawEdit();
+    mark();
     if (note) toast(note);
     if (window.innerWidth < 900) $("[data-edit]").scrollIntoView({ behavior: "smooth", block: "start" });
   });
@@ -966,14 +1044,16 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     S.tab = btn.dataset.tab;
     S.link = null;
     if (S.tab === "renfo" && !S.renfo.exercices.length && data.renfo.length) S.renfo = clone(data.renfo[0]);
-    page.querySelectorAll("[data-tab]").forEach((x) => { const on = x.dataset.tab === S.tab; x.setAttribute("aria-selected", String(on)); x.setAttribute("aria-pressed", String(on)); });
+    page.querySelectorAll("[data-tab]").forEach((x) => { const on = x.dataset.tab === S.tab; x.setAttribute("aria-selected", String(on)); });
     history.replaceState(null, "", `#/atelier${S.tab === "renfo" ? "?onglet=renfo" : ""}`);
     drawLib();
     drawEdit();
+    if (!(S.tab in opened)) mark();
   }));
 
   drawLib();
   drawEdit();
+  mark();
   drawWho();
 }
 

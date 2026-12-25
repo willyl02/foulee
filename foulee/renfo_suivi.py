@@ -120,6 +120,9 @@ def advise(exercise: dict, done: list[dict], settings: dict | None = None) -> di
         return None
     last = done[0]
     planned_sets = max(1, int(exercise.get("series") or 1))
+    # « 10 par jambe » : la montre enregistre une série par côté ; ici, une série, c'est les deux côtés
+    if re.search(r"\bpar (jambe|côté|bras|pied|main)", exercise.get("reps") or "") and last["series"] >= 2 * planned_sets:
+        last = {**last, "series": last["series"] // 2}
     best = max((d["charge_kg"] or 0 for d in done), default=0) or None
     out: dict[str, Any] = {"derniere": last, "fois": len(done), "meilleure_charge": best,
                            "record": beaten(last, done[1:])}  # la dernière fois a battu un record : le trophée
@@ -129,7 +132,11 @@ def advise(exercise: dict, done: list[dict], settings: dict | None = None) -> di
     if last["charge_kg"] and last["reps"]:
         low, high = span or (last["reps"], last["reps"])
         did = f"{last['series']} × {last['reps']} à {_fmt(last['charge_kg'])} kg le {when}"
-        if last["reps"] >= high and last["series"] >= planned_sets:
+        if last["reps"] >= high and last["series"] < planned_sets:
+            # le haut de la fourchette, mais sur moins de séries que prévu : les séries d'abord, la charge ensuite
+            out["conseil"] = {"texte": f"{did} : les répétitions y sont, garde {_fmt(last['charge_kg'])} kg et tiens "
+                                       f"{planned_sets} séries de {high}.", "charge_kg": last["charge_kg"]}
+        elif last["reps"] >= high:
             new = last["charge_kg"] + _step(last["charge_kg"])
             out["conseil"] = {"texte": f"{did} : en haut de la fourchette, passe à {_fmt(new)} kg et repars à {low} "
                                        "répétitions.", "charge_kg": new, "reps": str(low) if span else None}
@@ -338,7 +345,7 @@ def _alert(muscles: list[dict], key_run: dict | None, session: Any, day: date) -
     if key_run and key_run["jours"] <= 1 and legs >= 6:
         when = "aujourd'hui" if key_run["jours"] == 0 else "demain"
         what = "ta course" if key_run["course"] else f"« {key_run['titre']} »"
-        return (f"{what[0].upper()}{what[1:]} {when} : cette séance charge les jambes ({legs:g} séries). Garde-les "
+        return (f"{what[0].upper()}{what[1:]} {when} : cette séance charge les jambes ({_fmt(legs)} séries). Garde-les "
                 "légères (gainage, haut du corps, mobilité), ou place ce renfo après la séance clé.")
     if tired_legs and legs >= 6:
         return (f"Tes {', '.join(tired_legs)} sont encore fatigués : allège le bas du corps, ou décale ce renfo "

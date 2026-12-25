@@ -1,7 +1,8 @@
 """La journée en détail : FC minute par minute, Body Battery, phases du sommeil, VFC de la nuit.
 
-Ces courbes ne font pas partie de la synchro (un appel par jour et par donnée) : elles sont
-demandées à Garmin quand une tuile les affiche, puis gardées dans la table ``raw``. Un jour
+Deux sources. D'abord ce que l'appli Garmin du club a reçu (garmin/officiel.py) : tout le monde l'a, sans clé, et les
+phases du sommeil y sont. Sinon la clé API personnelle : ces courbes ne font pas partie de la synchro (un appel par jour
+et par donnée), elles sont demandées à Garmin quand une tuile les affiche, puis gardées dans la table ``raw``. Un jour
 passé ne change plus ; celui du jour est redemandé au plus toutes les 15 minutes.
 
 Body Battery fait exception : la synchro garde déjà ses relevés de la journée.
@@ -29,6 +30,8 @@ KINDS = {  # donnée de la tuile → (flux rangé dans raw, méthode du client o
     "vfc": ("hrv_day", "get_daily_hrv"),
     "body_battery": ("body_battery", None),
 }
+CLUB = {"fc": "dailies", "sommeil": "sleeps", "vfc": "hrv", "body_battery": "stressDetails"}  # donnée → envoi de Garmin
+HR_STEP_S = 120  # la FC arrive toutes les 15 s : 5 700 points par jour, bien plus qu'une courbe n'en montre
 PHASES = {"deep": "profond", "light": "léger", "rem": "paradoxal", "awake": "éveil"}
 
 
@@ -86,27 +89,69 @@ def _battery_points(payload: Any) -> list:
     return [p for p in points if p[0]]
 
 
-def _club_battery_points(record: Any) -> list:
-    """Body Battery toutes les 3 minutes envoyée par l'appli Garmin du club (stressDetails de l'API Health)."""
+def _club_time(record: dict, seconds: float) -> str:
+    """L'heure locale d'un instant (secondes depuis 1970) dans un envoi de Garmin."""
+    shift = parse.num(record.get("startTimeOffsetInSeconds")) or 0
+    return _local(datetime.fromtimestamp(seconds + shift, timezone.utc).replace(tzinfo=None))
+
+
+def _club_series(record: Any, field: str, *, low: float = 0, step: int = 0) -> list:
+    """Une carte « décalage en secondes → valeur » d'un envoi de Garmin : [heure locale, valeur], dans l'ordre. Sous
+    ``low`` : pas mesuré. ``step`` : une moyenne par tranche de tant de secondes."""
     if not isinstance(record, dict):
         return []
-    start, shift = parse.num(record.get("startTimeInSeconds")), parse.num(record.get("startTimeOffsetInSeconds")) or 0
-    values = record.get("timeOffsetBodyBatteryValues")
+    start, values = parse.num(record.get("startTimeInSeconds")), record.get(field)
     if start is None or not isinstance(values, dict):
         return []
-    points = []
+    points: dict[float, list[float]] = {}
     for offset, level in values.items():
         second, value = parse.num(offset), parse.num(level)
-        if second is not None and value is not None and value >= 0:
-            points.append([_local(datetime.fromtimestamp(start + shift + second, timezone.utc).replace(tzinfo=None)), value])
-    return sorted(points)
+        if second is not None and value is not None and value >= low:
+            points.setdefault(second // step * step if step else second, []).append(value)
+    return [[_club_time(record, start + second), round(sum(v) / len(v)) if step else v[-1]]
+            for second, v in sorted(points.items())]
+
+
+def _club_heart_rate(record: dict) -> dict:
+    return {"points": _club_series(record, "timeOffsetHeartRateSamples", low=1, step=HR_STEP_S),
+            "repos": parse.positive(record.get("restingHeartRateInBeatsPerMinute")),
+            "min": parse.positive(record.get("minHeartRateInBeatsPerMinute")),
+            "max": parse.positive(record.get("maxHeartRateInBeatsPerMinute"))}
+
+
+def _club_hrv(record: dict) -> dict:
+    summary = {"hrv_night": parse.positive(record.get("lastNightAvg")),
+               "hrv_high": parse.positive(record.get("lastNight5MinHigh"))}
+    return {"points": _club_series(record, "hrvValues", low=1), "resume": {k: v for k, v in summary.items() if v is not None}}
+
+
+def _club_night(record: dict) -> dict:
+    from .officiel import parse_sleep
+
+    levels = record.get("sleepLevelsMap") if isinstance(record.get("sleepLevelsMap"), dict) else {}
+    phases = []
+    for name, spans in levels.items():
+        for span in spans if name in PHASES and isinstance(spans, list) else []:
+            start, end = parse.num(span.get("startTimeInSeconds")), parse.num(span.get("endTimeInSeconds"))
+            if start is not None and end is not None and end > start:
+                phases.append({"debut": _club_time(record, start), "fin": _club_time(record, end), "phase": PHASES[name]})
+    start, length = parse.num(record.get("startTimeInSeconds")), parse.num(record.get("durationInSeconds"))
+    return {"phases": sorted(phases, key=lambda p: p["debut"]),
+            "respiration": _club_series(record, "timeOffsetSleepRespiration"),
+            "spo2": _club_series(record, "timeOffsetSleepSpo2"),
+            "debut": _club_time(record, start) if start is not None else None,
+            "fin": _club_time(record, start + length) if start is not None and length else None,
+            "resume": {k: v for k, v in parse_sleep(record).items() if v is not None}}
+
+
+CLUB_READERS = {"fc": _club_heart_rate, "vfc": _club_hrv, "sommeil": _club_night}
 
 
 def body_battery_day(payload: Any, fine: Any = None, club: Any = None) -> dict:
     """La courbe la plus fine qu'on ait : le rapport découpé finement (clé API), sinon l'envoi de l'appli du club
     (toutes les 3 min), sinon le rapport par défaut, qui ne garde que les points où la tendance change."""
     report = _battery_points(payload)
-    candidates = [_battery_points(fine), _club_battery_points(club), report]
+    candidates = [_battery_points(fine), _club_series(club, "timeOffsetBodyBatteryValues"), report]
     points = max(candidates, key=len)
     summary = payload if isinstance(payload, dict) else {}
     return {"points": points, "rechargee": parse.num(summary.get("charged")),
@@ -248,12 +293,13 @@ def _fine_battery(conn: sqlite3.Connection, day: date, fetch: bool) -> Any:
     return payload
 
 
-def _night_without_phases(conn: sqlite3.Connection, day: date, night: dict, fetch: bool) -> dict:
-    """L'API personnelle ne donne que le résumé de la nuit (coucher, lever, totaux), sans les phases : la nuit se
-    dessine alors avec la FC, la VFC et la Body Battery de la veille et du jour, entre le coucher et le lever."""
+def _night_curves(conn: sqlite3.Connection, day: date, night: dict, fetch: bool) -> dict:
+    """Les courbes d'une nuit arrivée sans elles : la FC, la VFC et la Body Battery de la veille et du jour, entre le
+    coucher et le lever. L'API personnelle ne donne même pas les phases (« sans_phases ») : ces courbes dessinent alors
+    la nuit à elles seules."""
     start, end = night["debut"], night["fin"]
     inside = lambda points: [p for p in points or [] if start <= p[0] <= end]  # noqa: E731
-    out: dict = {"sans_phases": True}
+    out: dict = {} if night.get("phases") else {"sans_phases": True}
     hr = [p for d in (day - timedelta(days=1), day)
           for p in day_detail(conn, "fc", d, fetch=fetch).get("points") or []]
     out["fc"] = night.get("fc") or inside(hr)
@@ -264,11 +310,40 @@ def _night_without_phases(conn: sqlite3.Connection, day: date, night: dict, fetc
     return out
 
 
+def _club_record(conn: sqlite3.Connection, kind: str, day: date) -> dict | None:
+    """Ce que l'appli Garmin du club a reçu pour ce jour (le dernier envoi)."""
+    row = conn.execute("SELECT payload FROM raw WHERE source = ? AND kind = ? AND key = ?",
+                       (SOURCE, f"api-{CLUB[kind]}", day.isoformat())).fetchone()
+    return json.loads(row["payload"]) if row else None
+
+
+def _from_club(conn: sqlite3.Connection, kind: str, day: date, fetch: bool) -> dict | None:
+    """La journée d'après l'appli du club, si elle a de quoi la dessiner."""
+    record = _club_record(conn, kind, day)
+    if not isinstance(record, dict) or kind not in CLUB_READERS:
+        return None
+    data = CLUB_READERS[kind](record)
+    if not (data.get("points") or data.get("phases")):
+        return None
+    return {**data, **_night_curves(conn, day, data, fetch)} if kind == "sommeil" and data["debut"] and data["fin"] else data
+
+
+def _nothing(conn: sqlite3.Connection) -> str:
+    if config.is_demo() or vault.has_key():
+        return "Pas de donnée pour ce jour."
+    if conn.execute("SELECT 1 FROM raw WHERE source = ? AND kind LIKE 'api-%' LIMIT 1", (SOURCE,)).fetchone():
+        return "Garmin n'a rien envoyé pour ce jour."
+    return "Relie ta montre Garmin (Réglages → Connexions) : le détail de tes journées arrivera avec ses synchros."
+
+
 def day_detail(conn: sqlite3.Connection, kind: str, day: date, *, fetch: bool = True) -> dict:
     """Courbe d'une journée (ou d'une nuit), depuis la base ou, si besoin, depuis Garmin."""
     if kind not in KINDS:
         raise IntradayError(f"Donnée inconnue : {kind}.")
     raw_kind, method = KINDS[kind]
+    club = _from_club(conn, kind, day, fetch)
+    if club:
+        return {"donnee": kind, "date": day.isoformat(), "vide": False, "message": None, **club}
     payload, fetched = _stored(conn, raw_kind, day)
     stale = payload is None or (day >= date.today() and (fetched is None or datetime.now() - fetched > FRESH_FOR))
     note = None
@@ -289,15 +364,11 @@ def day_detail(conn: sqlite3.Connection, kind: str, day: date, *, fetch: bool = 
             note = f"Garmin n'a pas répondu ({exc})" if payload is None else "Données de la dernière synchro."
     extra: tuple = ()
     if kind == "body_battery":
-        club = conn.execute("SELECT payload FROM raw WHERE source = ? AND kind = 'api-stressDetails' AND key = ?",
-                            (SOURCE, day.isoformat())).fetchone()
-        extra = (_fine_battery(conn, day, fetch), json.loads(club["payload"]) if club else None)
+        extra = (_fine_battery(conn, day, fetch), _club_record(conn, kind, day))
         if payload is None and any(extra):
             payload = {}
     if payload is None:
-        message = note or ("Pas de donnée pour ce jour." if config.is_demo() or vault.has_key()
-                           else "Ajoute ta clé API Garmin pour voir le détail de la journée.")
-        return {"donnee": kind, "date": day.isoformat(), "vide": True, "message": message}
+        return {"donnee": kind, "date": day.isoformat(), "vide": True, "message": note or _nothing(conn)}
     try:
         data = READERS[kind](payload, *extra)
     except Exception as exc:  # format inattendu : la réponse brute reste gardée pour plus tard
@@ -305,6 +376,6 @@ def day_detail(conn: sqlite3.Connection, kind: str, day: date, *, fetch: bool = 
         return {"donnee": kind, "date": day.isoformat(), "vide": True,
                 "message": "Réponse de Garmin dans un format inattendu (elle est gardée pour une prochaine version)."}
     if kind == "sommeil" and not data.get("phases") and data.get("debut") and data.get("fin"):
-        data.update(_night_without_phases(conn, day, data, fetch))
+        data.update(_night_curves(conn, day, data, fetch))
     empty = not any(data.get(k) for k in ("points", "phases", "fc", "vfc"))
     return {"donnee": kind, "date": day.isoformat(), "vide": empty, "message": note, **data}

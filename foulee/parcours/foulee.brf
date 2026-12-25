@@ -1,0 +1,99 @@
+---context:global
+# Foulée : courir à pied. Chaque recherche règle ces valeurs dans l'adresse (profile:nom=valeur).
+assign route_x = 1.0       # %route_x% | coût d'une petite route | number
+assign chemin_x = 1.0      # %chemin_x% | coût d'un chemin | number
+assign grand_x = 6.0       # %grand_x% | coût d'un grand axe | number
+
+# Les envies : ce qu'une voie coûte en plus, en part de son coût (2 : trois fois plus chère). Les mêmes balises sont lues
+# par voies.py ; le moteur ne rend que celles qui servent ici.
+assign sombre_x = 0        # %sombre_x% | sans éclairage | number
+assign boue_x = 0          # %boue_x% | boueuse quand il a plu | number
+assign bruit_x = 0         # %bruit_x% | bruyante | number
+assign bois_x = 0          # %bois_x% | en forêt | number
+assign clairiere_x = 0     # %clairiere_x% | hors forêt | number
+assign sec_x = 0           # %sec_x% | loin de l'eau | number
+assign sentier_x = 0       # %sentier_x% | sentier étroit | number
+assign piste_x = 0         # %piste_x% | chemin large | number
+
+assign downhillcost = 0
+assign downhillcutoff = 1.5
+assign uphillcost = 0      # un mètre de montée vaut tant de mètres de détour : pour qui veut du plat
+assign uphillcutoff = 1.5
+assign validForFoot 1
+assign turnInstructionMode 0
+
+---context:way
+assign turncost 0
+assign initialclassifier 0
+assign initialcost 0
+
+assign trottoir   sidewalk=both|right|left|yes|separate
+assign pied_oui   foot=yes|designated|permissive|permit
+assign pied_non   or foot=no|private|use_sidepath ( and access=no|private|military not pied_oui )
+assign nodeaccessgranted pied_oui
+
+assign revetu     surface=asphalt|paved|concrete|paving_stones|sett|cobblestone|wood|metal
+assign nature     and not surface= not revetu
+assign chemin     or nature ( and highway=track|path|bridleway not or revetu tracktype=grade1 )
+
+assign grand      highway=primary|primary_link|secondary|secondary_link
+assign rue        highway=tertiary|tertiary_link|unclassified|residential|living_street|road
+assign etroit     or ( and highway=path|bridleway not surface=compacted|fine_gravel )
+                  or smoothness=very_bad|horrible|very_horrible|impassable
+                  or tracktype=grade5
+                  or trail_visibility=bad|horrible|no
+                  mtb:scale=1|2|3|4|5|6|1+|2+|2-
+assign eclaire    if lit=no then 0
+                  else if not lit= then 1
+                  else or highway=residential|living_street|pedestrian
+                       or trottoir
+                       or footway=sidewalk|crossing
+                       and ( or grand rue ) maxspeed=urban|10|20|30|40|50
+assign stable     or surface=gravel|fine_gravel|compacted|pebblestone|rock|stone|grass_paver|sand
+                  and surface= tracktype=grade1|grade2
+assign boueux     and chemin not stable
+assign bruyant    if estimated_noise_class=5|6 then 1
+                  else if estimated_noise_class=3|4 then 0.7
+                  else if grand then 1
+                  else if estimated_noise_class=2 then 0.4
+                  else if estimated_traffic_class=4|5|6|7 then 0.6
+                  else if ( and rue maxspeed=rural|70|80|90|100|110 ) then 0.6
+                  else 0
+assign boise      estimated_forest_class=3|4|5|6
+assign eau        estimated_river_class=3|4|5|6
+
+assign gene
+  add ( if eclaire then 0 else sombre_x )
+  add ( if boueux then boue_x else 0 )
+  add ( multiply bruit_x bruyant )
+  add ( if boise then bois_x else clairiere_x )
+  add ( if eau then 0 else sec_x )
+      ( if not chemin then 0 else if etroit then sentier_x else piste_x )
+
+assign interdit
+  or pied_non
+  or route=ferry
+  or highway=
+  or highway=motorway|motorway_link|trunk|trunk_link|construction|proposed|raceway|busway|corridor|elevator|via_ferrata|abandoned|platform|rest_area|services
+  or motorroad=yes
+  sac_scale=alpine_hiking|demanding_alpine_hiking|difficult_alpine_hiking
+
+assign base
+  if highway=primary|primary_link then ( if trottoir then multiply grand_x 0.5 else multiply grand_x 1.5 )
+  else if highway=secondary|secondary_link then ( if trottoir then multiply grand_x 0.3 else grand_x )
+  else if highway=tertiary|tertiary_link then ( if trottoir then multiply route_x 1.1 else multiply route_x 1.6 )
+  else if highway=steps then 3
+  else if chemin then chemin_x
+  else route_x
+
+assign costfactor
+  if interdit then 10000 else multiply base add 1 gene
+
+---context:node
+assign defaultaccess
+  switch access= 1 switch access=private|no 0 1
+assign footaccess
+  or nodeaccessgranted=yes
+  switch foot= defaultaccess switch foot=no|private 0 1
+assign initialcost
+  switch footaccess 0 1000000

@@ -5,6 +5,9 @@ import * as C from "./charts.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 
+/** Ce qui se calcule sur la VMA attend qu'elle soit donnée. */
+export const NO_VMA = "Donne ta VMA dans Réglages → Moi : Foulée calcule tes allures dessus.";
+
 export function message(body, text) {
   body.innerHTML = `<div class="tile-msg">${F.escape(text)}</div>`;
 }
@@ -237,12 +240,13 @@ export const zones = {
     const d = await ctx.get("/api/zones", {
       kind: p.zones, start, end, group: p.groupe, sport: p.sport === "tous" ? (p.zones === "allure" ? "pied" : "") : p.sport,
     });
+    if (d.sans_vma) return message(body, NO_VMA);
     if (!d.seances) {
       return message(body, p.zones === "allure"
         ? "Pas de séance de course avec courbes sur la période (les fichiers FIT arrivent avec la synchro)."
         : "Pas de séance avec zones de FC sur la période.");
     }
-    if (p.zones === "allure") ctx.sub(`VMA ${F.dec1(ctx.settings.vma_kmh)} km/h`);
+    if (p.zones === "allure") ctx.sub(ctx.settings.vma_kmh ? `VMA ${F.dec1(ctx.settings.vma_kmh)} km/h` : "");
     const P = ctx.palette;
     const names = d.noms;
     if (p.groupe === "total") {
@@ -306,8 +310,11 @@ export const calendrier = {
     const lo = sorted[Math.floor(sorted.length * 0.05)];
     const hi = sorted[Math.floor(sorted.length * 0.95)];
     cleanup(C.mountSized(el, (w, h) => {
-      const weeks = Math.ceil((end - start) / (7 * 86400000)) + 1;
-      const cell = Math.max(8, Math.min(22, Math.floor((w - 40) / weeks), Math.floor((h - 50) / 7)));
+      // Écran étroit : les dernières semaines seulement, avec des cases assez grandes pour être vues et touchées
+      const room = Math.floor((w - 40) / 16);
+      const from = (end - start) / (7 * 86400000) + 1 > room ? F.addDays(F.mondayOf(end), -7 * (room - 1)) : start;
+      const weeks = Math.ceil((end - from) / (7 * 86400000)) + 1;
+      const cell = Math.max(8, Math.min(24, Math.floor((w - 40) / weeks), Math.floor((h - 50) / 7)));
       return {
         ...C.baseOption(P),
         tooltip: { ...C.tooltipBase(P, "item"), formatter: (it) => C.tooltipHTML(F.dateLong(it.value[0], { year: true }), [{ label: meta.label, value: F.value(meta, it.value[1]) }]) },
@@ -317,7 +324,7 @@ export const calendrier = {
           textGap: 8,
         },
         calendar: {
-          range: [F.isoDate(start), F.isoDate(end)], cellSize: [cell, cell], top: 22, left: 30, right: 6,
+          range: [F.isoDate(from), F.isoDate(end)], cellSize: [cell, cell], top: 22, left: 30, right: 6,
           orient: "horizontal", splitLine: { show: false }, itemStyle: { color: P.surface, borderColor: P.surface, borderWidth: 2 },
           yearLabel: { show: false },
           dayLabel: { firstDay: 1, nameMap: ["D", "L", "M", "M", "J", "V", "S"], color: P.muted, fontSize: 11 },
@@ -442,6 +449,7 @@ export const fractions = {
   async render(body, p, ctx, tile, cleanup) {
     const { start, end } = ctx.period(p);
     const d = await ctx.get("/api/fast-laps", { start, end });
+    if (d.sans_vma) return message(body, NO_VMA);
     ctx.sub(`Tours plus rapides que ${d.seuil_allure} (${d.seuil_pct_vma} % de VMA)`);
     if (!d.seances.length) return message(body, "Aucun tour rapide sur la période. Les tours viennent des fichiers FIT, téléchargés à la synchro.");
     const P = ctx.palette;

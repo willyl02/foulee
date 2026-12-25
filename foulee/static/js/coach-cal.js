@@ -1,9 +1,10 @@
 // Le calendrier des pages coach et élève, à la semaine, au mois ou à l'année (au choix, retenu dans ce
 // navigateur), avec des flèches pour passer d'une période à l'autre. Une case par jour : les séances prévues (son
 // plan, celles du coach) et leur esquisse, les séances faites (un clic ouvre la séance) et les courses visées. À
-// l'année, de simples pastilles : un clic sur un jour ouvre sa semaine, un clic sur un mois ouvre ce mois.
+// l'année, de simples pastilles ; un clic sur un jour ouvre sa semaine, un clic sur un mois ouvre ce mois.
 // Les neuf semaines autour d'aujourd'hui arrivent avec la page ; le reste se demande au relais, période par période.
 import * as F from "./format.js";
+import { oneColumn } from "./coach-ui.js";
 import { icon } from "./icons.js";
 import { sketchSVG } from "./sketch.js";
 
@@ -38,7 +39,7 @@ function dayCell(day, ctx, { out = false, week = false } = {}) {
   if (race || races2.length) cls.push("race");
   const label = week ? `<span class="cc-dname">${DOW[(d.getDay() + 6) % 7]}</span> ${d.getDate()}${d.getDate() === 1 ? ` ${MONTHS[d.getMonth()]}` : ""}`
     : `${d.getDate()}`;
-  return `<div class="${cls.filter(Boolean).join(" ")}"><div class="cc-num">${label}</div>
+  return `<div class="${cls.filter(Boolean).join(" ")}"${week ? "" : ` data-cal-day="${day.date}"`}><div class="cc-num">${label}</div>
     ${race ? `<div class="cc-race">${icon("flag")}${F.escape(race.nom || "Course")}</div>` : ""}${races2.map((p) => `<div class="cc-race">${icon("flag")}${F.escape(p.titre)}</div>`).join("")}${planned}${done}</div>`;
 }
 
@@ -143,13 +144,15 @@ function legend(view, options) {
   }
   return `<div class="cc-legend"><span class="cc-pl next coach">${options.coachSide ? "proposée par toi" : "de ton coach"}</span><span class="cc-pl next">${options.coachSide ? "son plan" : "ton plan"}</span>
       <span class="cc-pl done">${icon("check")}faite</span><span class="cc-pl miss">${icon("close")}manquée</span><span class="cc-done">séance faite</span>
-      <span class="cc-race">${icon("flag")}course visée</span></div>`;
+      <span class="cc-race">${icon("flag")}course visée</span>${view === "mois" ? `<span class="cc-tap">Touche un jour : sa semaine, en toutes lettres.</span>` : ""}</div>`;
 }
 
 // ------------------------------------------------------------------ la carte
-// Replié ou déplié, et la vue choisie : retenus dans ce navigateur, pour les deux pages (fiche de l'élève, « Mon coach »)
+// Replié ou déplié, et la vue choisie : retenus dans ce navigateur. Sur téléphone, la fiche d'un élève le laisse replié
+// tant qu'on ne l'ouvre pas : il en prenait tout le premier écran.
 const FOLD_KEY = "foulee-calendrier-replie";
 const VIEW_KEY = "foulee-calendrier-vue";
+const foldKey = () => (oneColumn() ? `${FOLD_KEY}-tel` : FOLD_KEY);
 function stored(key, fallback) {
   try { return localStorage.getItem(key) ?? fallback; } catch (e) { return fallback; }
 }
@@ -158,7 +161,7 @@ function store(key, value) {
 }
 document.addEventListener("toggle", (e) => {
   if (!e.target.matches?.("details.co-cal")) return;
-  store(FOLD_KEY, e.target.open ? "0" : "1");
+  store(foldKey(), e.target.open ? "0" : "1");
 }, true);
 
 const CARDS = new Map();
@@ -167,19 +170,22 @@ let nextId = 1;
 /**
  * La carte entière : titre, chevron pour la replier (état retenu), et le calendrier, à brancher avec
  * wireCalendar() une fois dans la page. mois : {debut, fin, jours: [{date, prevu, fait}]} (relais) ; options :
- * vma, goals [{nom, date}], sessionHref(s), coachSide, fetchRange(debut, fin) (le calendrier d'une autre période).
+ * vma, goals [{nom, date}], sessionHref(s), coachSide, fetchRange(debut, fin) (le calendrier d'une autre période) ;
+ * fixe : sans chevron, pour un calendrier qu'un bouton montre déjà.
  */
 export function calendarCard(title, sub, mois, options) {
   if (!mois?.jours?.length) return "";
   const id = `cal${nextId++}`;
   CARDS.set(id, { mois, options });
-  return `<details class="coach-card co-cal" data-cal="${id}"${stored(FOLD_KEY, "0") === "1" ? "" : " open"}><summary><h2>${icon("calendar")}${F.escape(title)}${sub ? ` <span class="co-sub">${F.escape(sub)}</span>` : ""}</h2>
+  const head = `<h2>${icon("calendar")}${F.escape(title)}${sub ? ` <span class="co-sub">${F.escape(sub)}</span>` : ""}</h2>`;
+  if (options.fixe) return `<section class="coach-card co-cal" data-cal="${id}">${head}<div class="cc" aria-live="polite"></div></section>`;
+  return `<details class="coach-card co-cal co-foldcard" data-cal="${id}"${stored(foldKey(), oneColumn() ? "1" : "0") === "1" ? "" : " open"}><summary>${head}
     <span class="co-fold" title="Replier ou déplier le calendrier" aria-hidden="true">${icon("chevron")}</span></summary><div class="cc" aria-live="polite"></div></details>`;
 }
 
 /** Branche les calendriers posés par calendarCard() dans root. */
 export function wireCalendar(root) {
-  root.querySelectorAll("details.co-cal[data-cal]").forEach((card) => {
+  root.querySelectorAll(".co-cal[data-cal]").forEach((card) => {
     const entry = CARDS.get(card.dataset.cal);
     if (!entry || card.dataset.wired) return;
     CARDS.delete(card.dataset.cal);
@@ -252,7 +258,7 @@ export function wireCalendar(root) {
         } catch (err) {
           note = /not found|inconnue|ne répond pas comme un relais/i.test(err.message || "") // relais d'avant la 0.8.3b5
             ? "Ce relais ne donne que les neuf semaines autour d'aujourd'hui : il faut le mettre à jour pour voir les autres périodes."
-            : `Lecture du relais impossible : ${err.message}`;
+            : `Lecture impossible : ${err.message}`;
         }
         if (mine !== ticket) return;
         box.classList.remove("is-loading");
@@ -262,7 +268,7 @@ export function wireCalendar(root) {
 
     box.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-cal-view], [data-cal-step], [data-cal-today], [data-cal-day], [data-cal-month]");
-      if (!btn) return;
+      if (!btn || e.target.closest("a")) return;  // le lien d'une séance ouvre la séance
       if (btn.dataset.calView) {
         view = btn.dataset.calView;
         store(VIEW_KEY, view);

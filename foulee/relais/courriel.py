@@ -22,6 +22,7 @@ from html import escape
 from typing import Callable
 
 from .. import vault
+from ..francais import spaces
 
 SECRET = "relais-email"
 DEFAULT_HOST = "smtp-relay.brevo.com"
@@ -33,6 +34,11 @@ EMAIL = re.compile(r"[^@\s<>\"',;]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 
 class MailError(Exception):
     """Un réglage refusé ou un envoi qui échoue, avec un message à montrer tel quel (jamais la clé)."""
+
+
+def masked(address: str) -> str:
+    """« l•••@exemple.fr » : assez pour reconnaître son adresse, pas pour la donner à qui passe."""
+    return f"{address[0]}•••@{address.rsplit('@', 1)[1]}"
 
 
 def valid_address(value: str | None) -> str | None:
@@ -101,8 +107,10 @@ FOOTER = ("Tu reçois cet e-mail parce que tu as activé les e-mails dans Foulé
           "Notifications). Pour ne plus en recevoir, décoche-les au même endroit.")
 
 
-def build(data: dict, to: str, subject: str, text: str, *, footer: str = FOOTER) -> EmailMessage:
-    """Un e-mail texte et HTML, simple et sobre, au nom du club."""
+def build(data: dict, to: str, subject: str, text: str, *, footer: str = FOOTER, button: tuple[str, str] | None = None,
+          stop: tuple[str, str] | None = None) -> EmailMessage:
+    """Un e-mail texte et HTML, simple et sobre, au nom du club. ``button`` et ``stop`` : (texte, adresse) d'un bouton sous
+    le message, et du lien qui arrête ces envois."""
     message = EmailMessage()
     message["From"] = formataddr((data.get("nom") or DEFAULT_NAME, data["expediteur"]))
     message["To"] = to
@@ -110,15 +118,24 @@ def build(data: dict, to: str, subject: str, text: str, *, footer: str = FOOTER)
     message["Date"] = formatdate(localtime=True)
     message["Message-ID"] = make_msgid(domain=data["expediteur"].rsplit("@", 1)[1])
     message["Auto-Submitted"] = "auto-generated"  # pas de répondeur automatique en retour
-    message.set_content(f"{text}\n\n--\n{footer}\n")
+    if stop:  # le « Se désabonner » de la boîte mail elle-même (RFC 8058)
+        message["List-Unsubscribe"] = f"<{stop[1]}>"
+        message["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    link = f"\n\n{button[0]} : {button[1]}" if button else ""
+    end = f"\n{stop[0]} : {stop[1]}" if stop else ""
+    message.set_content(f"{text}{link}\n\n--\n{footer}{end}\n")
     paragraphs = "".join(f'<p style="margin:0 0 12px">{escape(p).replace(chr(10), "<br>")}</p>'
                          for p in text.split("\n\n") if p.strip())
-    message.add_alternative(f"""<!doctype html><html lang="fr"><body style="margin:0;padding:0;background:#f3f5f4">
+    if button:
+        paragraphs += (f'<p style="margin:20px 0 4px"><a href="{escape(button[1])}" style="display:inline-block;padding:10px 18px;'
+                       f'border-radius:10px;background:#15201b;color:#fff;text-decoration:none;font-weight:600">{escape(button[0])}</a></p>')
+    stop_link = f' <a href="{escape(stop[1])}" style="color:#66736d">{escape(stop[0])}</a>' if stop else ""
+    message.add_alternative(spaces(f"""<!doctype html><html lang="fr"><body style="margin:0;padding:0;background:#f3f5f4">
 <div style="max-width:560px;margin:0 auto;padding:24px 16px;font:16px/1.5 -apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:#15201b">
 <div style="font-weight:700;font-size:18px;margin-bottom:16px"><span style="display:inline-block;width:14px;height:10px;background:#fff;border:1px solid #d3d9d6;border-bottom:5px solid #d3263a;margin-right:8px;vertical-align:1px"></span>{escape(data.get("nom") or DEFAULT_NAME)}</div>
 <div style="background:#fff;border:1px solid #dce3df;border-radius:12px;padding:20px">{paragraphs}</div>
-<p style="font-size:12px;color:#66736d;margin:16px 4px 0">{escape(footer)}</p>
-</div></body></html>""", subtype="html")
+<p style="font-size:12px;color:#66736d;margin:16px 4px 0">{escape(footer)}{stop_link}</p>
+</div></body></html>"""), subtype="html")
     return message
 
 
@@ -138,7 +155,8 @@ def _smtp_send(data: dict, message: EmailMessage) -> None:
 SENDER: Callable[[dict, EmailMessage], None] = _smtp_send  # remplacé par les tests
 
 
-def send(to: str, subject: str, text: str, *, footer: str = FOOTER) -> None:
+def send(to: str, subject: str, text: str, *, footer: str = FOOTER, button: tuple[str, str] | None = None,
+         stop: tuple[str, str] | None = None) -> None:
     """Envoie un e-mail ; MailError avec un motif lisible si ça coince (jamais la clé)."""
     data = settings()
     if data is None:
@@ -146,7 +164,7 @@ def send(to: str, subject: str, text: str, *, footer: str = FOOTER) -> None:
     address = valid_address(to)
     if not address:
         raise MailError("Adresse e-mail invalide.")
-    message = build(data, address, subject, text, footer=footer)
+    message = build(data, address, subject, text, footer=footer, button=button, stop=stop)
     try:
         SENDER(data, message)
     except smtplib.SMTPAuthenticationError:

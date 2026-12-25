@@ -17,7 +17,7 @@ function studentNode(s) {
     s.niveau_force ? '<span class="oc-tag" title="Placé à la main dans ce groupe">à la main</span>' : "",
     s.actif ? "" : '<span class="oc-tag off">désactivé</span>',
   ].join("");
-  return `<a class="oc-node oc-kid${s.actif ? "" : " off"}" href="#/coach/eleve/${s.id}" title="Ouvrir la fiche de ${F.escape(s.nom)}">
+  return `<a class="oc-node oc-kid${s.actif ? "" : " off"}" href="#/coach/eleve/${s.id}" title="Ouvrir la fiche ${F.de(s.nom)}${F.escape(s.nom)}">
     ${avatar(s.nom, { size: "sm" })}<span><b>${F.escape(s.nom)}</b><small>${F.escape(vmaText(s))}${tags}</small></span></a>`;
 }
 

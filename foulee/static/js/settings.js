@@ -1,6 +1,7 @@
 // Page « Réglages » : profil et logo, utilisateurs, mon club, application partenaire, sites externes, coureur, objectifs, horaires, zones FC et d'allure,
 // synchro, vues, sauvegarde ; puis l'installation (clé Garmin, dossier, Claude Desktop, mises à jour :
 // voir system.js).
+import { vmaHelpHTML, wireVmaHelp } from "./vma.js";
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
@@ -11,6 +12,7 @@ import { logoLibrary } from "./logo-choice.js";
 import { profilePanel, transferPanel } from "./settings-profile.js";
 import { scheduleEditor } from "./settings-schedule.js";
 import { settingsShell } from "./settings-shell.js";
+import { canSync } from "./en-ligne.js";
 import { hrZonesEditor, paceZonesEditor, zoneColorsEditor } from "./settings-zones.js";
 import { renfoEditor } from "./settings-renfo.js";
 import { systemSections, wireSystem } from "./system.js";
@@ -23,6 +25,8 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
   const principal = boot.utilisateur?.principal !== false;
   const users = boot.utilisateurs || [];
   const me = users.find((u) => u.courant);
+  // en ligne, seule la clé Garmin va chercher les fichiers FIT : sans elle, ce réglage ne ferait rien (il garde sa valeur)
+  const fitNeedsKey = boot.machine === "en_ligne" && !boot.cle;
   page.innerHTML = `
     <header class="head"><div><h1>Réglages</h1>
       <div class="head-sub"><span>${users.length > 1 && me ? `Profil de <b>${F.escape(me.prenom)}</b> : ces réglages ne concernent que ce profil. ` : ""}Chaque changement s'enregistre tout de suite.</span></div></div>
@@ -36,7 +40,7 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
     <div class="settings settings-system">
       <section data-section="profil">
         <h2>Profil et logo</h2>
-        <p class="intro">Ton prénom et ta photo s'affichent sur l'accueil ; le logo choisi s'affiche à côté de « Foulée », en haut de la colonne (l'icône de la fenêtre et de la barre des tâches reste celle de Foulée). Chaque choix s'enregistre tout de suite.</p>
+        <p class="intro">Ton prénom et ta photo s'affichent sur l'accueil ; le logo choisi s'affiche à côté de « Foulée », en haut de la colonne (l'icône de l'application reste celle de Foulée). Chaque choix s'enregistre tout de suite.</p>
         <div data-profile></div>
         <div class="access" data-access></div>
       </section>
@@ -66,11 +70,12 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
         <h2>Profil de coureur</h2>
         <p class="intro">La VMA cale tes allures et tes fractions rapides. Laisse les fréquences cardiaques vides pour utiliser tes zones Garmin et ta FC de repos mesurée.</p>
         <div class="form-grid">
-          <label class="field"><span>VMA (km/h)</span><input type="number" step="0.1" min="8" max="30" name="vma_kmh" value="${F.escape(s.vma_kmh)}"></label>
+          <label class="field"><span>VMA (km/h)</span><input type="number" step="0.1" min="8" max="30" name="vma_kmh" value="${F.escape(s.vma_kmh ?? "")}" placeholder="pas encore donnée"></label>
           <label class="field"><span>FC max (bpm)</span><input type="number" min="120" max="230" name="fc_max" value="${F.escape(s.fc_max ?? "")}" placeholder="${F.int(hr.max)} (${F.escape(hr.source_max || "auto")})"></label>
           <label class="field"><span>FC de repos (bpm)</span><input type="number" min="30" max="100" name="fc_repos" value="${F.escape(s.fc_repos ?? "")}" placeholder="${F.int(hr.rest)} (${F.escape(hr.source_rest || "auto")})"></label>
           <label class="field"><span>Formule du TRIMP</span><select name="sexe"><option value="H" ${s.sexe !== "F" ? "selected" : ""}>Homme (coefficient 1,92)</option><option value="F" ${s.sexe === "F" ? "selected" : ""}>Femme (coefficient 1,67)</option></select></label>
         </div>
+        ${vmaHelpHTML()}
       </section>
 
       <section data-section="objectif">
@@ -112,17 +117,18 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
       <section data-section="synchro">
         <h2>Synchro et calculs</h2>
         <div class="form-grid">
-          <label class="field"><span>Fichiers FIT téléchargés d'office</span><select name="fit_auto_jours">${[[0, "Aucun (à la demande)"], [90, "3 derniers mois"], [180, "6 derniers mois"], [365, "Dernière année"], [730, "Deux dernières années"]].map(([v, l]) => `<option value="${v}" ${Number(s.fit_auto_jours) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+          <label class="field" ${fitNeedsKey ? "hidden" : ""}><span>Fichiers FIT téléchargés d'office</span><select name="fit_auto_jours">${[[0, "Aucun (à la demande)"], [90, "3 derniers mois"], [180, "6 derniers mois"], [365, "Dernière année"], [730, "Deux dernières années"]].map(([v, l]) => `<option value="${v}" ${Number(s.fit_auto_jours) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
             <span class="hint">Les plus anciens se téléchargent quand tu ouvres la séance.</span></label>
-          <label class="field"><span>Charge d'une séance</span><select name="charge_source"><option value="garmin" ${s.charge_source !== "trimp" ? "selected" : ""}>Charge Garmin (TRIMP si absente)</option><option value="trimp" ${s.charge_source === "trimp" ? "selected" : ""}>TRIMP calculé par Foulée</option></select></label>
-          <label class="field"><span>Fond de carte</span><select name="carte_fond">${[["osm", "OpenStreetMap"], ["ign", "Plan IGN"], ["aucun", "Aucun (tracé seul, rien ne sort du PC)"]].map(([v, l]) => `<option value="${v}" ${s.carte_fond === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field"><span>Charge d'une séance</span><select name="charge_source"><option value="garmin" ${s.charge_source !== "trimp" ? "selected" : ""}>Celle de Garmin</option><option value="trimp" ${s.charge_source === "trimp" ? "selected" : ""}>Le TRIMP de Foulée</option></select>
+            <span class="hint">Le TRIMP, tiré de ta fréquence cardiaque, sert aussi quand Garmin n'en donne pas.</span></label>
+          <label class="field"><span>Fond de carte</span><select name="carte_fond">${[["osm", "OpenStreetMap"], ["ign", "Plan IGN"], ["aucun", boot.machine === "en_ligne" ? "Aucun (le tracé seul)" : "Aucun (tracé seul, rien ne sort du PC)"]].map(([v, l]) => `<option value="${v}" ${s.carte_fond === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         </div>
         ${syncRhythm(s, boot)}
       </section>
 
       <section data-section="vues">
         <h2>Vues</h2>
-        <p class="intro">Restaure les six vues d'origine (dont l'accueil) si tu les as trop modifiées. Tes vues personnelles sont conservées.</p>
+        <p class="intro">Restaure les vues d'origine (dont l'Accueil) si tu les as trop modifiées. Tes vues personnelles sont conservées.</p>
         <button class="btn" type="button" data-reset-views>${icon("reset")}Restaurer les vues d'origine</button>
       </section>
 
@@ -137,7 +143,7 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
     <div class="settings settings-system" id="settings-system">
       <section data-section="sauvegarde">
         <h2>Sauvegarde des réglages</h2>
-        <p class="intro">Chaque installation (ce PC, ton serveur) garde ses propres réglages. Exporte-les dans un fichier pour les reprendre ailleurs, ou les mettre de côté.</p>
+        <p class="intro">${boot.machine === "en_ligne" ? "Tes réglages et tes vues dans un fichier : pour les mettre de côté, ou les reprendre dans un autre compte." : "Chaque installation (ce PC, ton serveur) garde ses propres réglages. Exporte-les dans un fichier pour les reprendre ailleurs, ou les mettre de côté."}</p>
         <div data-transfer></div>
       </section>
       ${systemSections(boot)}
@@ -163,7 +169,7 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
   const form = page.querySelector("#settings-form");
   const val = (name) => form.elements[name]?.value;
   const num = (name) => { const v = val(name); return v === "" || v === undefined ? null : Number(v); };
-  const vma = () => num("vma_kmh") || 16;
+  const vma = () => num("vma_kmh");  // null tant qu'elle n'est pas donnée : aucune allure ne s'invente
   const profile = () => ({ max: num("fc_max") || hr.max || 190, rest: num("fc_repos") || hr.rest || 50 });
 
   profilePanel(page.querySelector("[data-profile]"), boot, { toast, onProfile });
@@ -192,18 +198,19 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
   });
 
   const refresh = (event) => {
-    form.querySelector("[data-fractions]").innerHTML = `Fractions rapides : plus rapides que <b>${F.pace((vma() * (num("fractions") || 85)) / 100 / 3.6)} /km</b>.`;
+    form.querySelector("[data-fractions]").innerHTML = !vma() ? "Donne ta VMA pour repérer tes fractions rapides." : `Fractions rapides : plus rapides que <b>${F.pace((vma() * (num("fractions") || 85)) / 100 / 3.6)} /km</b>.`;
     const name = event?.target?.name;
     if (name === "fc_max" || name === "fc_repos") hrZones.refresh();
     if (name === "vma_kmh") paceZones.refresh();
   };
   form.addEventListener("input", refresh);
+  wireVmaHelp(form, form.elements.vma_kmh);
   refresh();
 
   form.querySelector("[data-reset-views]").addEventListener("click", resetViews);
   wireSyncRhythm(form);
   // Withings connecté ou déconnecté : la colonne (vue « Withings ») et le bandeau suivent, la page reste en place
-  wireSystem(page.querySelector("#settings-system"), boot, { toast, startSync, onWithings: () => refreshBoot() });
+  wireSystem(page.querySelector("#settings-system"), boot, { toast, startSync, section, onWithings: () => refreshBoot() });
   settingsShell(page.querySelector(".st-shell"), { section });
   if (section) {
     const target = page.querySelector(`[data-section="${CSS.escape(section)}"]`);
@@ -292,14 +299,16 @@ function rhythmSelect(name, label, minutes) {
 /** Un délai par source branchée (Garmin, Withings, Strava), avec le conseil des 3 heures. */
 function syncRhythm(s, boot) {
   const chosen = s.synchro_auto || {};
-  const where = boot.machine === "serveur" ? "sur le serveur, jour et nuit" : "sur ce PC, tant que Foulée est ouvert (son icône près de l'horloge)";
+  const online = boot.machine === "en_ligne";
+  if (!canSync(boot)) return `<p class="computed info">${icon("info")}<span>Rien à régler ici : ta montre envoie ses données toute seule, à chacune de ses synchros.</span></p>`;
+  const where = online || boot.machine === "serveur" ? "sur le serveur, jour et nuit" : "sur ce PC, tant que Foulée est ouvert (son icône près de l'horloge)";
   return `<h3>Synchro automatique</h3>
-    <p class="intro">Foulée récupère tout seul tes nouvelles données, au rythme choisi pour chaque source : ${where}.</p>
+    <p class="intro">Foulée récupère tout seul tes nouvelles données, au rythme choisi pour chaque source : ${where}.${online ? " Ce que Garmin envoie de ta montre n'attend pas ce délai." : ""}</p>
     <div class="form-grid rhythm-grid">
-      ${boot.cle || !(boot.withings?.connecte || boot.strava?.connecte) ? rhythmSelect("synchro_garmin", "Garmin", chosen.garmin) : ""}
+      ${boot.cle || (!online && !(boot.withings?.connecte || boot.strava?.connecte)) ? rhythmSelect("synchro_garmin", "Garmin", chosen.garmin) : ""}
       ${boot.withings?.connecte ? rhythmSelect("synchro_withings", "Withings", chosen.withings) : ""}
       ${boot.strava?.connecte && !boot.demo ? rhythmSelect("synchro_strava", "Strava", chosen.strava) : ""}
-      ${boot.calendrier?.lie && !boot.demo ? rhythmSelect("synchro_calendrier", "Calendrier", chosen.calendrier) : ""}
+      ${(online ? boot.calendrier?.a_lien : boot.calendrier?.lie) && !boot.demo ? rhythmSelect("synchro_calendrier", "Calendrier", chosen.calendrier) : ""}
     </div>
     <p class="computed info">${icon("info")}<span><b>3 heures, c'est un bon compromis</b> : tes séances, tes nuits et tes pesées arrivent dans la journée sans solliciter Garmin et Withings pour rien. Plus rapproché, Foulée redemande sans cesse des données qui n'ont pas bougé. Besoin d'une donnée tout de suite (la séance de ce matin) ? «&nbsp;Synchroniser&nbsp;», dans la colonne de gauche, la récupère à l'instant.</span></p>
     <p class="computed" data-rhythm-note hidden></p>`;

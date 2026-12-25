@@ -3,6 +3,7 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { ask } from "./fenetres.js";
 
 const when = (iso) => (iso ? new Date(iso.replace(" ", "T")).toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "pas encore");
 
@@ -36,17 +37,17 @@ export function claudeOnlinePanel(box, { toast }) {
         réglage quand tu le lui demandes.</p>`;
     box.querySelector("[data-copy]")?.addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(info.adresse); toast("Adresse copiée."); }
-      catch (err) { toast("Copie impossible : sélectionne l'adresse à la main.", true); }
+      catch (err) { toast("Copie impossible : sélectionne l'adresse à la main.", { error: true }); }
     });
     box.querySelectorAll("[data-off]").forEach((b) => b.addEventListener("click", async () => {
-      if (!window.confirm("Déconnecter Claude ? Il devra se reconnecter (« Se connecter » dans ses connecteurs) pour lire à nouveau tes données.")) return;
+      if (!(await ask("Déconnecter Claude ? Il devra se reconnecter (« Se connecter » dans ses connecteurs) pour lire à nouveau tes données.", "Déconnecter"))) return;
       try { await api.del(`/api/en-ligne/claude?lot=${encodeURIComponent(b.dataset.off)}`); toast("Claude est déconnecté."); paint(); }
-      catch (err) { toast(err.message, true); }
+      catch (err) { toast(err.message, { error: true }); }
     }));
     box.querySelector("[data-off-all]")?.addEventListener("click", async () => {
-      if (!window.confirm("Déconnecter toutes les connexions de Claude ?")) return;
+      if (!(await ask("Déconnecter toutes les connexions de Claude ?", "Déconnecter"))) return;
       try { await api.del("/api/en-ligne/claude"); toast("Claude est déconnecté."); paint(); }
-      catch (err) { toast(err.message, true); }
+      catch (err) { toast(err.message, { error: true }); }
     });
   };
   paint();

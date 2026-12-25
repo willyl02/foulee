@@ -131,7 +131,8 @@
 .pill.soon i { background: transparent; border: 1.5px dashed var(--good); }
 .checks { list-style: none; padding: 0; margin: 8px 0 4px; display: grid; gap: 6px; }
 .checks li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
-.checks li > span:last-child { color: var(--ink-2); white-space: nowrap; }
+.checks li > span { min-width: 0; overflow-wrap: anywhere; }  /* une longue erreur (« host not found… ») reste dans sa tuile */
+.checks li > span:last-child { color: var(--ink-2); }
 @media (max-width: 620px) {
   .sv-tile.wide { grid-column: auto; }
   .checks li { flex-direction: column; gap: 0; }
@@ -221,8 +222,13 @@
 
 /* Le thème clair de Foulée (app.css), quand l'appli est en clair : la page suit (script ADMIN_THEME_SCRIPT) */
 :root[data-theme="light"] { color-scheme: light; --page: #f2f5f3; --surface: #fcfdfc; --surface-2: #f4f7f5; --ink: #15201b;
-  --ink-2: #4a5751; --muted: #76827c; --hair: #dce3df; --good: #006300; --bad: #b02a2a; --warn: #b07800; }
+  --ink-2: #4a5751; --muted: #66726c; --hair: #dce3df; --good: #006300; --bad: #b02a2a; --warn: #b07800; }
 :root[data-theme="light"] .msg.toast { background: #fbeaea; }
 :root[data-theme="light"] .msg.toast.ok { background: #e6f4ec; }
 :root[data-theme="light"] .sc-cloud { fill: rgba(0, 0, 0, .02); }
 :root[data-theme="light"] input[type=date], :root[data-theme="light"] input[type=url] { color-scheme: light; }
+
+/* « Sécurité » : les appareils retenus */
+.ac-list { list-style: none; margin: 0; padding: 0; }
+.ac-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--hair); }
+.ac-list .hint { display: block; }

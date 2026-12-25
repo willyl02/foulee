@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 from fastapi.testclient import TestClient
 
-from foulee import db, jour, views
+from foulee import calendrier, db, jour, reglages, views
 from foulee.web import create_app
 
 MORNING = {"debut": "05:00", "fin": "13:00", "nom": "Matin"}
@@ -23,6 +23,16 @@ def test_advice_in_one_sentence():
     assert jour.advice("alerte", hard)["titre"] == "Récupération incomplète : allège la séance"
     assert jour.advice("alerte", [])["titre"] == "Journée facile"
     assert jour.advice(None, [])["niveau"] is None
+
+
+def test_race_day_is_not_a_session_to_postpone():
+    """« Allège la séance, ou décale-la à demain » le matin d'une course : non."""
+    race = [{"type": "course", "titre": "10 km de la ville"}]
+    for verdict in ("bon", "moyen", "alerte", None):
+        said = jour.advice(verdict, race)
+        assert said["titre"] == "C'est le jour de ta course" and "demain" not in said["texte"] and said["niveau"] != "repos"
+    assert jour.advice("bon", race)["niveau"] == "feu" and "prudemment" in jour.advice("alerte", race)["texte"]
+    assert jour.advice("bon", [], done=1)["niveau"] == "fait"
 
 
 def test_best_slot_follows_the_shift_the_rain_and_the_daylight():
@@ -89,6 +99,8 @@ def test_day_page_feel_and_coach_text():
     page = client.get("/api/jour").json()
     (done,) = page["faites"]
     assert done["allure"] == "4:34 /km" and done["fc_moy"] == 158 and done["heure"] == "18:00"
+    assert page["conseil"]["niveau"] == "fait"  # la séance faite, on ne dit plus « Vas-y »
+    assert jour.advice("moyen", [{"blocs": []}], done=1)["niveau"] == "doucement"  # il en reste une : le conseil de la nuit
     bad = client.put("/api/jour/ressenti/garmin:1", headers=headers, json={"rpe": 12})
     assert bad.status_code == 400
     ok = client.put("/api/jour/ressenti/garmin:1", headers=headers, json={"rpe": 7, "note": "  jambes   lourdes "})
@@ -103,17 +115,245 @@ def test_day_page_feel_and_coach_text():
     assert client.put("/api/jour/ressenti/inconnue", headers=headers, json={"rpe": 3}).status_code == 400
 
 
-def test_old_today_view_becomes_the_day_page():
+# ------------------------------------------------------------------ en haut de l'Accueil (décembre 2026)
+def _tiles(conn, view_id):
+    row = conn.execute("SELECT spec FROM views WHERE id = ?", (view_id,)).fetchone()
+    return [t["type"] for t in json.loads(row["spec"])["tuiles"]] if row else None
+
+
+def _as_before(conn, home=None, today=None):
+    """Une base d'avant : l'Accueil sans la séance du jour, et la page « Aujourd'hui » dans le menu."""
+    conn.execute("DELETE FROM views")
+    db.delete_meta(conn, "vue_jour_accueil")
+    db.delete_meta(conn, views.META_DAY_OFFER)
+    old = [t for t in views.home_view()["spec"]["tuiles"] if t["type"] != "jour"]
+    for position, view in enumerate(({**views.home_view(), "spec": {"tuiles": home or old}},
+                                     {**views.today_view(), "spec": {"tuiles": today or views.today_view()["spec"]["tuiles"]}})):
+        conn.execute("INSERT INTO views(id, name, icon, position, spec, builtin, updated_at) VALUES (?, ?, ?, ?, ?, 1, '')",
+                     (view["id"], view["name"], view["icon"], position, json.dumps(view["spec"])))
+    return old
+
+
+def test_a_new_member_finds_his_session_on_top_of_the_home_page():
     with db.session() as conn:
-        old = {"tuiles": [{"id": f"t{i}", "type": t, "w": 3, "h": 1, "params": {}} for i, t in enumerate(views.OLD_TODAY_TYPES)]}
-        conn.execute("UPDATE views SET spec = ? WHERE id = 'aujourdhui'", (json.dumps(old),))
-        conn.execute("DELETE FROM meta WHERE key = 'vue_seance_jour'")
+        assert _tiles(conn, "accueil")[:2] == ["profil", "jour"] and _tiles(conn, "aujourdhui") is None  # sous le bonjour
+        assert views.day_offer(conn) is False
+    assert "jour" not in {t["type"] for v in views.default_views() if v["id"] != "accueil" for t in v["spec"]["tuiles"]}
+
+
+def test_an_untouched_home_page_gets_the_session_once():
+    """Personne n'y a touché : la séance du jour arrive en haut, et « Aujourd'hui » quitte le menu."""
+    with db.session() as conn:
+        old = _as_before(conn)
         views.ensure_default_views(conn)
-        spec = json.loads(conn.execute("SELECT spec FROM views WHERE id = 'aujourdhui'").fetchone()["spec"])
-    assert [t["type"] for t in spec["tuiles"]] == ["jour"]
-    with db.session() as conn:  # une vue arrangée à sa façon n'est pas touchée
-        mine = {"tuiles": [{"id": "x", "type": "kpi", "w": 3, "h": 1, "params": {}}]}
-        conn.execute("UPDATE views SET spec = ? WHERE id = 'aujourdhui'", (json.dumps(mine),))
-        conn.execute("DELETE FROM meta WHERE key = 'vue_seance_jour'")
+        assert _tiles(conn, "accueil") == ["profil", "jour", *(t["type"] for t in old[1:])]
+        assert _tiles(conn, "aujourdhui") is None
+        assert views.day_offer(conn) is False
+        # il la retire : elle ne revient pas
+        conn.execute("UPDATE views SET spec = ? WHERE id = 'accueil'", (json.dumps({"tuiles": old}),))
         views.ensure_default_views(conn)
-        assert json.loads(conn.execute("SELECT spec FROM views WHERE id = 'aujourdhui'").fetchone()["spec"]) == mine
+        assert "jour" not in _tiles(conn, "accueil") and views.day_offer(conn) is False
+
+
+def test_an_arranged_home_page_is_kept_and_asked_once():
+    """Il a déjà arrangé son Accueil : rien ne bouge, Foulée le propose une fois."""
+    with db.session() as conn:
+        mine = list(reversed([t for t in views.home_view()["spec"]["tuiles"] if t["type"] != "jour"]))
+        _as_before(conn, home=mine)
+        views.ensure_default_views(conn)
+        assert _tiles(conn, "accueil") == [t["type"] for t in mine]
+        assert _tiles(conn, "aujourdhui") == ["jour"] and views.day_offer(conn) is True
+        views.settle_day(conn, True)
+        assert _tiles(conn, "accueil") == ["jour", *(t["type"] for t in mine)]
+        assert _tiles(conn, "aujourdhui") is None and views.day_offer(conn) is False
+        views.settle_day(conn, True)  # deux fois le même clic : une seule tuile
+        assert _tiles(conn, "accueil").count("jour") == 1
+        # « Non merci » : tout reste, et la question ne revient pas
+        _as_before(conn, home=mine)
+        views.ensure_default_views(conn)
+        views.settle_day(conn, False)
+        views.ensure_default_views(conn)
+        assert _tiles(conn, "accueil") == [t["type"] for t in mine]
+        assert _tiles(conn, "aujourdhui") == ["jour"] and views.day_offer(conn) is False
+
+
+def test_a_setting_or_a_title_changed_counts_as_arranged():
+    with db.session() as conn:
+        for change in ({"titre": "Ma batterie"}, {"params": {"donnee": "vfc", "jour": "aujourdhui"}}):
+            home = [t for t in views.home_view()["spec"]["tuiles"] if t["type"] != "jour"]
+            next(t for t in home if t["type"] == "journee").update(change)
+            _as_before(conn, home=home)
+            views.ensure_default_views(conn)
+            assert "jour" not in _tiles(conn, "accueil") and views.day_offer(conn) is True, change
+            views.settle_day(conn, True)
+            assert _tiles(conn, "accueil")[:3] == ["profil", "jour", "forme"]
+        # un réglage apparu depuis ne veut pas dire que le membre a touché à la tuile
+        home = [t for t in views.home_view()["spec"]["tuiles"] if t["type"] != "jour"]
+        del next(t for t in home if t["type"] == "journee")["params"]["jour"]
+        _as_before(conn, home=home)
+        views.ensure_default_views(conn)
+        assert _tiles(conn, "accueil")[1] == "jour"
+
+
+def test_an_arranged_today_page_stays_in_the_menu():
+    with db.session() as conn:
+        _as_before(conn, today=[views._tile("jour", 12, 6), views._tile("kpi", 3, 1)])
+        views.ensure_default_views(conn)
+        assert _tiles(conn, "accueil")[1] == "jour" and _tiles(conn, "aujourdhui") == ["jour", "kpi"]
+        # la tuile déjà posée sur l'Accueil par le membre : rien à proposer, la page en double s'en va
+        _as_before(conn, home=[views._tile("semaine", 12, 2), views._tile("jour", 12, 6)])
+        views.ensure_default_views(conn)
+        assert _tiles(conn, "accueil") == ["semaine", "jour"] and _tiles(conn, "aujourdhui") is None
+        assert views.day_offer(conn) is False
+        # plus d'Accueil du tout : « Aujourd'hui » reste, c'est là qu'il voit sa séance
+        _as_before(conn)
+        views.delete_view(conn, "accueil")
+        views.ensure_default_views(conn)
+        assert _tiles(conn, "aujourdhui") == ["jour"] and views.day_offer(conn) is False
+
+
+def test_the_very_old_today_page_follows_too():
+    """La page à huit chiffres d'avant la 0.8.2 devient la séance du jour, puis rejoint l'Accueil."""
+    with db.session() as conn:
+        _as_before(conn, today=[{"id": f"t{i}", "type": t, "w": 3, "h": 1, "params": {}} for i, t in enumerate(views.OLD_TODAY_TYPES)])
+        db.delete_meta(conn, "vue_seance_jour")
+        views.ensure_default_views(conn)
+        assert _tiles(conn, "accueil")[1] == "jour" and _tiles(conn, "aujourdhui") is None
+
+
+def test_answering_the_offer_and_restoring_the_views():
+    client = TestClient(create_app())
+    headers = {"X-Foulee": "1"}
+    with db.session() as conn:
+        _as_before(conn, home=[views._tile("records", 6, 2)])
+        views.ensure_default_views(conn)
+    assert client.get("/api/bootstrap").json()["seance_du_jour_a_proposer"] is True
+    kept = client.post("/api/views/seance-du-jour", headers=headers, json={"ajouter": True}).json()
+    assert [t["type"] for t in kept[0]["spec"]["tuiles"]] == ["jour", "records"] and "aujourdhui" not in {v["id"] for v in kept}
+    assert client.get("/api/bootstrap").json()["seance_du_jour_a_proposer"] is False
+    # « Rétablir les vues d'origine » : une seule séance du jour, sur l'Accueil
+    with db.session() as conn:
+        _as_before(conn, home=[views._tile("records", 6, 2)])
+        views.ensure_default_views(conn)
+    restored = client.post("/api/views/reset", headers=headers).json()
+    assert "aujourdhui" not in {v["id"] for v in restored} and [t["type"] for t in restored[0]["spec"]["tuiles"]].count("jour") == 1
+    assert client.get("/api/bootstrap").json()["seance_du_jour_a_proposer"] is False
+
+
+def test_an_old_export_follows_as_well():
+    """Des réglages exportés avant : l'Accueil d'origine et « Aujourd'hui » reviennent avec le fichier, et suivent."""
+    with db.session() as conn:
+        _as_before(conn)
+        data = reglages.export(conn, with_photo=False, with_logo=False)
+        assert {"accueil", "aujourdhui"} <= {v["id"] for v in data["vues"]}
+        views.ensure_default_views(conn)
+        reglages.import_(conn, data, parts={"vues"})
+    with db.session() as conn:
+        assert _tiles(conn, "accueil")[1] == "jour" and _tiles(conn, "aujourdhui") is None
+
+
+def test_a_guessed_profile_is_not_a_duration(isolated):
+    """« 21KM-S8-5-Endurance Fondamentale » ne dit pas combien de temps : pas de « ≈ 50 min » tiré du dessin type."""
+    day = date(2026, 12, 24)
+    with db.session() as conn:
+        for title in ("21KM-S8-5-Endurance Fondamentale", "Footing 1h10"):
+            conn.execute(calendrier.INSERT, (day.isoformat(), None, None, 1, title, None, None, "seance", "course", None,
+                                             db.now_iso()))
+        guessed, written = jour.day_page(conn, db.get_settings(conn), day)["prevues"]
+    assert guessed["esquisse_approchee"] is True and guessed["minutes"] is None
+    assert written["minutes"] == 70
+
+
+# ------------------------------------------------------------------ la prochaine séance, et le prévu face au fait
+def _plan(conn, day, title, text=None, kind="seance", sport="course"):
+    conn.execute(calendrier.INSERT, (day.isoformat(), None, None, 1, title, text, None, kind, sport, None, db.now_iso()))
+
+
+def test_a_quiet_day_tells_the_next_session():
+    day = date(2026, 12, 24)
+    with db.session() as conn:
+        settings = db.get_settings(conn)
+        assert jour.day_page(conn, settings, day)["prochaine"] is None
+        _plan(conn, date(2026, 12, 26), "Dentiste", kind="autre", sport=None)
+        _plan(conn, date(2026, 12, 29), "Footing 1h10")
+        _plan(conn, date(2026, 12, 31), "Footing 40min")
+        found = jour.day_page(conn, settings, day)["prochaine"]
+        assert (found["date"], found["titre"], found["minutes"], found["type"]) == ("2026-12-29", "Footing 1h10", 70, "seance")
+        # une séance aujourd'hui : c'est elle qui compte
+        _plan(conn, day, "Footing 50min")
+        assert jour.day_page(conn, settings, day)["prochaine"] is None
+        # rien dans les trois semaines qui viennent
+        assert jour.day_page(conn, settings, date(2026, 12, 1))["prochaine"] is None
+
+
+def _run(conn, day, laps, name="Course à pied", sport="course"):
+    seconds, meters = sum(x[1] for x in laps), sum(x[0] for x in laps)
+    conn.execute("INSERT INTO activities(id, source, source_id, date, start_local, sport, name, duration_s, moving_s, distance_m, "
+                 "avg_speed) VALUES ('garmin:9', 'garmin', '9', ?, ?, ?, ?, ?, ?, ?, ?)",
+                 (day.isoformat(), f"{day.isoformat()} 18:00:00", sport, name, seconds, seconds, meters, meters / seconds))
+    for i, (m, s, *kind) in enumerate(laps):
+        conn.execute("INSERT INTO laps(activity_id, idx, duration_s, elapsed_s, distance_m, avg_speed, intensity) "
+                     "VALUES ('garmin:9', ?, ?, ?, ?, ?, ?)", (i, s, s, m, m / s, kind[0] if kind else "active"))
+
+
+INTERVALS = "20 min échauffement\n3 x 2 km à 85% VMA récup 2 min\n10 min retour au calme"
+
+
+def test_what_was_planned_beside_what_was_run():
+    """« 3 × 2 km à 4:42 » face à « 6 km à 4:40 » : les tours courus à l'allure prévue, sans l'échauffement ni les récups."""
+    day = date(2026, 12, 24)
+    with db.session() as conn:
+        db.set_setting(conn, "vma_kmh", 15)
+        _plan(conn, day, "Seuil 3 x 2 km", INTERVALS)
+        # tours à la montre, sans étiquette : l'allure fait le tri (échauffement à 6:00, fractions à 4:40, récup à 7:00)
+        _run(conn, day, [(3300, 1200), (2000, 560), (280, 120), (2000, 560), (280, 120), (2000, 560), (1600, 600)])
+        (done,) = jour.day_page(conn, db.get_settings(conn), day)["faites"]
+        assert done["prevue"] and done["efforts"] == {"distance_m": 6000, "duree_s": 1680, "vitesse": 3.571}
+        # séance suivie sur la montre : ses étiquettes font foi, même pour une fraction ratée
+        conn.execute("DELETE FROM laps"); conn.execute("DELETE FROM activities")
+        _run(conn, day, [(3300, 1200, "warmup"), (2000, 560, "active"), (280, 120, "recovery"), (2000, 720, "active"), (1600, 600, "cooldown")])
+        (done,) = jour.day_page(conn, db.get_settings(conn), day)["faites"]
+        assert done["efforts"] == {"distance_m": 4000, "duree_s": 1280, "vitesse": 3.125}
+
+
+def test_only_what_compares_is_compared():
+    day = date(2026, 12, 24)
+    laps = [(1000, 340), (1000, 342), (1000, 338)]
+    with db.session() as conn:
+        db.set_setting(conn, "vma_kmh", 15)
+        settings = db.get_settings(conn)
+
+        def efforts(title, text=None, **run):
+            for table in ("laps", "activities", "calendar_events"):
+                conn.execute(f"DELETE FROM {table}")
+            _plan(conn, day, title, text, sport=run.get("sport", "course"))
+            _run(conn, day, run.pop("laps", laps), **run)
+            return jour.day_page(conn, settings, day)["faites"][0]["efforts"]
+
+        # en endurance, l'allure n'est pas un but : la durée suffit
+        assert efforts("Footing 17 min à 70% VMA", "17 min à 70% VMA") is None
+        # le profil deviné du nom, deux allures différentes, une séance de renfo : rien à comparer
+        assert efforts("Endurance fondamentale") is None
+        assert efforts("Pyramide", "2 x 1 km à 85% VMA récup 1 min\n4 x 400 m à 100% VMA récup 1 min") is None
+        assert efforts("Renfo jambes", sport="renfo") is None
+        # un bloc d'un seul tenant, à une allure choisie : oui
+        assert efforts("Tempo 17 min", "17 min à 80% VMA", laps=[(1000, 305), (1000, 300), (1000, 301)]) == \
+            {"distance_m": 3000, "duree_s": 906, "vitesse": 3.311}
+        # aucun tour près de l'allure prévue : on ne fait pas dire à l'échauffement ce qu'il n'est pas
+        assert efforts("Seuil 3 x 2 km", INTERVALS) is None
+
+
+def test_a_feeling_changed_after_it_was_sent(monkeypatch):
+    """« Envoyé à ton coach » restait affiché après une correction que le coach n'a jamais vue."""
+    clock = {"at": "2026-12-24 18:00:00"}
+    monkeypatch.setattr(db, "now_iso", lambda: clock["at"])
+    with db.session() as conn:
+        _run(conn, date(2026, 12, 24), [(3000, 900)])
+        assert jour.save_feel(conn, "garmin:9", {"rpe": 6}) == {"rpe": 6, "note": None, "envoye_le": None}
+        jour.mark_sent(conn, "garmin:9")
+        clock["at"] = "2026-12-24 18:05:00"
+        assert jour.save_feel(conn, "garmin:9", {"rpe": 6, "note": " "}) == {  # le même : rien n'a changé
+            "rpe": 6, "note": None, "envoye_le": "2026-12-24 18:00:00"}
+        assert jour.save_feel(conn, "garmin:9", {"rpe": 8})["a_renvoyer"] is True
+        jour.mark_sent(conn, "garmin:9")
+        assert "a_renvoyer" not in jour.day_page(conn, db.get_settings(conn), date(2026, 12, 24))["faites"][0]["ressenti"]

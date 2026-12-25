@@ -107,7 +107,7 @@ function side(e) {
     </div>` : "";
   const ranks = ctx ? ["aerobie", "anaerobie"].filter((k) => ctx[k]).map((k) => `<li><b>${F.escape(KINDS[k].adj.charAt(0).toUpperCase() + KINDS[k].adj.slice(1))} :</b> ${F.escape(rankText(ctx[k], ctx.sport))}</li>`).join("") : "";
   const compare = ranks ? `<div class="te-compare">
-      <div class="te-side-h">Par rapport à tes séances <span class="te-rug-key" aria-hidden="true"></span></div>
+      <div class="te-side-h">Par rapport à tes séances <span class="te-key"><i class="te-rug-key" aria-hidden="true"></i>un trait par séance</span></div>
       <ul>${ranks}</ul>
     </div>` : `<p class="te-alone">Pas d'autre séance ${F.escape(ctx?.sport || "du même sport")} les 4 semaines précédentes pour comparer.</p>`;
   const load = F.isNum(e.charge_garmin) ? `<div class="te-load"><span>Charge d'entraînement Garmin</span><b>${F.int(e.charge_garmin)}</b></div>` : "";

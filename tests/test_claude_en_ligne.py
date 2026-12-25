@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
+from test_enligne import admitted
 
 from foulee import claude_en_ligne, db
 from foulee.enligne import COOKIE, create_online_app
@@ -29,7 +30,7 @@ def server():
     garmin.save_app("11111111-2222-3333-4444-555555555555", "secret-de-test", "relais.foulee.test")
     with store.session() as conn:
         store.create_account(conn, ident="admin.club", name="William L.", password=PASSWORD, role="coach", admin=True)
-        store.create_account(conn, ident="jason", name="Jason C.", password=PASSWORD, role="coach")
+        store.create_account(conn, ident="simon", name="Simon C.", password=PASSWORD, role="coach")
     yield hotes.Dispatch(create_relay_app(), create_online_app, create_site_app)
     hotes.forget()
 
@@ -43,6 +44,8 @@ def login(app, ident):
     res = client.post("/connexion", data={"identifiant": ident, "mot_de_passe": PASSWORD})
     assert res.status_code == 303 and COOKIE in res.cookies, res.text
     client.headers["X-Foulee"] = "1"
+    if ident == "admin.club":
+        admitted(client, ident)
     return client
 
 
@@ -143,37 +146,55 @@ def test_a_member_authorizes_claude_and_the_tools_read_his_space(server):
         assert conn.execute("SELECT 1 FROM views WHERE id = ?", (view["vue"]["id"],)).fetchone()
 
 
+def test_claude_knows_the_watch_is_linked(server):
+    """Garmin envoie les données tout seul : « Aucune clé API : la synchro est en pause » faisait dire à Claude que rien
+    n'arrivait, montre reliée ou non. Le connecteur dit la même chose que la pastille de l'interface."""
+    client, _, tokens = connect(server, "simon")
+    simon = account_id("simon")
+    garmin_state = tool(client, tokens["access_token"], "statut")["connexions"][0]
+    assert garmin_state["etat"] == "ko" and "Montre pas encore reliée" in garmin_state["texte"]
+    with store.session() as conn:
+        conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, donnees) VALUES (?, 'g-1', 'x', ?, 1)",
+                     (simon, store.now()))
+        conn.execute("INSERT INTO garmin_recus(compte_id, type, cle, jour, contenu, recu_le) VALUES (?, 'dailies', 'c', "
+                     "'2026-12-24', '', '2026-12-24 18:05:00')", (simon,))
+    state = tool(client, tokens["access_token"], "statut")
+    assert state["connexions"][0]["etat"] == "ok" and "Garmin envoie tes données" in state["connexions"][0]["texte"]
+    assert state["synchro"]["derniere_reussie"] == state["connexions"][0]["derniere_reussie"] == "2026-12-24 18:05:00"
+    assert "clé" not in json.dumps(state["connexions"], ensure_ascii=False) and "facultative" in state["cle_api_garmin"]
+
+
 def test_each_token_reads_only_its_own_account(server):
-    for ident, name in (("admin.club", "William"), ("jason", "Jason")):
+    for ident, name in (("admin.club", "William"), ("simon", "Simon")):
         login(server, ident).get("/api/bootstrap")   # l'espace se crée à la première visite
         with espaces.using(account_id(ident)), db.session() as conn:
             db.set_setting(conn, "profil", {"prenom": name, "logo": "foulee"})
     _, _, mine = connect(server, "admin.club")
-    client, _, his = connect(server, "jason")
+    client, _, his = connect(server, "simon")
     assert tool(client, mine["access_token"], "reglages")["profil"]["prenom"] == "William"
-    assert tool(client, his["access_token"], "reglages")["profil"]["prenom"] == "Jason"
+    assert tool(client, his["access_token"], "reglages")["profil"]["prenom"] == "Simon"
     rows = tool(client, his["access_token"], "requete_sql", {"sql": "SELECT value FROM settings WHERE key = 'profil'"})
-    assert "Jason" in rows["lignes"][0][0] and "William" not in json.dumps(rows)
+    assert "Simon" in rows["lignes"][0][0] and "William" not in json.dumps(rows)
     refused = tool(client, his["access_token"], "requete_sql", {"sql": "ATTACH DATABASE 'relais.db' AS r"})
     assert "erreur" in refused
 
 
 def test_open_to_all_and_the_admin_can_withdraw_it(server):
-    jason = login(server, "jason")
-    boot = jason.get("/api/bootstrap").json()["en_ligne"]
-    assert boot["fonctions"]["claude"] is True and boot["nouveautes"] == {}   # proposé à tous, plus « en test »
-    client, _, tokens = connect(server, "jason")
-    assert tool(client, tokens["access_token"], "statut")["utilisateur"] == "Jason"
+    simon = login(server, "simon")
+    boot = simon.get("/api/bootstrap").json()["en_ligne"]
+    assert boot["fonctions"]["claude"] is True and "claude" not in boot["nouveautes"]   # proposé à tous, plus « en test »
+    client, _, tokens = connect(server, "simon")
+    assert tool(client, tokens["access_token"], "statut")["utilisateur"] == "Simon"
     # retiré par l'administrateur : plus aucun jeton n'est accepté, la page « Autoriser » le dit
     admin = login(server, "admin.club")
     assert admin.put("/api/en-ligne/admin/service", json={"claude": False}).json()["service"]["claude"] is False
     assert rpc(client, tokens["access_token"], "tools/list").status_code == 401
-    assert jason.get("/api/en-ligne/claude").json()["ouvert"] is False
-    page, _ = start(jason, register(jason).json()["client_id"])
-    closed = jason.get(page)
+    assert simon.get("/api/en-ligne/claude").json()["ouvert"] is False
+    page, _ = start(simon, register(simon).json()["client_id"])
+    closed = simon.get(page)
     assert closed.status_code == 403 and "retiré le connecteur Claude" in closed.text
     demande = parse_qs(urlsplit(page).query)["demande"][0]
-    denied = jason.post("/claude/autoriser", data={"demande": demande, "choix": "oui"})
+    denied = simon.post("/claude/autoriser", data={"demande": demande, "choix": "oui"})
     assert parse_qs(urlsplit(denied.headers["location"]).query)["error"] == ["access_denied"]
     assert admin.put("/api/en-ligne/admin/service", json={"claude": "tous"}).status_code == 400
 
@@ -182,12 +203,12 @@ def test_light_beta_testers_and_previews(server):
     """La bêta légère : le bouton « Testeur », et une nouveauté en test fermée, réservée aux testeurs (et à
     l'administrateur) ou ouverte à tous."""
     admin = login(server, "admin.club")
-    assert admin.put(f"/api/en-ligne/admin/comptes/{account_id('jason')}", json={"testeur": True}).status_code == 200
-    jason = next(c for c in admin.get("/api/en-ligne/admin").json()["comptes"] if c["identifiant"] == "jason")
-    assert jason["testeur"] is True
+    assert admin.put(f"/api/en-ligne/admin/comptes/{account_id('simon')}", json={"testeur": True}).status_code == 200
+    simon = next(c for c in admin.get("/api/en-ligne/admin").json()["comptes"] if c["identifiant"] == "simon")
+    assert simon["testeur"] is True
     member, tester, chief = {"admin": False}, {"testeur": True}, {"admin": True}
-    for level, expected in (("non", (False, False, False)), ("testeurs", (False, True, True)),
-                            ("tous", (True, True, True))):
+    for level, expected in (("non", (False, False, False)), ("admin", (False, False, True)),
+                            ("testeurs", (False, True, True)), ("tous", (True, True, True))):
         settings = {"essai": level}
         assert tuple(service.open_to(settings, "essai", who) for who in (member, tester, chief)) == expected, level
 
@@ -236,11 +257,11 @@ def test_sign_in_returns_only_to_the_claude_page(server):
     assert res.status_code == 303 and res.headers["location"] == f"/connexion?suite={page}"
     form = client.get(res.headers["location"]).text
     assert f'name="suite" value="{page}"' in form
-    after = client.post("/connexion", data={"identifiant": "jason", "mot_de_passe": PASSWORD, "suite": page})
+    after = client.post("/connexion", data={"identifiant": "simon", "mot_de_passe": PASSWORD, "suite": page})
     assert after.headers["location"] == page
     other = browser(server)
     assert 'name="suite"' not in other.get("/connexion?suite=https://evil.example/").text
-    after = other.post("/connexion", data={"identifiant": "jason", "mot_de_passe": PASSWORD,
+    after = other.post("/connexion", data={"identifiant": "simon", "mot_de_passe": PASSWORD,
                                            "suite": "//evil.example/claude/autoriser?demande=" + "a" * 20})
     assert after.headers["location"] == "/"
 
@@ -262,6 +283,6 @@ def test_the_consent_form_refuses_other_sites(server):
 def test_admin_page_and_settings_offer_it(server):
     admin = login(server, "admin.club")
     page = admin.get("/admin").text
-    assert 'data-svc="claude"' in page and "Aucune nouveauté en test" in page
+    assert 'data-svc="claude"' in page
     assert "data-tester" in page
     assert claude_en_ligne.online_instructions().count("Foulée en ligne") >= 1

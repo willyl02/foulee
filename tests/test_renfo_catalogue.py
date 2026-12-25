@@ -62,7 +62,7 @@ def test_body_map_colours_setting():
 
 def test_proposed_session_fits_my_gear_and_level():
     bodyweight = rc.suggest("coureur", 30, {"renfo": {"materiel": []}}, seed=1)
-    assert len(bodyweight["exercices"]) == rc.COUNT[30]
+    assert abs(bodyweight["duree_min"] - 30) <= 4 and "30 min" in bodyweight["titre"]
     for e in bodyweight["exercices"]:
         assert rc.fits(rc.by_name(e["nom"]), []), e["nom"]
     # l'arrière d'abord, quand on est frais
@@ -77,6 +77,31 @@ def test_proposed_session_fits_my_gear_and_level():
     # pour un muscle : tous les exercices le travaillent en principal
     hams = rc.suggest("coureur", 20, gear, seed=1, muscle="ischios")
     assert hams["exercices"] and all(rc.by_name(e["nom"])["muscles"]["ischios"] >= 1 for e in hams["exercices"])
+
+
+@pytest.mark.parametrize("level", ["debutant", "intermediaire", "confirme"])
+def test_proposed_session_lasts_what_was_asked(level):
+    """« 15 min » en donnait 28 : l'échauffement et les étirements (10 min) s'ajoutaient à un nombre fixe d'exercices."""
+    conf = {"renfo": {"niveau": level}}
+    for minutes in rc.DURATIONS:
+        for focus in rc.FOCUS:
+            got = rc.suggest(focus, minutes, conf, seed=4)
+            assert got["duree_min"] == rc.minutes_of(got) <= minutes + 5, (focus, minutes, got["duree_min"])
+            assert rc.FEWEST <= len(got["exercices"]) <= rc.MOST
+            if got["duree_min"] >= minutes - 5:
+                assert got["titre"].endswith(f"· {minutes} min")
+            else:  # le choix d'exercices ne suffit pas (débutant, une heure) : le nom ne promet pas une heure
+                assert got["titre"].endswith(f"· {got['duree_min']} min") and "Plus courte" in got["consigne"]
+            assert got["etirements"] is (minutes >= rc.SHORT)
+            if minutes < rc.SHORT:  # l'essentiel : plus d'exercices, deux séries chacun
+                assert {e["series"] for e in got["exercices"]} <= {2, 3} and "Pour tenir en" in got["consigne"]
+    assert rc.suggest("coureur", 60, {"renfo": {"niveau": "confirme"}}, seed=1)["duree_min"] >= 55
+
+
+def test_a_set_counts_both_sides_and_its_rest():
+    assert rc.seconds_of({"reps": "15", "series": 3, "recup_s": 45}) == 3 * 40 + 2 * 45 + 30
+    assert rc.seconds_of({"reps": "10 par jambe", "series": 3, "recup_s": 45}) == 3 * 80 + 2 * 45 + 30
+    assert rc.seconds_of({"reps": "30 s par côté", "series": 2, "recup_s": 30}) == 2 * 60 + 30 + 30
 
 
 def test_session_keeps_the_garmin_exercise_for_the_watch_and_the_map():
@@ -104,5 +129,5 @@ def test_api_catalogue_and_proposal():
     cat = client.get("/api/renfo/catalogue").json()
     assert cat["materiel_reglage"] == [] and not all(e["possible"] for e in cat["exercices"])
     prop = client.post("/api/renfo/proposer", headers=headers, json={"focus": "gainage", "duree": 20, "graine": 4})
-    assert prop.status_code == 200 and len(prop.json()["exercices"]) == rc.COUNT[20]
+    assert prop.status_code == 200 and abs(prop.json()["duree_min"] - 20) <= 4
     assert client.post("/api/renfo/proposer", headers=headers, json={"duree": "beaucoup"}).status_code == 400

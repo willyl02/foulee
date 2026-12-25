@@ -133,7 +133,41 @@ def test_day_detail_is_fetched_once_then_kept(filled, monkeypatch):
 def test_day_detail_without_key():
     with db.session() as conn:
         empty = intraday.day_detail(conn, "fc", dt.date.today())
-    assert empty["vide"] and "clé API" in empty["message"]
+        assert empty["vide"] and "Relie ta montre" in empty["message"]
+        db.put_raw(conn, "garmin", "api-dailies", "2026-12-01", {"calendarDate": "2026-12-01"})
+        other = intraday.day_detail(conn, "fc", dt.date(2026, 12, 2))
+    assert other["vide"] and "rien envoyé" in other["message"]  # la montre est reliée : c'est ce jour-là qui manque
+
+
+def test_day_and_night_from_the_club_app():
+    """Sans clé, l'appli Garmin du club suffit : la FC de la journée, la VFC, et la nuit avec ses phases (que l'API
+    personnelle, elle, ne donne pas). « Ajoute ta clé API » s'affichait alors que Garmin avait tout envoyé."""
+    day, start, shift = dt.date(2026, 12, 1), 1796079600, 3600     # minuit, heure locale
+    bed = start - 3600                                             # 23 h la veille
+    hr = {"calendarDate": day.isoformat(), "startTimeInSeconds": start, "startTimeOffsetInSeconds": shift,
+          "restingHeartRateInBeatsPerMinute": 47, "maxHeartRateInBeatsPerMinute": 171,
+          "timeOffsetHeartRateSamples": {**{str(15 * k): 50 + k % 8 for k in range(4 * 60 * 8)}, "28800": 0}}
+    hrv = {"calendarDate": day.isoformat(), "startTimeInSeconds": bed, "startTimeOffsetInSeconds": shift,
+           "lastNightAvg": 58, "hrvValues": {str(300 * k): 55 + k % 6 for k in range(96)}}
+    sleep = {"calendarDate": day.isoformat(), "startTimeInSeconds": bed, "startTimeOffsetInSeconds": shift,
+             "durationInSeconds": 8 * 3600, "deepSleepDurationInSeconds": 3600, "lightSleepDurationInSeconds": 5 * 3600,
+             "remSleepInSeconds": 7200, "awakeDurationInSeconds": 0, "timeOffsetSleepRespiration": {"60": 14.5},
+             "sleepLevelsMap": {"light": [{"startTimeInSeconds": bed + 3600, "endTimeInSeconds": bed + 6 * 3600}],
+                                "deep": [{"startTimeInSeconds": bed, "endTimeInSeconds": bed + 3600}],
+                                "rem": [{"startTimeInSeconds": bed + 6 * 3600, "endTimeInSeconds": bed + 8 * 3600}],
+                                "unmeasurable": [{"startTimeInSeconds": bed, "endTimeInSeconds": bed + 60}]}}
+    with db.session() as conn:
+        for kind, record in (("api-dailies", hr), ("api-hrv", hrv), ("api-sleeps", sleep)):
+            db.put_raw(conn, "garmin", kind, day.isoformat(), record)
+        beats, rmssd, night = (intraday.day_detail(conn, k, day) for k in ("fc", "vfc", "sommeil"))
+    assert not beats["vide"] and beats["repos"] == 47 and beats["max"] == 171
+    assert len(beats["points"]) == 240 and beats["points"][0] == ["2026-12-01T00:00:00", 54]  # une moyenne toutes les 2 min
+    assert len(rmssd["points"]) == 96 and rmssd["resume"]["hrv_night"] == 58
+    assert [(p["phase"], p["debut"][11:16], p["fin"][11:16]) for p in night["phases"]] == [
+        ("profond", "23:00", "00:00"), ("léger", "00:00", "05:00"), ("paradoxal", "05:00", "07:00")]
+    assert "sans_phases" not in night and night["debut"].startswith("2026-11-30T23:00") and night["fin"].endswith("07:00:00")
+    assert night["resume"]["sleep_s"] == 8 * 3600 and night["respiration"] == [["2026-11-30T23:01:00", 14.5]]
+    assert night["fc"] and night["vfc"] and all(night["debut"] <= t <= night["fin"] for t, _ in night["fc"] + night["vfc"])
 
 
 def test_database_from_0_4_is_upgraded():

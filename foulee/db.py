@@ -17,8 +17,9 @@ from typing import Any, Iterator
 
 from . import config
 
-SCHEMA_VERSION = 4  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
-# 4 : exercices relus, seulement pour la musculation et le cardio (0.6.0b4)
+SCHEMA_VERSION = 10  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
+# 4 : exercices relus, seulement pour la musculation et le cardio (0.6.0b4) ; 5 : table des séries (exercise_sets) ;
+# 6 : pauses comptées comme des séries (exercise_sets.pauses) ; 7 : tables du générateur de parcours ; 8 à 10 : leurs suites
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -125,6 +126,21 @@ CREATE TABLE IF NOT EXISTS exercises (
 );
 CREATE INDEX IF NOT EXISTS exercises_name ON exercises(category, name);
 
+-- Renfo : les séries une à une, lues dans le fichier de la montre (renfo_series.py)
+CREATE TABLE IF NOT EXISTS exercise_sets (
+    activity_id TEXT NOT NULL,
+    idx         INTEGER NOT NULL,
+    category    TEXT NOT NULL,          -- comme « exercises » ; « texte » : nom écrit dans la séance
+    name        TEXT,
+    detail      TEXT,                   -- « jambe gauche », « côté droit »…
+    reps        INTEGER NOT NULL,       -- 0 : une série au temps
+    duration_s  REAL NOT NULL,
+    kg          REAL NOT NULL,          -- 0 : poids du corps
+    rest_s      REAL NOT NULL,          -- la récup qui suit
+    pauses      INTEGER NOT NULL DEFAULT 0,  -- récups qui suivent, que la montre a comptées comme des séries
+    PRIMARY KEY (activity_id, idx)
+);
+
 -- Courbes d'une séance (FC, vitesse, altitude, GPS…) en JSON compressé
 CREATE TABLE IF NOT EXISTS streams (
     activity_id TEXT PRIMARY KEY,
@@ -202,11 +218,96 @@ CREATE TABLE IF NOT EXISTS ressentis (
     modifie_le  TEXT NOT NULL,
     envoye_le   TEXT
 );
+
+-- Le générateur de parcours (dossier parcours/). Rien de tout ça ne part au coach ni au relais.
+CREATE TABLE IF NOT EXISTS parcours_zones (
+    id         TEXT PRIMARY KEY,
+    nom        TEXT NOT NULL,
+    contour    TEXT NOT NULL,             -- JSON : [[latitude, longitude], …]
+    depart     TEXT,                      -- JSON : [latitude, longitude], le départ habituel de cette zone
+    interdits  TEXT NOT NULL DEFAULT '[]',-- JSON : les secteurs à éviter, un contour chacun
+    cree_le    TEXT NOT NULL,
+    modifie_le TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS parcours (
+    id          TEXT PRIMARY KEY,
+    nom         TEXT NOT NULL,
+    note        TEXT,
+    favori      INTEGER NOT NULL DEFAULT 0,
+    points      TEXT NOT NULL,            -- JSON : [[latitude, longitude, altitude], …]
+    sol         TEXT NOT NULL,            -- une lettre par segment (parcours/voies.py)
+    traits      TEXT,                     -- un caractère par segment : éclairé, boueux… (voies.py) ; vide avant la version 8
+    mesures     TEXT NOT NULL,            -- JSON : distance, D+, parts de chemin et de route
+    infos       TEXT,                     -- JSON : d'où il vient (GPX, sortie), la course dont c'est le parcours, ses blocs
+    date_prevue TEXT,                     -- jour prévu, AAAA-MM-JJ
+    seance      TEXT,                     -- la séance du calendrier à laquelle il est attaché (calendrier.event_key)
+    envoi       TEXT,                     -- JSON : son envoi sur la montre
+    cree_le     TEXT NOT NULL,
+    modifie_le  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS parcours_evites (
+    id      TEXT PRIMARY KEY,
+    lat     REAL NOT NULL,
+    lon     REAL NOT NULL,
+    cree_le TEXT NOT NULL
+);
+-- Où le coureur est passé, par cases de 30 m, un an en arrière ; et les séances déjà rangées dedans
+CREATE TABLE IF NOT EXISTS parcours_cases (
+    cellule INTEGER NOT NULL,
+    jour    TEXT NOT NULL,
+    PRIMARY KEY (cellule, jour)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS parcours_cases_vues (
+    activity_id TEXT PRIMARY KEY
+);
+-- Les cases vues un jour ou l'autre, sans limite de temps : la part des chemins de la zone déjà courus
+CREATE TABLE IF NOT EXISTS parcours_decouvertes (
+    cellule INTEGER PRIMARY KEY,
+    jour    TEXT NOT NULL                 -- la première fois
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS parcours_decouvertes_vues (
+    activity_id TEXT PRIMARY KEY
+);
+-- L'allure selon la pente, sortie par sortie (parcours/allure.py)
+CREATE TABLE IF NOT EXISTS parcours_pentes (
+    activity_id TEXT PRIMARY KEY,
+    jour        TEXT NOT NULL,
+    contenu     TEXT NOT NULL             -- JSON : {pente : [nombre de mesures, facteur de temps au kilomètre]}
+);
+-- Chaque fois qu'un parcours gardé a été couru (parcours/passages.py) ; contenu NULL : cette sortie n'y est pas passée
+CREATE TABLE IF NOT EXISTS parcours_passages (
+    parcours_id TEXT NOT NULL,
+    activity_id TEXT NOT NULL,
+    contenu     TEXT,
+    PRIMARY KEY (parcours_id, activity_id)
+);
+-- Les départs qui ont un nom, et les réglages gardés sous un nom
+CREATE TABLE IF NOT EXISTS parcours_lieux (
+    id      TEXT PRIMARY KEY,
+    nom     TEXT NOT NULL,
+    lat     REAL NOT NULL,
+    lon     REAL NOT NULL,
+    cree_le TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS parcours_recettes (
+    id       TEXT PRIMARY KEY,
+    nom      TEXT NOT NULL,
+    reglages TEXT NOT NULL,               -- JSON : les réglages de la page (parcours/page.py, KEPT)
+    cree_le  TEXT NOT NULL
+);
+-- Les parcours préparés la veille pour une séance
+CREATE TABLE IF NOT EXISTS parcours_prets (
+    jour    TEXT NOT NULL,
+    seance  TEXT NOT NULL,                -- sa clé (calendrier.event_key)
+    contenu TEXT NOT NULL,                -- JSON : les propositions, comme une recherche les rend
+    cree_le TEXT NOT NULL,
+    PRIMARY KEY (jour, seance)
+);
 """
 
 # Réglages par défaut. Tous modifiables depuis la page « Réglages » ou par Claude.
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "vma_kmh": 16.0,
+    "vma_kmh": None,           # None = jamais donnée : des % à la place des allures, plutôt qu'une allure inventée
     "fc_max": None,            # None = valeur de tes zones Garmin, sinon FC max observée
     "fc_repos": None,          # None = médiane de ta FC de repos sur 30 jours
     "sexe": "H",               # coefficient du TRIMP de Banister (H = 1,92 ; F = 1,67)
@@ -215,7 +316,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "objectif": {"nom": "", "date": "", "distance_km": None, "temps_cible": ""},
     "objectifs_secondaires": [],  # les autres objectifs (voir objectifs.py) ; l'objectif principal reste ci-dessus
     "postes": {                # ancien réglage (0.1 à 0.4), relu si « horaires » est vide
-        "actif": True,
+        "actif": False,        # personne n'est en 2x8 avant de l'avoir dit
         "impaires": "matin",   # semaines ISO impaires
         "paires": "soir",      # semaines ISO paires
         "jours_ouvres": True,  # comparer uniquement du lundi au vendredi
@@ -232,6 +333,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "fit_auto_jours": 180,     # télécharge automatiquement les FIT des N derniers jours
     "historique_depuis": None,  # date du premier import
     "carte_fond": "osm",       # osm | ign | aucun
+    "parcours_prets": True,    # trois parcours préparés la veille de chaque séance (parcours/prets.py)
     "canal_maj": "stable",     # stable | beta : quelles versions proposer aux mises à jour
     "charge_source": "garmin",  # garmin (charge Garmin si dispo) | trimp
     "profil": {"prenom": "", "logo": "foulee"},  # en-tête de l'interface (logo au choix ou photo)
@@ -292,6 +394,9 @@ def _needs_init(path: Path) -> bool:
         probe = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
         try:
             row = probe.execute("SELECT value FROM meta WHERE key = 'init_version'").fetchone()
+            # en ligne, le schéma change sans que le numéro de version bouge
+            if _schema_version(probe) < SCHEMA_VERSION:
+                return True
         finally:
             probe.close()
     except sqlite3.Error:
@@ -317,6 +422,15 @@ def _migrate(conn: sqlite3.Connection) -> None:
             _migrate_v2(conn)
         if version < 4:
             _migrate_renfo(conn)  # 3 et 4 : la même relecture, une seule fois
+        if version == 5:  # la table existe sans sa dernière colonne : les fichiers se relisent (renfo_series.backfill)
+            if "pauses" not in {r["name"] for r in conn.execute("PRAGMA table_info(exercise_sets)")}:
+                conn.execute("ALTER TABLE exercise_sets ADD COLUMN pauses INTEGER NOT NULL DEFAULT 0")
+            conn.execute("DELETE FROM exercise_sets")
+        if version < 8:
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(parcours)")}
+            for name in ("traits", "infos"):
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE parcours ADD COLUMN {name} TEXT")
         conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),))
         conn.commit()
     except BaseException:

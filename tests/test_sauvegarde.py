@@ -1,6 +1,7 @@
 """Sauvegardes et restauration du relais (page d'administration), et la supervision du serveur."""
 import io
 import json
+import re
 import sys
 import zipfile
 
@@ -37,9 +38,9 @@ def admin(server):  # noqa: F811
 
 def test_backup_then_partial_and_full_restores(server, admin):  # noqa: F811
     with store.session() as conn:
-        jason = store.find(conn, "jason")["id"]
-        lea = store.create_account(conn, ident="lea", name="Léa", password=PASSWORD, role="eleve", coach_id=jason)["id"]
-    space_note(jason, "jason-avant")
+        simon = store.find(conn, "simon")["id"]
+        lea = store.create_account(conn, ident="lea", name="Léa", password=PASSWORD, role="eleve", coach_id=simon)["id"]
+    space_note(simon, "simon-avant")
     space_note(lea, "lea-avant")
     secret = config.secrets_dir() / "essai-secret.txt"
     secret.write_text("valeur-avant")
@@ -53,7 +54,7 @@ def test_backup_then_partial_and_full_restores(server, admin):  # noqa: F811
     state = wait_done(admin)
     (first,) = state["sauvegardes"]
     assert first["parties"] == everything and first["comptes"] == 3 and first["espaces"] == 2
-    assert {m["identifiant"] for m in first["membres"]} == {"jason", "lea"}
+    assert {m["identifiant"] for m in first["membres"]} == {"simon", "lea"}
     download = admin.get(f"/api/en-ligne/admin/sauvegardes/fichier/{first['nom']}")
     assert download.status_code == 200 and download.headers["content-type"] == "application/zip"
     raw = download.content
@@ -62,14 +63,14 @@ def test_backup_then_partial_and_full_restores(server, admin):  # noqa: F811
         assert "relais/relais.db" in names and "reglages/meta.json" in names and "secrets/secrets.bin" in names
         assert any(n.startswith(f"espaces/compte-{lea}/") for n in names)
         assert b"valeur-avant" not in archive.read("secrets/secrets.bin")       # chiffrés
-    assert login(server, "jason").get(f"/api/en-ligne/admin/sauvegardes/fichier/{first['nom']}").status_code == 403
+    assert login(server, "simon").get(f"/api/en-ligne/admin/sauvegardes/fichier/{first['nom']}").status_code == 403
     assert admin.get("/api/en-ligne/admin/sauvegardes/fichier/..%2Frelais.db").status_code in (400, 404)
 
     # Tout change ensuite
     with store.session() as conn:
         service.update(conn, {"inscriptions": False})
         store.delete_account(conn, lea)
-    space_note(jason, "jason-apres")
+    space_note(simon, "simon-apres")
     secret.write_text("valeur-apres")
 
     def restore(parts, **extra):
@@ -96,11 +97,11 @@ def test_backup_then_partial_and_full_restores(server, admin):  # noqa: F811
     with store.session() as conn:
         assert store.find(conn, "lea")["id"] == lea
     admin = login(server, ADMIN)                                             # sa session date d'avant
-    # 4. Un seul espace : celui de Jason, pas celui de Léa
+    # 4. Un seul espace : celui de Simon, pas celui de Léa
     space_note(lea, "lea-apres")
-    assert restore(["espaces"], comptes=[jason]).status_code == 200
+    assert restore(["espaces"], comptes=[simon]).status_code == 200
     state = wait_done(admin)
-    assert space_note(jason) == "jason-avant" and space_note(lea) == "lea-apres"
+    assert space_note(simon) == "simon-avant" and space_note(lea) == "lea-apres"
     assert "1 espace(s)" in state["travail"]["message"]
     # Chaque restauration a laissé une sauvegarde de sécurité
     assert sum("avant-restauration" in b["nom"] for b in state["sauvegardes"]) == 4
@@ -154,7 +155,7 @@ def test_server_supervision(server, admin, monkeypatch):  # noqa: F811
     assert seen == ["relais.foulee.test", "app.foulee.test", "www.foulee.test"]           # de l'extérieur
     assert all(c["joignable"] for c in data["cloudflare"]["exterieur"])
     assert set(data["voisins"]) >= {"relais", "mise_a_jour", "garmin_dernier_envoi", "courriel"}
-    assert login(server, "jason").get("/api/en-ligne/admin/supervision").status_code == 403
+    assert login(server, "simon").get("/api/en-ligne/admin/supervision").status_code == 403
 
 
 def test_admin_page_has_the_server_map_and_the_backups(server, admin):  # noqa: F811
@@ -163,12 +164,12 @@ def test_admin_page_has_the_server_map_and_the_backups(server, admin):  # noqa: 
                   'class="adm-rail"', 'data-go="sauvegardes"', 'id="sec-sauvegardes"', 'href="/">', 'id="carte-comptes"', 'id="carte-commandes"'):
         assert piece in page, piece
     # une rubrique par entrée de la colonne, chacune bien refermée
-    from foulee.enligne import ADMIN_SECTIONS
+    from foulee.enligne_admin import ADMIN_SECTIONS
     assert page.count('<section class="adm-sec"') == page.count("</section>") == len(ADMIN_SECTIONS)
     for key, _title, _icon in ADMIN_SECTIONS:
         assert f'data-go="{key}"' in page and f'data-sec="{key}"' in page, key
-    assert '<script type="module" src="/static/js/admin-serveur.js?v=' in page
-    assert '<link rel="stylesheet" href="/static/css/admin-serveur.css?v=' in page
+    assert re.search(r'<script type="module" src="/static/v-[0-9a-f]{12}/js/admin-serveur.js">', page)
+    assert re.search(r'<link rel="stylesheet" href="/static/v-[0-9a-f]{12}/css/admin-serveur.css">', page)
     script = admin.get("/static/js/admin-serveur.js")
     assert script.status_code == 200 and "javascript" in script.headers["content-type"]
     source = script.text
@@ -195,3 +196,41 @@ def test_supervision_needs_no_linux_extras(server, admin, monkeypatch):  # noqa:
     assert data["voisins"]["mise_a_jour"] is None
     assert not any(c["joignable"] for c in data["cloudflare"]["exterieur"])
     supervision.forget()
+
+
+def test_nightly_backup_keeps_only_the_last(server, admin):  # noqa: F811
+    """Chaque nuit à 4 h 30 : une sauvegarde sans les secrets, qui remplace celle de la veille ; celles faites à la
+    main restent. Manquée (serveur éteint), elle est due dès le retour."""
+    from datetime import datetime, timedelta
+
+    admin.post("/api/en-ligne/admin/sauvegardes", json={"parties": ["reglages"]})
+    (manual,) = wait_done(admin)["sauvegardes"]
+    assert sauvegarde.auto_due()  # aucune automatique encore
+    sauvegarde.start_auto()
+    names = [b["nom"] for b in wait_done(admin)["sauvegardes"]]
+    (first,) = [n for n in names if n.endswith("-auto.zip")]
+    assert manual["nom"] in names and len(names) == 2
+    data = next(b for b in sauvegarde.listing() if b["nom"] == first)
+    assert set(data["parties"]) == {"relais", "reglages", "espaces"} and data["origine"] == "auto"
+    # faite : plus rien à faire avant le prochain 4 h 30
+    now = store.local_now()
+    slot = now.replace(hour=4, minute=30, second=0, microsecond=0)
+    slot = slot if now < slot else slot + timedelta(days=1)
+    assert not sauvegarde.auto_due(now) and not sauvegarde.auto_due(slot - timedelta(minutes=1))
+    assert sauvegarde.auto_due(slot) and sauvegarde.auto_due(slot + timedelta(hours=5))
+    assert isinstance(now, datetime)
+    # la même, téléchargée puis renvoyée, n'est plus « celle de la nuit »
+    sent = sauvegarde.receive([sauvegarde.path_of(first).read_bytes()], first)
+    sauvegarde.start_auto()
+    names = [b["nom"] for b in wait_done(admin)["sauvegardes"]]
+    autos = [n for n in names if sauvegarde.AUTO_NAME.search(n)]
+    assert len(autos) == 1 and autos != [first] and manual["nom"] in names and sent in names
+
+
+def test_nightly_backup_without_room_keeps_the_previous(server, admin, monkeypatch):  # noqa: F811
+    sauvegarde.start_auto()
+    wait_done(admin)
+    monkeypatch.setattr(sauvegarde, "estimate", lambda parts: 10 ** 18)
+    with pytest.raises(sauvegarde.BackupError, match="Pas assez de place"):
+        sauvegarde.start_auto()
+    assert len(sauvegarde.listing()) == 1

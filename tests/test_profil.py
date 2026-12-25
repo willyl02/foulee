@@ -96,7 +96,7 @@ def test_export_then_import_elsewhere(tmp_path, monkeypatch):
     other = TestClient(web.create_app())
     assert not profile.photo_path().exists()
     report = other.post("/api/reglages/import", json={"donnees": data}, headers=WRITE).json()
-    assert report["photo"] and report["vues"] >= 7 and report["recalcul"]
+    assert report["photo"] and report["vues"] == 6 and report["recalcul"]  # les cinq vues fournies et la sienne
     boot = other.get("/api/bootstrap").json()
     assert boot["reglages"]["vma_kmh"] == 15.2 and boot["reglages"]["zones_fc"]["methode"] == "pct_reserve"
     assert boot["reglages"]["canal_maj"] == "stable"  # le canal reste propre à chaque installation

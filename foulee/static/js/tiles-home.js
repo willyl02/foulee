@@ -2,10 +2,11 @@
 // semaine, records, journée en détail, mon club.
 import * as api from "./api.js";
 import * as C from "./charts.js";
+import { canSync, lastData } from "./en-ligne.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { brandMark } from "./logos.js";
-import { SPORT_ICON, weekPlanChip } from "./tiles-agenda.js";
+import { routeOf, SPORT_ICON, weekPlanChip } from "./tiles-agenda.js";
 import { message } from "./tiles-data.js";
 
 const STATE_ICON = { bon: "check", moyen: "flat", alerte: "warning" };
@@ -47,8 +48,11 @@ export const profil = {
         chips.push(`<a class="chip chip-warn" href="#/vue/club">${icon("warning")}${lic.expiree ? "Licence expirée" : `Licence à renouveler : J−${lic.jours_restants}`}</a>`);
       }
     }
-    const last = b.synchro?.derniere_reussie;
-    chips.push(`<span class="chip chip-muted">${icon("sync")}${last ? `<span data-rel="${F.escape(last)}" data-rel-prefix="Synchro ">Synchro ${F.escape(F.relative(last))}</span>` : "Jamais synchronisé"}</span>`);
+    // sans rien à synchroniser (la montre envoie toute seule), c'est l'heure de ses dernières données qui compte
+    const own = canSync(b);
+    const last = own ? b.synchro?.derniere_reussie : lastData(b);
+    const word = own ? "Synchro " : "Données ";
+    if (last || own) chips.push(`<span class="chip chip-muted">${icon("sync")}${last ? `<span data-rel="${F.escape(last)}" data-rel-prefix="${word}">${word}${F.escape(F.relative(last))}</span>` : "Jamais synchronisé"}</span>`);
     const name = b.profil?.prenom_affiche;
     const avatar = b.profil?.photo
       ? `<img class="hello-photo" src="/api/profil/photo?v=${b.profil.photo_maj || 0}" alt="">`
@@ -227,15 +231,20 @@ export const allures = {
     };
 
     const draw = () => {
-      const sub = tab === "vameval" ? "Barème VAMEVAL du club" : `Ta VMA : ${F.dec1(data.vma)} km/h`;
+      const sub = tab === "vameval" ? "Barème VAMEVAL du club" : data.vma ? `Ta VMA : ${F.dec1(data.vma)} km/h` : "Ta VMA n'est pas encore donnée";
       body.innerHTML = `<div class="tile-head tile-head-tools"><h2 class="tile-title">${F.escape(title)}</h2><span class="tile-sub">${F.escape(sub)}</span>
-          <div class="segmented small" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}" aria-pressed="${k === tab}">${l}</button>`).join("")}</div></div>
-        <div class="vma-scroll">${tab === "vameval" ? vamevalPanel() : `${pacesTable(data)}${trackTable(data)}`}</div>
+          <div class="segmented small" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}</button>`).join("")}</div></div>
+        <div class="vma-scroll">${tab === "vameval" ? vamevalPanel() : `${data.lignes.length ? pacesTable(data) : `<p class="computed">${icon("run")}<span>Donne ta VMA dans <a href="#/reglages?section=coureur">Réglages → Moi</a> (Foulée peut l'estimer), ou fais le test VAMEVAL : tes allures s'afficheront ici.</span></p>`}${data.piste ? trackTable(data) : ""}`}</div>
         ${tab === "tableau" ? `<div class="vma-foot">
           <label class="inline-field"><span>Comparer avec une VMA de</span><input type="number" step="0.1" min="6" max="30" data-compare value="${compare || ""}" placeholder="—" aria-label="Autre VMA à comparer (km/h)"><span>km/h</span></label>
-          <span class="hint">Survole une bande pour savoir à quoi elle sert.</span>
+          <span class="hint" data-band-hint aria-live="polite">${matchMedia("(hover: none)").matches ? "Touche" : "Survole"} une bande pour savoir à quoi elle sert.</span>
         </div>` : ""}`;
       body.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; draw(); }));
+      // Au doigt, rien à survoler : toucher une bande écrit à quoi elle sert, sous le tableau
+      body.querySelectorAll("th.band[title]").forEach((th) => th.addEventListener("click", () => {
+        const hint = body.querySelector("[data-band-hint]");
+        if (hint) hint.textContent = `${th.textContent}, ${th.title}`;
+      }));
       body.querySelector("[data-compare]")?.addEventListener("change", async (e) => {
         const v = Number(e.target.value);
         compare = v >= 6 && v <= 30 ? v : null;
@@ -286,6 +295,9 @@ function actChip(s, plan = null) {
     ${plan ? `<i class="wday-arrow" aria-hidden="true"></i>` : ""}${icon(SPORT_ICON[s.sport] || "activity")}<span>${s.distance_km ? `${F.dec1(s.distance_km)} km` : F.escape(s.duree)}</span></button>`;
 }
 
+/** Le parcours de la séance, juste dessous : celui qu'on a suivi, ou celui qui attend. */
+const routeChip = (r) => (r ? `<a class="wday-act wday-route is-linked" href="#/parcours?id=${F.escape(r.id)}" title="${F.escape(r.title)}"><i class="wday-arrow" aria-hidden="true"></i>${icon("map")}<span>${F.escape(r.nom)}</span></a>` : "");
+
 export const semaine = {
   title: () => "Ta semaine",
   async render(body, p, ctx) {
@@ -306,8 +318,8 @@ export const semaine = {
         return `<div class="wday${day.date === today ? " today" : ""}${day.passe ? "" : " future"}${planned.some((x) => x.type === "course") ? " race" : ""}">
           <div class="wday-head"><b>${F.escape(day.jour.slice(0, 3))}.</b><span>${F.parseDate(day.date).getDate()}</span></div>
           ${label ? `<div class="wday-shift" style="--c:${color}">${F.escape(label)}</div>` : ""}
-          ${planned.map((x) => weekPlanChip(x) + day.seances.filter((s) => s.id === x.seance_id).map((s) => actChip(s, x)).join("")).join("")}
-          ${day.seances.filter((s) => !planned.some((x) => x.seance_id === s.id)).map((s) => actChip(s)).join("")}
+          ${planned.map((x) => { const run = day.seances.find((s) => s.id === x.seance_id); return weekPlanChip(x) + (run ? actChip(run, x) : "") + routeChip(routeOf(x, run)); }).join("")}
+          ${day.seances.filter((s) => !planned.some((x) => x.seance_id === s.id)).map((s) => actChip(s) + routeChip(routeOf(null, s))).join("")}
         </div>`;
       }).join("")}</div>
       <div class="week-totals">
@@ -353,7 +365,7 @@ const PHASE_LABELS = { profond: "Profond", "léger": "Léger", paradoxal: "Parad
 function timeAxis(P) {
   return {
     type: "time", axisLine: { lineStyle: { color: P.base } }, axisTick: { show: false }, splitLine: { show: false },
-    axisLabel: { color: P.muted, fontSize: 12, hideOverlap: true, formatter: (v) => { const d = new Date(v); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; } },
+    axisLabel: { color: P.muted, fontSize: 12, hideOverlap: true, formatter: (v) => { const d = new Date(v); return d.getMinutes() ? hhmm(v) : `${d.getHours()} h`; } },
   };
 }
 

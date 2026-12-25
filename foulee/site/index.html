@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foulée · le tableau de bord des coureurs du club</title>
-<meta name="description" content="Foulée : ta forme, tes séances et ton coach, à partir de ta montre Garmin. En ligne ou installé sur ton ordinateur. Gratuit, sans publicité.">
+<title>Foulée, l'entraînement des coureurs du club</title>
+<meta name="description" content="Foulée part de ta montre Garmin : ta forme du matin, la séance de ton coach avec tes allures, un parcours pour la courir. En ligne, sur ton téléphone ou ton ordinateur. Gratuit, sans publicité.">
 <meta name="theme-color" content="#101614">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/site.css">
@@ -14,87 +14,119 @@
   <header class="top">
     <img src="/logo.svg" width="36" height="36" alt="">
     <span class="name">Foulée</span>
-    <nav aria-label="Sur cette page"><a href="#fonctions">Ce que fait Foulée</a><a href="#versions">En ligne ou installé</a><a href="#coach">Avec ton coach</a></nav>
+    <nav aria-label="Sur cette page"><a href="#journee">Une journée</a><a href="#coach">Avec ton coach</a><a href="#reste">Tout le reste</a><a href="#commencer">Commencer</a></nav>
   </header>
 
   <div class="hero">
-    <div>
+    <div class="hero-text">
       <span class="balise" aria-hidden="true"><i></i><i></i></span>
-      <h1>Ta foulée,<br>tes données, <em>ton coach</em>.</h1>
-      <p class="lead">Foulée rassemble ce que mesure ta montre Garmin : forme du jour, sommeil, séances, charge
-        d'entraînement, renfo. Ton coach te propose ses séances, elles partent sur ta montre en un clic.</p>
+      <h1>Ta foulée,<br>tes données,<br>ton coach.</h1>
+      <p class="lead">Ta montre Garmin mesure tout. Foulée en tire ce qui compte aujourd'hui : ta forme, la séance que ton coach a
+        prévue, et par où passer pour la courir.</p>
       <div class="cta">
         <a class="btn primary" href="{{APP}}">Ouvrir Foulée en ligne<small>avec ton compte Foulée</small></a>
-        <a class="btn" href="/notice.pdf">Lire la notice<small>PDF, avec des captures</small></a>
+        <a class="btn" href="/notice.pdf">Lire la notice<small>PDF</small></a>
       </div>
+      <p class="note">Gratuit, sans publicité, sur ton téléphone ou ton ordinateur. Rien à installer.</p>
     </div>
-    <div class="mark" aria-hidden="true">
-      <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#182020"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" fill="#d3263a"/></svg>
-    </div>
+    <figure class="phone hero-phone"><img src="/images/seance-du-jour.webp" width="780" height="1688" alt="L'Accueil de Foulée au téléphone : la séance du jour, seuil 3 fois 3 km, avec l'allure de chaque bloc et le bon créneau pour y aller."></figure>
   </div>
 
-  <section id="fonctions">
-    <h2>Ce que fait Foulée</h2>
-    <p class="sub">Les chiffres de ta montre, rangés pour répondre à une question : où j'en suis, et quoi faire aujourd'hui.</p>
-    <div class="grid">
-      <div class="card"><div class="dot" style="--c: var(--green)"></div><h3>La forme du jour</h3><p>Sommeil, VFC, Body Battery, fréquence cardiaque au repos : un coup d'œil le matin pour savoir comment attaquer la journée.</p></div>
-      <div class="card"><div class="dot" style="--c: var(--blue)"></div><h3>Tes séances, décortiquées</h3><p>Chaque fraction avec son allure, sa fréquence cardiaque et sa zone ; tes records, tes allures selon ta VMA.</p></div>
-      <div class="card"><div class="dot" style="--c: var(--orange)"></div><h3>Charge et fatigue</h3><p>La charge de chaque séance, ta forme et ta fatigue sur les dernières semaines, pour arriver frais le jour J.</p></div>
-      <div class="card"><div class="dot"></div><h3>Le renfo, équilibré</h3><p>Muscles travaillés, équilibre avant / arrière, séances de renfo à composer et à envoyer sur ta montre.</p></div>
-      <div class="card"><div class="dot" style="--c: #b48ae8"></div><h3>Tes vues à toi</h3><p>Des tuiles à placer comme tu veux : chaque vue raconte ce qui compte pour ton objectif.</p></div>
-      <div class="card"><div class="dot" style="--c: var(--ink-2)"></div><h3>Le club à portée</h3><p>Le logo et les sites du club dans la colonne, les liens utiles en un clic.</p></div>
-    </div>
-  </section>
-
-  <section id="versions">
-    <h2>Foulée en ligne, et la version installée</h2>
-    <p class="sub">Foulée en ligne prend pleinement le relais de la version à installer, qui n'est plus suivie.</p>
-    <div class="two">
-      <div class="card">
-        <span class="tag">En ligne</span>
-        <h3>Rien à installer</h3>
-        <ul>
-          <li>Ouvre-le sur ton téléphone ou ton ordinateur, avec ton compte Foulée.</li>
-          <li>Relie ta montre une fois : Garmin envoie tes données à chaque synchro.</li>
-          <li>Ton historique aussi, avec ta clé de l'API personnelle de Garmin (facultatif).</li>
-          <li>Withings, ton calendrier, ton coach, et plusieurs comptes pour la famille.</li>
-        </ul>
-        <a class="btn primary" href="{{APP}}">Ouvrir Foulée en ligne</a>
-        <a class="btn" href="/notice.pdf">La notice (PDF)</a>
-        <a class="btn" href="/guide-eleve.pdf">Le guide de l'élève (PDF)</a>
-        <a class="btn" href="/guide-coach.pdf">Le guide du coach (PDF)</a>
-        <a class="btn" href="/presentation.pdf">La présentation (PDF)</a>
-      </div>
-      <div class="card">
-        <span class="tag">Installé · plus suivi</span>
-        <h3>La version Windows et Mac</h3>
-        <ul>
-          <li>Elle n'est plus suivie depuis la 0.8.6 (décembre 2026) : plus de mise à jour ni de correction.</li>
-          <li>Foulée en ligne fait tout ce qu'elle faisait, sans rien installer, et reprend ton historique Garmin.</li>
-          <li>Crée ton compte en ligne avec le code de ton coach, relie ta montre, puis désinstalle-la.</li>
-        </ul>
-        <a class="btn" href="https://github.com/willyl02/foulee/releases/latest">Les anciennes versions</a>
+  <section id="journee">
+    <h2>Une journée avec Foulée</h2>
+    <div class="day">
+      <ol class="moments">
+        <li><span class="when">7 h</span><h3>Ta nuit, en clair</h3>
+          <p>Sommeil, VFC, cœur au repos, Body Battery : Foulée te dit si c'est un jour pour appuyer, ou pour lever le pied.</p></li>
+        <li><span class="when">8 h</span><h3>Ta séance du jour</h3>
+          <p>Ce que ton coach a prévu, avec tes allures à toi, et le bon créneau selon la météo et tes horaires de travail. Un appui,
+            et elle part sur ta montre.</p></li>
+        <li><span class="when">18 h</span><h3>Par où passer</h3>
+          <p>Une boucle depuis chez toi, tracée pour ta séance : tes efforts sur du plat, loin des carrefours, une vraie montée pour tes
+            côtes, des chemins que tu n'as pas encore pris. Elle part sur ta montre, elle aussi.</p></li>
+        <li><span class="when">19 h 30</span><h3>Ce que tu as fait</h3>
+          <p>Chaque fraction face à l'allure prévue, ton cœur, tes zones. Note ton ressenti de 1 à 10 : ton coach le voit si tu le
+            veux.</p></li>
+        <li><span class="when">Dimanche</span><h3>Ta semaine en cinq lignes</h3>
+          <p>Par e-mail à 20 h, si tu le demandes : ce que tu as fait, ce qui vient, et les jours qui restent avant ta course.</p></li>
+      </ol>
+      <div class="pair">
+        <figure class="phone"><img src="/images/parcours.webp" width="780" height="1688" loading="lazy" alt="Un parcours de 12 km sur la carte : les trois efforts de la séance sont en orange, le reste en rouge."></figure>
+        <figure class="phone"><img src="/images/calendrier.webp" width="780" height="1688" loading="lazy" alt="Le calendrier du mois : les séances faites, celles prévues, et le compte à rebours de la prochaine course."></figure>
       </div>
     </div>
   </section>
 
   <section id="coach">
     <h2>Avec ton coach</h2>
-    <p class="sub">Ton coach te donne un code d'inscription : ton compte rejoint son groupe.</p>
-    <div class="cta" style="margin:0 0 18px"><a class="btn" href="/guide-eleve.pdf">Le guide de l'élève<small>PDF, 12 pages</small></a>
-      <a class="btn" href="/guide-coach.pdf">Le guide du coach<small>PDF, 11 pages</small></a></div>
-    <div class="grid">
-      <div class="card"><div class="dot" style="--c: var(--blue)"></div><h3>Ses séances sur ta montre</h3><p>Avec tes allures à toi, à leur date dans ton calendrier Garmin Connect™.</p></div>
-      <div class="card"><div class="dot" style="--c: var(--green)"></div><h3>Tu choisis ce qu'il voit</h3><p>Case par case : tes séances, ta VMA, ton sommeil… rien ne part sans ton accord.</p></div>
-      <div class="card"><div class="dot" style="--c: var(--orange)"></div><h3>Les messages au bon endroit</h3><p>Une conversation avec ton coach, le fil du groupe, et un fil sous chaque séance.</p></div>
+    <div class="two">
+      <div>
+        <h3>Tu cours</h3>
+        <dl>
+          <dt>Ses séances sur ta montre</dt><dd>Avec tes allures, à leur date dans ton calendrier Garmin Connect™.</dd>
+          <dt>Une notification quand il t'envoie une séance</dt><dd>Ou quand il t'écrit. La toucher l'ouvre. La nuit, Foulée se tait : tu choisis tes heures calmes.</dd>
+          <dt>Un plan jusqu'à ta course</dt><dd>Semaine par semaine, avec ses blocs, ses semaines allégées et son affûtage. Ton coach l'ajuste, ou tu le fais seul.</dd>
+          <dt>Tu choisis ce qu'il voit</dt><dd>Case par case : séances, ressenti, sommeil, poids… Rien ne part sans ton accord.</dd>
+        </dl>
+      </div>
+      <div>
+        <h3>Tu entraînes</h3>
+        <dl>
+          <dt>Qui voir d'abord</dt><dd>Une séance trop dure, deux manquées, trois nuits courtes : l'élève passe en tête de ta page, avec la raison.</dd>
+          <dt>Une séance pour tout le groupe</dt><dd>Chacun la reçoit à ses allures, selon sa VMA. Tes groupes de niveau se rangent tout seuls.</dd>
+          <dt>Des plans qui se règlent</dt><dd>Volume, blocs, charge et décharge : bouge un curseur, la courbe suit.</dd>
+          <dt>Les messages au bon endroit</dt><dd>Une conversation par élève, le fil du groupe, et un fil sous chaque séance.</dd>
+        </dl>
+      </div>
     </div>
-    <p class="note" style="margin-top:22px">Les données Garmin viennent de Garmin Connect™, avec ton accord. Garmin et Garmin Connect sont des marques de Garmin Ltd. ou de ses filiales ; Foulée est un projet indépendant, ni affilié ni approuvé par Garmin.</p>
+  </section>
+
+  <section id="reste">
+    <h2>Tout le reste</h2>
+    <dl class="rest">
+      <div><dt>Tes vues</dt><dd>Des tuiles à placer comme tu veux : charge, forme, records, zones, allures selon ta VMA.</dd></div>
+      <div><dt>L'Atelier</dt><dd>Construis tes séances de course et de renfo, et envoie-les sur ta montre.</dd></div>
+      <div><dt>Le renfo</dt><dd>Les muscles travaillés, l'équilibre avant et arrière, des exercices animés.</dd></div>
+      <div><dt>Tes objectifs</dt><dd>Le compte à rebours, l'allure à tenir, et tes courses de préparation.</dd></div>
+      <div><dt>Ta course</dt><dd>Importe son parcours (GPX) : Foulée te donne l'allure à tenir kilomètre par kilomètre, côtes comprises.</dd></div>
+      <div><dt>Tes horaires</dt><dd>2x8, 3x8, de nuit : ta récupération comparée d'un poste à l'autre.</dd></div>
+      <div><dt>Withings</dt><dd>Ta balance, ton tensiomètre et ton capteur de sommeil, à côté de ta montre.</dd></div>
+      <div><dt>Claude</dt><dd>Pose tes questions à l'assistant d'Anthropic : il répond avec tes vrais chiffres, si tu l'y autorises.</dd></div>
+      <div><dt>Le club et la famille</dt><dd>Les sites du club à un clic, et un compte par coureur sur le même appareil.</dd></div>
+    </dl>
+  </section>
+
+  <section id="donnees">
+    <h2>Tes données sont à toi</h2>
+    <p class="wide">Foulée est gratuit, sans publicité, et ne vend rien. Ton coach ne voit que ce que tu as coché. Tu télécharges tout ce que Foulée
+      garde de toi quand tu veux, dans un fichier qui s'ouvre sans lui. Tu supprimes ton compte ? Il ferme aussitôt, et tout s'efface
+      sept jours plus tard. <a href="/confidentialite">La politique de confidentialité</a> dit le détail.</p>
+  </section>
+
+  <section id="commencer">
+    <h2>Commencer</h2>
+    <ol class="steps">
+      <li><h3>Demande ton code</h3><p>À ton coach, ou au club : un lien ou un QR code.</p></li>
+      <li><h3>Crée ton compte</h3><p>Avec ton e-mail. Un code à six chiffres arrive pour le confirmer.</p></li>
+      <li><h3>Relie ta montre Garmin</h3><p>Deux clics chez Garmin. Tes données arrivent ensuite toutes seules, à chaque synchro.</p></li>
+    </ol>
+    <div class="cta">
+      <a class="btn primary" href="{{APP}}">Ouvrir Foulée en ligne</a>
+      <a class="btn" href="/guide-eleve.pdf">Le guide de l'élève<small>PDF</small></a>
+      <a class="btn" href="/guide-coach.pdf">Le guide du coach<small>PDF</small></a>
+      <a class="btn" href="/presentation.pdf">La présentation<small>PDF</small></a>
+    </div>
+    <p class="ended"><span class="croix" aria-hidden="true"><i></i><i></i></span><span>La version à installer sur Windows et Mac n'est plus suivie depuis décembre 2026.
+      Foulée en ligne la remplace : crée ton compte, relie ta montre, puis désinstalle-la.
+      <a href="https://github.com/willyl02/foulee/releases/latest">Les anciennes versions</a></span></p>
   </section>
 </div>
 <footer>
   <div class="wrap">
     <div class="links"><a href="/confidentialite">Confidentialité</a><a href="/conditions">Conditions d'utilisation</a><a href="{{APP}}">Foulée en ligne</a><a href="https://github.com/willyl02/foulee">Code source</a><a href="mailto:{{CONTACT}}">Contact</a></div>
-    Foulée, projet gratuit et sans publicité, pour les coureurs et leurs coachs.
+    <p>Foulée, projet gratuit et sans publicité, pour les coureurs et leurs coachs. Les données Garmin viennent de Garmin Connect™, avec ton
+      accord. Garmin et Garmin Connect sont des marques de Garmin Ltd. ou de ses filiales ; Foulée est un projet indépendant, ni affilié
+      ni approuvé par Garmin. Les images viennent d'un compte de démonstration.</p>
   </div>
 </footer>
 </body>

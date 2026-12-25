@@ -15,7 +15,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any, Iterable
 
-from . import db, fitfile, metrics, renfo, schedule, zones as zone_methods
+from . import db, fitfile, francais, metrics, renfo, schedule, zones as zone_methods
 
 # ======================================================================
 #  Dates
@@ -159,12 +159,36 @@ def hr_profile(conn: sqlite3.Connection, settings: dict) -> dict:
     }
 
 
+def vma_of(settings: dict) -> float | None:
+    """La VMA du coureur, None tant qu'il ne l'a pas donnée : rien ne se calcule alors sur une VMA inventée."""
+    value = settings.get("vma_kmh")
+    return float(value) if value else None
+
+
+# Part de la VMA tenue selon la durée (loi de Péronnet et Thibault) : 100 % sur 7 minutes, puis une baisse avec le
+# logarithme du temps, d'autant plus forte que l'endurance est faible ; 6,4 est une endurance ordinaire.
+VMA_HOLD_MIN, VMA_ENDURANCE = 7.0, 6.4
+VMA_RACES = {5.0: (12, 60), 10.0: (25, 120)}  # distance (km) : temps plausibles (min)
+
+
+def estimate_vma(distance_km: float, seconds: float) -> float | None:
+    """Une VMA approchée d'après un temps récent sur 5 ou 10 km (None : temps ou distance hors de propos)."""
+    minutes = float(seconds or 0) / 60
+    low, high = VMA_RACES.get(float(distance_km or 0), (0, 0))
+    if not low <= minutes <= high:
+        return None
+    share = 1 - VMA_ENDURANCE / 100 * math.log(minutes / VMA_HOLD_MIN)
+    return round(float(distance_km) / (minutes / 60) / share, 1)
+
+
 def pace_profile(settings: dict, garmin_profile_data: dict | None = None) -> dict:
-    """Zones d'allure : quatre vitesses (m/s) entre les cinq zones, selon la méthode choisie."""
-    vma = float(settings.get("vma_kmh") or 16)
+    """Zones d'allure : quatre vitesses (m/s) entre les cinq zones, selon la méthode choisie (None sans VMA)."""
+    vma = vma_of(settings)
     result = zone_methods.pace_bounds(settings.get("zones_allure"), vma, settings.get("zones_allure_pct_vma"),
                                       (garmin_profile_data or {}).get("seuil_vitesse"))
     speeds = result["vitesses"]
+    if speeds is None:
+        return {**result, "bornes": []}
     result["bornes"] = [f"plus lent que {metrics.fmt_pace(speeds[0])}"] + [
         f"{metrics.fmt_pace(speeds[i])[:-4]} à {metrics.fmt_pace(speeds[i + 1])}" for i in range(3)
     ] + [f"plus rapide que {metrics.fmt_pace(speeds[3])}"]
@@ -175,7 +199,7 @@ def trimp_coef(settings: dict) -> float:
     return 1.67 if str(settings.get("sexe", "H")).upper().startswith("F") else 1.92
 
 
-def pace_bounds(settings: dict, garmin_profile_data: dict | None = None) -> list[float]:
+def pace_bounds(settings: dict, garmin_profile_data: dict | None = None) -> list[float] | None:
     """Bornes des zones d'allure (vitesses en m/s)."""
     return pace_profile(settings, garmin_profile_data)["vitesses"]
 
@@ -348,7 +372,14 @@ def store_activity_streams(conn: sqlite3.Connection, activity_id: str, decoded: 
         "updated_at = ? WHERE id = ?",
         (fit_path, decoded.get("vo2max"), db.now_iso(), activity_id),
     )
+    if decoded.get("sets"):
+        from . import renfo_series
+
+        renfo_series.store(conn, activity_id, decoded["sets"])
     update_activity_derived(conn, activity_id, settings, hrp, streams=decoded["streams"])
+    from .parcours import passages                   # ici : les parcours se servent déjà de ce module
+
+    passages.arrivee(conn, activity_id)
 
 
 def update_activity_derived(conn: sqlite3.Connection, activity_id: str, settings: dict, hrp: dict,
@@ -366,7 +397,7 @@ def update_activity_derived(conn: sqlite3.Connection, activity_id: str, settings
     pace_zones = None
     if streams and row["sport"] in metrics.RUNNING_SPORTS:
         bounds = (hrp.get("allure") or pace_profile(settings, _meta_json(conn, "garmin_profil")))["vitesses"]
-        pz = pace_zone_seconds(streams, bounds)
+        pz = pace_zone_seconds(streams, bounds) if bounds else None
         pace_zones = json.dumps(pz) if pz else None
     # Zones FC : celles comptées par la montre si l'on suit les zones Garmin, sinon recalculées
     # depuis la courbe de FC ; sans courbe, on garde le décompte de Garmin (meilleure approximation).
@@ -904,6 +935,9 @@ def zones(conn: sqlite3.Connection, kind: str, start: date, end: date, group: st
         pace = hrp["allure"]
         speeds = pace["vitesses"]
         names = list(pace["noms"])
+        if speeds is None:
+            return {"kind": kind, "noms": names, "bornes": [], "series": [], "methode": pace["methode"], "seances": 0,
+                    "sans_vma": True}
         bounds = [f"< {metrics.fmt_pace(speeds[0])}"] + [
             f"{metrics.fmt_pace(speeds[i])[:-4]} à {metrics.fmt_pace(speeds[i + 1])}" for i in range(len(speeds) - 1)
         ] + [f"> {metrics.fmt_pace(speeds[-1])}"]
@@ -1084,6 +1118,9 @@ def activity_measures(row: sqlite3.Row | dict, extra: dict) -> list[dict]:
         ("bb_impact", "Effet sur la Body Battery", num(extra.get("bb_impact"), "") if extra.get("bb_impact") is not None
          else None),
         ("steps", "Pas", f"{round(extra['steps']):,}".replace(",", " ") if extra.get("steps") else None),
+        ("calories", "Calories", num(row["calories"], "kcal")),
+        ("intensite", "Minutes d'intensité",  # Garmin compte double les minutes vigoureuses
+         num((extra.get("im_mod") or 0) + 2 * (extra.get("im_vig") or 0) or None, "min")),
         ("te_label", "Bénéfice principal", te_benefit_text(extra.get("te_label"))),
         ("lieu", "Lieu", extra.get("lieu")),
     ]
@@ -1099,7 +1136,8 @@ def activity_public(row: sqlite3.Row) -> dict:
     for key in ("hr_zones", "pace_zones", "hr_zones_garmin"):
         data[key] = json.loads(data[key]) if data.get(key) else None
     data["extra"] = _extra(row)
-    data["appareil"] = data["extra"].get("appareil")  # séances Strava : la montre ou le compteur d'origine
+    device = data["extra"].get("appareil")
+    data["appareil"] = device if str(device or "").lower() != "unknown" else None  # séances Strava : la montre ou le compteur d'origine
     speed = row["avg_speed"]
     data["allure"] = metrics.fmt_pace(speed) if row["sport"] in metrics.RUNNING_SPORTS + ("marche", "rando") else None
     data["vitesse_kmh"] = round(speed * 3.6, 1) if speed else None
@@ -1203,10 +1241,15 @@ def zone_tables(hrp: dict, row: sqlite3.Row | dict) -> dict:
 
     hr = seconds(row["hr_zones"])
     if hr:
-        out["fc"] = {"noms": list(hrp["noms"]), "bornes": list(hrp["bornes"]), "secondes": hr, "total": sum(hr),
+        # Le temps passé sous la zone 1 (repos entre les séries, départ tranquille) : sans lui, un renfo de 37 min
+        # disait « 2 s au total, 100 % d'échauffement ». Quelques secondes d'écart ne sont que des arrondis.
+        under = round((row["duration_s"] or 0) - sum(hr))
+        under = under if under >= max(60, 0.02 * sum(hr)) else 0
+        out["fc"] = {"noms": list(hrp["noms"]), "bornes": list(hrp["bornes"]), "secondes": hr, "total": sum(hr) + under,
+                     "sous": {"secondes": under, "borne": f"< {round(hrp['floors'][0])} bpm, ou sans FC"} if under and hrp["floors"][0] else None,
                      "methode": hrp["methode"]}
     pace = seconds(row["pace_zones"]) if row["sport"] in metrics.RUNNING_SPORTS else None
-    if pace:
+    if pace and hrp["allure"]["vitesses"]:
         allure = hrp["allure"]
         out["allure"] = {"noms": list(allure["noms"]), "bornes": list(allure["bornes"]), "secondes": pace,
                          "total": sum(pace), "methode": allure["methode"]}
@@ -1232,9 +1275,13 @@ def activity_detail(conn: sqlite3.Connection, activity_id: str, settings: dict) 
     data["mesures"] = activity_measures(row, data["extra"])
     data["effet"] = training_effect(conn, row, data["extra"])  # effet aérobie et anaérobie de Garmin (ou None)
     data["renfo"] = renfo.session(conn, activity_id, settings)  # exercices de renfo, muscles (ou None)
+    if data["renfo"]:
+        from . import renfo_series
+
+        data["renfo"]["mesures"] = renfo_series.measures(conn, row, data["extra"], streams)
     if row["sport"] in metrics.RUNNING_SPORTS:
-        vma = float(settings.get("vma_kmh") or 16)
-        if row["avg_speed"]:
+        vma = vma_of(settings)
+        if row["avg_speed"] and vma:
             data["pct_vma"] = round(row["avg_speed"] * 3.6 / vma * 100)
     return data
 
@@ -1250,8 +1297,11 @@ FAST_LAP_LONG_S = 150  # au-delà de 2 min 30, une fraction compte comme « long
 
 
 def fast_laps(conn: sqlite3.Connection, start: date, end: date, settings: dict) -> dict:
-    vma = float(settings.get("vma_kmh") or 16)
+    vma = vma_of(settings)
     pct = float(settings.get("fractions_seuil_pct_vma") or 85)
+    if vma is None:
+        return {"seuil_pct_vma": pct, "seuil_allure": None, "duree_longue_s": FAST_LAP_LONG_S, "seances": [],
+                "sans_vma": True}
     threshold = vma * pct / 100 / 3.6
     # Course sur route/piste uniquement : en trail, une descente rapide n'est pas une fraction.
     rows = conn.execute(
@@ -1329,12 +1379,12 @@ def objective(settings: dict) -> dict:
         pass
     if target_s and distance:
         speed = distance * 1000 / target_s
-        vma = float(settings.get("vma_kmh") or 16)
+        vma = vma_of(settings)
         result.update({
             "vitesse_cible": round(speed, 3),
             "allure_cible": metrics.fmt_pace(speed),
             "vitesse_cible_kmh": round(speed * 3.6, 2),
-            "pct_vma": round(speed * 3.6 / vma * 100, 1),
+            "pct_vma": round(speed * 3.6 / vma * 100, 1) if vma else None,
         })
     return result
 
@@ -1459,8 +1509,8 @@ def vameval(test: Any) -> dict | None:
 
 def paces_table(settings: dict, compare: float | None = None, test: Any = None) -> dict:
     """Tout le classeur « Allures d'entraînement selon la VMA » : allures, vitesses, temps de passage."""
-    vma = float(settings.get("vma_kmh") or 16)
-    rows = [vma_row("Ma VMA", vma)]
+    vma = vma_of(settings)
+    rows = [vma_row("Ma VMA", vma)] if vma else []
     vam = vameval(test or settings.get("vameval")) if (test or settings.get("vameval")) else None
     if vam:
         exact = 8 + 0.5 * (vam["secondes"] / 60 - 2)  # sans arrondi, comme le classeur
@@ -1468,8 +1518,9 @@ def paces_table(settings: dict, compare: float | None = None, test: Any = None) 
         rows.append(vma_row("Palier validé", vam["vma_palier"]))
     if compare and 6 <= float(compare) <= 30:
         rows.append(vma_row("Autre VMA", float(compare)))
+    track = float(compare) if compare and 6 <= float(compare) <= 30 else vma
     return {"vma": vma, "bandes": VMA_BANDS, "pct": [p for band in VMA_BANDS for p in band["pct"]],
-            "lignes": rows, "piste": track_times(float(compare) if compare and 6 <= float(compare) <= 30 else vma),
+            "lignes": rows, "piste": track_times(track) if track else None,
             "usages": VMA_USES, "test": vam}
 
 
@@ -1630,7 +1681,7 @@ def day_form(conn: sqlite3.Connection, day: date | None, settings: dict) -> dict
         add("sleep_spo2_avg", spo2, when, "bon" if spo2 >= 94 else "moyen" if spo2 >= 90 else "alerte",
             "95 % et plus = habituel", "", _graph(conn, "sleep_spo2_avg", when, 14, seuil=95, legende="14 nuits, repère à 95 %"))
     states = [i["etat"] for i in items if i["etat"]]
-    watch = [i["label"].lower() for i in items if i["etat"] in ("moyen", "alerte")]
+    watch = [francais.inside(i["label"]) for i in items if i["etat"] in ("moyen", "alerte")]
     if not states:
         verdict, summary = None, "Pas encore de mesures de la nuit : synchronise ta montre."
     elif states.count("alerte") >= 2 or (states.count("alerte") and states.count("moyen") >= 2):
@@ -1650,13 +1701,14 @@ def day_form(conn: sqlite3.Connection, day: date | None, settings: dict) -> dict
 def week_summary(conn: sqlite3.Connection, day: date | None, settings: dict) -> dict:
     """Semaine en cours (lundi → dimanche) : séances, volume et charge face aux 4 semaines précédentes, et les
     séances prévues par le calendrier d'entraînement (faites, manquées, à venir) s'il est relié."""
-    from . import calendrier  # import tardif : le calendrier importe les métriques
+    from . import calendrier, objectifs  # import tardif : ils importent les métriques et ce module
 
     day = day or date.today()
     monday = day - timedelta(days=day.weekday())
     plan = schedule.Schedule.of(settings)
     rows = fetch_activities(conn, monday, monday + timedelta(days=6))
-    planned = calendrier.plan(conn, monday, monday + timedelta(days=6), activities=rows)
+    planned = objectifs.with_goals(conn, settings, calendrier.plan(conn, monday, monday + timedelta(days=6), activities=rows),
+                                   monday, monday + timedelta(days=6))
     days = []
     for offset in range(7):
         current = monday + timedelta(days=offset)

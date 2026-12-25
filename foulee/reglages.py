@@ -112,7 +112,7 @@ def clean(key: str, value: Any) -> Any:
         except partenaire.PartnerError as exc:
             raise SettingsError(str(exc)) from None
     if key == "vma_kmh":
-        return _number(value, 6, 30, "VMA")
+        return _number(value, 6, 30, "VMA", optional=True)
     if key == "fc_max":
         return _number(value, 120, 230, "FC max", optional=True)
     if key == "fc_repos":
@@ -152,6 +152,8 @@ def clean(key: str, value: Any) -> Any:
         raise SettingsError("Formule du TRIMP : « H » ou « F ».")
     if key == "charge_source" and value not in ("garmin", "trimp"):
         raise SettingsError("Charge d'une séance : « garmin » ou « trimp ».")
+    if key == "parcours_prets":
+        return value is not False
     if key == "carte_fond" and value not in ("osm", "ign", "aucun"):
         raise SettingsError("Fond de carte : « osm », « ign » ou « aucun ».")
     return value
@@ -232,6 +234,9 @@ def import_(conn: sqlite3.Connection, data: Any, *, parts: set[str] | None = Non
                 views.save_view(conn, str(view.get("id") or "") or None, str(view.get("name") or "Vue"),
                                 view["spec"], view.get("icon"), view.get("position"))
                 report["vues"] += 1
+        if any(isinstance(view, dict) and view.get("id") == "aujourdhui" for view in data["vues"]):
+            views.day_on_home(conn)  # un fichier d'avant décembre 2026 : la page « Aujourd'hui » et l'ancien Accueil
+            conn.commit()
     if "photo" in parts and data.get("photo"):
         try:
             profile.save_photo(base64.b64decode(data["photo"], validate=True))

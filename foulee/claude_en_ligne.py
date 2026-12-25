@@ -296,6 +296,23 @@ def _first_name(account_id: int) -> str:
     return (row["nom"].split() or [""])[0] if row else ""
 
 
+def _online_state(result: dict, account_id: int) -> None:
+    """« statut », dit pour un compte en ligne : c'est la montre reliée qui envoie les données, pas une clé. Sans ça,
+    Claude répondait « aucune clé API : la synchro est en pause » à un membre dont tout arrivait bien."""
+    from . import db, sync
+    from .enligne_compte import pills
+
+    result["utilisateur"] = _first_name(account_id)
+    result.pop("strava", None)                  # Strava : la version installée seulement
+    result["cle_api_garmin"] += " (facultative : la montre reliée suffit)"
+    with db.session(readonly=True) as conn:
+        states = pills({"id": account_id}, sync.connections(conn))
+    result["connexions"] = [{k: s.get(k) for k in ("nom", "etat", "texte", "erreur", "derniere_reussie")} for s in states]
+    sent = next((s.get("derniere_reussie") for s in states if s.get("cle") == "garmin"), None)
+    known = result["synchro"].get("derniere_reussie")
+    result["synchro"]["derniere_reussie"] = max(filter(None, (sent, known)), default=None)
+
+
 def _in_space(fn, base: str):
     """L'outil du connecteur local, sur l'espace du compte du jeton (et nulle part ailleurs)."""
 
@@ -308,8 +325,7 @@ def _in_space(fn, base: str):
         with espaces.using(account_id):
             result = fn(*args, **kwargs)
             if fn.__name__ == "statut" and isinstance(result, dict):
-                result["utilisateur"] = _first_name(account_id)
-                result.pop("strava", None)  # Strava : la version installée seulement
+                _online_state(result, account_id)
         if isinstance(result, dict) and isinstance(result.get("vue"), dict) and "adresse" in result:
             result["adresse"] = f"{base}/#/vue/{result['vue']['id']}"  # enregistrer_vue : l'adresse en ligne
         return result

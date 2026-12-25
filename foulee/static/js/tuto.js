@@ -35,13 +35,23 @@ export const WATCH_STEPS = [
     texte: `Cette page confirme la liaison : ferme-la et reviens sur l'onglet de Foulée, la suite s'affiche toute seule.` },
 ];
 
-/** Le tutoriel (HTML) ; ``open`` : déplié d'office (mise en route), sinon replié sous son titre. */
+/** Le lien de publication du calendrier Garmin Connect. */
+export const CALENDAR_PAGE = "https://connect.garmin.com/app/calendar";
+export const CALENDAR_STEPS = [
+  { img: "cal-1-menu.png", titre: "Publie ton calendrier",
+    texte: `Sur un ordinateur, ouvre <a href="${CALENDAR_PAGE}" target="_blank" rel="noopener">ton calendrier Garmin Connect</a>. Clique sur les trois points <span class="tuto-n">1</span>, puis sur « Publier le calendrier » <span class="tuto-n">2</span>.` },
+  { img: "cal-2-lien.png", titre: "Copie l'adresse",
+    texte: `Garmin affiche l'adresse de ton calendrier <span class="tuto-n">3</span>. Copie-la en entier (clic dans le cadre, Ctrl+A puis Ctrl+C), reviens ici et colle-la dans le champ juste en dessous.` },
+];
+
+/** Le tutoriel (HTML) ; ``open`` : déplié d'office (mise en route), sinon replié sous son titre. Le texte d'une étape
+ *  reste hors de son bouton : dans un bouton, Firefox n'ouvre pas les liens. */
 export function tutorial(steps, { title, open = true } = {}) {
   return `<details class="tuto" ${open ? "open" : ""} data-tuto>
     <summary>${icon("info")}<span>${F.escape(title)}</span><small>${steps.length} étapes en images</small></summary>
     <div class="tuto-grid">
-      <ol class="tuto-steps">${steps.map((s, i) => `<li><button type="button" class="tuto-step${i === 0 ? " now" : ""}" data-tuto-step="${i}" aria-current="${i === 0}">
-        <span class="tuto-num">${i + 1}</span><span><b>${F.escape(s.titre)}</b><span class="tuto-text">${s.texte}</span></span></button></li>`).join("")}</ol>
+      <ol class="tuto-steps">${steps.map((s, i) => `<li><div class="tuto-step${i === 0 ? " now" : ""}" data-tuto-step="${i}">
+        <span class="tuto-num">${i + 1}</span><span><button type="button" class="tuto-title" aria-current="${i === 0}">${F.escape(s.titre)}</button><span class="tuto-text">${s.texte}</span></span></div></li>`).join("")}</ol>
       <figure class="tuto-fig">
         <button type="button" class="tuto-zoom" data-tuto-zoom title="Voir en grand"><img data-img src="${IMG}${steps[0].img}" alt="${F.escape(steps[0].titre)}" loading="lazy"></button>
         <figcaption><button class="btn btn-ghost icon-btn" type="button" data-tuto-prev aria-label="Étape précédente" disabled>${icon("left")}</button>
@@ -63,7 +73,7 @@ export function wireTutorials(root, steps) {
       box.querySelectorAll("[data-tuto-step]").forEach((b) => {
         const on = Number(b.dataset.tutoStep) === current;
         b.classList.toggle("now", on);
-        b.setAttribute("aria-current", String(on));
+        b.querySelector(".tuto-title").setAttribute("aria-current", String(on));
       });
       box.querySelector("[data-count]").textContent = `${current + 1} / ${steps.length}`;
       box.querySelector("[data-tuto-prev]").disabled = current === 0;

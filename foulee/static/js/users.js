@@ -173,6 +173,7 @@ export function renderChooser(page, boot, { toast }) {
 // ============================================ Réglages : accès à son propre profil
 /** Code du profil et accès de Claude Desktop : chacun règle le sien. */
 export function accessPanel(box, boot, { toast, onChange }) {
+  if (boot.machine === "en_ligne") { box.remove(); return; }  // le mot de passe du compte protège : pas de code en plus
   let me = { ...boot.utilisateur };
   const render = () => {
     box.innerHTML = `

@@ -5,6 +5,7 @@ import * as C from "./charts.js";
 import * as F from "./format.js";
 import { analysisHTML, wireAnalysis } from "./fractions.js";
 import { icon } from "./icons.js";
+import { suivi } from "./parcours-outils.js";
 import { sourceText } from "./sources.js";
 import { message } from "./tiles-data.js";
 import { zoneTableHTML } from "./zone-table.js";
@@ -164,6 +165,14 @@ export const derniere_seance = {
 };
 
 // ------------------------------------------------------------- séance : résumé
+// Des séances sans parcours : pas de tours, de kilomètres ni de tracé à attendre. Ces tuiles s'effacent alors ; pour une
+// course, le message reste, il dit ce qui manque.
+const INDOOR = ["renfo", "cardio", "souplesse"];
+function nothing(body, ctx, sport, text) {
+  if (INDOOR.includes(sport)) ctx.hide?.();
+  return message(body, text);
+}
+
 export const seance_resume = {
   ownHead: true,
   ownSource: true,  // la source de la séance est sous son titre
@@ -184,6 +193,8 @@ export const seance_resume = {
         <div class="act-src">${F.escape(sessionSource(a))}${strava}</div>
         ${notes ? `<div class="act-desc" title="${F.escape(notes)}">${F.escape(notes)}</div>` : ""}
         ${a.telechargement && a.telechargement !== "ok" ? `<div class="act-desc">Fichier FIT : ${F.escape(a.telechargement)}</div>` : ""}
+        ${a.parcours ? `<a class="btn btn-small act-parcours" href="#/parcours?id=${encodeURIComponent(a.parcours.id)}">${icon("map")}Ton parcours : ${F.escape(suivi(a.parcours))}</a>`
+    : ctx.boot.en_ligne?.fonctions?.parcours && FOOT_SPORTS.includes(a.sport) && a.start_lat != null && a.has_streams === 1 ? `<a class="btn btn-small act-parcours" href="#/parcours?activite=${encodeURIComponent(a.id)}">${icon("map")}En faire un parcours</a>` : ""}
         ${a.strava_message ? `<div class="act-desc">Strava : ${F.escape(a.strava_message)}</div>` : ""}
       </div>
       <div class="figures">${keyFigures(a, { extra: true })}</div>
@@ -234,7 +245,7 @@ export const seance_zones = {
 };
 
 // ------------------------------------------------------------- séance : carte
-const TILES = {
+export const TILES = {
   osm: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }],
   ign: ["https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}", { maxZoom: 19, attribution: "© IGN, Plan IGN" }],
 };
@@ -244,7 +255,9 @@ export const seance_mesures = {
   async render(body, p, ctx) {
     const a = await ctx.activityDetail();
     if (!a) return message(body, "Choisis une séance en haut de la vue.");
-    if (!a.mesures?.length) return message(body, "Pas d'autres mesures pour cette séance (dynamique de course, puissance, respiration… selon la montre et les capteurs).");
+    // en renfo, « effort et récup » dit déjà tout ça, et plus
+    if (a.renfo?.mesures?.length && ctx.viewHas("seance_renfo_mesures")) ctx.hide?.();
+    if (!a.mesures?.length) return nothing(body, ctx, a.sport, "Pas d'autres mesures pour cette séance (dynamique de course, puissance, respiration… selon la montre et les capteurs).");
     body.classList.add("scroll");
     body.innerHTML = `<dl class="measures">${a.mesures.map((m) => `<div><dt>${F.escape(m.label)}</dt><dd>${F.escape(m.affiche)}</dd></div>`).join("")}</dl>`;
   },
@@ -253,14 +266,14 @@ export const seance_mesures = {
 export const seance_carte = {
   title: () => "Tracé",
   async render(body, p, ctx, tile, cleanup) {
-    const s = await ctx.activityStreams();
-    if (!s) return message(body, ctx.activityId ? "Pas de courbes pour cette séance." : "Choisis une séance en haut de la vue.");
+    const [s, a] = await Promise.all([ctx.activityStreams(), ctx.activityDetail()]);
+    if (!s) return nothing(body, ctx, a?.sport, ctx.activityId ? "Pas de courbes pour cette séance." : "Choisis une séance en haut de la vue.");
     const idx = [];
     const latlngs = [];
     (s.lat || []).forEach((lat, i) => {
       if (F.isNum(lat) && F.isNum(s.lon?.[i])) { latlngs.push([lat, s.lon[i]]); idx.push(i); }
     });
-    if (latlngs.length < 2) return message(body, "Pas de tracé GPS pour cette séance.");
+    if (latlngs.length < 2) return nothing(body, ctx, a?.sport, "Pas de tracé GPS pour cette séance.");
     const P = ctx.palette;
     body.innerHTML = '<div class="map"></div>';
     const el = body.querySelector(".map");
@@ -298,12 +311,11 @@ const CURVES = {
 export const seance_courbes = {
   title: () => "Courbes",
   async render(body, p, ctx, tile, cleanup) {
-    const s = await ctx.activityStreams();
-    if (!s) return message(body, ctx.activityId ? "Pas de courbes pour cette séance (fichier FIT absent)." : "Choisis une séance en haut de la vue.");
-    const a = await ctx.activityDetail();
+    const [s, a] = await Promise.all([ctx.activityStreams(), ctx.activityDetail()]);
+    if (!s) return nothing(body, ctx, a?.sport, ctx.activityId ? "Pas de courbes pour cette séance (fichier FIT absent)." : "Choisis une séance en haut de la vue.");
     const foot = FOOT_SPORTS.includes(a?.sport);
     const keys = (p.courbes || []).filter((k) => (s[k] || []).some(F.isNum));
-    if (!keys.length) return message(body, "Aucune des courbes choisies n'est disponible pour cette séance.");
+    if (!keys.length) return nothing(body, ctx, a?.sport, "Aucune des courbes choisies n'est disponible pour cette séance.");
     const byDistance = p.axe === "distance" && (s.dist || []).some(F.isNum);
     const xs = byDistance ? s.dist.map((d) => (F.isNum(d) ? d / 1000 : null)) : s.t.map((t) => t / 60);
     const P = ctx.palette;
@@ -376,13 +388,13 @@ export const seance_analyse = {
   async render(body, p, ctx) {
     const a = await ctx.activityDetail();
     if (!a) return message(body, "Choisis une séance en haut de la vue.");
-    if (!a.analyse?.length) return message(body, a.tours?.length === 1 ? "Un seul tour : rien à découper pour cette séance." : "Pas de tours pour cette séance (fichier FIT absent).");
+    if (!a.analyse?.length) return nothing(body, ctx, a.sport, a.tours?.length === 1 ? "Un seul tour : rien à découper pour cette séance." : "Pas de tours pour cette séance (fichier FIT absent).");
     const s = await ctx.activityStreams();
     const curve = s?.t?.length ? { t: s.t, v: s.spd || [], fc: s.hr || [] } : null;
     const foot = FOOT_SPORTS.includes(a.sport);
     ctx.sub(`${a.analyse.length} tours · temps, ${foot ? "allure" : "vitesse"}, FC moyenne, zone et part du tour dans cette zone`);
     const html = analysisHTML(a.analyse, curve, { running: foot });
-    if (!html) return message(body, "Rien à analyser pour cette séance.");
+    if (!html) return nothing(body, ctx, a.sport, "Rien à analyser pour cette séance.");
     body.innerHTML = html;
     wireAnalysis(body);
   },
@@ -396,22 +408,25 @@ export const seance_tours = {
     if (!a) return message(body, "Choisis une séance en haut de la vue.");
     body.classList.add("scroll");
     if (p.mode === "kilometres") {
-      if (!a.splits_km?.length) return message(body, "Pas de découpage au kilomètre pour cette séance.");
+      if (!a.splits_km?.length) return nothing(body, ctx, a.sport, "Pas de découpage au kilomètre pour cette séance.");
       body.innerHTML = `<table class="table"><thead><tr><th>Km</th><th class="num">Temps</th><th class="num">Allure</th><th class="num">FC moy.</th><th class="num">D+</th></tr></thead>
         <tbody>${a.splits_km.map((k) => `<tr><td>${F.dec1(k.km)}</td><td class="num">${F.chrono(k.temps_s)}</td><td class="num">${F.escape(k.allure)}</td><td class="num">${F.int(k.fc_moy)}</td><td class="num">${F.isNum(k.d_plus_m) ? `${k.d_plus_m} m` : "–"}</td></tr>`).join("")}</tbody></table>`;
       return;
     }
-    if (!a.tours?.length) return message(body, "Pas de tours pour cette séance (fichier FIT absent).");
-    const vma = Number(ctx.settings.vma_kmh) || 16;
-    const fast = (vma * (Number(ctx.settings.fractions_seuil_pct_vma) || 85)) / 100 / 3.6;
+    if (a.tours?.length === 1 && INDOOR.includes(a.sport)) return nothing(body, ctx, a.sport, "Un seul tour pour cette séance.");
+    if (!a.tours?.length) return nothing(body, ctx, a.sport, "Pas de tours pour cette séance (fichier FIT absent).");
+    const vma = Number(ctx.settings.vma_kmh) || null;  // sans VMA, aucun tour n'est « rapide »
+    const fast = !vma ? Infinity : (vma * (Number(ctx.settings.fractions_seuil_pct_vma) || 85)) / 100 / 3.6;
     const foot = FOOT_SPORTS.includes(a.sport);
-    ctx.sub(`${a.tours.length} tours${foot ? `, en gras ceux plus rapides que ${F.pace(fast)} /km` : ""}`);
-    body.innerHTML = `<table class="table"><thead><tr><th>N°</th><th>Type</th><th class="num">Durée</th><th class="num">Distance</th><th class="num">${foot ? "Allure" : "Vitesse"}</th><th class="num">FC moy.</th><th class="num">FC max</th><th class="num">Cadence</th><th class="num">D+</th></tr></thead>
+    // ce que la montre n'a mesuré à aucun tour (le dénivelé sur tapis, la cadence…) ne prend pas de colonne
+    const extra = [["avg_hr", "FC moy."], ["max_hr", "FC max"], ["avg_cadence", "Cadence"], ["elev_gain_m", "D+", " m"]]
+      .filter(([k]) => a.tours.some((t) => F.isNum(t[k])));
+    ctx.sub(`${a.tours.length} tours${foot && vma ? `, en gras ceux plus rapides que ${F.pace(fast)} /km` : ""}`);
+    body.innerHTML = `<table class="table"><thead><tr><th>N°</th><th>Type</th><th class="num">Durée</th><th class="num">Distance</th><th class="num">${foot ? "Allure" : "Vitesse"}</th>${extra.map(([, label]) => `<th class="num">${label}</th>`).join("")}</tr></thead>
       <tbody>${a.tours.map((t) => `<tr class="${foot && t.avg_speed >= fast && t.intensity !== "rest" ? "is-fast" : ""}">
         <td>${t.idx + 1}</td><td>${F.escape(INTENSITY[t.intensity] || "Tour")}</td>
         <td class="num">${F.chrono(t.duration_s)}</td><td class="num">${t.distance_m ? `${F.int(t.distance_m)} m` : "–"}</td>
         <td class="num">${foot ? (t.avg_speed ? `${F.pace(t.avg_speed)} /km` : "–") : (t.avg_speed ? `${F.dec1(t.avg_speed * 3.6)} km/h` : "–")}</td>
-        <td class="num">${F.int(t.avg_hr)}</td><td class="num">${F.int(t.max_hr)}</td><td class="num">${F.int(t.avg_cadence)}</td>
-        <td class="num">${F.isNum(t.elev_gain_m) ? `${F.int(t.elev_gain_m)} m` : "–"}</td></tr>`).join("")}</tbody></table>`;
+        ${extra.map(([k, , unit = ""]) => `<td class="num">${F.isNum(t[k]) ? `${F.int(t[k])}${unit}` : "–"}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   },
 };

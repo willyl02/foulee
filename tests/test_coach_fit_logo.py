@@ -35,7 +35,7 @@ def test_fit_workout_steps_repeats_and_targets():
     messages = workout_fit.decode(data)
     assert messages["file_id_mesgs"][0]["type"] == "workout"
     workout = messages["workout_mesgs"][0]
-    assert workout["wkt_name"] == "Seuil 3 × 10 min" and workout["sport"] == "running"
+    assert workout["wkt_name"] == "Foulée Coach - Seuil 3 × 10 min" and workout["sport"] == "running"
     steps = messages["workout_step_mesgs"]
     assert workout["num_valid_steps"] == len(steps) == 7
     warm, seuil, rest, loop, hills, loop2, cool = steps

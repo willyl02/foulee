@@ -27,15 +27,17 @@ import html
 import json
 import logging
 import os
+import re
 import secrets
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 import requests
 
 from .. import garmin_training, vault
+from ..francais import day_text
 from ..workout_fit import WorkoutError
 from . import espaces, store
 
@@ -164,6 +166,10 @@ def _http(method: str, url: str, *, headers: dict, form: dict | None = None,
         data = response.json() if response.content else None
     except ValueError:
         data = response.text[:300]
+    if response.history and response.request.method != method:
+        # une redirection a changé notre POST en GET : rien n'a été enregistré chez Garmin, malgré le « 200 » final
+        log.warning("Garmin a redirigé %s (HTTP %s) : rien d'enregistré", method, response.history[0].status_code)
+        return 502, {"message": "redirection"}
     return response.status_code, data
 
 
@@ -373,6 +379,9 @@ def complete(conn: sqlite3.Connection, state: str | None, code: str | None, erro
                 "texte": "Garmin n'a pas donné à Foulée le droit d'ajouter des entraînements à ton compte. "
                          "Recommence depuis « Envoyer sur ma montre », et laisse cochée l'autorisation des "
                          "entraînements (« Workout import ») sur la page de Garmin."}
+    previous = link_row(conn, account_id)
+    if previous is not None and previous["garmin_user"] != user:
+        _leave_other(conn, account_id, previous)
     # Un compte Garmin ne se relie qu'à un seul compte du relais : l'ancien lien est remplacé
     conn.execute("DELETE FROM garmin_liens WHERE garmin_user = ? AND compte_id != ?", (user, account_id))
     conn.execute("INSERT INTO garmin_liens(compte_id, garmin_user, jetons, relie_le, autorisations) VALUES (?,?,?,?,?) "
@@ -393,14 +402,32 @@ def complete(conn: sqlite3.Connection, state: str | None, code: str | None, erro
                 done["texte"] += f" La séance « {row['titre']} » n'est pas partie : {exc} Réessaie depuis Foulée."
             else:
                 done["texte"] = (f"Ton compte est relié, et la séance « {row['titre']} » est dans ton calendrier "
-                                 f"Garmin Connect pour le {_day_label(sent['date'])}. Synchronise ta montre "
+                                 f"Garmin Connect pour le {day_text(sent['date'], weekday=False)}. Synchronise ta montre "
                                  f"(appli Garmin Connect ouverte) : elle l'y trouvera.")
     return done
+
+
+def _leave_other(conn: sqlite3.Connection, account_id: int, previous: sqlite3.Row) -> None:
+    """Changer de compte Garmin sans délier : l'autorisation de l'ancien est retirée chez Garmin (si Garmin répond),
+    et ce qui le concernait ici est oublié (ses envois, sa file). L'espace du compte (séances, vues, réglages) reste."""
+    tokens = _open(previous["jetons"])
+    if tokens:
+        try:
+            _user_api("DELETE", "registration", _access(conn, account_id))
+        except (GarminError, NeedLink) as exc:
+            log.info("Ancien compte Garmin de %s non retiré chez Garmin : %s", account_id, exc)
+    conn.execute("DELETE FROM garmin_envois WHERE compte_id = ?", (account_id,))
+    conn.execute("DELETE FROM garmin_envois_perso WHERE compte_id = ?", (account_id,))
+    conn.execute("DELETE FROM garmin_parcours WHERE compte_id = ?", (account_id,))
+    conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))
+    log.info("Compte %s : changement de compte Garmin", account_id)
 
 
 def forget(conn: sqlite3.Connection, account_id: int) -> None:
     conn.execute("DELETE FROM garmin_liens WHERE compte_id = ?", (account_id,))
     conn.execute("DELETE FROM garmin_envois WHERE compte_id = ?", (account_id,))
+    conn.execute("DELETE FROM garmin_envois_perso WHERE compte_id = ?", (account_id,))
+    conn.execute("DELETE FROM garmin_parcours WHERE compte_id = ?", (account_id,))
 
 
 def unlink(conn: sqlite3.Connection, account_id: int) -> None:
@@ -430,13 +457,6 @@ def unlink_all(conn: sqlite3.Connection, account_id: int) -> None:
 
 
 # ---------------------------------------------------------------------- envoi
-def _day_label(day: str) -> str:
-    months = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
-              "novembre", "décembre")
-    value = date.fromisoformat(day)
-    return f"{value.day} {months[value.month - 1]}"
-
-
 def _item(row: sqlite3.Row) -> dict:
     content = json.loads(row["contenu"])
     return {"id": row["id"], "date": row["date"], "titre": row["titre"], "sport": row["sport"],
@@ -466,6 +486,10 @@ def _with_retry(conn: sqlite3.Connection, account_id: int, method: str, path: st
         raise NeedLink(authorize_url(conn, account_id), "Garmin ne reconnaît plus ton autorisation : relie à nouveau "
                                                        "ton compte.")
     if status == 403:
+        if _still_allowed(conn, account_id):
+            log.warning("Garmin refuse %s %s (HTTP 403) alors que l'autorisation est là : lien gardé", method, path)
+            raise GarminError("Garmin refuse pour l'instant, alors que ton autorisation est bien là : réessaie dans "
+                              "quelques minutes. Ta montre reste reliée.", 502)
         forget(conn, account_id)
         raise NeedLink(authorize_url(conn, account_id), "Foulée n'a pas le droit d'ajouter des entraînements à ton "
                                                        "compte Garmin : relie-le à nouveau en laissant cochée "
@@ -473,6 +497,54 @@ def _with_retry(conn: sqlite3.Connection, account_id: int, method: str, path: st
     if status == 429:
         raise GarminError("Garmin limite le nombre d'envois : réessaie dans quelques minutes.", 429)
     return status, data
+
+
+def _still_allowed(conn: sqlite3.Connection, account_id: int) -> bool:
+    """Un 403 peut n'être qu'un incident chez Garmin : on ne délie que si Garmin dit lui-même que l'autorisation des
+    entraînements n'est plus là (absente de la liste, ou jeton refusé). Dans le doute, le lien reste."""
+    status, data = _user_api("GET", "permissions", _access(conn, account_id))
+    if status == 401:
+        return False
+    granted = permissions_list(data) if status < 400 else None
+    return granted is None or PERMISSION in granted
+
+
+def _schedule_id(data: Any) -> int | None:
+    """Le numéro de la planification, tel que Garmin le rend (seul, ou dans un objet)."""
+    value = (data.get("scheduleId") or data.get("workoutScheduleId")) if isinstance(data, dict) else data
+    return int(value) if isinstance(value, (int, float, str)) and str(value).isdigit() else None
+
+
+def _confirmed(conn: sqlite3.Connection, account_id: int, schedule_id: int | None, day: str) -> bool | None:
+    """Relit chez Garmin la planification qu'on vient de créer : True (elle y est, au bon jour), False (elle n'y est
+    pas), None (Garmin ne l'a pas dit). Jamais une erreur : la séance, elle, est partie."""
+    if schedule_id is None:
+        return None
+    try:
+        # sans _with_retry : un refus de lire (403) ne doit pas délier la montre
+        status, data = _api("GET", f"/training-api/schedule/{schedule_id}", _access(conn, account_id))
+    except (GarminError, NeedLink):
+        return None
+    found = data.get("date") if status < 300 and isinstance(data, dict) else None
+    log.info("Planification %s relue chez Garmin : HTTP %s, date %s (attendue : %s)", schedule_id, status, found, day)
+    if status == 404:
+        return False
+    return str(found)[:10] == day if found else None
+
+
+def planned(conn: sqlite3.Connection, account_id: int, start: str, end: str) -> list[dict]:
+    """Ce que Garmin a de planifié par Foulée entre deux jours (diagnostic : « foulee relais garmin planning »)."""
+    access = _access(conn, account_id)
+    status, data = _api("GET", f"/training-api/schedule?startDate={start}&endDate={end}", access)
+    if status >= 300 or not isinstance(data, list):
+        raise GarminError(f"Garmin n'a pas donné le planning (HTTP {status}).", 502)
+    out = []
+    for item in (x for x in data if isinstance(x, dict)):
+        code, workout = _api("GET", f"/training-api/workout/v2/{item.get('workoutId')}", access)
+        workout = workout if code < 300 and isinstance(workout, dict) else {}
+        out.append({"date": str(item.get("date") or "")[:10], "titre": workout.get("workoutName"),
+                    "sport": workout.get("sport"), "http": code})
+    return sorted(out, key=lambda x: x["date"])
 
 
 def _remove_remote(conn: sqlite3.Connection, sent: sqlite3.Row) -> None:
@@ -506,9 +578,8 @@ def send(conn: sqlite3.Connection, row: sqlite3.Row, vma: float | None, *, by: s
                                {"workoutId": workout_id, "date": day})
     if status >= 400:
         _with_retry(conn, student_id, "DELETE", f"/training-api/workout/v2/{workout_id}")
-        raise GarminError(f"Garmin n'a pas pu planifier la séance au {_day_label(day)} (HTTP {status}).", 502)
-    schedule = data.get("scheduleId") if isinstance(data, dict) else data
-    schedule_id = int(schedule) if isinstance(schedule, (int, float, str)) and str(schedule).isdigit() else None
+        raise GarminError(f"Garmin n'a pas pu planifier la séance au {day_text(day, weekday=False)} (HTTP {status}).", 502)
+    schedule_id = _schedule_id(data)
     stamp = store.now()
     conn.execute("INSERT INTO garmin_envois(proposition_id, compte_id, workout_id, schedule_id, date, envoye_le, par, "
                  "version, vma_kmh, erreur) VALUES (?,?,?,?,?,?,?,?,?,NULL) ON CONFLICT(proposition_id) DO UPDATE SET "
@@ -629,7 +700,7 @@ def student_send(conn: sqlite3.Connection, student: sqlite3.Row, proposal_id: in
 def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict) -> dict:
     """Une séance que l'élève s'est composée lui-même (dans l'Atelier : son renfo, son fractionné…) : dans son
     calendrier Garmin, à sa date, les % de VMA en allures calculées sur la VMA qu'il envoie (« vma_kmh »). Elle n'est
-    pas gardée sur le relais ; chaque envoi en ajoute une."""
+    pas gardée sur le relais ; renvoyée pour le même jour (même séance, ou même nom), elle remplace la précédente."""
     from . import club
 
     if not isinstance(payload, dict):
@@ -675,10 +746,41 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
     status, data = _with_retry(conn, account["id"], "POST", "/training-api/schedule/", {"workoutId": workout_id, "date": day})
     if status >= 400:
         _with_retry(conn, account["id"], "DELETE", f"/training-api/workout/v2/{workout_id}")
-        raise GarminError(f"Garmin n'a pas pu planifier la séance au {_day_label(day)} (HTTP {status}).", 502)
-    log.info("Séance perso envoyée sur le compte Garmin de %s", account["id"])
+        raise GarminError(f"Garmin n'a pas pu planifier la séance au {day_text(day, weekday=False)} (HTTP {status}).", 502)
+    schedule_id = _schedule_id(data)
+    log.info("Séance perso envoyée sur le compte Garmin de %s : séance %s, planification %s (HTTP %s)", account["id"],
+             workout_id, schedule_id if schedule_id is not None else f"sans numéro ({str(data)[:120]})", status)
+    replaced = _replace_personal(conn, account["id"], _personal_key(payload), title, day, int(workout_id), schedule_id)
     _remember_sent(account["id"], title, item["sport"], day)
-    return {"envoi": {"date": day, "envoye_le": store.now(), "par": "eleve"}}
+    return {"envoi": {"date": day, "envoye_le": store.now(), "par": "eleve", "remplace": replaced,
+                      "confirme": _confirmed(conn, account["id"], schedule_id, day)}}
+
+
+def _personal_key(payload: dict) -> str | None:
+    key = str(payload.get("cle") or "")
+    return key if re.fullmatch(r"[A-Za-z0-9_-]{6,24}", key) else None
+
+
+def _replace_personal(conn: sqlite3.Connection, account_id: int, key: str | None, title: str, day: str,
+                      workout_id: int, schedule_id: int | None) -> bool:
+    """La séance vient d'arriver chez Garmin : celle envoyée avant elle pour le même jour (la même séance de l'Atelier,
+    même renommée, ou une séance sans clé du même nom) en est retirée. La nouvelle d'abord : un échec ici ne laisse pas le jour vide."""
+    old = conn.execute("SELECT * FROM garmin_envois_perso WHERE compte_id = ? AND date = ? AND (cle = ? OR "
+                       "(titre = ? AND (cle IS NULL OR ? IS NULL)))", (account_id, day, key, title, key)).fetchall()
+    replaced = False
+    for sent in old:
+        try:
+            _remove_remote(conn, sent)
+        except (GarminError, NeedLink) as exc:  # déjà retirée, ou Garmin occupé : la nouvelle est là, c'est l'essentiel
+            log.info("Séance %s non retirée de Garmin : %s", sent["workout_id"], exc)
+            continue
+        conn.execute("DELETE FROM garmin_envois_perso WHERE id = ?", (sent["id"],))
+        replaced = True
+    conn.execute("INSERT INTO garmin_envois_perso(compte_id, cle, titre, date, workout_id, schedule_id, envoye_le) "
+                 "VALUES (?,?,?,?,?,?,?)", (account_id, key, title, day, workout_id, schedule_id, store.now()))
+    limit = (store.local_now().date() - timedelta(days=30)).isoformat()
+    conn.execute("DELETE FROM garmin_envois_perso WHERE date < ?", (limit,))
+    return replaced
 
 
 def _remember_sent(account_id: int, title: str, sport: str, day: str) -> None:
@@ -700,13 +802,17 @@ def coach_send(conn: sqlite3.Connection, coach: sqlite3.Row, proposal_ids: list[
     if not ids:
         raise GarminError("Aucune séance à envoyer.")
     _settings()
-    result = {"envoyees": [], "non_reliees": [], "refusees": [], "erreurs": []}
+    result = {"envoyees": [], "non_reliees": [], "refusees": [], "passees": [], "erreurs": []}
+    today = store.local_now().date().isoformat()
     for proposal_id in dict.fromkeys(ids):
         row = conn.execute("SELECT p.*, c.nom AS eleve_nom FROM propositions p JOIN comptes c ON c.id = p.eleve_id "
                            "WHERE p.id = ? AND p.coach_id = ?", (proposal_id, coach["id"])).fetchone()
         if row is None:
             continue
         name = row["eleve_nom"]
+        if row["date"] < today:  # une semaine de plan déjà commencée : Garmin mettrait la séance passée à aujourd'hui
+            result["passees"].append(name)
+            continue
         link = link_row(conn, row["eleve_id"])
         if link is None:
             result["non_reliees"].append(name)

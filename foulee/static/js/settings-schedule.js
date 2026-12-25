@@ -1,6 +1,7 @@
 // Réglages → Horaires de travail : bureau, 2x8, 3x8, 5x8 ou cycle personnalisé, heures des postes, congés.
 // Même modèle que le serveur (schedule.py) ; l'aperçu utilise les mêmes règles (format.js).
 import * as C from "./charts.js";
+import { keepFocus, redrawAfter } from "./focus.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 
@@ -184,7 +185,7 @@ export function scheduleEditor(box, initial) {
     } else if (t.dataset.removeLeave !== undefined) {
       h.conges.splice(Number(t.dataset.removeLeave), 1);
     } else return;
-    render();
+    keepFocus(box, render);
   });
 
   box.addEventListener("change", (e) => {
@@ -196,18 +197,19 @@ export function scheduleEditor(box, initial) {
     else if (d.week !== undefined) c.semaines[Number(d.week)][Number(d.day)] = t.value;
     else if (d.cycleDay !== undefined) c.jours[Number(d.cycleDay)] = t.value;
     else if (d.posteName !== undefined) h.postes[Number(d.posteName)].nom = t.value.trim() || h.postes[Number(d.posteName)].nom;
-    else if (d.posteStart !== undefined) h.postes[Number(d.posteStart)].debut = t.value;
-    else if (d.posteEnd !== undefined) h.postes[Number(d.posteEnd)].fin = t.value;
+    // une heure ou une date ne redessine que l'aperçu : « 06 » tapé, il fallait recliquer pour les minutes
+    else if (d.posteStart !== undefined) { h.postes[Number(d.posteStart)].debut = t.value; preview(); return; }
+    else if (d.posteEnd !== undefined) { h.postes[Number(d.posteEnd)].fin = t.value; preview(); return; }
     else if ("parity" in d) c.ancrage = t.checked ? "parite" : F.isoDate(F.mondayOf(new Date()));
     else if (d.currentWeek !== undefined) {
       c.ancrage = F.isoDate(F.addDays(F.mondayOf(new Date()), -7 * Number(t.value)));
     } else if (d.currentDay !== undefined) {
       c.debut = F.isoDate(F.addDays(new Date(), -Number(t.value)));
-    } else if (d.leaveStart !== undefined) h.conges[Number(d.leaveStart)].du = t.value;
-    else if (d.leaveEnd !== undefined) h.conges[Number(d.leaveEnd)].au = t.value;
-    else if (d.leaveName !== undefined) h.conges[Number(d.leaveName)].nom = t.value;
+    } else if (d.leaveStart !== undefined) { h.conges[Number(d.leaveStart)].du = t.value; preview(); return; }
+    else if (d.leaveEnd !== undefined) { h.conges[Number(d.leaveEnd)].au = t.value; preview(); return; }
+    else if (d.leaveName !== undefined) { h.conges[Number(d.leaveName)].nom = t.value; preview(); return; }
     else return;
-    render();
+    redrawAfter(box, render);
   });
 
   render();

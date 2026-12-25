@@ -1,0 +1,70 @@
+<section class="chapter" id="calculs" data-part="Référence">
+  <h1>Les calculs de Foulée</h1>
+  <p class="lead">D'où sort chaque chiffre. Ce que Garmin mesure, Foulée le reprend tel quel ; tout ce qui suit, c'est Foulée qui le calcule. Rien n'est caché : tu peux refaire chaque compte à la main.</p>
+  <h2 id="calculs-vma" data-ix="VMA (estimation);Péronnet et Thibault">Ta VMA</h2>
+  <p><b>D'après un temps récent.</b> Entre 12 et 60 minutes sur 5 km, ou entre 25 minutes et 2 heures sur 10 km. On tient 100 % de sa VMA environ 7 minutes, puis de moins en moins (loi de Péronnet et Thibault, avec une
+    endurance ordinaire de 6,4) :</p>
+  <p class="formula">part de VMA = 1 − 0,064 × ln(minutes ÷ 7) &nbsp;·&nbsp; VMA = vitesse moyenne ÷ part de VMA</p>
+  <p>Exemple : 45 min au 10 km, soit 13,3 km/h. Part tenue : 88 %. VMA estimée : <b>15,1 km/h</b>.</p>
+  <p><b>D'après un VAMEVAL.</b> Départ à 8 km/h, +0,5 km/h par minute après deux minutes d'échauffement :</p>
+  <p class="formula">VMA interpolée = 8 + 0,5 × (minutes − 2) &nbsp;·&nbsp; VMA du palier validé : le même calcul, minutes entières</p>
+  <p>Exemple : 14:20, c'est 14,33 minutes. VMA interpolée : <b>14,17 km/h</b> ; palier validé : 14 km/h. Le temps doit être compris entre 2 et 60 minutes.</p>
+  <h2 id="calculs-allures" data-ix="allure (calcul);bandes d'allure">Tes allures</h2>
+  <p class="formula">allure au km = 60 ÷ (VMA × %) minutes &nbsp;·&nbsp; temps de passage = distance ÷ (VMA × %)</p>
+  <p>Les secondes sont tronquées, comme dans le classeur du club. À 15,2 km/h de VMA, 85 % donnent 12,9 km/h, soit 4:38 au kilomètre.</p>
+  {{REF:allures}}
+  <h2 id="calculs-fc" data-ix="FC max (origine);FC de repos (origine)">Ta FC max et ta FC de repos</h2>
+  <p>Foulée prend la première valeur disponible :</p>
+  <table class="ref">
+    <tr><th></th><th>1</th><th>2</th><th>3</th><th>4</th></tr>
+    <tr><td>FC max</td><td>tes zones Garmin, si tu suis ta montre</td><td>ton réglage</td><td>tes zones Garmin</td><td>la plus haute relevée en séance sur 2 ans ; 190 à défaut</td></tr>
+    <tr><td>FC de repos</td><td>ta montre, si tu suis ses zones</td><td>ton réglage</td><td>la médiane de tes 30 derniers jours</td><td>50 à défaut</td></tr>
+  </table>
+  <h2 id="calculs-charge" data-ix="charge d'une séance;TRIMP;fraîcheur (calcul)">La charge, la forme et la fraîcheur</h2>
+  <p><b>La charge d'une séance</b> est celle de Garmin. Quand elle manque, ou si tu l'as choisi, c'est le <b>TRIMP</b> de Banister, additionné seconde par seconde :</p>
+  <p class="formula">TRIMP = minutes × r × 0,64 × e^(k × r) &nbsp;·&nbsp; r = (FC − repos) ÷ (max − repos) &nbsp;·&nbsp; k = 1,92 (homme) ou 1,67 (femme)</p>
+  <p><b>Charge chronique et charge aiguë</b> sont des moyennes qui oublient peu à peu, sur 42 et 7 jours. Chaque jour :</p>
+  <p class="formula">chronique += (charge du jour − chronique) × 2,4 % &nbsp;·&nbsp; aiguë += (charge du jour − aiguë) × 13,3 %</p>
+  <p><b>Fraîcheur</b> = chronique − aiguë, telles qu'elles étaient <b>la veille</b> : c'est ton état avant la séance du jour. <b>Ratio</b> = aiguë ÷ chronique, affiché quand la chronique atteint 5. Les premières semaines après ton
+    inscription, ces courbes partent de zéro : importe ton historique pour qu'elles soient justes tout de suite.</p>
+  <h2 id="calculs-zones" data-ix="temps par zone (calcul)">Le temps par zone</h2>
+  <p>Seconde par seconde, d'après la courbe de la séance. Sous la zone 1 (récup entre deux séries, FC non mesurée), le temps est montré à part, sur sa propre ligne. La zone d'un tour, elle, est au moins la zone 1. L'allure ne compte que pour la course à pied.</p>
+  <h2 data-ix="découplage (calcul)">Le découplage</h2>
+  <p>Foulée calcule le rapport vitesse ÷ FC de chaque moitié de la séance, puis de combien il baisse, en pour cent. Il faut une dizaine de minutes de course au moins ; les passages à l'arrêt sont retirés.</p>
+  <h2 data-ix="Riegel (formule)">L'équivalence entre deux courses</h2>
+  <p class="formula">T2 = T1 × (D2 ÷ D1)^1,06</p>
+  <p>38:30 au 10 km : 38,5 × (21,1 ÷ 10)^1,06 = 85 minutes, soit 1:24:57 au semi. Pas calculée pour un trail vallonné.</p>
+  <h2 id="calculs-postes" data-ix="écart entre postes (calcul);corrélation (r)">Les comparaisons</h2>
+  <ul>
+    <li><b>Entre deux postes</b> : l'écart des moyennes, rapporté à la variation ordinaire d'un jour à l'autre (d de Cohen). Moins de 0,2 : négligeable ; moins de 0,5 : faible ; moins de 0,8 : moyen ; au-delà : <b>net</b>.</li>
+    <li><b>Nuage de points</b> : « r » va de −1 à 1. Près de 0, aucun lien ; 0,5, un lien réel mais avec beaucoup d'exceptions. Il faut 5 jours au moins. Un lien n'est pas une cause.</li>
+    <li><b>La flèche d'un chiffre clé</b> compare à ta moyenne d'avant ; elle n'apparaît qu'à partir de 2 % d'écart.</li>
+    <li><b>Le calendrier thermique</b> étale ses couleurs entre tes valeurs basses et hautes habituelles : un jour extrême ne délave pas les autres.</li>
+  </ul>
+  <h2 id="calculs-parcours" data-ix="parcours (calcul);temps d'un parcours (calcul);Mes passages (calcul);Explorer (calcul);fraîcheur d'un parcours;D+ (calcul);part de chemin (calcul);sol inconnu">Les parcours</h2>
+  <ul>
+    <li><b>Composer</b> : Foulée tire des points de passage au hasard dans ta zone, les relie par les chemins de la carte sans refaire ce qu'il vient de prendre, puis corrige la boucle jusqu'à tomber sur ta distance, à 5 % près. Un point tombé au bout d'une impasse, ou un peu derrière le précédent, y ferait un crochet : il le
+      coupe. À chaque recherche, il en essaie plusieurs dizaines (avec BRouter, installé sur le serveur de Foulée).</li>
+    <li><b>Choisir</b> : il écarte celles qui refont plus de 15 % de leur longueur et, quand il y a mieux, celles qui s'éloignent de ta demande (plus de 15 points sur la part de chemin, plus de 10 % de grands axes, une envie ou des efforts mal tenus). Il note les autres sur le sol, le
+      relief, les passages en double et les demi-tours, et la fraîcheur les départage. Il en garde six assez différentes : moins de la moitié en commun le plus souvent, sans compter le premier kilomètre autour du départ.</li>
+    <li><b>Le sol</b> : le revêtement écrit dans OpenStreetMap. S'il manque, le type de voie : une piste ou un sentier, c'est du chemin ; une rue ou une départementale, de la route. Une allée dont rien n'est dit reste « sol inconnu ».</li>
+    <li><b>Le D+</b> : la somme des montées, sans les bosses de moins de 3 m. L'altitude est celle de la carte, pas celle de ta montre : les deux chiffres diffèrent souvent un peu.</li>
+    <li><b>La fraîcheur d'un parcours</b> : les traces GPS de tes sorties à pied, rangées dans des carrés de 30 m. C'est la part du parcours hors des carrés où tu es passé ces 90 derniers jours. Rien à voir avec ta fraîcheur à toi
+      (<a href="#calculs-charge" data-r></a>).</li>
+    <li><b>Le temps d'un parcours</b> : la pente se lit tous les 50 m, sur 150 m. À chaque pente son facteur de temps : 1 sur le plat, 1,30 à 7 % de montée, 0,92 à 7 % de descente pour un coureur moyen. Les tiens viennent de tes sorties de l'année, par
+      bouts de 100 m rapportés à ton allure sur le plat ce jour-là ; plus il y en a, plus ils pèsent. Les séances fractionnées ne servent pas.</li>
+    <li><b>Placer les efforts</b> : leur longueur vient de ta VMA et de leur pourcentage ; les récupérations se comptent à 55 % de VMA. Foulée essaie tous les départs possibles, dans les deux sens, et garde celui où l'on trouve le moins de pente, de
+      carrefours, de boue et de sentier étroit.</li>
+    <li><b>Mes passages</b> : un repère tous les 50 m du parcours. Une sortie compte si elle passe à moins de 35 m de 85 % d'entre eux, dans l'ordre, sans courir plus de 15 % de plus que le parcours. Les trous de plus de 10 secondes (la montre en
+      pause) sont retirés.</li>
+    <li><b>Explorer</b> : les carrés de 30 m de toutes tes sorties, sans limite de temps, posés sur les chemins et les rues d'OpenStreetMap. Un bout est « couru » si tu l'as suivi sur 130 m au moins.</li>
+  </ul>
+  <h2 id="calculs-renfo" data-ix="Epley (formule);séries par muscle (calcul)">Le renfo</h2>
+  <ul>
+    <li><b>Séries par muscle</b> : 1 pour un muscle principal, ½ pour un secondaire.</li>
+    <li><b>Tonnage</b> : répétitions × charge, additionnées sur toutes les séries.</li>
+    <li><b>Force estimée</b> (Epley) : charge × (1 + répétitions ÷ 30). 10 répétitions à 30 kg : 40 kg.</li>
+    <li><b>Récupération</b> : une série laisse une trace qui s'efface régulièrement en 72 heures. Un kilomètre couru compte pour 0,3 série sur les mollets et les quadriceps, 0,2 sur les ischios et les fessiers ; moitié plus après une séance dure
+      (effet aérobie de 4, ou anaérobie de 2,5), et 30 % de plus pour les quadriceps en trail.</li>
+  </ul>
+</section>

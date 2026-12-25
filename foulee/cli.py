@@ -667,7 +667,7 @@ def _relay_garmin(args: argparse.Namespace) -> int:
     from .relais import garmin
 
     current = garmin.app_settings()
-    if args.identifiant in ("recus", "donnees", "verifier", "rejouer"):
+    if args.identifiant in ("recus", "donnees", "verifier", "rejouer", "planning"):
         return _relay_garmin_data(args)
     if args.identifiant == "retirer":
         from . import vault
@@ -772,6 +772,19 @@ def _relay_garmin_data(args: argparse.Namespace) -> int:
             conn.commit()  # la file se relit dans sa propre session : rien ne doit rester verrouillé ici
             count = garmin_recus.replay(account["id"])
             _say(f"✓ {count} résumé(s) de la file rangé(s) dans l'espace de « {ident} ».")
+            return 0
+        if args.identifiant == "planning":
+            today = store.local_now().date()
+            try:
+                items = garmin.planned(conn, account["id"], (today - timedelta(days=1)).isoformat(),
+                                       (today + timedelta(days=14)).isoformat())
+            except (garmin.GarminError, garmin.NeedLink) as exc:
+                _say(f"Planning illisible : {exc}")
+                return 1
+            _say(f"Montre de « {ident} » reliée le {row['relie_le']}. Envoyé par Foulée et planifié chez Garmin, d'hier "
+                 f"à dans 14 jours : {len(items) or 'rien'}.")
+            for x in items:
+                _say(f"  {x['date']}  {x['titre'] or 'séance illisible (HTTP ' + str(x['http']) + ')'}  {x['sport'] or ''}".rstrip())
             return 0
         if args.identifiant == "verifier":
             try:
@@ -954,6 +967,19 @@ def cmd_relais(args: argparse.Namespace) -> int:
             _say(f"Compte {'administrateur et ' if action == 'admin' else ''}coach « {account['identifiant']} » créé.")
             _say("Dans Foulée : Réglages → Coach et élèves → « J'ai un compte », avec l'adresse du relais.")
             return 0
+        if action == "code-admin":
+            from . import enligne_admin_code
+
+            admins = conn.execute("SELECT * FROM comptes WHERE admin = 1 AND actif = 1 ORDER BY id").fetchall()
+            wanted = (args.identifiant or "").strip().lower()
+            row = next((r for r in admins if r["identifiant"] == wanted), None) if wanted else admins[0] if len(admins) == 1 else None
+            if row is None:
+                _say("Il faut l'identifiant d'un administrateur : " + (", ".join(r["identifiant"] for r in admins) or "aucun pour l'instant") + ".")
+                return 1
+            pin = enligne_admin_code.rescue(conn, row["id"])
+            _say(f"Code de secours pour « {row['identifiant']} » : {pin[:3]} {pin[3:]}")
+            _say(f"Tape-le sur la page d'administration. Il vaut {enligne_admin_code.MINUTES} minutes et ne sert qu'une fois.")
+            return 0
         row = store.find(conn, args.identifiant or "")
         if row is None:
             _say(f"Compte « {args.identifiant} » introuvable (foulee relais comptes).")
@@ -988,7 +1014,7 @@ def cmd_relais(args: argparse.Namespace) -> int:
             store.set_active(conn, row["id"], action == "reactiver")
             _say(f"Compte « {row['identifiant']} » {'réactivé' if action == 'reactiver' else 'désactivé'}.")
         elif action == "supprimer":
-            extra = " et ses élèves" if row["role"] == "coach" else ""
+            extra = " (ses élèves gardent leur compte, sans coach)" if row["role"] == "coach" else ""
             if _ask(f"Supprimer « {row['identifiant']} »{extra}, définitivement ? (oui/non)", "non").lower() != "oui":
                 _say("Rien n'a été supprimé.")
                 return 1
@@ -1081,14 +1107,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("relais", help="le relais du club (coach et élèves) : le lancer, gérer ses comptes")
     p.add_argument("action", choices=["serveur", "admin", "coach", "comptes", "groupes", "mot-de-passe", "desactiver",
-                                      "reactiver", "supprimer", "garmin", "email", "basculer-eleve"],
+                                      "reactiver", "supprimer", "code-admin", "garmin", "email", "basculer-eleve"],
                    help="serveur : lancer le relais ; admin / coach : créer un compte coach ; comptes : la liste ; "
                         "groupes : chaque coach et ses élèves ; "
                         "mot-de-passe, desactiver, reactiver, supprimer : sur un compte (identifiant) ; "
+                        "code-admin : un code de secours pour entrer dans la page d'administration, si l'e-mail n'arrive pas ; "
                         "garmin : enregistrer l'appli Garmin du club (envoi des séances sur les montres ; "
                         "« garmin tester » pour la vérifier, « garmin retirer » pour la retirer ; « garmin recus » : "
                         "les données reçues de Garmin ; « garmin donnees IDENTIFIANT » : l'accord d'un coureur ; « garmin verifier "
-                        "IDENTIFIANT » : ce qu'il a permis chez Garmin ; « garmin rejouer IDENTIFIANT » : ranger à nouveau "
+                        "IDENTIFIANT » : ce qu'il a permis chez Garmin ; « garmin planning IDENTIFIANT » : les séances que "
+                        "Garmin a planifiées pour lui ; « garmin rejouer IDENTIFIANT » : ranger à nouveau "
                         "dans son espace ce que la file garde) ; "
                         "email : le service d'envoi d'e-mails (« email tester ADRESSE », « email retirer ») ; "
                         "basculer-eleve ANCIEN ADMIN : l'élève ANCIEN passe sur le compte administrateur ADMIN "

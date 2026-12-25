@@ -200,9 +200,9 @@ def clean_pace(data: Any) -> dict:
     return clean
 
 
-def pace_bounds(config: dict | None, vma_kmh: float, legacy_pct: list | None = None,
+def pace_bounds(config: dict | None, vma_kmh: float | None, legacy_pct: list | None = None,
                 garmin_threshold_speed: float | None = None) -> dict:
-    """Quatre vitesses (m/s) qui séparent les cinq zones d'allure."""
+    """Quatre vitesses (m/s) qui séparent les cinq zones d'allure (None sans VMA, si la méthode en dépend)."""
     config = config or {}
     method = config.get("methode") or "pct_vma"
     threshold = None
@@ -219,5 +219,5 @@ def pace_bounds(config: dict | None, vma_kmh: float, legacy_pct: list | None = N
     else:
         method = "pct_vma"
         pct = (config.get("pct") if config.get("methode") == "pct_vma" else None) or legacy_pct or PACE_DEFAULT_PCT["pct_vma"]
-        speeds = [vma_kmh * float(p) / 100 / 3.6 for p in pct]
+        speeds = [vma_kmh * float(p) / 100 / 3.6 for p in pct] if vma_kmh else None
     return {"methode": method, "vitesses": speeds, "pct": pct, "seuil_vitesse": threshold, "noms": PACE_ZONE_NAMES}

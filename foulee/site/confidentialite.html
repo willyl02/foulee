@@ -24,18 +24,16 @@
     <p>Le responsable du traitement est {{RESPONSABLE}}, qui fait fonctionner Foulée pour les coureurs et les coachs du club.
       Contact : <a href="mailto:{{CONTACT}}">{{CONTACT}}</a>.</p>
 
-    <h2>La version installée</h2>
-    <p>Installé sur ton ordinateur (Windows ou Mac) ou ton serveur, Foulée garde tes données <strong>sur cette machine</strong>.
-      Il les lit dans tes propres comptes (Garmin Connect avec ta clé d'API personnelle, et si tu le choisis Withings et
-      Strava). Rien n'est envoyé au projet Foulée, sauf ce que tu choisis de partager avec ton coach (plus bas).</p>
-
-    <h2>La version en ligne</h2>
+    <h2>Ce que Foulée en ligne garde, et pourquoi</h2>
     <table>
       <tr><th>Données</th><th>Pourquoi</th><th>Base légale</th></tr>
       <tr><td>Ton compte : identifiant, nom, mot de passe (chiffré, jamais lisible), dates de connexion</td><td>Te connecter, te rattacher à ton coach</td><td>Le service que tu demandes (contrat)</td></tr>
-      <tr><td>Ton adresse e-mail, confirmée par un code à l'inscription</td><td>Te prévenir des séances et des messages de ton coach (tu coupes ces e-mails dans les réglages)</td><td>Le service que tu demandes (contrat)</td></tr>
+      <tr><td>Ton adresse e-mail, confirmée par un code à l'inscription</td><td>Te connecter, te prévenir des séances et des messages de ton coach et, si tu le demandes, t'envoyer ta semaine le dimanche : séances, distances, objectif, sans donnée de santé (tu coupes ces e-mails dans les réglages)</td><td>Le service que tu demandes (contrat)</td></tr>
       <tr><td>Tes données Garmin : activités (séances, fichiers de la montre avec le tracé GPS), journée (pas, calories, stress, Body Battery), sommeil, fréquence cardiaque et VFC, SpO2, respiration, VO2max, poids et composition corporelle, hydratation</td><td>Les afficher et calculer ta forme, ta charge, tes allures</td><td>Ton <strong>consentement explicite</strong> : ce sont des données de santé ; rien n'arrive tant que tu n'as pas activé « Recevoir mes données Garmin »</td></tr>
       <tr><td>Ce que tu partages avec ton coach, case par case</td><td>Le suivi par ton coach</td><td>Ton consentement, retirable à tout moment</td></tr>
+      <tr><td>Si tu utilises « Parcours » : tes zones, tes parcours, les lieux et les réglages que tu gardes, et les endroits où tu ne veux plus passer</td><td>Te proposer des parcours, et éviter ceux que tu connais trop</td><td>Le service que tu demandes (contrat)</td></tr>
+      <tr><td>Si tu touches « M'avertir sur ce téléphone » : l'adresse que ton navigateur donne pour le joindre, et le nom de l'appareil (« Safari sur iPhone »)</td><td>T'avertir d'une séance ou d'un message</td><td>Ton consentement, retirable à tout moment, dans Foulée ou dans les réglages de ton appareil</td></tr>
+      <tr><td>Si tu nous écris (« Un bug, une idée ? ») : ton message, tes captures, la page et le navigateur</td><td>Te répondre et corriger Foulée ; les captures s'effacent un mois après la réponse</td><td>Le service que tu demandes (contrat)</td></tr>
       <tr><td>Moins de 15 ans : l'e-mail d'un parent</td><td>Recueillir son accord</td><td>Obligation légale</td></tr>
       <tr><td>Journaux techniques (sans contenu de santé)</td><td>Sécurité, panne</td><td>Intérêt légitime</td></tr>
     </table>
@@ -49,7 +47,17 @@
       <li>Nos prestataires techniques, qui n'utilisent rien pour eux-mêmes : <strong>Oracle Cloud Infrastructure</strong> (le serveur),
         <strong>Cloudflare</strong> (connexion sécurisée HTTPS), <strong>Brevo</strong> (envoi des e-mails).</li>
     </ul>
-    <p>Garmin est la source de tes données Garmin ; Foulée ne lui transmet que les séances que tu envoies sur ta montre. Certaines
+    <p>Une notification passe par celui qui a fait ton navigateur : <strong>Google</strong>, <strong>Apple</strong>, <strong>Mozilla</strong> ou
+      <strong>Microsoft</strong>. Elle part chiffrée pour ton appareil : il la transporte sans pouvoir la lire. Si tu choisis plutôt
+      l'appli <strong>ntfy</strong>, son serveur reçoit le texte en clair et le garde 12 heures.</p>
+    <p>Les parcours se calculent sur le serveur de Foulée : ton départ et ta zone n'en sortent pas, et ton coach ne les voit pas.
+      Une adresse que tu y cherches est demandée par le serveur au service de l'<strong>IGN</strong>, sans dire qui la cherche.
+      Les fontaines, les points de vue et les chemins de ta zone, le serveur les lit dans <strong>OpenStreetMap</strong>, par
+      grands rectangles de carte, les mêmes pour tout le monde (environ 5 km sur 4), chez <strong>Private.coffee</strong> ou, à
+      défaut, <strong>dresel.systems</strong> : ces deux services voient des rectangles, ni ta zone, ni ton nom, ni tes sorties. Le
+      fond de carte se charge depuis <strong>OpenStreetMap</strong> ou l'IGN, comme sur tout site avec une carte (Réglages : tu
+      choisis lequel, ou aucun).</p>
+    <p>Garmin est la source de tes données Garmin ; Foulée ne lui transmet que les séances et les parcours que tu envoies sur ta montre. Certaines
       données arrivent de Garmin, aux États-Unis, sous les clauses contractuelles types de la Commission européenne.</p>
 
     <h2>Intelligence artificielle</h2>
@@ -59,7 +67,7 @@
     <ul>
       <li>Rien ne se fait sans toi : tu ajoutes le connecteur dans ton propre compte Claude, puis tu l'autorises sur une page de
         Foulée.</li>
-      <li>Claude ne voit que ton compte : tes séances, ta forme, ton sommeil, tes objectifs et tes réglages. Jamais les autres
+      <li>Claude ne voit que ton compte : tes séances, ta forme, ton sommeil, tes objectifs, tes parcours et tes réglages. Jamais les autres
         membres, ni ton mot de passe, ni ta clé Garmin. Il peut créer une vue ou changer un réglage quand tu le lui demandes.</li>
       <li>Ce que Claude lit passe par ton compte Claude : Anthropic le traite selon ses propres conditions et sa politique de
         confidentialité, y compris ton réglage sur l'usage de tes conversations pour améliorer ses modèles. Foulée ne transmet
@@ -72,7 +80,14 @@
     <h2>Combien de temps</h2>
     <ul>
       <li>Tes données restent tant que ton compte existe et que tu laisses ta montre reliée.</li>
-      <li>Délier ta montre, retirer ton accord ou supprimer ton compte <strong>efface tes données Garmin</strong> du serveur.</li>
+      <li>Délier ta montre ou retirer ton accord <strong>efface tes données Garmin</strong> du serveur.</li>
+      <li><strong>Supprimer ton compte</strong> le ferme aussitôt : plus personne n'y entre, et ton coach n'y voit plus rien. Sept jours
+        plus tard, <strong>tout s'efface</strong> ; d'ici là, tu peux le garder en te reconnectant. Ce que tu as écrit dans le fil du
+        groupe y reste, sans ton nom. Nous gardons seulement le numéro de ton ancien compte et ses dates, pour qu'une sauvegarde
+        ne le fasse pas revenir.</li>
+      <li>Un appareil averti est oublié dès que tu l'arrêtes, que tu te déconnectes ou que tu changes de mot de passe.</li>
+      <li>Une sauvegarde du serveur est faite chaque nuit et remplacée par la suivante : une donnée effacée peut y rester un jour
+        de plus.</li>
       <li>Une copie chiffrée de ce que Garmin envoie est gardée 7 jours au plus, pour réparer un import raté.</li>
     </ul>
 
@@ -81,12 +96,25 @@
       fuite de données, nous prévenons la CNIL dans les 72 heures, et les personnes concernées si le risque est élevé.</p>
 
     <h2>Cookies</h2>
-    <p>Un seul cookie, indispensable : celui qui garde ta session ouverte. Aucun cookie publicitaire ni de mesure d'audience.</p>
+    <p>Seulement des cookies indispensables : celui qui garde ta session ouverte, celui des autres comptes que tu as ouverts dans le
+      même navigateur et, pour l'administrateur, celui qui reconnaît son appareil. Aucun cookie publicitaire ni de mesure
+      d'audience. Ton navigateur retient aussi tes choix d'affichage (thème, période des vues) ; ils n'en sortent pas.</p>
 
     <h2>Tes droits</h2>
-    <p>Tu peux accéder à tes données, les corriger, les exporter, les effacer, t'opposer à un traitement ou retirer ton accord à
-      tout moment, en écrivant à <a href="mailto:{{CONTACT}}">{{CONTACT}}</a>. Tu peux aussi saisir la
+    <p>L'essentiel se fait sans rien demander à personne, dans Foulée : Réglages → Connexions → Mon compte.</p>
+    <ul>
+      <li><strong>« Télécharger mes données »</strong> : tout ce que Foulée garde de toi, dans un fichier .zip qui s'ouvre sans Foulée
+        (tableaux, parcours en GPX, messages, réglages et, si tu veux, les fichiers de ta montre).</li>
+      <li><strong>« Supprimer mon compte »</strong> : il se ferme, puis tout s'efface sept jours plus tard.</li>
+    </ul>
+    <p>Pour le reste (corriger une donnée, t'opposer à un traitement, retirer ton accord), ou si tu n'arrives plus à te connecter,
+      écris à <a href="mailto:{{CONTACT}}">{{CONTACT}}</a>. Tu peux aussi saisir la
       <a href="https://www.cnil.fr/fr/plaintes">CNIL</a>.</p>
+
+    <h2>La version installée sur un ordinateur</h2>
+    <p>Elle n'est plus suivie depuis décembre 2026. Si tu l'as encore, elle garde tes données <strong>sur ta machine</strong> (Windows, Mac ou ton
+      serveur) : elle les lit dans tes propres comptes, Garmin Connect avec ta clé d'API personnelle et, si tu l'as choisi, Withings et
+      Strava. Rien n'est envoyé au projet Foulée, sauf ce que tu partages avec ton coach.</p>
   </div>
 </div>
 <footer><div class="wrap"><div class="links"><a href="/">Accueil</a><a href="/conditions">Conditions d'utilisation</a><a href="mailto:{{CONTACT}}">Contact</a></div></div></footer>

@@ -4,7 +4,7 @@
 import * as C from "./charts.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
-import { orderZoneProfiles, ZONE_METHODS, zoneNotes, zoneSport } from "./coach-ui.js";
+import { orderZoneProfiles, watchZonesMissing, ZONE_METHODS, zoneNotes, zoneSport } from "./coach-ui.js";
 
 const HR_METHODS = [
   ["garmin", "Zones Garmin (celles de ta montre)"],
@@ -102,14 +102,14 @@ export function hrZonesEditor(box, boot, profile) {
 
   function watchPart() {
     if (!profiles.length && !legacy) {
-      return `<p class="computed warn">${icon("warning")}<span>Garmin n'a pas encore donné tes zones : lance une synchro, ou règle-les dans Foulée.</span></p>`;
+      return `<p class="computed warn">${icon("warning")}<span>${watchZonesMissing(boot, { inSettings: true })}</span></p>`;
     }
     const w = watch();
     const facts = w ? [ZONE_METHODS[w.methode]?.[2], w.fc_max && `FC max ${F.int(w.fc_max)}`,
       w.fc_repos && `au repos ${F.int(w.fc_repos)}${w.repos_auto ? " (mise à jour par la montre)" : ""}`, w.fc_seuil && `au seuil ${F.int(w.fc_seuil)}`].filter(Boolean) : [];
     const notes = profiles.length ? zoneNotes(profiles) : [];
     return `${profiles.length > 1 ? `<div class="hz-profiles" role="radiogroup" aria-label="Profil de la montre"><span>Profil de la montre</span>
-        <div class="segmented small">${profiles.map((p) => `<button type="button" role="radio" data-profile="${F.escape(p.sport)}" aria-checked="${p.sport === z.profil}" aria-pressed="${p.sport === z.profil}">${F.escape(zoneSport(p.sport))}</button>`).join("")}</div></div>` : ""}
+        <div class="segmented small">${profiles.map((p) => `<button type="button" role="radio" data-profile="${F.escape(p.sport)}" aria-checked="${p.sport === z.profil}">${F.escape(zoneSport(p.sport))}</button>`).join("")}</div></div>` : ""}
       ${facts.length ? `<p class="hz-facts">${facts.map((t) => `<span>${F.escape(t)}</span>`).join("")}</p>` : ""}
       ${notes.length ? `<ul class="co-zone-notes">${notes.map((n) => `<li>${icon("info")}<span>${F.escape(n)}</span></li>`).join("")}</ul>` : ""}
       <p class="hint">Foulée suit ta montre : zones, FC max et FC au repos viennent d'elle, relues à chaque synchro. Pour les changer : Garmin Connect (zones de fréquence cardiaque) ou la montre.</p>`;
@@ -239,7 +239,7 @@ export function paceZonesEditor(box, boot, getVma) {
   function speeds() {
     if (z.methode === "bornes") return (z.bornes || []).length === 4 ? z.bornes.map((s) => 1000 / s) : null;
     if (z.methode === "pct_seuil") return threshold() ? pctOf().map((p) => (threshold() * p) / 100) : null;
-    return pctOf().map((p) => (getVma() * p) / 100 / 3.6);
+    return getVma() ? pctOf().map((p) => (getVma() * p) / 100 / 3.6) : null;
   }
 
   function render() {
@@ -254,7 +254,7 @@ export function paceZonesEditor(box, boot, getVma) {
       inputs = `${z.methode === "pct_seuil" ? `<label class="field narrow"><span>Allure au seuil (min/km)</span><input type="text" inputmode="numeric" data-threshold value="${F.escape(z.seuil ? F.paceSecs(z.seuil) : "")}" placeholder="${garminSpeed ? F.pace(garminSpeed) : "4:10"}"></label>` : ""}
         <div class="zone-inputs">${pct.map((p, i) => `<label class="field"><span>Z${i + 2} dès (%)</span>
         <input type="number" min="30" max="140" step="1" data-pct="${i}" value="${p}"></label>`).join("")}</div>
-        <p class="hint">${z.methode === "pct_vma" ? `De ta VMA (${F.dec1(getVma())} km/h).` : threshold() ? `De ta vitesse au seuil (${F.pace(threshold())} /km${z.seuil ? "" : ", lue chez Garmin"}).` : "Renseigne ton allure au seuil (Garmin la donne si ta montre l'a mesurée)."}</p>`;
+        <p class="hint">${z.methode === "pct_vma" ? (getVma() ? `De ta VMA (${F.dec1(getVma())} km/h).` : "Donne d'abord ta VMA, dans « Profil de coureur ».") : threshold() ? `De ta vitesse au seuil (${F.pace(threshold())} /km${z.seuil ? "" : ", lue chez Garmin"}).` : "Renseigne ton allure au seuil (Garmin la donne si ta montre l'a mesurée)."}</p>`;
     }
     box.innerHTML = `<div class="form-grid method-row"><label class="field"><span>Méthode</span><select data-method>${PACE_METHODS.map(([k, l]) => `<option value="${k}" ${k === z.methode ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
       ${inputs}<div class="zone-bar" data-bar></div><p class="computed" data-text></p>`;

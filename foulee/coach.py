@@ -89,14 +89,14 @@ def call(base: str, method: str, path: str, *, token: str | None = None, payload
         status, data = transport(method, f"{base}{path}", headers=headers, payload=payload)
     except requests.RequestException as exc:
         log.info("Relais injoignable (%s) : %s", base, exc)
-        raise CoachError("Relais injoignable : vérifie l'adresse et ta connexion à Internet.") from None
+        raise CoachError("Foulée ne répond pas : vérifie ta connexion à Internet, puis réessaie.") from None
     if status >= 400:
         detail = data.get("detail") if isinstance(data.get("detail"), str) else None
         if status == 404 and not detail:
             detail = "Cette adresse ne répond pas comme un relais Foulée."
-        if status in (502, 503, 504, 530):
-            detail = "Le relais ne répond pas pour l'instant (arrêté ou en cours de mise à jour) : réessaie plus tard."
-        raise CoachError(detail or f"Le relais a refusé la demande (HTTP {status}).", status)
+        if status in (502, 503, 504, 530) and not detail:
+            detail = "Foulée ne répond pas pour l'instant (arrêtée, ou en cours de mise à jour) : réessaie dans une minute."
+        raise CoachError(detail or f"Foulée a refusé la demande (HTTP {status}).", status)
     return data
 
 
@@ -178,12 +178,34 @@ def _public(account: dict) -> dict:
     return {key: account.get(key) for key in keys if key in account}
 
 
-def forget(conn: sqlite3.Connection) -> None:
-    vault.delete_secret("relais")
-    for key in (META_ACCOUNT, META_SINCE, META_SAME_CLUB, "relais_accord", "relais_envoye_le", "relais_propositions"):
+def drop_coach(conn: sqlite3.Connection) -> None:
+    """Plus de coach : ses séances quittent le calendrier, et ce qui était partagé avec lui ne vaut pas pour le suivant."""
+    for key in (META_SAME_CLUB, "relais_accord", "relais_envoye_le", "relais_propositions"):
         db.delete_meta(conn, key)
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'calendar_events'").fetchone():
-        conn.execute("DELETE FROM calendar_events WHERE uid LIKE 'coach:%'")  # séances proposées par le coach
+        conn.execute("DELETE FROM calendar_events WHERE uid LIKE 'coach:%'")
+
+
+def follow_account(conn: sqlite3.Connection, info: dict) -> None:
+    """Le compte a changé sur le relais (nom, rôle, coach) : ce profil suit. Un élève sans coach, ou passé chez un
+    autre, laisse ce qui venait de l'ancien."""
+    raw = db.get_meta(conn, META_ACCOUNT)
+    known = json.loads(raw) if raw else {}
+    before, after = ((x.get("coach") or {}).get("identifiant") for x in (known, info))
+    db.set_meta(conn, META_ACCOUNT, json.dumps(info, ensure_ascii=False))
+    if before and before != after:
+        drop_coach(conn)
+    if info.get("role") != "solo":
+        calendar_view(conn, True)  # aussi pour les profils reliés avant que la vue vienne avec ce mode
+    elif before and not conn.execute("SELECT 1 FROM calendar_events LIMIT 1").fetchone():
+        calendar_view(conn, False)  # sans coach ni séance d'un plan à lui, la vue serait vide
+
+
+def forget(conn: sqlite3.Connection) -> None:
+    vault.delete_secret("relais")
+    for key in (META_ACCOUNT, META_SINCE):
+        db.delete_meta(conn, key)
+    drop_coach(conn)
     calendar_view(conn, False)
     conn.commit()  # l'adresse reste : on la repropose à la prochaine connexion
 
@@ -268,11 +290,15 @@ def join_double(conn: sqlite3.Connection, code: str) -> dict:
 def leave_double(conn: sqlite3.Connection) -> dict:
     """Fin de la double casquette : il reste coach ; ce qui venait de son coach repart de son calendrier."""
     data = _authed(conn, "DELETE", "/api/v1/moi/double")
-    db.set_meta(conn, META_ACCOUNT, json.dumps(_public(data["compte"]), ensure_ascii=False))
-    for key in (META_SAME_CLUB, "relais_accord", "relais_envoye_le", "relais_propositions"):
-        db.delete_meta(conn, key)
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'calendar_events'").fetchone():
-        conn.execute("DELETE FROM calendar_events WHERE uid LIKE 'coach:%'")  # les séances proposées par son coach
+    follow_account(conn, _public(data["compte"]))
+    conn.commit()
+    return status(conn)
+
+
+def leave_my_coach(conn: sqlite3.Connection) -> dict:
+    """L'élève quitte son coach ; son compte reste, sans coach."""
+    data = _authed(conn, "DELETE", "/api/v1/moi/coach")
+    follow_account(conn, _public(data["compte"]))
     conn.commit()
     return status(conn)
 
@@ -280,9 +306,7 @@ def leave_double(conn: sqlite3.Connection) -> dict:
 def refresh(conn: sqlite3.Connection) -> dict:
     """Relit le compte sur le relais (nom du coach, rôle) ; une session fermée délie le profil."""
     data = _authed(conn, "GET", "/api/v1/moi")
-    db.set_meta(conn, META_ACCOUNT, json.dumps(_public(data["compte"]), ensure_ascii=False))
-    if data["compte"].get("role") != "solo":
-        calendar_view(conn, True)  # profils reliés avant que la vue vienne avec le mode coach ou élève
+    follow_account(conn, _public(data["compte"]))
     conn.commit()
     return status(conn)
 
@@ -338,7 +362,7 @@ SHARE_DAYS = 28
 TRACE_POINTS = 400
 MASK_RADIUS_M = 500
 ACCORD_DEFAULT = {"seances": True, "objectif": True, "gps": False, "masquer": True, "sante": False, "poids": False,
-                  "zones": False}
+                  "zones": False, "ressenti": False}
 KEEP_META = ("relais_adresse", "relais_compte", "relais_relie_le", "relais_accord")
 
 
@@ -457,6 +481,10 @@ def _shared_session(conn: sqlite3.Connection, row: sqlite3.Row, accord: dict, fl
                      "kg": info["charge_max_kg"], "chaine": chain.get("chaine_nom"), "famille": chain.get("famille")})
     if sets:
         item["renfo"] = sets
+    if accord.get("ressenti"):
+        feel = conn.execute("SELECT rpe, note FROM ressentis WHERE activity_id = ?", (row["id"],)).fetchone()
+        if feel:
+            item.update(effort=feel["rpe"], ressenti=feel["note"])
     if accord.get("gps") and row["has_streams"]:
         trace = trace_points(analysis.load_streams(conn, row["id"]), accord.get("masquer", True))
         if trace:
@@ -506,7 +534,7 @@ def snapshot(conn: sqlite3.Connection, accord: dict, today: date | None = None) 
                         **({"blocs": p["blocs"], "esquisse_approchee": p.get("esquisse_approchee", False)}
                            if p.get("blocs") else {}),
                         **({"seance": p["seance_id"], "lien": "manuel"} if p.get("lien") == "manuel" else {})}
-                       for p in planned if not p.get("coach")]
+                       for p in planned if not p.get("coach") and not p.get("sortie")]   # ses parcours : à lui seul
         # Les séances du coach que l'élève a reliées (ou détachées) à la main dans son calendrier
         out["liens_coach"] = _coach_links(conn, planned)
     if accord.get("objectif"):
@@ -550,6 +578,9 @@ def store_proposals(conn: sqlite3.Connection, items: list[dict]) -> None:
                                          "\n".join(lines)[:2000] or None, None, "seance",
                                          item.get("sport") if item.get("sport") in metrics.SPORTS else None,
                                          f"coach:{item['id']}", stamp))
+    # une séance qu'il change de jour emmène le parcours que j'y ai attaché
+    conn.execute("UPDATE parcours SET date_prevue = (SELECT e.date FROM calendar_events e WHERE e.uid = parcours.seance) "
+                 "WHERE seance LIKE 'coach:%' AND EXISTS (SELECT 1 FROM calendar_events e WHERE e.uid = parcours.seance)")
 
 
 # ------------------------------------------------- mon plan d'entraînement
@@ -571,15 +602,44 @@ def my_plan_data(conn: sqlite3.Connection) -> dict:
 
 
 def send_my_plan_week(conn: sqlite3.Connection, plan_id: int, num: int, watch: bool = False) -> dict:
-    """Une semaine de mon plan : marquée envoyée au relais, ses séances dans mon calendrier (uid « plan:… »), et sur
-    ma montre si je le demande (par le relais du club, comme les séances de l'Atelier)."""
+    """Une semaine de mon plan : sur ma montre si je le demande (par le relais du club, comme les séances de
+    l'Atelier), puis marquée envoyée au relais, et ses séances dans mon calendrier (uid « plan:… »).
+
+    La montre d'abord : si la liaison avec Garmin est à faire ou à refaire, rien n'est marqué envoyé (une semaine ne
+    s'envoie qu'une fois), et la réponse dit où aller (« a_relier »)."""
     from . import calendrier, metrics, renfo_seances
 
-    res = _authed(conn, "POST", f"/api/v1/plans/{int(plan_id)}/semaines/{int(num)}/envoi", {})
-    week = res.get("semaine") or {}
-    vma = (res.get("plan") or {}).get("parametres", {}).get("vma_kmh") or db.get_settings(conn).get("vma_kmh")
-    stamp = db.now_iso()
+    plan = _authed(conn, "GET", f"/api/v1/plans/{int(plan_id)}").get("plan") or {}
+    week = next((w for w in plan.get("semaines") or [] if w.get("num") == int(num)), None)
+    if week is None:
+        raise CoachError("Semaine introuvable.", 404)
+    if week.get("envoi"):
+        raise CoachError(f"La semaine {num} est déjà envoyée.")
+    vma = (plan.get("parametres") or {}).get("vma_kmh") or db.get_settings(conn).get("vma_kmh")
     sessions = [x for x in week.get("seances") or [] if x.get("type") != "course"]
+    sent_watch, errors = 0, []
+    if watch:
+        today = date.today().isoformat()
+        for k, item in enumerate(sessions):
+            if item["date"] < today:  # semaine déjà commencée : Garmin mettrait ses jours passés à aujourd'hui
+                continue
+            try:
+                if item.get("renfo"):
+                    one = renfo_seances.to_item({**item["renfo"], "titre": item["titre"]}, item["date"])
+                else:
+                    one = {"date": item["date"], "titre": item["titre"], "sport": item.get("sport") or "course",
+                           "blocs": item["blocs"], "consigne": item.get("consigne"), "vma_kmh": vma}
+                # une clé par séance du plan : deux footings le même jour restent deux ; la semaine renvoyée remplace
+                answer = garmin_personal(conn, {**one, "cle": f"plan-{int(plan_id)}-{int(num)}-{k}"})
+            except (CoachError, renfo_seances.SessionError) as exc:
+                errors.append(f"{item['titre']} : {exc}")
+                continue
+            if answer.get("a_relier"):
+                return {"a_relier": True, "adresse": answer.get("adresse"), "raison": answer.get("raison")}
+            sent_watch += 1
+
+    res = _authed(conn, "POST", f"/api/v1/plans/{int(plan_id)}/semaines/{int(num)}/envoi", {})
+    stamp = db.now_iso()
     if calendrier.ready(conn):
         for k, item in enumerate(sessions):
             lines = [block_text(b, vma) for b in item.get("blocs") or []]
@@ -591,19 +651,6 @@ def send_my_plan_week(conn: sqlite3.Connection, plan_id: int, num: int, watch: b
                                              "\n".join(lines)[:2000] or None, None, "seance",
                                              item.get("sport") if item.get("sport") in metrics.SPORTS else None,
                                              f"plan:{int(plan_id)}:{int(num)}:{k}", stamp))
-    sent_watch, errors = 0, []
-    if watch:
-        for item in sessions:
-            try:
-                if item.get("renfo"):
-                    one = renfo_seances.to_item({**item["renfo"], "titre": item["titre"]}, item["date"])
-                else:
-                    one = {"date": item["date"], "titre": item["titre"], "sport": item.get("sport") or "course",
-                           "blocs": item["blocs"], "consigne": item.get("consigne"), "vma_kmh": vma}
-                garmin_personal(conn, one)
-                sent_watch += 1
-            except (CoachError, renfo_seances.SessionError) as exc:
-                errors.append(f"{item['titre']} : {exc}")
     conn.commit()
     return {"plan": res.get("plan"), "seances": len(sessions), "montre": sent_watch, "erreurs": errors[:3]}
 
@@ -635,8 +682,7 @@ def _garmin(conn: sqlite3.Connection, method: str, path: str, payload: dict | No
         return _authed(conn, method, "/api/v1/garmin" + path, payload)
     except CoachError as exc:
         if exc.status == 404 and "Introuvable" in str(exc):
-            raise CoachError("Ton relais n'est pas encore à jour pour envoyer les séances sur la montre : il se "
-                             "met à jour seul chaque nuit, réessaie demain.", 404) from None
+            raise CoachError("L'envoi des séances sur la montre n'est pas encore en place : réessaie demain.", 404) from None
         raise
 
 
@@ -657,6 +703,17 @@ def garmin_personal(conn: sqlite3.Connection, item: dict) -> dict:
         raise CoachError("L'envoi sur la montre passe par le relais : relie ce profil (Réglages → Coach et élèves, avec "
                          "ou sans coach), ou télécharge plutôt le fichier .fit.", 409)
     return _garmin(conn, "POST", "/perso", item)
+
+
+def garmin_course(conn: sqlite3.Connection, item: dict) -> dict:
+    """Un parcours, dans Garmin Connect et sur ma montre."""
+    if (status(conn).get("compte") or {}).get("role") not in ("eleve", "solo", "coach"):
+        raise CoachError("L'envoi sur la montre demande un compte Foulée relié à Garmin : télécharge plutôt le fichier GPX.", 409)
+    return _garmin(conn, "POST", "/parcours", item)
+
+
+def garmin_course_remove(conn: sqlite3.Connection, key: str) -> dict:
+    return _garmin(conn, "DELETE", f"/parcours/{key}")
 
 
 def garmin_link(conn: sqlite3.Connection) -> dict:
@@ -729,6 +786,26 @@ def exchange(conn: sqlite3.Connection, *, force: bool = False) -> dict:
     return result
 
 
+def shares_feeling(conn: sqlite3.Connection) -> bool | None:
+    """Partage-t-il son ressenti avec son coach ? None : pas de coach, ou il n'a encore rien choisi."""
+    accord = local_accord(conn) if student_side(conn) else None
+    return None if accord is None else accord["ressenti"]
+
+
+def share_feel(conn: sqlite3.Connection, activity_id: str) -> None:
+    """Il vient de noter une séance : son coach la voit tout de suite, sans attendre la prochaine synchro. Le relais en panne
+    n'empêche pas de noter : elle partira avec le prochain extrait."""
+    try:
+        if not shares_feeling(conn):
+            return
+        feel = conn.execute("SELECT rpe, note FROM ressentis WHERE activity_id = ?", (activity_id,)).fetchone()
+        data = _authed(conn, "PUT", "/api/v1/partage/ressenti", {"cle": activity_id, "effort": feel["rpe"], "ressenti": feel["note"]})
+        if not data.get("recu"):          # une séance toute fraîche, pas encore dans l'extrait
+            exchange(conn)
+    except Exception as exc:
+        log.info("Ressenti non envoyé au relais : %s", exc)
+
+
 def exchange_quietly(conn: sqlite3.Connection) -> None:
     """Après une synchro : l'échange avec le relais ne doit jamais la faire échouer."""
     try:
@@ -767,7 +844,7 @@ def my_page(conn: sqlite3.Connection) -> dict:
 
 # ------------------------------------------------------- passerelle vers le relais
 PROXY_PATHS = re.compile(r"^(groupe|eleves/\d+/fiche|eleves/\d+/calendrier|moi/calendrier|eleves/\d+/seances/[A-Za-z0-9:_.-]+|propositions(/\d+)?|"
-                         r"niveaux|eleves/\d+/niveau|notifications(/essai|/email/code|/email/verifier)?|"
+                         r"niveaux|eleves/\d+/(niveau|prepa)|notifications(/essai|/email/code|/email/verifier)?|"
                          r"modeles(/\d+)?|plans(/apercu|/\d+(/semaines/\d+/envoi)?)?|fils(/[A-Za-z0-9:_.-]+)?|messages/\d+(/epingle)?|nouveautes|"
                          r"moi/seances/[A-Za-z0-9:_.-]+|partage/accord|demandes/\d+)$")
 

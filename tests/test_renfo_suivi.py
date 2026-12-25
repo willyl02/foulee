@@ -36,6 +36,9 @@ def test_progression_double_progression():
     assert advice["conseil"]["charge_kg"] == 14 and advice["conseil"]["reps"] == "8"  # un cran, et on repart du bas
     middle = renfo_suivi.advise(goblet, [{**top[0], "reps": 10}])
     assert middle["conseil"]["charge_kg"] == 12 and "11 répétitions" in middle["conseil"]["texte"]
+    # plus de répétitions que prévu, mais moins de séries : jamais « vise 16, jusqu'à 12 »
+    short = renfo_suivi.advise({**goblet, "series": 5, "reps": "12"}, [{**top[0], "reps": 15}])
+    assert "tiens 5 séries de 12" in short["conseil"]["texte"] and "vise" not in short["conseil"]["texte"]
     low = renfo_suivi.advise(goblet, [{**top[0], "reps": 6}])
     assert "garde 12 kg" in low["conseil"]["texte"]
     plank = renfo_suivi.advise({"nom": "Planche", "series": 3, "reps": "30 s"},

@@ -3,14 +3,19 @@ import "./installer.js";  // écoute dès le chargement l'offre d'installation d
 import * as api from "./api.js";
 import { renderAtelier } from "./atelier.js";
 import { renderMyPlans } from "./coach-plans.js";
+import { renderMesParcours, renderParcours } from "./parcours.js";
 import { opensInTab, renderPartnerPage, siteIcon } from "./appli-externe.js";
 import * as C from "./charts.js";
 import { applyAppearance } from "./apparence.js";
+import { shortcuts, tabbarHTML, watchTitle, watchTyping } from "./barre.js";
+import { forWhom, keepAlerts } from "./avertir.js";
 import { applyBodyColors } from "./bodymap.js";
 import * as E from "./editor.js";
 import * as F from "./format.js";
+import { mayLeave } from "./garde.js";
 import { renderHelp } from "./faq.js";
 import { renderFeedback } from "./feedback.js";
+import { renderOnlineFeedback } from "./feedback-en-ligne.js";
 import { icon } from "./icons.js";
 import { brandMark, setFavicon } from "./logos.js";
 import { logoURL } from "./logo-choice.js";
@@ -22,7 +27,8 @@ import { renderChooser, whoButton, wireWho } from "./users.js";
 import { renderWelcome } from "./welcome.js";
 import { mergeSources, rowSources, sourceText } from "./sources.js";
 import { connPills, wireConn } from "./connections.js";
-import { garminAttribution, isOnline, onboardingReturn, onlineStrip, wireStrip } from "./en-ligne.js";
+import { canSync, garminAttribution, isOnline, lastData, onboardingReturn, onlineStrip, wireStrip } from "./en-ligne.js";
+import { opensOnStudents } from "./accueil-en-ligne.js";
 import { renderOnboarding } from "./mise-en-route.js";
 import * as A from "./tiles-activity.js";
 import * as G from "./tiles-agenda.js";
@@ -33,6 +39,7 @@ import * as O from "./goals.js";
 import * as H from "./tiles-home.js";
 import * as W from "./tiles-withings.js";
 import * as J from "./tiles-jour.js";
+import { watchTypography } from "./typographie.js";
 
 const RENDERERS = {
   kpi: D.kpi, serie: D.serie, charge: D.charge, zones: D.zones, calendrier: D.calendrier, nuage: D.nuage,
@@ -41,6 +48,7 @@ const RENDERERS = {
   seance_carte: A.seance_carte, seance_courbes: A.seance_courbes, seance_tours: A.seance_tours, seance_analyse: A.seance_analyse,
   seance_mesures: A.seance_mesures, seance_zones: A.seance_zones,
   renfo: R.renfo, renfo_exercices: R.renfo_exercices, seance_renfo: R.seance_renfo, renfo_equilibre: R.renfo_equilibre, renfo_conseils: R.renfo_conseils,
+  seance_renfo_mesures: R.seance_renfo_mesures,
   seance_effet: T.seance_effet,
   profil: H.profil, forme: H.forme, allures: H.allures, semaine: H.semaine, records: H.records, journee: H.journee,
   club: H.club, withings: W.withings, agenda: G.agenda, a_venir: G.a_venir, jour: J.jour,
@@ -82,10 +90,19 @@ function store(key, value) {
   return null;
 }
 
-export function toast(text, { error = false } = {}) {
+/** ``lien`` : [adresse, texte], pour aller voir ce qui vient de se faire. */
+export function toast(text, { error = false, lien = null } = {}) {
   const box = document.createElement("div");
   box.className = `toast${error ? " error" : ""}`;
   box.textContent = text;
+  box.dataset.text = text;
+  [...$("#toasts").children].find((t) => t.dataset.text === text)?.remove();  // le même, encore affiché : pas deux fois
+  if (lien) {
+    const link = document.createElement("a");
+    [link.href, link.textContent] = lien;
+    link.onclick = () => box.remove();
+    box.append(" ", link);
+  }
   $("#toasts").appendChild(box);
   setTimeout(() => box.remove(), error ? 7000 : 4500);
 }
@@ -95,8 +112,9 @@ async function start() {
   try {
     await loadBoot();
   } catch (err) {
-    const hint = isLocalHost() ? "Relance « foulee web »." : "Vérifie que Tailscale est connecté sur cet appareil.";
-    $("#page").innerHTML = `<div class="tile-msg" style="position:static;padding:60px 0">Le serveur Foulée ne répond pas (${F.escape(err.message)}). ${hint}</div>`;
+    $("#page").innerHTML = `<div class="tile-msg" style="position:static;padding:60px 0">${F.escape(err.message)}${isLocalHost() ? " Relance « foulee web »." : ""}
+      <p><button class="btn" type="button">Réessayer</button></p></div>`;
+    $("#page button").addEventListener("click", () => location.reload());
     return;
   }
   registerServiceWorker();
@@ -113,15 +131,17 @@ async function start() {
   if (!isOnline(state.boot)) startUpdateAlert($("#update-alert"), () => state.boot);  // en ligne : le serveur se met à jour seul
   // Premier lancement (ni clé, ni données) : la page d'accueil guide pas à pas
   if (needsWelcome() && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/bienvenue");
-  // Foulée en ligne, première connexion : la mise en route (montre, historique, profil, horaires, objectif)
+  // Foulée en ligne, première connexion : la mise en route (coach, montre, profil, calendrier, objectif)
   else if (isOnline(state.boot) && !state.boot.en_ligne?.mise_en_route && (!location.hash || location.hash === "#/")) history.replaceState(null, "", "#/mise-en-route");
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", async (e) => { if (await mayLeave(e.oldURL)) route(); });
+  window.addEventListener("online", () => { if ($("[data-outage]")) retry(); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
     if (themeChoice() !== "auto") return;
     applyAppearance(state.boot.reglages?.apparence);
     rerender();
   });
   route();
+  keepAlerts(state.boot);  // « M'avertir sur ce téléphone » : l'abonnement est-il toujours là ?
   if (state.boot.synchro?.en_cours) pollSync();
   // Pastilles de connexion : revérifiées toutes les 2 minutes et au retour sur l'onglet (synchros automatiques)
   setInterval(refreshConn, 120000);
@@ -161,6 +181,7 @@ async function quietRefresh() {
   renderBrand();
   renderStrip();
   renderNav();
+  paintFeedbackLink();
   renderSyncLine();
   const y = window.scrollY;
   rerender();
@@ -233,10 +254,23 @@ function setupChrome() {
   $("#settings-btn").innerHTML = `${icon("settings")}Réglages`;
   $("#settings-btn").addEventListener("click", () => { location.hash = "#/reglages"; closeMenu(); });
   $("#help-link").innerHTML = `${icon("help")}<span>Aide et FAQ</span>`;
-  $("#feedback-link").innerHTML = icon("feedback");  // à droite du thème : la colonne garde sa place pour les vues
+  paintFeedbackLink();  // à droite du thème : la colonne garde sa place pour les vues
   document.querySelectorAll("#help-link, #feedback-link").forEach((link) => link.addEventListener("click", closeMenu));
   $("#menu-btn").innerHTML = icon("menu");
-  $("#menu-btn").addEventListener("click", () => $("#rail").classList.toggle("open"));
+  $("#menu-btn").addEventListener("click", toggleMenu);
+  // Toucher à côté du menu, ou Échap, le referme : il cachait son propre bouton
+  $("#rail-veil").addEventListener("click", closeMenu);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+  $("#tabbar").addEventListener("click", (e) => {
+    if (e.target.closest("[data-menu]")) { toggleMenu(); return; }
+    const tab = e.target.closest("a");
+    if (!tab) return;
+    closeMenu();
+    if (tab.getAttribute("href") === location.hash) window.scrollTo({ top: 0, behavior: "smooth" });  // déjà là : on remonte
+  });
+  watchTyping();
+  $("#nav").addEventListener("scroll", markNavMore, { passive: true });
+  window.addEventListener("resize", markNavMore);
   $("#theme-btn").addEventListener("click", cycleTheme);
   paintTheme();
   renderBrand();
@@ -244,8 +278,19 @@ function setupChrome() {
   // Sur téléphone, les pastilles de connexion vont dans la barre du haut (toujours visible)
   paintConn();
   wireConn($(".topbar"), connState, { onSync: startSync });
+  renderTopWho();
   renderNav();
+  state.paintTitle = watchTitle($("#page"), $("#topbar-title"), () => $('#nav [aria-current="page"] > span')?.textContent || "");
   renderSyncLine();
+}
+
+/** La bulle rouge, avec une pastille quand une réponse attend. */
+function paintFeedbackLink() {
+  const link = $("#feedback-link");
+  const n = state.boot.en_ligne?.retours?.non_lus || 0;
+  link.innerHTML = `${icon("feedback")}${n ? `<span class="co-badge">${n}</span>` : ""}`;
+  link.title = n ? "Une réponse à ton message" : "Un bug, une idée ? Parles-en !";
+  link.setAttribute("aria-label", link.title);
 }
 
 // La version installée n'est plus suivie : Foulée en ligne prend le relais. Un grand encadré, en haut de chaque page.
@@ -272,7 +317,7 @@ function endOfLife() {
 // Bandeau d'information en haut de page : démo, clé refusée ou absente, pas encore de données
 function renderStrip() {
   const b = state.boot;
-  if (isOnline(b)) { $("#demo-strip").innerHTML = onlineStrip(b, noData()); wireStrip($("#demo-strip")); return; }
+  if (isOnline(b)) { $("#demo-strip").innerHTML = onlineStrip(b, noData()); wireStrip($("#demo-strip"), { toast, refresh: refreshBoot, redraw: rerender }); return; }
   const local = b.acces === "local";
   const strip = (kind, text, action = "") => `<div class="demo-strip${kind ? ` ${kind}` : ""}">${icon(kind ? "warning" : "info")}<span>${text}</span>${action}</div>`;
   let html = "";
@@ -304,7 +349,29 @@ function renderStrip() {
   });
 }
 
-function closeMenu() { $("#rail").classList.remove("open"); }
+/** Le menu, sur téléphone et tablette : il s'ouvre par « Menu », en bas, ou par ☰. */
+function openMenu(open) {
+  $("#rail").classList.toggle("open", open);
+  $("#rail-veil").hidden = !open;
+  document.querySelectorAll("#menu-btn, #tabbar [data-menu]").forEach((b) => b.setAttribute("aria-expanded", String(open)));
+  if (open) markNavMore();
+}
+function toggleMenu() { openMenu(!$("#rail").classList.contains("open")); }
+function closeMenu() { if ($("#rail").classList.contains("open")) openMenu(false); }
+
+/** Au téléphone, le compte passe de l'Accueil à la barre du haut : le même bouton, réduit à son image. */
+function renderTopWho() {
+  state.topWho?.dispose();
+  $("#topbar-who").innerHTML = whoButton(state.boot);
+  state.topWho = wireWho($("#topbar-who"), state.boot, { toast });
+}
+
+function renderTabbar() {
+  const tabs = shortcuts({ views: state.views, coach: state.boot?.coach, parcours: isOnline(state.boot) && state.boot.en_ligne?.fonctions?.parcours });
+  const onCoach = location.hash.startsWith("#/coach") && !(state.boot?.coach?.double && onStudentSide());
+  const isHere = (tab) => (tab.view ? !isOtherPage() && tab.view === state.viewId : tab.unread ? onCoach : location.hash.startsWith(tab.href));
+  $("#tabbar").innerHTML = tabbarHTML(tabs, { isHere, unread: coachUnread(), open: $("#rail").classList.contains("open") });
+}
 
 // Logo choisi (ou photo de profil) dans la colonne, la barre du téléphone et l'onglet du navigateur
 function renderBrand() {
@@ -318,8 +385,10 @@ async function refreshBoot() {
   api.clearCache();
   await loadBoot();
   renderBrand();
+  renderTopWho();
   renderStrip();
   renderNav();
+  renderSyncLine();                     // « Synchroniser » apparaît avec la première source à relire
 }
 
 // ======================================================================= thème
@@ -385,10 +454,12 @@ function renderNav() {
       : `<a class="nav-item nav-site" href="#/site/${encodeURIComponent(x.id)}" ${location.hash === `#/site/${x.id}` ? 'aria-current="page"' : ""}>${siteIcon(x)}<span>${F.escape(x.nom)}</span></a>`).join("")
     // L'Atelier (composer ses séances) et le coach : ce qu'on prépare, ensemble
     + `<div class="nav-sep" role="separator"></div><a class="nav-item nav-atelier" href="#/atelier" ${location.hash.startsWith("#/atelier") ? 'aria-current="page"' : ""}>${icon("atelier")}<span>Atelier</span></a>`
+    // le générateur de parcours, si l'administrateur ne l'a pas retiré (relais/service.py)
+    + (isOnline(state.boot) && state.boot.en_ligne?.fonctions?.parcours ? `<a class="nav-item nav-parcours" href="#/parcours" ${location.hash.startsWith("#/parcours") ? 'aria-current="page"' : ""}>${icon("map")}<span>Parcours</span></a>` : "")
     // mes plans d'entraînement : élève, compte sans coach, et coach pour lui-même (ceux de ses élèves sont dans
     // « Mes élèves »)
-    + (coach ? `<a class="nav-item nav-plans" href="#/plans" ${location.hash.startsWith("#/plans") ? 'aria-current="page"' : ""}>${icon("flag")}<span>${coach.role === "coach" ? "Mes plans" : "Plans"}</span></a>` : "")
-    + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin">${icon("settings")}<span>Administration</span></a>` : "")
+    + (coach || isOnline(state.boot) ? `<a class="nav-item nav-plans" href="#/plans" ${location.hash.startsWith("#/plans") ? 'aria-current="page"' : ""}>${icon("flag")}<span>${coach?.role === "coach" ? "Mes plans" : "Plans"}</span></a>` : "")
+    + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin${feedbackToRead() ? "#/retours" : ""}">${icon("settings")}<span>Administration</span>${feedbackToRead() ? `<span class="co-badge nav-badge" title="Des messages à lire">${feedbackToRead()}</span>` : ""}</a>` : "")
     + (coach ? `<a class="nav-item nav-coach" href="#/coach" ${location.hash.startsWith("#/coach") && !(coach.double && onStudentSide()) ? 'aria-current="page"' : ""}>${icon(coach.role === "coach" ? "club" : "user")}<span>${coachPageLabel(coach)}</span><span class="co-badge nav-badge" data-coach-unread ${coachUnread() ? "" : "hidden"}>${coachUnread()}</span></a>` : "")
     // la double casquette (l'administrateur, aussi élève d'un coach) : « Mon coach » en plus de « Mes élèves »
     + (coach?.double ? `<a class="nav-item nav-moncoach" href="#/moncoach" ${location.hash.startsWith("#/moncoach") || (location.hash.startsWith("#/coach") && onStudentSide()) ? 'aria-current="page"' : ""}>${icon("user")}<span>Mon coach</span><span class="co-badge nav-badge" data-mycoach-unread ${myCoachUnread() ? "" : "hidden"}>${myCoachUnread()}</span></a>` : "");
@@ -398,6 +469,19 @@ function renderNav() {
   });
   nav.querySelectorAll("a.nav-item").forEach((a) => a.addEventListener("click", () => closeMenu()));
   nav.querySelector("[data-new]").addEventListener("click", newView);
+  // La rubrique ouverte se voit, même quand la fenêtre est trop basse pour toute la colonne
+  nav.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  markNavMore();
+  renderTabbar();
+}
+
+/** Pour l'administrateur : les messages « Un bug, une idée ? » qui attendent une réponse. */
+function feedbackToRead() { return state.boot.en_ligne?.retours?.a_lire || 0; }
+
+/** Il reste des rubriques plus bas : le bas de la colonne s'efface (app.css, .nav.has-more). */
+function markNavMore() {
+  const nav = $("#nav");
+  nav.classList.toggle("has-more", nav.scrollHeight - nav.scrollTop - nav.clientHeight > 4);
 }
 
 /** L'ordre des vues : glisser-déposer dans la colonne, ou Alt + ↑ / ↓ au clavier. */
@@ -455,7 +539,7 @@ function wireNavDrag(item) {
 
 function isSettings() { return location.hash.startsWith("#/reglages"); }
 /** Une page qui n'est pas une vue : réglages, bienvenue, aide, retours. */
-function isOtherPage() { return /^#\/(reglages|bienvenue|mise-en-route|aide|retours|coach|atelier|plans|partenaire|site\/)/.test(location.hash); }
+function isOtherPage() { return /^#\/(reglages|bienvenue|mise-en-route|aide|retours|coach|atelier|parcours|plans|partenaire|site\/)/.test(location.hash); }
 
 function markRailLinks(path) {
   [["#help-link", "/aide"], ["#feedback-link", "/retours"]].forEach(([selector, page]) => {
@@ -464,14 +548,32 @@ function markRailLinks(path) {
   });
 }
 
+/** Une notification touchée dit pour quel compte elle est : ce téléphone peut en avoir plusieurs d'ouverts. */
+async function openFor({ hash, switchTo, unknown }) {
+  history.replaceState(null, "", unknown ? "#/" : hash);
+  if (switchTo) {
+    try {
+      await api.post("/api/utilisateurs/choisir", { id: switchTo });
+      location.reload();
+      return;
+    } catch (err) { toast(err.message, { error: true }); }
+  }
+  if (unknown) toast("Cette notification est pour un autre compte. Touche ton image, en haut, puis « Ajouter un compte » pour l'ouvrir ici.");
+  route();
+}
+
 function route() {
+  const meant = forWhom(location.hash, state.boot.utilisateurs || []);
+  if (meant) { openFor(meant); return; }
   const [path, query] = location.hash.slice(1).split("?");
   const params = new URLSearchParams(query || "");
   const welcome = path === "/bienvenue" || path === "/mise-en-route";   // l'accueil dit déjà tout…
   $("#demo-strip").hidden = welcome && isOnline(state.boot);
   $("#demo-strip").classList.toggle("eol-only", welcome);               // …sauf la fin du suivi de la version installée
+  document.body.classList.remove("is-home");
   markRailLinks(path);
   if (path !== "/retours") state.fromHash = location.hash;
+  if ((!path || path === "/") && opensOnStudents(state.boot, noData())) { location.replace("#/coach"); return; }
   if (path === "/reglages") { showSettings(params.get("section")); return; }
   if (path === "/bienvenue") { showWelcome(); return; }
   if (path === "/mise-en-route" && isOnline(state.boot)) { showOnboarding(params); return; }
@@ -484,12 +586,28 @@ function route() {
   if (path === "/partenaire") { showPartner(); return; }
   if (path === "/atelier") { showAtelier(params); return; }
   if (path === "/plans") { showPlans(params); return; }
+  if (path === "/parcours" || path === "/parcours/mes") { showParcours(path, params); return; }
+  if (path === "/objectifs") {  // la vue qui a le centre des objectifs, sinon les Réglages (vue supprimée)
+    const goals = state.views.find((v) => v.spec.tuiles.some((t) => t.type === "objectifs"));
+    location.replace(goals ? `#/vue/${encodeURIComponent(goals.id)}` : "#/reglages?section=objectif");
+    return;
+  }
+  if (path === "/seance") {  // une séance précise, d'où qu'on vienne (« Mes passages ») : la vue qui en montre le détail
+    const target = state.views.find((v) => v.spec.tuiles.some((t) => t.type.startsWith("seance_")));
+    location.replace(target ? `#/vue/${encodeURIComponent(target.id)}?seance=${encodeURIComponent(params.get("id") || "")}` : "#/");
+    return;
+  }
   const siteMatch = path.match(/^\/site\/([^/]+)/);
   if (siteMatch) { showPartner(decodeURIComponent(siteMatch[1])); return; }
   const match = path.match(/^\/vue\/([^/]+)/);
   const wanted = match ? decodeURIComponent(match[1]) : null;
+  if (wanted === "aujourdhui" && !state.views.some((v) => v.id === wanted)) {  // une page jusqu'en décembre 2026
+    location.replace("#/vue/accueil");
+    return;
+  }
   const view = state.views.find((v) => v.id === wanted) || state.views[0];
   state.viewId = view?.id || null;
+  document.body.classList.toggle("is-home", view === state.views[0]);  // la demande au coach et « À compléter »
   const seance = new URLSearchParams(query || "").get("seance");
   if (seance) state.activityId = seance;
   renderNav();
@@ -500,7 +618,7 @@ function currentView() { return state.views.find((v) => v.id === state.viewId); 
 
 function rerender() {
   // Formulaires en cours (bienvenue, retours) ou texte sans graphique (aide) : on ne redessine pas
-  if (/^#\/(bienvenue|mise-en-route|aide|retours|coach|atelier|plans|partenaire|site\/)/.test(location.hash)) return;
+  if (/^#\/(bienvenue|mise-en-route|aide|retours|coach|atelier|parcours|plans|partenaire|site\/)/.test(location.hash)) return;
   if (isSettings()) showSettings(); else renderView();
 }
 
@@ -534,21 +652,23 @@ async function renderView() {
   const usesPeriod = state.editing || !view.spec.tuiles.length || view.spec.tuiles.some(followsView);
   state.days = viewDays(view);
   const todayIso = F.isoDate(new Date());
+  const edit = `<button class="btn${state.editing ? " btn-primary" : ""}" type="button" data-edit>${icon(state.editing ? "check" : "edit")}${state.editing ? "Terminer" : "Modifier la vue"}</button>`;
   page.innerHTML = `
-    <header class="head">
-      <div class="conn" role="group" aria-label="Connexions">${connPills(state.boot.connexions, connBusy())}</div>
-      <div><h1>${F.escape(view.name)}</h1>
+    <header class="head head-view${usesPeriod || state.editing ? "" : " head-bare"}${state.editing ? " is-editing" : ""}">
+      <div class="conn" role="group" aria-label="Connexions">${connPills(connList(), connBusy())}</div>
+      <div class="head-name"><h1>${F.escape(view.name)}</h1>
         <div class="head-sub"><span>${F.escape(F.dateLong(todayIso))}</span>${shiftChip()}${garminAttribution(state.boot)}</div></div>
       <div class="head-tools">
         ${usesPeriod ? `<div class="segmented" role="group" aria-label="Période affichée">${PERIODS.map(([d, l]) =>
           `<button type="button" data-days="${d}" aria-pressed="${d === state.days}">${l}</button>`).join("")}</div>` : ""}
-        <button class="btn${state.editing ? " btn-primary" : ""}" type="button" data-edit>${icon(state.editing ? "check" : "edit")}${state.editing ? "Terminer" : "Modifier la vue"}</button>
+        ${edit}
       </div>
-      ${view.id === "accueil" ? whoButton(state.boot) : ""}
+      ${view.id === "accueil" && !state.editing ? whoButton(state.boot) : ""}
     </header>
     ${state.editing ? viewBar() : ""}
     ${needsActivity ? '<div class="picker" id="picker"></div>' : ""}
-    <div class="grid${state.editing ? " editing" : ""}" id="grid"></div>`;
+    <div class="grid${state.editing ? " editing" : ""}" id="grid"></div>
+    <div class="view-foot">${edit}</div>`;
 
   page.querySelectorAll("[data-days]").forEach((b) => b.addEventListener("click", () => {
     state.days = Number(b.dataset.days);
@@ -556,7 +676,12 @@ async function renderView() {
     store("foulee-period", String(state.days));  // et la dernière choisie sert aux vues sans période
     renderView();
   }));
-  page.querySelector("[data-edit]").addEventListener("click", () => { state.editing = !state.editing; renderNav(); renderView(); });
+  page.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => {
+    state.editing = !state.editing;
+    renderNav();
+    renderView();
+    if (b.closest(".view-foot")) window.scrollTo(0, 0);  // au téléphone, le bouton est en bas et les outils en haut
+  }));
   const who = wireWho(page, state.boot, { toast });
   if (who) state.pass.disposers.push(who);
   const conn = wireConn(page.querySelector(".head"), connState, { onSync: startSync });
@@ -613,6 +738,8 @@ function makeContext(token) {
         toast(err.message, { error: true });
       }
     },
+    /** La vue affichée a-t-elle une tuile de ce type ? */
+    viewHas: (type) => !!currentView()?.spec.tuiles.some((t) => t.type === type),
     /** La vue qui contient une tuile de ce type (pour un lien « Gérer »), ou undefined. */
     viewWith: (type) => state.views.find((v) => v.spec.tuiles.some((t) => t.type === type))?.id,
     /** Les objectifs ont changé (centre de gestion) : l'objectif principal sert à d'autres tuiles. */
@@ -657,6 +784,70 @@ function makeContext(token) {
   };
 }
 
+/** Une tuile s'est effacée : sa voisine de rangée (deux tuiles côte à côte, de même hauteur) prend toute la largeur. */
+function widenNeighbour(el) {
+  let row = [];
+  let used = 0;
+  for (const t of el.parentElement?.querySelectorAll(":scope > .tile") || []) {
+    const w = Number(t.dataset.w);
+    if (used + w > 12) { row = []; used = 0; }
+    row.push(t);
+    used += w;
+    if (used < 12) continue;
+    if (row.includes(el)) {
+      const [a, b] = row;
+      if (row.length === 2 && a.dataset.h === b.dataset.h) (a === el ? b : a).style.gridColumn = "span 12";
+      return;
+    }
+    row = [];
+    used = 0;
+  }
+}
+
+// Les tuiles qu'on lit en entier (un bilan, un tableau de quelques lignes), par opposition à celles faites pour défiler
+// (la liste des séances, les tours). Trop basses pour leur contenu, elles cachaient leur fin sans que rien le dise.
+const READ_WHOLE = new Set(["records", "postes", "forme", "semaine", "objectif", "objectifs", "club", "withings",
+  "renfo", "renfo_exercices", "renfo_equilibre", "renfo_conseils", "seance_renfo", "seance_renfo_mesures",
+  "seance_mesures", "seance_zones", "seance_effet"]);
+let fitAsked = 0;
+function askFit() { cancelAnimationFrame(fitAsked); fitAsked = requestAnimationFrame(fitTiles); }
+
+/** Allonge ces tuiles jusqu'à leur dernière ligne (au plus huit rangées de mieux), et avec elles leurs voisines de
+ *  rangée de même hauteur. Pendant la modification de la vue, chacune garde la hauteur réglée ; au téléphone, la mise
+ *  en page s'en charge (app.css). */
+function fitTiles() {
+  const grid = $("#grid");
+  if (!grid) return;
+  const tiles = [...grid.querySelectorAll(":scope > .tile")].filter((t) => !t.hidden);
+  tiles.forEach((t) => { if (t.dataset.grown) { t.style.gridRow = F.rowSpan(t.dataset.h); delete t.dataset.grown; } });
+  if (state.editing || matchMedia("(max-width: 900px)").matches) return;
+  const row = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--row")) || 140;
+  const gap = parseFloat(getComputedStyle(grid).rowGap) || 14;
+  // Tout mesurer d'abord : allonger une tuile déplace les suivantes, pas leur contenu
+  const wanted = new Map(tiles.map((t) => {
+    const body = t.querySelector(".tile-body");
+    const hidden = READ_WHOLE.has(t.dataset.type) && body ? body.scrollHeight - body.clientHeight : 0;
+    return [t, hidden > 3 ? Math.min(Number(t.dataset.h) + 8, F.rowsFor(t.offsetHeight + hidden, row, gap)) : Number(t.dataset.h)];
+  }));
+  let line = [];
+  let used = 0;
+  const flush = () => {
+    line.forEach((t) => {
+      const h = Math.max(...line.filter((x) => x.dataset.h === t.dataset.h).map((x) => wanted.get(x)));
+      if (h > Number(t.dataset.h)) { t.style.gridRow = F.rowSpan(h); t.dataset.grown = "1"; }
+    });
+    line = [];
+    used = 0;
+  };
+  for (const t of tiles) {
+    const w = Number(t.dataset.w);
+    if (used + w > 12) flush();
+    line.push(t);
+    used += w;
+  }
+  flush();
+}
+
 function renderTile(view, tile, index, ctx) {
   const renderer = RENDERERS[tile.type];
   const type = state.types[tile.type];
@@ -665,6 +856,7 @@ function renderTile(view, tile, index, ctx) {
   el.style.gridColumn = `span ${tile.w}`;
   el.style.gridRow = F.rowSpan(tile.h);
   el.style.setProperty("--h", tile.h);  // hauteur utilisée sur téléphone
+  Object.assign(el.dataset, { w: tile.w, h: tile.h, type: tile.type });
   if (!renderer || !type) {
     el.innerHTML = `<div class="tile-msg">Type de tuile inconnu : ${F.escape(tile.type)}</div>`;
     return el;
@@ -704,7 +896,11 @@ function renderTile(view, tile, index, ctx) {
     noteSources,
     sub: (text) => { const s = el.querySelector(".tile-sub"); if (s) { s.textContent = text; s.title = text; } },
     /** La tuile n'a rien à montrer ici (séance sans renfo…) : elle s'efface, sauf pendant la modification de la vue. */
-    hide: () => { if (!state.editing) el.hidden = true; },
+    hide: () => {
+      if (state.editing || el.hidden) return;
+      el.hidden = true;
+      widenNeighbour(el);
+    },
   };
   D.message(body, "Chargement…");
   const keep = (disposable) => {
@@ -714,10 +910,31 @@ function renderTile(view, tile, index, ctx) {
   Promise.resolve()
     .then(() => renderer.render(body, tile.params, tileCtx, tile, keep))
     .then(paintSources)  // l'en-tête propre à la tuile vient d'être dessiné : la source y trouve sa place
-    .catch((err) => D.message(body, `Impossible d'afficher cette tuile : ${err.message}`));
+    .then(() => {
+      askFit();
+      const content = READ_WHOLE.has(tile.type) && body.firstElementChild;
+      if (!content || !window.ResizeObserver) return;
+      const seen = new ResizeObserver(askFit);  // un détail qu'on ouvre, la fenêtre qu'on rétrécit
+      seen.observe(content);
+      keep({ dispose: () => seen.disconnect() });
+    })
+    .catch((err) => {
+      if (err.panne) { showOutage(err.message); D.message(body, "Pas de données pour l'instant."); return; }
+      D.message(body, `Impossible d'afficher cette tuile : ${err.message}`);
+    });
   if (state.editing) wireTileTools(view, el, index);
   return el;
 }
+
+/** Réseau coupé, serveur qui redémarre, maintenance : dit une fois, en haut de la page, avec de quoi réessayer ; et
+ *  la page se relit d'elle-même au retour du réseau. */
+function showOutage(text) {
+  if ($("[data-outage]")) return;
+  $("#page").insertAdjacentHTML("afterbegin", `<div class="outage" data-outage role="alert">${icon("warning")}<span>${F.escape(text)}</span>
+    <button class="btn" type="button">Réessayer</button></div>`);
+  $("[data-outage] button").addEventListener("click", retry);
+}
+function retry() { api.clearCache(); route(); }
 
 // =================================================================== édition
 function viewBar() {
@@ -759,9 +976,13 @@ function wireViewBar(view) {
   const file = bar.querySelector("[data-file]");
   bar.querySelector("[data-import]").addEventListener("click", () => file.click());
   file.addEventListener("change", async () => {
+    const picked = file.files[0];
+    file.value = "";  // le même fichier, choisi de nouveau, doit se relire
+    if (!picked) return;
+    let data = null;
+    try { data = JSON.parse(await picked.text()); } catch (err) { /* pas du JSON : le message d'en dessous */ }
+    if (!data?.spec?.tuiles) { toast("Ce fichier n'est pas une vue Foulée (celle que donne « Exporter »).", { error: true }); return; }
     try {
-      const data = JSON.parse(await file.files[0].text());
-      if (!data?.spec?.tuiles) throw new Error("ce fichier ne contient pas de vue Foulée");
       const created = await api.post("/api/views", { name: data.name || "Vue importée", icon: data.icon, spec: data.spec });
       state.views.push(created);
       location.hash = `#/vue/${encodeURIComponent(created.id)}`;
@@ -793,7 +1014,7 @@ function tileTools(tile) {
     <button type="button" data-tool="left" title="Déplacer avant" aria-label="Déplacer avant">${icon("left")}</button>
     <button type="button" data-tool="right" title="Déplacer après" aria-label="Déplacer après">${icon("right")}</button>
     ${stepper("width", "width", "Largeur", widthPct(tile.w), wi > 0, wi < WIDTHS.length - 1)}
-    ${stepper("height", "height", "Hauteur (rangées, au dixième)", F.rows(tile.h), tile.h > 1, tile.h < MAX_H)}
+    ${E.OWN_HEIGHT.has(tile.type) ? "" : stepper("height", "height", "Hauteur (rangées, au dixième)", F.rows(tile.h), tile.h > 1, tile.h < MAX_H)}
     <button type="button" data-tool="edit" title="Régler" aria-label="Régler la tuile">${icon("settings")}</button>
     <button type="button" data-tool="delete" title="Retirer" aria-label="Retirer la tuile">${icon("trash")}</button>
   </div>`;
@@ -975,17 +1196,28 @@ function showPlans(params) {
   renderMyPlans($("#page"), state.boot, { toast, params });
 }
 
+function showParcours(path, params) {
+  disposePass();
+  state.editing = false;
+  closeMenu();
+  renderNav();
+  window.scrollTo(0, 0);
+  const draw = path === "/parcours/mes" ? renderMesParcours : renderParcours;
+  draw($("#page"), state.boot, { toast, params, keep: (disposable) => state.pass.disposers.push(disposable) });
+}
+
 function showFeedback(params) {
   disposePass();
   state.editing = false;
   closeMenu();
   renderNav();
   window.scrollTo(0, 0);
-  renderFeedback($("#page"), state.boot, {
+  (isOnline(state.boot) ? renderOnlineFeedback : renderFeedback)($("#page"), state.boot, {
     toast,
     from: state.fromHash,
     kind: params.get("type") || "",
     keep: (disposable) => state.pass.disposers.push(disposable),
+    onSeen: () => { state.boot.en_ligne.retours.non_lus = 0; paintFeedbackLink(); renderStrip(); },
   });
 }
 
@@ -997,7 +1229,7 @@ function showOnboarding(params) {
   renderNav();
   renderOnboarding($("#page"), state.boot, {
     toast, params,
-    refreshBoot: async () => { await refreshBoot(); },
+    refreshBoot: async () => { await refreshBoot(); return state.boot; },
     onDone: async (where) => { await refreshBoot(); location.hash = where || "#/"; },
   });
 }
@@ -1028,13 +1260,20 @@ function showSettings(section = null) {
       if (res.planning) state.boot.planning = res.planning;
       api.clearCache();
     },
-    onProfile: (profil) => { state.boot.profil = profil; renderBrand(); },
+    onProfile: (profil) => {
+      state.boot.profil = profil;
+      // le bouton du compte (Accueil, barre du téléphone) : la nouvelle photo, le nouveau prénom, sans recharger la page
+      const me = (state.boot.utilisateurs || []).find((u) => u.courant);
+      if (me) Object.assign(me, { prenom: profil.prenom_affiche || me.prenom, photo: profil.photo, photo_maj: profil.photo_maj, logo: profil.logo });
+      renderBrand();
+      renderTopWho();
+    },
     getTheme: themeChoice,
     setTheme,
-    refreshBoot: async (again) => { await refreshBoot(); if (again) showSettings(again); },
+    refreshBoot: async (again) => { await refreshBoot(); if (again) showSettings(again); return state.boot; },
     startSync,
     resetViews: async () => {
-      const ok = await E.confirm("Restaurer les vues d'origine ?", "Les six vues fournies avec Foulée (dont l'accueil) reprennent leur contenu de départ. Tes vues personnelles ne bougent pas.", "Restaurer");
+      const ok = await E.confirm("Restaurer les vues d'origine ?", "Les vues fournies avec Foulée (dont l'Accueil) reprennent leur contenu de départ. Tes vues personnelles ne bougent pas.", "Restaurer");
       if (!ok) return;
       state.views = await api.post("/api/views/reset");
       renderNav();
@@ -1061,6 +1300,12 @@ function renderSyncLine(job) {
   if (state.boot.demo) { line.innerHTML = "Données fictives : la synchro est désactivée en mode démo."; return; }
   // En ligne, la montre envoie ses données d'elle-même : la clé API n'est qu'un plus (historique)
   const online = isOnline(state.boot);
+  $("#sync-btn").hidden = !canSync(state.boot);
+  if (!canSync(state.boot)) {
+    const sent = lastData(state.boot);
+    line.innerHTML = sent ? `Dernières données <strong data-rel="${F.escape(sent)}">${F.escape(F.relative(sent))}</strong>` : "";
+    return;
+  }
   if (!state.boot.cle && !online) {
     line.innerHTML = state.boot.acces === "local" ? `Aucune clé API : <a href="#/reglages?section=cle">ajoute-la</a>.` : "Aucune clé API enregistrée.";
     return;
@@ -1117,14 +1362,20 @@ function pollSync() {
 // ------------------------------------------------------------ pastilles de connexion
 function connBusy() { return Boolean(state.syncPolling || state.boot.synchro?.en_cours); }
 
+/** Les sources à montrer : à qui n'a pas de montre Garmin, une pastille « Garmin » rouge n'apprend rien. */
+function connList() {
+  const list = state.boot.connexions || [];
+  return state.boot.en_ligne?.sans_montre ? list.filter((c) => c.cle !== "garmin" || !c.bloque) : list;
+}
+
 function connState() {
-  return { list: state.boot.connexions || [], busy: connBusy(), demo: state.boot.demo, local: state.boot.acces === "local" };
+  return { list: connList(), busy: connBusy(), demo: state.boot.demo, local: state.boot.acces === "local" };
 }
 
 /** Redessine les pastilles (en-tête de la vue, barre du téléphone), sauf celles dont le détail est ouvert. */
 function paintConn() {
   document.querySelectorAll("#page .head > .conn, .topbar > .conn").forEach((box) => {
-    if (!box.querySelector(".conn-pill[aria-expanded='true']")) box.innerHTML = connPills(state.boot.connexions, connBusy());
+    if (!box.querySelector(".conn-pill[aria-expanded='true']")) box.innerHTML = connPills(connList(), connBusy());
   });
 }
 
@@ -1153,16 +1404,17 @@ function syncToast(sources) {
   const done = [];
   const failed = [];
   if (g?.erreur) failed.push(several ? `Garmin : ${g.erreur}` : g.erreur);
-  else if (g) done.push(`${g.seances_nouvelles || 0} nouvelle(s) séance(s), ${g.fit || 0} fichier(s) FIT${g.erreurs?.length ? `, ${g.erreurs.length} alerte(s) dans le journal` : ""}`);
+  else if (g) done.push(`${F.count(g.seances_nouvelles || 0, "nouvelle séance", "nouvelles séances")}${g.fit ? `, ${F.count(g.fit, "fichier")} FIT` : ""}${g.erreurs?.length ? `, ${F.count(g.erreurs.length, "alerte")} dans le journal` : ""}`);
   if (w?.erreur) failed.push(several ? `Withings : ${w.erreur}` : w.erreur);
-  else if (w) done.push(`mesures Withings à jour${w.erreurs?.length ? ` (${w.erreurs.length} alerte(s) dans le journal)` : ""}`);
+  else if (w) done.push(`mesures Withings à jour${w.erreurs?.length ? ` (${F.count(w.erreurs.length, "alerte")} dans le journal)` : ""}`);
   if (s?.erreur) failed.push(several ? `Strava : ${s.erreur}` : s.erreur);
   else if (s) done.push("séances Strava à jour");
   if (c?.erreur) failed.push(several ? `Calendrier : ${c.erreur}` : c.erreur);
-  else if (c) done.push(`calendrier à jour (${c.a_venir || 0} séance(s) ou course(s) à venir)`);
+  else if (c) done.push(`calendrier à jour (${F.count(c.a_venir || 0, "séance ou course", "séances ou courses")} à venir)`);
   if (!failed.length) toast(`Synchro terminée : ${done.join(" ; ") || "rien de nouveau"}.`);
   else if (!done.length) toast(`Synchro impossible : ${failed.join(" ; ")}`, { error: true });
   else toast(`Synchro partielle : ${done.join(" ; ")}. ${failed.join(" ; ")}`, { error: true });
 }
 
+watchTypography();
 start();

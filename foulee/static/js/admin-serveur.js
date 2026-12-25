@@ -1,6 +1,8 @@
 // Page d'administration de Foulée en ligne : « Le serveur » (le schéma de tout ce qui s'enchaîne, la supervision en
 // direct de la VM et de Cloudflare) et « Sauvegardes » (manuelles, téléchargeables ; restauration complète ou
-// partielle). Données : /api/en-ligne/admin/supervision et /api/en-ligne/admin/sauvegardes (enligne.py).
+// partielle). Données : /api/en-ligne/admin/supervision et /api/en-ligne/admin/sauvegardes (enligne_admin_api.py).
+import { watchTypography } from "./typographie.js";
+
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -26,12 +28,14 @@ async function call(method, url, body, raw) {
   const headers = { "X-Foulee": "1" };
   if (body !== undefined && !raw) headers["Content-Type"] = "application/json";
   const res = await fetch(url, { method, headers, body: raw ? body : body === undefined ? undefined : JSON.stringify(body) });
+  window.askCode(res);
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) throw Object.assign(new Error("Session terminée : reconnecte-toi (une restauration de la base du relais remet les sessions d'alors)."), { session: true });
   if (!res.ok) throw new Error(data.detail || res.statusText);
   return data;
 }
-function say(text, ok) {      // le même message flottant que le reste de la page (enligne.py, ADMIN_SCRIPT)
+const count = (n, one, many = `${one}s`) => `${n} ${n >= 2 ? many : one}`;
+function say(text, ok) {      // le même message flottant que le reste de la page (enligne_admin.py, ADMIN_SCRIPT)
   if (typeof window.say === "function") { window.say(text, ok); return; }
   const m = $("#msg"); if (!m) return;
   m.textContent = text; m.className = ok ? "msg toast ok" : "msg toast"; m.hidden = !text;
@@ -78,7 +82,7 @@ const NODES = {
   github: [C.gh, "GitHub", ["les versions de Foulée", { t: "mise à jour chaque nuit", id: "gh-l2" }]],
   proxmox: [C.px, "Proxmox · maison", ["sauvegardes automatiques", "à venir"], { dashed: true }],
   brevo: [C.mail, "Brevo · e-mails", [{ t: "inscriptions, notifications", id: "mail-l1" }]],
-  ntfy: [C.ntfy, "ntfy · notifications", ["sur le téléphone des membres"], { status: false }],
+  ntfy: [C.ntfy, "Notifications", ["Google, Apple, Mozilla… ou ntfy"], { status: false }],
   withings: [C.wi, "Withings", ["balance, tension, sommeil"], { status: false }],
   garmin: [C.garmin, "Garmin", ["Garmin Connect, API santé", "les données arrivent (push)", "séances → montres (Training)"]],
 };
@@ -165,7 +169,7 @@ function paintSchema(d) {
   const cfLevel = cf.service && cf.service !== "active" ? "bad" : reachable === false ? "bad"
     : cf.tunnel && !cf.tunnel.pret ? "warn" : reachable || cf.service === "active" ? "ok" : "unknown";
   setStatus("cloudflare", cfLevel, cfLevel === "ok" ? "tunnel actif, joignable de l'extérieur" : cfLevel === "bad" ? "injoignable ou arrêté" : "à vérifier");
-  if (cf.tunnel) setText("cf-l3", `tunnel : ${cf.tunnel.connexions ?? "?"} connexion(s) à Cloudflare · aucun port ouvert`);
+  if (cf.tunnel) setText("cf-l3", `tunnel : ${count(cf.tunnel.connexions ?? "?", "connexion")} à Cloudflare · aucun port ouvert`);
   if (out.length) setText("cf-l2", out.map((c) => `${c.adresse.split(".")[0]} ${c.joignable ? `✓ ${c.delai_ms} ms` : "✗"}`).join(" · "));
   const mem = pct(m.memoire.utilisee, m.memoire.total);
   const disk = m.disques[0] ? pct(m.disques[0].utilise, m.disques[0].utilise + m.disques[0].libre) : null;
@@ -244,7 +248,7 @@ function paintSupervision(d) {
       ["Mémoire", bytes(m.processus.memoire)], ["Fils · fichiers", `${m.processus.fils ?? "—"} · ${m.processus.fichiers_ouverts ?? "—"}`],
       ["Relancé il y a", duration(m.processus.depuis_s)]]), v.relais && v.relais !== "active" ? "bad" : ""),
     tile("Cloudflare", `<p>${dot(cf.service === "active" ? "ok" : cf.service ? "bad" : "unknown", `service cloudflared : ${esc(cf.service || "inconnu")}`)}</p>
-      <p>${tunnel ? dot(tunnel.pret ? "ok" : "bad", `tunnel : ${tunnel.connexions ?? 0} connexion(s) au réseau de Cloudflare`) : dot("unknown", "tunnel : cloudflared ne publie pas ses métriques sur la VM")}</p>
+      <p>${tunnel ? dot(tunnel.pret ? "ok" : "bad", `tunnel : ${count(tunnel.connexions ?? 0, "connexion")} au réseau de Cloudflare`) : dot("unknown", "tunnel : cloudflared ne publie pas ses métriques sur la VM")}</p>
       ${out.length ? `<ul class="checks">${out.map((c) => `<li>${dot(c.joignable ? "ok" : "bad", esc(c.adresse))}<span>${c.joignable ? `${c.code} · ${c.delai_ms} ms` : esc(c.erreur || `code ${c.code}`)}</span></li>`).join("")}</ul>
         <p class="hint">Vu de l'extérieur (Internet → Cloudflare → tunnel → relais), il y a ${fr(cf.verifie_il_y_a_s)} s ; refait chaque minute.</p>`
         : '<p class="hint">Domaine pas encore connu : la vérification de l\'extérieur attend l\'appli Garmin du club.</p>'}`,
@@ -318,7 +322,7 @@ function drawBackupForm() {
       <input type="file" id="bk-file" accept=".zip,application/zip" hidden></label>
       <span class="hint">Une archive téléchargée plus tôt, pour la restaurer (100 Mo au plus : la limite de Cloudflare).</span></div>
     <p class="hint">Les archives restent sur le serveur (<code>${esc(bk.dossier)}</code>) jusqu'à ce que tu les supprimes :
-      télécharge-les chez toi. Les sauvegardes automatiques arriveront avec Proxmox, à la maison.</p>`;
+      télécharge-les chez toi de temps en temps. Seule l'automatique de la nuit remplace la précédente.</p>`;
   syncSecret();
 }
 function syncSecret() {
@@ -337,8 +341,9 @@ function paintBackups() {
   $("#bk-rows").innerHTML = bk.sauvegardes.length ? bk.sauvegardes.map((b) => `<tr${b.nom === restoring ? ' class="chosen"' : ""}>
       <td><b>${when(b.cree_le)}</b><br><span class="hint">${esc(b.nom)}</span></td>
       <td>${b.parties.map((p) => `<span class="chip ${p === "secrets" ? "warn" : "good"}">${esc(partName(p))}</span>`).join(" ")}
+        ${/-auto(-\d+)?\.zip$/.test(b.nom) ? '<br><span class="hint">automatique, de la nuit : remplacée par la suivante</span>' : ""}
         ${b.origine === "securite" ? '<br><span class="hint">de sécurité, faite avant une restauration</span>' : ""}
-        ${b.parties.includes("espaces") ? `<br><span class="hint">${b.espaces} espace(s) · ${b.comptes} compte(s)</span>` : ""}</td>
+        ${b.parties.includes("espaces") ? `<br><span class="hint">${count(b.espaces, "espace")} · ${count(b.comptes, "compte")}</span>` : ""}</td>
       <td class="nowrap">${bytes(b.taille)}</td><td class="hint">${esc(b.foulee || "")}</td>
       <td><div class="actions"><a class="btn small" href="/api/en-ligne/admin/sauvegardes/fichier/${encodeURIComponent(b.nom)}" download>Télécharger</a>
         <button type="button" class="small" data-restore="${esc(b.nom)}" ${running() ? "disabled" : ""}>Restaurer…</button>
@@ -454,3 +459,4 @@ function wireBackups() {
 startSupervision();
 wireBackups();
 loadBackups();
+watchTypography();

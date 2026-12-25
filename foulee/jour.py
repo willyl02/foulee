@@ -1,5 +1,5 @@
-"""« Ma séance du jour » (la vue Aujourd'hui) : avant la séance, ce qui est prévu, le verdict de la nuit en une
-phrase, le meilleur créneau selon le poste et la météo ; après, le débrief (prévu face au fait) et le ressenti.
+"""« Ma séance du jour », en haut de l'Accueil : rien de prévu, la prochaine séance ; avant, ce qui est prévu, le verdict de la
+nuit en une phrase, le meilleur créneau selon le poste et la météo ; après, le prévu face au fait et le ressenti.
 
 La météo vient d'Open-Meteo (gratuit, sans clé) : la position envoyée est arrondie à 0,1° (une dizaine de
 kilomètres), prise au départ de la dernière sortie en extérieur ; la réponse est gardée une heure.
@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 
 import requests
 
-from . import analysis, appariement, calendrier, config, db, metrics, schedule
+from . import analysis, calendrier, config, db, metrics, schedule
 
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 CACHE_KEY = "meteo_cache"
@@ -21,6 +21,10 @@ CACHE_MINUTES = 60
 DAY_START, DAY_END = 6, 21  # créneaux proposés de 6 h à 21 h (début de séance)
 FOOT = ("course", "trail")
 MAX_NOTE = 500
+NEXT_DAYS = 21              # jusqu'où chercher la prochaine séance
+REST = ("rest", "warmup", "cooldown", "recovery")  # étapes d'une séance suivie sur la montre qui ne sont pas des fractions
+EFFORT_PCT = 75             # % de VMA : en dessous, c'est de l'endurance, son allure n'est pas un but
+NEAR = 0.9                  # sans étapes : un tour couru à moins de 90 % de la vitesse prévue est un échauffement ou une récup
 
 
 class DayError(ValueError):
@@ -28,8 +32,17 @@ class DayError(ValueError):
 
 
 # ------------------------------------------------------------------ verdict et conseil
-def advice(verdict: str | None, planned: list[dict]) -> dict:
-    """Une phrase, pas six chiffres : feu vert, doucement ou repos, selon la nuit et ce qui est prévu."""
+def advice(verdict: str | None, planned: list[dict], done: int = 0) -> dict:
+    """Une phrase, pas six chiffres : feu vert, doucement ou repos, selon la nuit et ce qu'il reste à faire."""
+    if done and not planned:  # « Vas-y » restait affiché toute la soirée, la séance faite
+        return {"niveau": "fait", "titre": "C'est fait, bravo" if done == 1 else f"{done} séances faites, bravo",
+                "texte": "Place à la récup : mange, bois, et une bonne nuit."}
+    if any(p.get("type") == "course" for p in planned):  # on ne décale pas une course, et ce n'est plus le moment d'alléger
+        text = {"bon": "Bien récupéré : pars à ton allure, et profite.",
+                "moyen": "Récupération correcte : pars prudemment, tu accéléreras ensuite.",
+                "alerte": "La nuit a été courte, c'est fréquent avant une course : pars prudemment, et écoute tes sensations."}
+        return {"niveau": "feu" if verdict == "bon" else "doucement" if verdict else None, "titre": "C'est le jour de ta course",
+                "texte": text.get(verdict or "", "Pars à ton allure, et profite.")}
     hard = any((b.get("pct_vma") or 0) >= 88 or (b.get("zone_fc") or 0) >= 4
                for p in planned for b in p.get("blocs") or [])
     if verdict == "alerte":
@@ -49,7 +62,48 @@ def advice(verdict: str | None, planned: list[dict]) -> dict:
 # ------------------------------------------------------------------ la journée
 def _feel(conn: sqlite3.Connection, activity_id: str) -> dict | None:
     row = conn.execute("SELECT * FROM ressentis WHERE activity_id = ?", (activity_id,)).fetchone()
-    return {"rpe": row["rpe"], "note": row["note"], "envoye_le": row["envoye_le"]} if row else None
+    if row is None:
+        return None
+    feel = {"rpe": row["rpe"], "note": row["note"], "envoye_le": row["envoye_le"]}
+    if row["envoye_le"] and row["modifie_le"] > row["envoye_le"]:
+        feel["a_renvoyer"] = True                    # changé depuis : son coach a encore l'ancien
+    return feel
+
+
+def _ready(conn: sqlite3.Connection, day: date) -> dict[int, dict]:
+    """{séance prévue : les parcours préparés pour elle la veille, et la clé qui les ouvre}."""
+    from .parcours import prets                      # ici : la page « Parcours » se sert déjà de ce module
+
+    found = prets.apercus(conn, day)
+    rows = conn.execute("SELECT * FROM calendar_events WHERE date = ?", (day.isoformat(),)) if found else []
+    return {r["id"]: {"cle": key, "parcours": found[key]} for r in rows if (key := calendrier.event_key(r)) in found}
+
+
+def _next(conn: sqlite3.Connection, day: date) -> dict | None:
+    """La prochaine séance (ou course) après ce jour, dans les trois semaines."""
+    coming = calendrier.plan(conn, day + timedelta(days=1), day + timedelta(days=NEXT_DAYS))
+    found = next((p for p in coming if p["type"] != "autre"), None)
+    return {k: found[k] for k in ("date", "titre", "type", "sport", "minutes")} if found else None
+
+
+def efforts(conn: sqlite3.Connection, activity: sqlite3.Row, planned: dict | None, vma: float | None) -> dict | None:
+    """Les fractions d'une séance faite, bout à bout : ce qui se met en face de « 3 × 2 km à 4:42 ». Rien quand ça ne se
+    compare pas : pas de VMA, plusieurs allures prévues, de l'endurance, ou un contenu deviné du nom de la séance."""
+    if not planned or not vma or planned.get("esquisse_approchee") or activity["sport"] not in FOOT:
+        return None
+    pcts = {b.get("pct_vma") for b in planned.get("blocs") or [] if b.get("genre") == "corps"}
+    pct = pcts.pop() if len(pcts) == 1 else None
+    if not pct or pct < EFFORT_PCT:
+        return None
+    laps = [lap for lap in conn.execute("SELECT duration_s, distance_m, intensity FROM laps WHERE activity_id = ?",
+                                        (activity["id"],)) if lap["duration_s"] and lap["distance_m"]]
+    if any(lap["intensity"] in REST for lap in laps):
+        laps = [lap for lap in laps if lap["intensity"] not in REST]
+    else:
+        floor = NEAR * vma * pct / 100 / 3.6
+        laps = [lap for lap in laps if lap["distance_m"] / lap["duration_s"] >= floor]
+    meters, seconds = sum(lap["distance_m"] for lap in laps), sum(lap["duration_s"] for lap in laps)
+    return {"distance_m": round(meters), "duree_s": round(seconds), "vitesse": round(meters / seconds, 3)} if laps else None
 
 
 def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) -> dict:
@@ -57,12 +111,13 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
     rows = analysis.fetch_activities(conn, day, day)
     planned = [p for p in calendrier.plan(conn, day, day, activities=rows) if p["type"] != "autre"]
     vma = settings.get("vma_kmh") or None
-    for p in planned:
-        p["minutes"] = round(appariement.estimated_minutes(p.get("blocs"), vma)) if p.get("blocs") else None
     form = analysis.day_form(conn, day, settings)
     hrp = analysis.hr_profile(conn, settings) if rows else None
-    done = []
+    from .parcours import passages                   # ici : la page « Parcours » se sert déjà de ce module
+
+    done, routes = [], passages.suivis(conn, day, day)
     for r in rows:
+        answers = next((p for p in planned if p.get("seance_id") == r["id"]), None)
         done.append({"id": r["id"], "nom": r["name"], "sport": r["sport"], "sport_label": metrics.SPORTS.get(r["sport"], r["sport"]),
                      "heure": (r["start_local"] or "")[11:16] or None,
                      "distance_km": round((r["distance_m"] or 0) / 1000, 2) or None,
@@ -70,14 +125,19 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
                      "duree_s": r["moving_s"] or r["duration_s"],
                      "fc_moy": round(r["avg_hr"]) if r["avg_hr"] else None,
                      "allure": metrics.fmt_pace(r["avg_speed"]) if r["avg_speed"] and r["sport"] in FOOT else None,
-                     "prevue": next((p["id"] for p in planned if p.get("seance_id") == r["id"]), None),
+                     "prevue": answers["id"] if answers else None, "efforts": efforts(conn, r, answers, vma),
                      "zones_fc": analysis.zone_tables(hrp, r).get("fc"),  # temps par zone FC (ou None)
-                     "ressenti": _feel(conn, r["id"])})
+                     "parcours": routes.get(r["id"]), "ressenti": _feel(conn, r["id"])})
+    ready = _ready(conn, day)
+    for p in planned:
+        if p["statut"] != "fait" and not p.get("parcours"):
+            p["prets"] = ready.get(p["id"])
     plan = schedule.Schedule.of(settings).day(day)
+    todo = [p for p in planned if p["statut"] != "fait"]
     return {"date": day.isoformat(), "poste": plan, "vma": vma,
             "forme": {"verdict": form.get("verdict"), "resume": form.get("resume")},
-            "conseil": advice(form.get("verdict"), [p for p in planned if p["statut"] != "fait"]),
-            "prevues": planned, "faites": done}
+            "conseil": advice(form.get("verdict"), todo, len(done)),
+            "prevues": planned, "faites": done, "prochaine": None if todo else _next(conn, day)}
 
 
 # ------------------------------------------------------------------ météo et créneau
@@ -91,7 +151,8 @@ def _place(conn: sqlite3.Connection) -> tuple[float, float] | None:
 
 
 def _forecast(lat: float, lon: float) -> dict:
-    params = {"latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 2,
+    # huit jours pour les séances à venir ; trois en arrière, pour savoir si les chemins sont détrempés (« Parcours »)
+    params = {"latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 8, "past_days": 3,
               "hourly": "temperature_2m,apparent_temperature,precipitation_probability,precipitation,wind_speed_10m,"
                         "weather_code,is_day"}
     response = requests.get(FORECAST, params=params, timeout=10)
@@ -103,10 +164,28 @@ def weather(conn: sqlite3.Connection, day: date) -> dict | None:
     """Les heures de la journée (température, pluie, vent, jour ou nuit), ou None sans position ni réseau."""
     if config.is_demo():
         return _demo_weather(day)
+    data = _data(conn)
+    return _hours(data, day) if data else None
+
+
+def rain_before(conn: sqlite3.Connection, day: date, hour: int, days: int = 3) -> float | None:
+    """Les millimètres tombés (ou annoncés) dans les jours d'avant cette heure-là ; None : on ne sait pas."""
+    data = None if config.is_demo() else _data(conn)
+    hourly = (data or {}).get("hourly") or {}
+    end = f"{day.isoformat()}T{hour:02d}:00"
+    start = f"{(day - timedelta(days=days)).isoformat()}T{hour:02d}:00"
+    fallen = [mm for stamp, mm in zip(hourly.get("time") or [], hourly.get("precipitation") or []) if start <= stamp < end]
+    if len(fallen) < 24 * days or any(mm is None for mm in fallen):     # une partie de la période manque : pas de chiffre
+        return None
+    return round(sum(fallen), 1)
+
+
+def _data(conn: sqlite3.Connection) -> dict | None:
+    """La réponse d'Open-Meteo pour le coin où il court, gardée une heure."""
     place = _place(conn)
     if place is None:
         return None
-    key = f"{place[0]},{place[1]}"
+    key = f"{place[0]},{place[1]},8j"                # la prévision de 2 jours gardée d'avant ne se relit pas
     try:
         cached = json.loads(db.get_meta(conn, CACHE_KEY) or "{}")
     except ValueError:
@@ -127,7 +206,7 @@ def weather(conn: sqlite3.Connection, day: date) -> dict | None:
                                                          "donnees": data}))
             except sqlite3.Error:
                 pass
-    return _hours(data, day)
+    return data
 
 
 def _hours(data: dict, day: date) -> dict | None:
@@ -220,8 +299,7 @@ def weather_page(conn: sqlite3.Connection, settings: dict, day: date | None = No
     rows = analysis.fetch_activities(conn, day, day)
     planned = [p for p in calendrier.plan(conn, day, day, activities=rows)
                if p["type"] != "autre" and p["statut"] != "fait"]
-    minutes = max((appariement.estimated_minutes(p.get("blocs"), settings.get("vma_kmh")) for p in planned
-                   if p.get("blocs")), default=None)
+    minutes = max((p["minutes"] or 0 for p in planned), default=0) or None
     data = weather(conn, day)
     return {"meteo": data, "creneau": best_slot(plan, data["heures"] if data else None, minutes, day=day) if planned
             or not rows else None}
@@ -243,7 +321,8 @@ def save_feel(conn: sqlite3.Connection, activity_id: str, payload: dict) -> dict
         rpe = None
     note = " ".join(str(payload.get("note") or "").split())[:MAX_NOTE] or None
     conn.execute("INSERT INTO ressentis(activity_id, rpe, note, modifie_le) VALUES (?,?,?,?) ON CONFLICT(activity_id) "
-                 "DO UPDATE SET rpe = excluded.rpe, note = excluded.note, modifie_le = excluded.modifie_le",
+                 "DO UPDATE SET rpe = excluded.rpe, note = excluded.note, modifie_le = excluded.modifie_le "
+                 "WHERE rpe IS NOT excluded.rpe OR note IS NOT excluded.note",
                  (activity_id, rpe, note, db.now_iso()))
     return _feel(conn, activity_id) or {}
 

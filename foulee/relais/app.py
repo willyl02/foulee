@@ -15,8 +15,9 @@ from pathlib import Path
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from .. import __version__
-from . import API_VERSION, club, garmin, garmin_recus, notifs, plans, service, store
+from .. import __version__, saisie
+from ..francais import day_text, de
+from . import API_VERSION, club, departs, garmin, garmin_parcours, garmin_recus, notifs, plans, service, store
 
 log = logging.getLogger("foulee.relais")
 
@@ -69,8 +70,42 @@ def client_ip(request: Request) -> str:
     return host
 
 
+class SignInRefused(Exception):
+    """La connexion refusée : le message à montrer, et le code HTTP qui va avec."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def sign_in(conn, throttle: Throttle, ip: str, typed: str, password: str):
+    """Le compte qu'ouvrent ce mot de passe et ce qu'on a tapé : un identifiant, ou une adresse e-mail confirmée. Les
+    essais se comptent aussi par compte : passer par l'adresse n'en redonne pas cinq."""
+    typed = (typed or "").strip().lower()[:254]
+    keys = (f"ip:{ip}", f"id:{typed}")
+    if throttle.blocked(*keys):
+        raise SignInRefused(429, "Trop d'essais : réessaie dans 15 minutes.")
+    rows = store.candidates(conn, typed)
+    own = {row["id"]: f"id:{row['identifiant']}" for row in rows}
+    # un compte bloqué par trop d'essais répond comme un mot de passe faux : dire « trop d'essais » à celui qui essaie
+    # une adresse lui apprendrait qu'elle est la bonne
+    found = store.opened_by([row for row in rows if not throttle.blocked(own[row["id"]])], password)
+    if not found:
+        throttle.failure(*{*keys, *own.values()})
+        raise SignInRefused(401, "E-mail ou mot de passe incorrect. L'e-mail ne marche que si tu l'as confirmé dans "
+                                 "Foulée : sinon, tape ton identifiant." if "@" in typed
+                            else "Identifiant ou mot de passe incorrect.")
+    found = [row for row in found if row["actif"]] or found
+    if len(found) > 1:      # un parent et son enfant, même adresse et même mot de passe : à eux de dire lequel
+        names = " ou ".join(f"« {row['identifiant']} »" for row in found)
+        raise SignInRefused(409, f"Plusieurs comptes ont cette adresse et ce mot de passe : tape l'identifiant, {names}.")
+    throttle.success(*keys, own[found[0]["id"]])
+    return found[0]
+
+
 def create_relay_app() -> FastAPI:
     app = FastAPI(title="Relais Foulée", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    saisie.answer_plainly(app)
     throttle = Throttle()
     with store.session():
         pass  # crée la base
@@ -95,7 +130,7 @@ def create_relay_app() -> FastAPI:
 
     def current(request: Request, conn, *, role: str | None = None, solo: bool = False):
         """Le compte de la session. Un compte sans coach (« solo ») n'entre que là où ``solo`` l'autorise : son compte,
-        et l'envoi de ses séances sur sa montre."""
+        son adresse et ses e-mails, et l'envoi de ses séances sur sa montre."""
         found = store.session_account(conn, bearer(request))
         if found is None:
             raise HTTPException(401, "Session expirée ou fermée : reconnecte-toi.")
@@ -147,20 +182,20 @@ def create_relay_app() -> FastAPI:
     # ------------------------------------------------------------ connexion
     @app.post("/api/v1/connexion")
     def login(request: Request, payload: dict = Body(...)) -> dict:
-        ident = str(payload.get("identifiant") or "").strip().lower()[:64]
-        keys = (f"ip:{client_ip(request)}", f"id:{ident}")
-        if throttle.blocked(*keys):
-            raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
         with store.session() as conn:
-            account = store.authenticate(conn, ident, str(payload.get("mot_de_passe") or ""))
-            if account is None:
-                throttle.failure(*keys)
-                raise HTTPException(401, "Identifiant ou mot de passe incorrect.")
+            try:
+                account = sign_in(conn, throttle, client_ip(request), str(payload.get("identifiant") or ""),
+                                  str(payload.get("mot_de_passe") or ""))
+            except SignInRefused as exc:
+                raise HTTPException(exc.status, str(exc)) from None
             if not account["actif"]:
                 if store.waiting_validation(conn, account["id"]):
                     raise HTTPException(403, "Ton compte attend la validation de l'administrateur du club.")
+                leaving = departs.pending(conn, account["id"])
+                if leaving:
+                    raise HTTPException(403, f"Tu as supprimé ce compte : il s'efface le {day_text(leaving['efface_le'])}. Pour le "
+                                             "garder, connecte-toi à Foulée en ligne d'ici là.")
                 raise HTTPException(403, "Ce compte est désactivé : vois avec ton coach ou l'administrateur.")
-            throttle.success(*keys)
             token = store.open_session(conn, account["id"], payload.get("appareil"))
             fresh = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
             log.info("Connexion de %s (%s)", account["identifiant"], account["role"])
@@ -255,11 +290,12 @@ def create_relay_app() -> FastAPI:
     def join_as_student(request: Request, payload: dict = Body(...)) -> dict:
         """L'administrateur du relais, coach, devient aussi l'élève d'un coach (code d'invitation élève de ce coach) :
         un seul compte, « Mes élèves » et « Mon coach ». Réservé à l'administrateur (débogage, essais)."""
-        keys = (f"ip:{client_ip(request)}",)
-        if throttle.blocked(*keys):
-            raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
         with store.session() as conn:
             account, _ = current(request, conn, role="coach")
+            # par compte, pas par adresse : en ligne, tous les membres arrivent de la machine elle-même
+            keys = (f"code:{account['id']}",)
+            if throttle.blocked(*keys):
+                raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
             if not account["admin"]:
                 raise HTTPException(403, "Réservé à l'administrateur du relais.")
             try:
@@ -280,11 +316,12 @@ def create_relay_app() -> FastAPI:
     @app.post("/api/v1/moi/rejoindre")
     def attach(request: Request, payload: dict = Body(...)) -> dict:
         """Un compte sans coach rejoint un coach avec son code d'invitation : il devient élève."""
-        keys = (f"ip:{client_ip(request)}",)
-        if throttle.blocked(*keys):
-            raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
         with store.session() as conn:
             account, _ = current(request, conn, solo=True)
+            # par compte, pas par adresse : en ligne, tous les membres arrivent de la machine elle-même
+            keys = (f"code:{account['id']}",)
+            if throttle.blocked(*keys):
+                raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
             if account["role"] != "solo":
                 raise HTTPException(400, "Ton compte a déjà un coach.")
             try:
@@ -295,6 +332,20 @@ def create_relay_app() -> FastAPI:
             log.info("%s rejoint un coach", account["identifiant"])
             return {"compte": done}
 
+    @app.delete("/api/v1/moi/coach")
+    def leave_my_coach(request: Request) -> dict:
+        """Un élève quitte son coach et garde son compte (en ligne, son compte est aussi son espace)."""
+        with store.session() as conn:
+            account, _ = current(request, conn, role="eleve")
+            coach_id = account["coach_id"]
+            store.leave_coach(conn, account["id"])
+            if coach_id:
+                notifs.notify(conn, [coach_id], "demande", f"Foulée : {account['nom']} a quitté ton groupe",
+                              "Ses séances proposées et votre conversation sont effacées.", "Du nouveau dans ton groupe.")
+            log.info("%s a quitté son coach", account["identifiant"])
+            return {"compte": store.account_dict(conn.execute("SELECT * FROM comptes WHERE id = ?",
+                                                              (account["id"],)).fetchone(), conn)}
+
     # -------------------------------------------------------------- coach
     @app.get("/api/v1/eleves")
     def list_students(request: Request) -> dict:
@@ -304,16 +355,20 @@ def create_relay_app() -> FastAPI:
 
     @app.delete("/api/v1/eleves/{student_id}")
     def remove_student(student_id: int, request: Request) -> dict:
+        """Le coach retire un élève de son groupe : l'élève garde son compte et ses données, sans coach."""
+        from .. import enligne_accueil
+
         with store.session() as conn:
             account, _ = current(request, conn, role="coach")
             row = conn.execute("SELECT id, role FROM comptes WHERE id = ? AND role != 'solo' AND coach_id = ?",
                                (student_id, account["id"])).fetchone()
             if row is None:
                 raise HTTPException(404, "Élève introuvable dans ton groupe.")
-            if row["role"] == "coach":  # un administrateur à double casquette : il sort du groupe, son compte reste
-                store.leave_coach(conn, student_id)
-            else:
-                store.delete_account(conn, student_id)
+            store.leave_coach(conn, student_id, removed=True)
+            notifs.notify(conn, [student_id], "coach_reponse", f"Foulée : tu n'es plus dans le groupe {de(account['nom'])}",
+                          "Ton compte et tes données restent. Tu peux choisir un autre coach depuis ton Accueil.",
+                          "Du nouveau avec ton coach.")
+            store.after_commit(conn, lambda: enligne_accueil.answered(student_id))
             return {"eleves": store.students(conn, account["id"])}
 
     @app.get("/api/v1/invitations")
@@ -366,6 +421,10 @@ def create_relay_app() -> FastAPI:
     def put_share(request: Request, payload: dict = Body(...)) -> dict:
         return run(request, lambda conn, me: club.receive_share(conn, me["id"], payload), role="eleve")
 
+    @app.put("/api/v1/partage/ressenti")
+    def put_feel(request: Request, payload: dict = Body(...)) -> dict:
+        return run(request, lambda conn, me: club.receive_feel(conn, me["id"], payload), role="eleve")
+
     @app.get("/api/v1/moi/coach")
     def my_coach(request: Request) -> dict:
         return run(request, lambda conn, me: club.my_page(conn, me), role="eleve")
@@ -389,13 +448,25 @@ def create_relay_app() -> FastAPI:
                                               "demandes": store.coach_requests(conn, me["id"])}, role="coach")
 
     # Les coureurs qui ont choisi ce coach à leur première connexion (Foulée en ligne) : il accepte ou refuse
+    def answer(conn, me, student_id: int, accept: bool) -> dict:
+        from .. import enligne_accueil
+
+        done = store.answer_coach_request(conn, me["id"], student_id, accept)
+        title, body = ((f"{me['nom']} est maintenant ton coach", "Ses séances arriveront dans « Mon coach » et dans ton "
+                        "calendrier.") if accept else
+                       (f"{me['nom']} ne peut pas te prendre dans son groupe", "Tu peux choisir un autre coach depuis ton "
+                        "Accueil."))
+        notifs.notify(conn, [student_id], "coach_reponse", f"Foulée : {title}", body, "Ton coach a répondu à ta demande.")
+        store.after_commit(conn, lambda: enligne_accueil.answered(student_id))
+        return done
+
     @app.post("/api/v1/demandes/{student_id}")
     def accept_request(student_id: int, request: Request) -> dict:
-        return run(request, lambda conn, me: store.answer_coach_request(conn, me["id"], student_id, True), role="coach")
+        return run(request, lambda conn, me: answer(conn, me, student_id, True), role="coach")
 
     @app.delete("/api/v1/demandes/{student_id}")
     def refuse_request(student_id: int, request: Request) -> dict:
-        return run(request, lambda conn, me: store.answer_coach_request(conn, me["id"], student_id, False), role="coach")
+        return run(request, lambda conn, me: answer(conn, me, student_id, False), role="coach")
 
     @app.get("/api/v1/eleves/{student_id}/fiche")
     def student_page(student_id: int, request: Request, semaine: str | None = None) -> dict:
@@ -475,6 +546,10 @@ def create_relay_app() -> FastAPI:
     def put_student_level(student_id: int, request: Request, payload: dict = Body(...)) -> dict:
         return run(request, lambda conn, me: club.set_student_level(conn, me["id"], student_id, payload), role="coach")
 
+    @app.put("/api/v1/eleves/{student_id}/prepa")
+    def put_student_prep(student_id: int, request: Request, payload: dict = Body(...)) -> dict:
+        return run(request, lambda conn, me: club.set_prep(conn, me["id"], student_id, payload), role="coach")
+
     @app.delete("/api/v1/modeles/{template_id}")
     def drop_template(template_id: int, request: Request) -> dict:
         return run(request, lambda conn, me: {"modeles": club.delete_template(conn, me["id"], template_id)},
@@ -482,23 +557,23 @@ def create_relay_app() -> FastAPI:
 
     @app.get("/api/v1/notifications")
     def notification_settings(request: Request) -> dict:
-        return run(request, lambda conn, me: notifs.page(conn, me))
+        return run(request, lambda conn, me: notifs.page(conn, me), solo=True)
 
     @app.put("/api/v1/notifications")
     def notification_save(request: Request, payload: dict = Body(...)) -> dict:
-        return run(request, lambda conn, me: notifs.save_settings(conn, me, payload))
+        return run(request, lambda conn, me: notifs.save_settings(conn, me, payload), solo=True)
 
     @app.post("/api/v1/notifications/essai")
     def notification_test(request: Request, payload: dict | None = Body(None)) -> dict:
-        return run(request, lambda conn, me: notifs.test(conn, me, payload))
+        return run(request, lambda conn, me: notifs.test(conn, me, payload), solo=True)
 
     @app.post("/api/v1/notifications/email/code")
     def notification_email_code(request: Request, payload: dict = Body(...)) -> dict:
-        return run(request, lambda conn, me: notifs.email_code(conn, me, payload))
+        return run(request, lambda conn, me: notifs.email_code(conn, me, payload), solo=True)
 
     @app.post("/api/v1/notifications/email/verifier")
     def notification_email_verify(request: Request, payload: dict = Body(...)) -> dict:
-        return run(request, lambda conn, me: notifs.email_verify(conn, me, payload))
+        return run(request, lambda conn, me: notifs.email_verify(conn, me, payload), solo=True)
 
     @app.get("/api/v1/fils")
     def list_threads(request: Request) -> dict:
@@ -565,6 +640,15 @@ def create_relay_app() -> FastAPI:
         """Une séance que je me suis composée (renfo, semaine de mon plan…), sur ma montre : élève, compte sans coach
         ou coach pour lui-même."""
         return garmin_run(request, lambda conn, me: garmin.personal_send(conn, me, payload), solo=True)
+
+    @app.post("/api/v1/garmin/parcours")
+    def garmin_course(request: Request, payload: dict = Body(...)) -> dict:
+        """Un parcours du générateur, dans Garmin Connect et sur la montre."""
+        return garmin_run(request, lambda conn, me: garmin_parcours.send(conn, me["id"], payload), solo=True)
+
+    @app.delete("/api/v1/garmin/parcours/{key}")
+    def garmin_course_remove(request: Request, key: str) -> dict:
+        return garmin_run(request, lambda conn, me: garmin_parcours.remove(conn, me["id"], key), solo=True)
 
     @app.put("/api/v1/garmin")
     def garmin_settings(request: Request, payload: dict = Body(...)) -> dict:

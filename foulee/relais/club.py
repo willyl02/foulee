@@ -19,7 +19,7 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
-from .. import metrics, renfo, renfo_catalogue, renfo_seances
+from .. import metrics, renfo, renfo_catalogue, renfo_seances, workout_fit
 from .. import appariement
 from . import garmin, notifs
 from .store import RelayError, local_now, now
@@ -27,9 +27,11 @@ from .store import RelayError, local_now, now
 KEEP_DAYS = 28                 # le relais ne garde que 4 semaines de séances
 MAX_TEXT = 4000                # longueur d'un message
 ALERT_DAYS = 5                 # « N jours sans séance » à partir de 5 jours
+PREP_ALERT_DAYS = 3            # en prépa spécifique : dès 3 jours,
+PREP_ALERT_MISSED = 2          # ou dès 2 séances prévues manquées dans la semaine
 
 ACCORD_DEFAULT = {"seances": True, "objectif": True, "gps": False, "masquer": True, "sante": False, "poids": False,
-                  "zones": False}
+                  "zones": False, "ressenti": False}
 ACCORD_KEYS = tuple(ACCORD_DEFAULT)
 
 FIL_RE = re.compile(r"^(groupe|eleve-\d{1,9}|seance-\d{1,9}-[A-Za-z0-9:_.-]{1,80})$")
@@ -285,6 +287,9 @@ def filter_share(content: dict, accord: dict) -> dict:
             item = dict(session)
             if not accord.get("gps"):
                 item.pop("trace", None)
+            if not accord.get("ressenti"):      # sa note de 1 à 10 et son mot
+                item.pop("effort", None)
+                item.pop("ressenti", None)
             sessions.append(item)
         out["seances"] = sessions
     if accord.get("objectif"):
@@ -348,6 +353,22 @@ def receive_share(conn: sqlite3.Connection, student_id: int, payload: Any) -> di
     return {"seances": len(content["seances"]), "jours": len(content["jours"]), "recu_le": now()}
 
 
+def receive_feel(conn: sqlite3.Connection, student_id: int, payload: Any) -> dict:
+    """La note et le mot qu'il vient de donner à une séance déjà partagée, sans renvoyer les quatre semaines. ``recu`` faux :
+    elle n'y est pas (une séance toute fraîche), à son Foulée d'envoyer l'extrait."""
+    data = payload if isinstance(payload, dict) else {}
+    content = load_share(conn, student_id)
+    session = next((s for s in (content or {}).get("seances", []) if s["cle"] == data.get("cle")), None)
+    if session is None or not (get_accord(conn, student_id) or {}).get("ressenti"):
+        return {"recu": False}
+    feel = {"effort": _num(data.get("effort"), 1, 10, 0), "ressenti": _txt(data.get("ressenti"), SESSION_TEXT["ressenti"])}
+    for key in feel:
+        session.pop(key, None)
+    session.update({k: v for k, v in feel.items() if v is not None})
+    save_share(conn, student_id, content, keep_date=True)
+    return {"recu": True}
+
+
 def shared(conn: sqlite3.Connection, student_id: int) -> tuple[dict, str | None]:
     """(extrait filtré selon l'accord, date de réception) ; les séances de plus de 4 semaines sont écartées."""
     row = conn.execute("SELECT contenu, recu_le FROM partages WHERE eleve_id = ?", (student_id,)).fetchone()
@@ -393,6 +414,8 @@ def clean_blocks(raw: Any) -> list[dict]:
             reps = _num(item.get("reps"), 1, 200, 0)
             if reps and block.get("libre"):
                 block["reps"] = int(reps)
+        if item.get("cote") in workout_fit.SIDES:
+            block["cote"] = item["cote"]  # « 10 par jambe » : une étape par côté sur la montre
         load = _num(item.get("charge_kg"), 0.5, 500, 1)
         if load:
             block["charge_kg"] = load
@@ -676,11 +699,13 @@ def coach_view(conn: sqlite3.Connection, coach_id: int, student_id: int, shared_
     return {"vma_kmh": vma, "vma_partagee": shared_vma, "vma_test": test,
             "vma_test_le": follow["vma_test_le"] if follow else None,
             "vma_source": "test" if test else "partagee" if shared_vma else None,
-            "niveau": level, "niveau_force": bool(follow and follow["niveau_force"] and level)}
+            "niveau": level, "niveau_force": bool(follow and follow["niveau_force"] and level),
+            # avec l'identifiant du coach : un élève qui change de coach n'arrive pas étoilé chez le suivant
+            "prepa": bool(follow and follow["prepa_par"] == coach_id)}
 
 
 def level_page(conn: sqlite3.Connection, coach_id: int) -> dict:
-    """La page « Réglages coach » : ses groupes et, pour chaque élève, sa VMA et son groupe."""
+    """La page « Groupes et séances types » : ses groupes et, pour chaque élève, sa VMA et son groupe."""
     groups = levels(conn, coach_id)
     students = students_of(conn, coach_id)
     follow = _follow(conn, list(students))
@@ -720,6 +745,35 @@ def set_student_level(conn: sqlite3.Connection, coach_id: int, student_id: int, 
                  "vma_test_le = excluded.vma_test_le, niveau_force = excluded.niveau_force, "
                  "modifie_le = excluded.modifie_le", (student_id, test, tested_on, forced, now()))
     return level_page(conn, coach_id)
+
+
+def set_prep(conn: sqlite3.Connection, coach_id: int, student_id: int, payload: dict) -> dict:
+    """« En prépa spécifique » : l'élève que son coach suit de plus près. L'élève le lit dans « Mon coach » (my_page)."""
+    if student_id not in students_of(conn, coach_id):
+        raise PermissionError("Élève introuvable dans ton groupe.")
+    on = bool(payload.get("prepa"))
+    conn.execute("INSERT INTO eleves_suivi(eleve_id, prepa_par, modifie_le) VALUES (?,?,?) ON CONFLICT(eleve_id) DO UPDATE "
+                 "SET prepa_par = excluded.prepa_par, modifie_le = excluded.modifie_le",
+                 (student_id, coach_id if on else None, now()))
+    return {"id": student_id, "prepa": on}
+
+
+PREP_WEEKS = 4
+
+
+def prep_follow(conn: sqlite3.Connection, student_id: int, content: dict, today: date) -> dict:
+    """Le suivi d'une prépa sur 4 semaines (celle en cours comprise) : les séances prévues déjà passées qu'il a faites, et
+    sa charge semaine par semaine."""
+    start = _monday(today) - timedelta(days=7 * (PREP_WEEKS - 1))
+    days = calendar(conn, student_id, content, start, today)["jours"]
+    planned = [p for d in days for p in d["prevu"] if d["date"] < today.isoformat() or p.get("statut") == "fait"]
+    weeks = []
+    for k in range(PREP_WEEKS):
+        first, last = start + timedelta(days=7 * k), start + timedelta(days=7 * k + 6)
+        mine = [s for s in content["seances"] if first.isoformat() <= s["date"] <= last.isoformat()]
+        weeks.append({"lundi": first.isoformat(), "charge": round(sum(s.get("charge") or 0 for s in mine)),
+                      "seances": len(mine)})
+    return {"prevues": len(planned), "faites": sum(p.get("statut") == "fait" for p in planned), "semaines": weeks}
 
 
 # ------------------------------------------------------------------ messages
@@ -880,7 +934,7 @@ def _session_brief(session: dict | None) -> dict | None:
     if not session:
         return None
     keys = ("cle", "date", "debut", "nom", "sport", "sport_label", "distance_m", "duree_s", "allure", "vitesse_kmh",
-            "fc_moy", "denivele_m", "effet_aerobie", "avantage", "charge")
+            "fc_moy", "denivele_m", "effet_aerobie", "avantage", "charge", "effort", "ressenti")
     out = {k: session[k] for k in keys if k in session}
     if session.get("description"):
         out["note"] = session["description"][:160]
@@ -977,8 +1031,23 @@ def tally(days: list[dict]) -> dict:
             "seances": sum(len(d["fait"]) for d in days)}
 
 
+def _alert(idle: int | None, days: list[dict], prep: bool) -> str | None:
+    """Ce qui mérite un mot du coach : trop de jours sans séance ; en prépa spécifique, plus tôt, et les séances prévues
+    manquées de la semaine aussi."""
+    said = []
+    if idle is not None and idle >= (PREP_ALERT_DAYS if prep else ALERT_DAYS):
+        said.append(f"{idle} jours sans séance")
+    missed = sum(p.get("statut") == "manque" for d in days for p in d["prevu"])
+    if prep and missed >= PREP_ALERT_MISSED:
+        said.append(f"{missed} séances manquées cette semaine")
+    return " et ".join(said) or None
+
+
 def overview(conn: sqlite3.Connection, coach: sqlite3.Row) -> list[dict]:
-    """La page « Mes élèves » : chaque élève avec sa dernière séance, sa semaine, son objectif, ses alertes."""
+    """La page « Mes élèves » : chaque élève avec sa dernière séance, sa semaine, son objectif, et ce qui le fait passer
+    devant les autres (« à voir d'abord »)."""
+    from . import attention
+
     today = _today()
     monday = _monday(today)
     reads = {t["fil"]: t["non_lus"] for t in threads(conn, coach)}
@@ -1002,20 +1071,24 @@ def overview(conn: sqlite3.Connection, coach: sqlite3.Row) -> list[dict]:
         idle = (today - date.fromisoformat(last["date"])).days if last else None
         unread = reads.get(f"eleve-{row['id']}", 0) + sum(n for fil, n in reads.items()
                                                           if fil.startswith(f"seance-{row['id']}-"))
+        view = coach_view(conn, coach["id"], row["id"], content["profil"].get("vma_kmh"), groups, follow.get(row["id"]))
         out.append({
             "id": row["id"], "nom": row["nom"], "identifiant": row["identifiant"], "actif": bool(row["actif"]),
             "inscrit_le": row["cree_le"], "derniere_connexion": row["derniere_connexion"],
             "accord": accord, "partage_recu_le": received, "derniere_seance": _session_brief(last),
             "semaine": tally(days), "bande": strip(days, today), "charge_7j": round(load7) if sessions else None,
-            **coach_view(conn, coach["id"], row["id"], content["profil"].get("vma_kmh"), groups, follow.get(row["id"])),
+            **view, "prepa_suivi": prep_follow(conn, row["id"], content, today) if view["prepa"] else None,
             "seances_28j": len(sessions), "objectif": goal, "non_lus": unread,
             "montre": garmin.student_flags(conn, row["id"]),
             "prochain": _next_goal(goal, content["profil"], today),
             "renfo": {k: balance[k] for k in ("ratio_texte", "zone", "verdict", "seances")}
             if (balance := renfo_balance(sessions, today)) and balance["zone"] != "vide" else None,
-            "alerte": f"{idle} jours sans séance" if idle is not None and idle >= ALERT_DAYS and accord
-            and accord.get("seances") else None,
+            # « alerte » : pour les Foulée installées d'avant, qui ne connaissent pas « raisons »
+            "alerte": _alert(idle, days, view["prepa"]) if accord and accord.get("seances") else None,
+            "raisons": attention.reasons(conn, coach["id"], row, content, accord=accord, received=received, unread=unread,
+                                         prep=view["prepa"], today=today),
         })
+    attention.rank(out)
     return out
 
 
@@ -1098,8 +1171,12 @@ def my_page(conn: sqlite3.Connection, student: sqlite3.Row) -> dict:
     content, received = shared(conn, student["id"])
     coach = conn.execute("SELECT id, nom, derniere_connexion FROM comptes WHERE id = ?",
                          (student["coach_id"],)).fetchone()
-    return {"coach": {"nom": coach["nom"], "derniere_connexion": coach["derniere_connexion"]} if coach else None,
+    leaving = conn.execute("SELECT efface_le FROM departs WHERE compte_id = ?", (student["coach_id"],)).fetchone()
+    return {"coach": {"nom": coach["nom"], "derniere_connexion": coach["derniere_connexion"],
+                      "efface_le": leaving["efface_le"][:10] if leaving else None} if coach else None,
             "accord": get_accord(conn, student["id"]), "partage_recu_le": received,
+            "prepa": bool((follow := _follow(conn, [student["id"]]).get(student["id"]))
+                          and follow["prepa_par"] == student["coach_id"]),
             "partage": {"seances": len(content["seances"]), "jours": len(content["jours"]),
                         "traces": sum("trace" in s for s in content["seances"]),
                         "zones": len(content.get("zones_fc") or [])},

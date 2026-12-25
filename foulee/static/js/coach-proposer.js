@@ -7,12 +7,15 @@ import * as api from "./api.js";
 import { renderAtelier } from "./atelier.js";
 import { levelRange } from "./coach-reglages.js";
 import * as F from "./format.js";
-import { icon } from "./icons.js";
-import { B, blockForm, clone, EXAMPLES, readBlock, SPORTS } from "./bloc-editor.js";
+import { icon, retour } from "./icons.js";
+import { B, blockForm, clone, EXAMPLES, readBlock, showRest, SPORTS } from "./bloc-editor.js";
 import {
-  avatar, blockIntensity, blockRest, blockSize, blocksHtml, fail, loading, paceFor, rdel, rget, rpost, rput, totalMinutes,
+  avatar, blockIntensity, blockRest, blockSize, blocksHtml, dayStillAhead, fail, loading, paceFor, rdel, rget, rpost, rput, totalMinutes,
   watchSummary,
 } from "./coach-ui.js";
+import { ask } from "./fenetres.js";
+import { keepFocus } from "./focus.js";
+import { guard, release } from "./garde.js";
 
 // Sous les onglets : une séance de course (en blocs) ou de renfo (exercice par exercice). Les élèves cochés, le
 // groupe et la date suivent d'un choix à l'autre.
@@ -21,8 +24,8 @@ function kinds(active, params) {
   const course = keep.toString();
   keep.set("type", "renfo");
   return `<nav class="segmented co-kinds" aria-label="Sorte de séance">
-    <a href="#/coach/proposer${course ? `?${course}` : ""}" aria-pressed="${active === "course"}">${icon("run")}Course et endurance</a>
-    <a href="#/coach/proposer?${keep}" aria-pressed="${active === "renfo"}">${icon("dumbbell")}Renfo</a></nav>`;
+    <a href="#/coach/proposer${course ? `?${course}` : ""}" ${active === "course" ? 'aria-current="page"' : ""}>${icon("run")}Course et endurance</a>
+    <a href="#/coach/proposer?${keep}" ${active === "renfo" ? 'aria-current="page"' : ""}>${icon("dumbbell")}Renfo</a></nav>`;
 }
 
 function sortStudents(group) {
@@ -43,7 +46,8 @@ async function renderRenfo(ctx, edit = null) {
   const groupParam = Number(params.get("groupe")) || null;
   if (groupParam) students.filter((s) => s.niveau?.id === groupParam).forEach((s) => chosen.add(s.id));
   if (!edit && students.length === 1) chosen.add(students[0].id);
-  const top = `${ctx.head(`<h1>${edit ? "Modifier une séance de renfo" : "Proposer une séance"}</h1>`,
+  const back = edit ? retour(`#/coach/eleve/${edit.eleve_id}`, F.escape(students.find((s) => s.id === edit.eleve_id)?.nom || "Sa fiche")) : "";
+  const top = `${ctx.head(`${back}<h1>${edit ? "Modifier une séance de renfo" : "Proposer une séance"}</h1>`,
     `<span>${edit ? "L'élève voit la nouvelle version dans son calendrier à sa prochaine synchro." : "Elle arrive dans le calendrier de chaque élève choisi, exercice par exercice avec les dessins."}</span>`,
     `<button class="btn btn-primary" type="button" data-pour-send>${icon("check")}<span data-send-label>Envoyer</span></button>`)}
     ${ctx.tabs("proposer")}${edit ? "" : kinds("renfo", params)}`;
@@ -106,10 +110,12 @@ export async function renderEditor(ctx) {
   if (!editId && !tplMode && students.length === 1) state.eleves.add(students[0].id);
 
   const pageTitle = tplTitle || (editId ? "Modifier une séance" : multi ? "Une séance par groupe" : "Proposer une séance");
-  const headActions = tplMode
-    ? `<a class="btn" href="#/coach/reglages">${icon("left")}Bibliothèque</a><button class="btn btn-primary" type="button" data-save-model>${icon("check")}Enregistrer la séance type</button>`
-    : `<button class="btn" type="button" data-save-tpl>${icon("layers")}Enregistrer comme modèle</button><button class="btn btn-primary" type="button" data-send>${icon("check")}<span data-send-label>Envoyer</span></button>`;
-  page.innerHTML = `${ctx.head(`<h1>${pageTitle}</h1>`,
+  const sendButton = tplMode
+    ? `<button class="btn btn-primary" type="button" data-save-model>${icon("check")}Enregistrer la séance type</button>`
+    : `<button class="btn btn-primary" type="button" data-send>${icon("check")}<span data-send-label>Envoyer</span></button>`;
+  const headActions = `${tplMode ? "" : `<button class="btn" type="button" data-save-tpl>${icon("layers")}Enregistrer comme modèle</button>`}${sendButton}`;
+  const back = tplMode ? retour("#/coach/reglages", "Bibliothèque") : editId && editStudent ? retour(`#/coach/eleve/${editStudent}`, F.escape(students.find((s) => s.id === editStudent)?.nom || "Sa fiche")) : "";
+  page.innerHTML = `${ctx.head(`${back}<h1>${pageTitle}</h1>`,
     `<span>${tplMode ? "Elle reste dans ta bibliothèque : tu la proposeras quand tu voudras, à un élève ou à tout un groupe." : editId ? "L'élève voit la nouvelle version dans son calendrier à sa prochaine synchro." : multi ? "Une séance par onglet, le même jour : chaque élève reçoit celle de son groupe, avec ses allures à lui." : "Elle arrive dans le calendrier de chaque élève choisi, avec ses allures à lui."}</span>`,
     headActions)}
     ${ctx.tabs(tplMode ? "reglages" : "proposer")}${tplMode || editId ? "" : kinds("course", params)}
@@ -143,6 +149,7 @@ export async function renderEditor(ctx) {
           <div class="inline-actions" style="margin:10px 0 4px"><button type="button" class="btn btn-ghost" data-add>${icon("plus")}Ajouter un bloc</button><span class="muted" data-total></span></div>
           <label class="field"><span>Consigne (facultatif)</span><textarea data-f="consigne" rows="3" maxlength="1500" placeholder="Ce qui compte dans cette séance, en une ou deux phrases."></textarea></label>
         </section>
+        <div class="inline-actions co-sendbar">${sendButton}</div>
       </div>
       <div class="co-page">
         <section class="coach-card"><h2>${icon("gauge")}${tplMode ? "Les allures, pour exemple" : "Les allures de chacun"}</h2><div data-paces></div></section>
@@ -178,7 +185,6 @@ export async function renderEditor(ctx) {
   const drawTabs = () => {
     page.querySelectorAll("[data-tab]").forEach((btn) => {
       const i = Number(btn.dataset.tab);
-      btn.setAttribute("aria-pressed", String(i === cur));
       btn.setAttribute("aria-selected", String(i === cur));
       const t = tabs[i];
       btn.querySelector("small").textContent = t.eleves.size ? `${t.eleves.size} · ${t.titre || "sans titre"}` : "rien à envoyer";
@@ -213,10 +219,10 @@ export async function renderEditor(ctx) {
       const members = students.filter((s) => s.niveau?.id === Number(btn.dataset.levelPick));
       btn.setAttribute("aria-pressed", String(members.length > 0 && members.every((s) => state.eleves.has(s.id))));
     });
-    const label = $("[data-send-label]") || {};
     const sending = tabs.filter((t) => t.eleves.size);
     const total = sending.reduce((n, t) => n + t.eleves.size, 0);
-    label.textContent = editId ? "Enregistrer" : multi ? (sending.length ? `Envoyer ${sending.length} séance${sending.length > 1 ? "s" : ""} (${total} élève${total > 1 ? "s" : ""})` : "Envoyer") : list.length > 1 ? `Envoyer à ${list.length} élèves` : list.length ? `Envoyer à ${list[0].nom.split(" ")[0]}` : "Envoyer";
+    const label = editId ? "Enregistrer" : multi ? (sending.length ? `Envoyer ${sending.length} séance${sending.length > 1 ? "s" : ""} (${total} élève${total > 1 ? "s" : ""})` : "Envoyer") : list.length > 1 ? `Envoyer à ${list.length} élèves` : list.length ? `Envoyer à ${list[0].nom.split(" ")[0]}` : "Envoyer";
+    page.querySelectorAll("[data-send-label]").forEach((el) => { el.textContent = label; });
     const paced = state.blocs.map((b, i) => [b, i]).filter(([b]) => b.pct_vma);
     $("[data-paces]").innerHTML = !list.length ? `<p class="co-empty">Choisis au moins un élève.</p>`
       : !paced.length ? `<p class="co-empty">Aucun bloc en % de VMA : rien à calculer.</p>`
@@ -236,25 +242,35 @@ export async function renderEditor(ctx) {
     blocksBox.innerHTML = state.blocs.map((b, i) => blockForm(b, i, state.blocs.length)).join("");
     blocksBox.querySelectorAll("[data-block]").forEach((el) => {
       const i = Number(el.dataset.block);
-      el.addEventListener("input", () => { collect(); drawSide(); });
+      el.addEventListener("input", () => { showRest(el); collect(); drawSide(); });
       el.addEventListener("change", (e) => {
         collect();
-        if (["effort", "repetitions", "genre", "unit", "restunit"].includes(e.target.dataset.k)) {
+        if (["effort", "genre", "unit", "restunit"].includes(e.target.dataset.k)) {
           if (e.target.dataset.k === "effort" && e.target.value === "vma" && !state.blocs[i].pct_vma) state.blocs[i].pct_vma = 70;
-          drawBlocks();
+          keepFocus(blocksBox, drawBlocks);
         } else drawSide();
       });
-      el.querySelector("[data-del]").addEventListener("click", () => { collect(); state.blocs.splice(i, 1); drawBlocks(); });
-      el.querySelector("[data-dup]").addEventListener("click", () => { collect(); state.blocs.splice(i + 1, 0, clone(state.blocs[i])); drawBlocks(); });
+      el.querySelector("[data-del]").addEventListener("click", () => { collect(); state.blocs.splice(i, 1); keepFocus(blocksBox, drawBlocks); });
+      el.querySelector("[data-dup]").addEventListener("click", () => { collect(); state.blocs.splice(i + 1, 0, clone(state.blocs[i])); keepFocus(blocksBox, drawBlocks); });
       el.querySelectorAll("[data-move]").forEach((btn) => btn.addEventListener("click", () => {
         collect();
         const j = i + Number(btn.dataset.move);
         [state.blocs[i], state.blocs[j]] = [state.blocs[j], state.blocs[i]];
-        drawBlocks();
+        keepFocus(blocksBox, drawBlocks);
       }));
     });
     drawSide();
   }
+
+  // la séance telle qu'elle s'est ouverte (ou le modèle qu'on vient de charger) : au-delà, il y a du travail à perdre
+  const shot = () => JSON.stringify((multi ? tabs : [state]).map((t) => [t.titre, t.sport, t.blocs, t.consigne]));
+  let opened = "";
+  const mark = () => { collect(); opened = shot(); };
+  guard(() => {
+    if (!blocksBox.isConnected) return null;
+    collect();
+    return shot() !== opened && { titre: tplMode ? "Quitter sans enregistrer la séance type ?" : "Quitter sans envoyer la séance ?", texte: "Ce que tu as composé sera perdu." };
+  });
 
   const drawTemplates = () => {
     if (!$("[data-templates]")) return;
@@ -269,12 +285,13 @@ export async function renderEditor(ctx) {
       const t = id[0] === "m" ? templates[Number(id.slice(1))] : EXAMPLES[Number(id.slice(1))];
       Object.assign(state, { titre: t.titre, sport: t.sport || "course", blocs: clone(t.blocs), consigne: t.consigne || "" });
       fill();
+      mark();
       toast(`Modèle « ${t.titre} » chargé : ajuste-le si besoin.`);
       page.querySelector("[data-blocks]").scrollIntoView({ behavior: "smooth", block: "center" });
     }));
     $("[data-templates]").querySelectorAll("[data-drop-tpl]").forEach((btn) => btn.addEventListener("click", async () => {
-      if (!window.confirm("Supprimer ce modèle ?")) return;
-      try { templates = (await rdel(`modeles/${btn.dataset.dropTpl}`)).modeles; drawTemplates(); } catch (err) { toast(err.message); }
+      if (!(await ask("Supprimer ce modèle ?", "Supprimer"))) return;
+      try { templates = (await rdel(`modeles/${btn.dataset.dropTpl}`)).modeles; drawTemplates(); } catch (err) { toast(err.message, { error: true }); }
     }));
   };
 
@@ -310,20 +327,21 @@ export async function renderEditor(ctx) {
     drawBlocks();
   });
 
-  $("[data-save-model]")?.addEventListener("click", async () => {
+  page.querySelectorAll("[data-save-model]").forEach((btn) => btn.addEventListener("click", async () => {
     collect();
     if (!state.titre) { toast("Donne un titre à la séance type."); field("titre").focus(); return; }
     const body = { titre: state.titre, sport: state.sport, blocs: state.blocs, consigne: state.consigne };
     try {
       if (tplMode === "edit") await rput(`modeles/${startTpl.id}`, body);
       else {
-        if (templates.some((t) => t.titre === state.titre) && !window.confirm(`Tu as déjà une séance type « ${state.titre} » : la remplacer ?`)) return;
+        if (templates.some((t) => t.titre === state.titre) && !(await ask(`Remplacer « ${state.titre} » ? Tu as déjà une séance type de ce nom.`, "Remplacer"))) return;
         await rpost("modeles", body);
       }
       toast(`Séance type « ${state.titre} » enregistrée.`);
+      release();
       location.hash = "#/coach/reglages";
-    } catch (err) { toast(err.message); }
-  });
+    } catch (err) { toast(err.message, { error: true }); }
+  }));
 
   $("[data-save-tpl]")?.addEventListener("click", async () => {
     collect();
@@ -331,18 +349,20 @@ export async function renderEditor(ctx) {
     try {
       templates = (await rpost("modeles", { titre: state.titre, sport: state.sport, blocs: state.blocs, consigne: state.consigne })).modeles;
       drawTemplates();
+      mark();
       toast(`Modèle « ${state.titre} » enregistré.`);
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err.message, { error: true }); }
   });
 
+  const busy = (on) => page.querySelectorAll("[data-send]").forEach((btn) => { btn.disabled = on; });
   const sendGroups = async () => {
     collect();
     const sending = tabs.filter((t) => t.eleves.size);
     if (!sending.length) { toast("Aucun élève coché dans aucun groupe."); return; }
     const untitled = sending.find((t) => !t.titre);
     if (untitled) { showTab(tabs.indexOf(untitled)); toast(`Donne un titre à la séance de « ${untitled.level.nom} ».`); field("titre").focus(); return; }
-    const button = $("[data-send]");
-    button.disabled = true;
+    if (!(await dayStillAhead(state.date))) return;
+    busy(true);
     const ids = [];
     const done = [];
     try {
@@ -352,8 +372,8 @@ export async function renderEditor(ctx) {
         done.push(`${t.level.nom} (${t.eleves.size})`);
       }
     } catch (err) {
-      toast(done.length ? `Envoyées : ${done.join(", ")}. Puis : ${err.message}` : err.message);
-      button.disabled = false;
+      toast(done.length ? `Envoyées : ${done.join(", ")}. Puis : ${err.message}` : err.message, { error: true });
+      busy(false);
       return;
     }
     let watched = "";
@@ -362,17 +382,18 @@ export async function renderEditor(ctx) {
       catch (err) { watched = ` Montres : ${err.message}`; }
     }
     toast(`${done.length} séance${done.length > 1 ? "s" : ""} envoyée${done.length > 1 ? "s" : ""} : ${done.join(", ")}.${watched}`);
+    release();
     location.hash = "#/coach";
   };
 
-  $("[data-send]")?.addEventListener("click", async () => {
+  const send = async () => {
     if (multi) { await sendGroups(); return; }
     collect();
     const list = chosen();
     if (!list.length) { toast("Choisis au moins un élève."); return; }
     if (!state.titre) { toast("Donne un titre à la séance."); field("titre").focus(); return; }
-    const button = $("[data-send]");
-    button.disabled = true;
+    if (!editId && !(await dayStillAhead(state.date))) return;
+    busy(true);
     const body = { eleves: list.map((s) => s.id), date: state.date, titre: state.titre, sport: state.sport, blocs: state.blocs, consigne: state.consigne };
     try {
       let ids = [];
@@ -380,19 +401,22 @@ export async function renderEditor(ctx) {
       else ids = ((await rpost("propositions", body)).propositions || []).map((p) => p.id);
       const names = list.map((s) => s.nom.split(" ")[0]);
       let watched = "";
-      if ($("[data-to-watch]")?.checked && list.some((s) => watchers.includes(s))) {
+      if ($("[data-to-watch]")?.checked && list.some((s) => watchers.some((w) => w.id === s.id))) {  // « chosen » rend des copies : on compare les numéros
         try { watched = ` ${watchSummary(await api.post("/api/coach/montres", { propositions: ids }))}`; }
         catch (err) { watched = ` Montres : ${err.message}`; }
       }
       toast((editId ? "Séance modifiée." : `Séance envoyée à ${names.length > 2 ? `${names.length} élèves` : names.join(" et ")} : elle arrive dans ${names.length > 1 ? "leur" : "son"} calendrier.`) + watched);
+      release();
       location.hash = list.length === 1 ? `#/coach/eleve/${list[0].id}` : "#/coach";
     } catch (err) {
-      toast(err.message);
-      button.disabled = false;
+      toast(err.message, { error: true });
+      busy(false);
     }
-  });
+  };
+  page.querySelectorAll("[data-send]").forEach((btn) => btn.addEventListener("click", send));
 
   fill();
+  mark();
   if (multi) { drawPick(); drawTabs(); }
   drawTemplates();
 }

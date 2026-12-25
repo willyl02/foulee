@@ -115,16 +115,20 @@ def _block(step: dict, vma: float | None) -> dict | None:
     return block
 
 
+def _iterations(step: dict) -> int:
+    try:
+        return max(1, min(50, int(step.get("numberOfIterations") or step.get("endConditionValue") or 1)))
+    except (TypeError, ValueError):
+        return 1
+
+
 def _steps(steps: list, vma: float | None, out: list[dict], depth: int = 0) -> None:
     for step in sorted((s for s in steps or [] if isinstance(s, dict)), key=lambda s: s.get("stepOrder") or 0):
         if len(out) >= 60:
             return
         inner = step.get("workoutSteps")
         if isinstance(inner, list) and inner:  # une boucle : N fois les mêmes étapes
-            try:
-                reps = max(1, min(50, int(step.get("numberOfIterations") or step.get("endConditionValue") or 1)))
-            except (TypeError, ValueError):
-                reps = 1
+            reps = _iterations(step)
             parts: list[dict] = []
             _steps(inner, vma, parts, depth + 1)
             efforts = [p for p in parts if not p.get("_recup")]
@@ -158,6 +162,25 @@ def blocks_of(workout: dict | None, vma: float | None) -> list[dict]:
                           key=lambda s: s.get("segmentOrder") or 0):
         _steps(segment.get("workoutSteps") or [], vma, out)
     return [{k: v for k, v in b.items() if k != "_recup"} for b in out[:60]]
+
+
+def seconds_of(workout: dict | None) -> float | None:
+    """La durée exacte d'une séance toute minutée, boucles et récups comprises ; None dès qu'une étape se compte en mètres ou
+    « jusqu'à la touche Lap »."""
+    def total(steps: list) -> float | None:
+        size = 0.0
+        for step in steps:
+            if not isinstance(step, dict):
+                return None
+            inner = step.get("workoutSteps")
+            part = total(inner) if isinstance(inner, list) and inner else (_amount(step).get("duree_min") or 0) * 60
+            if not part:
+                return None
+            size += part * (_iterations(step) if inner else 1)
+        return size
+
+    segments = [s for s in (workout or {}).get("workoutSegments") or [] if isinstance(s, dict)]
+    return total([step for s in segments for step in s.get("workoutSteps") or []]) or None
 
 
 def sport_of(workout: dict | None) -> str | None:

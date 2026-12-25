@@ -14,12 +14,14 @@ et une restauration qui remplace les pages de la base en place (les connexions s
 Avant toute restauration, une sauvegarde de sécurité est faite. Un seul travail à la fois, dans un fil à part : une
 grosse archive dépasserait le délai d'une requête (100 s chez Cloudflare).
 
-Sauvegardes automatiques vers Proxmox : à venir (elles reprendront create()).
+Chaque nuit à 4 h 30, une sauvegarde automatique (tout, sauf les secrets : leur mot de passe n'est connu que de
+l'administrateur). Une seule est gardée, la dernière ; celles faites à la main et celles de sécurité ne bougent pas.
 """
 from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 import re
 import secrets as _secrets
@@ -29,10 +31,11 @@ import tempfile
 import threading
 import time
 import zipfile
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .. import __version__, config
-from . import espaces, service, store
+from . import departs, espaces, service, store
 
 FORMAT = 1
 PARTS = {
@@ -52,6 +55,12 @@ PART_HELP = {
 VOLATILE_META = {"garmin-dernier-envoi", "schema"}
 NAME = re.compile(r"^foulee-sauvegarde-[0-9a-z-]+\.zip$")
 MIN_PASSPHRASE = 10
+AUTO_AT = (4, 30)                                  # l'heure du serveur du club ; la mise à jour passe après (4 h 45)
+AUTO_PARTS = ("relais", "reglages", "espaces")
+AUTO_NAME = re.compile(r"-auto(-\d+)?\.zip$")
+RETRY = 600                                        # après un échec (disque plein, autre travail en cours) : 10 min
+
+log = logging.getLogger("foulee.relais")
 
 
 class BackupError(Exception):
@@ -243,6 +252,56 @@ def start_backup(parts, passphrase: str | None = None) -> dict:
     return _start("sauvegarde", work)
 
 
+def auto_due(moment: datetime | None = None) -> bool:
+    """La sauvegarde de la nuit est-elle à faire ? Oui si aucune n'a été faite depuis le dernier 4 h 30 : un serveur
+    éteint ou redémarré à cette heure-là se rattrape dès qu'il revient."""
+    moment = moment or store.local_now()
+    slot = moment.replace(hour=AUTO_AT[0], minute=AUTO_AT[1], second=0, microsecond=0)
+    if moment < slot:
+        slot -= timedelta(days=1)
+    return not any(AUTO_NAME.search(b["nom"]) and str(b["cree_le"] or "") >= slot.isoformat(sep=" ") for b in listing())
+
+
+def start_auto() -> dict:
+    """La sauvegarde de la nuit ; la précédente n'est effacée qu'une fois la nouvelle finie."""
+    if shutil.disk_usage(folder()).free < estimate(AUTO_PARTS) * 1.2 + 50_000_000:
+        raise BackupError("Pas assez de place sur le disque du serveur pour la sauvegarde automatique.")
+
+    def work():
+        path = create(AUTO_PARTS, origin="auto")
+        for old in folder().glob("foulee-sauvegarde-*.zip"):
+            if old != path and AUTO_NAME.search(old.name):
+                old.unlink(missing_ok=True)
+        log.info("Sauvegarde automatique faite : %s", path.name)
+        return {"message": f"Sauvegarde automatique prête : {path.name}", "fichier": path.name}
+    return _start("sauvegarde", work)
+
+
+def start_ticker(every: int = 60) -> None:
+    """Le tour de la sauvegarde de la nuit, en tâche de fond, pendant que le relais tourne."""
+    def loop() -> None:
+        for leftover in folder().glob("*.zip.tmp"):     # coupée par un redémarrage : elle va être refaite
+            leftover.unlink(missing_ok=True)
+        while True:
+            pause = every
+            try:
+                if auto_due():
+                    start_auto()
+                    while job().get("etat") == "en_cours":
+                        time.sleep(1)
+                    if job().get("etat") == "erreur":
+                        raise BackupError(job().get("message") or "échec")
+            except BackupError as exc:
+                log.warning("Sauvegarde automatique : %s", exc)
+                pause = RETRY
+            except Exception:  # le relais continue quoi qu'il arrive
+                log.exception("Sauvegarde automatique")
+                pause = RETRY
+            time.sleep(pause)
+
+    threading.Thread(target=loop, name="sauvegarde-auto", daemon=True).start()
+
+
 def estimate(parts) -> int:
     base = store.db_path().parent
     size = 0
@@ -297,6 +356,8 @@ def delete(name: str) -> None:
 def receive(chunks, original: str) -> str:
     """Une archive envoyée depuis l'ordinateur de l'administrateur : gardée avec les autres si elle est valable."""
     stem = re.sub(r"[^0-9a-z-]+", "-", Path(original or "").stem.lower()).strip("-")[:60] or "envoyee"
+    # une sauvegarde automatique renvoyée depuis l'ordinateur : gardée, celle de la nuit ne l'efface pas
+    stem = re.sub(r"-auto(-\d+)?$", "-auto-renvoyee", stem)
     if not stem.startswith("foulee-sauvegarde-"):
         stem = f"foulee-sauvegarde-{stem}"
     target = folder() / f"{stem}.zip"
@@ -415,6 +476,8 @@ def restore(name: str, parts, *, accounts=None, passphrase: str | None = None) -
                 path_.write_bytes(base64.b64decode(content))
                 os.chmod(path_, 0o600)
             done["secrets"] = len(vault)
+    if "relais" in parts:
+        departs.reapply()
     return done
 
 

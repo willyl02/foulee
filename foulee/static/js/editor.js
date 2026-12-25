@@ -2,6 +2,9 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { openDialog } from "./fenetres.js";
+
+export { confirm, openDialog } from "./fenetres.js";
 
 export const OPTION_LABELS = {
   fenetre: { auto: "Automatique", jour: "Le jour même", semaine: "Les 7 derniers jours", mois: "Les 30 derniers jours" },
@@ -36,15 +39,6 @@ function el(html) {
   const tpl = document.createElement("template");
   tpl.innerHTML = html.trim();
   return tpl.content.firstElementChild;
-}
-
-export function openDialog(inner) {
-  const dialog = el(`<dialog>${inner}</dialog>`);
-  document.body.appendChild(dialog);
-  dialog.addEventListener("close", () => dialog.remove());
-  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
-  dialog.showModal();
-  return dialog;
 }
 
 const fold = (text) => String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -199,6 +193,9 @@ function readForm(form, typeDef) {
   return params;
 }
 
+/** Les tuiles dont la hauteur suit ce qu'elles ont à dire (tiles-jour.js) : la régler ne changerait rien. */
+export const OWN_HEIGHT = new Set(["jour"]);
+
 /** Réglages d'une tuile. Résout avec {titre, params, w, h} ou null. */
 export function editTile(tile, typeDef, boot) {
   return new Promise((resolve) => {
@@ -209,7 +206,7 @@ export function editTile(tile, typeDef, boot) {
         ${typeDef.params.map((p) => fieldHTML(p, tile.params?.[p.key] ?? p.default, boot)).join("")}
         <div class="form-grid" style="grid-template-columns:1fr 1fr">
           <label class="field"><span>Largeur (% de la page)</span><select data-w>${[3, 4, 6, 8, 9, 12].map((w) => `<option value="${w}" ${w === tile.w ? "selected" : ""}>${Math.round((w / 12) * 100)} %</option>`).join("")}</select></label>
-          <label class="field"><span>Hauteur (rangées, de 1 à 8, au dixième : 2,3)</span><input type="number" data-h min="1" max="8" step="0.1" value="${tile.h}" inputmode="decimal"></label>
+          ${OWN_HEIGHT.has(tile.type) ? "" : `<label class="field"><span>Hauteur (rangées, de 1 à 8, au dixième : 2,3)</span><input type="number" data-h min="1" max="8" step="0.1" value="${tile.h}" inputmode="decimal"></label>`}
         </div>
       </div>
       <div class="dlg-foot"><button class="btn" value="cancel" type="submit">Annuler</button><button class="btn btn-primary" value="ok" type="submit">Enregistrer</button></div>
@@ -250,7 +247,7 @@ export function editTile(tile, typeDef, boot) {
         titre: form.querySelector("[data-title]").value.trim(),
         params: readForm(form, typeDef),
         w: Number(form.querySelector("[data-w]").value),
-        h: Math.min(8, Math.max(1, Math.round(Number(String(form.querySelector("[data-h]").value).replace(",", ".")) * 10) / 10 || tile.h)),
+        h: OWN_HEIGHT.has(tile.type) ? tile.h : Math.min(8, Math.max(1, Math.round(Number(String(form.querySelector("[data-h]").value).replace(",", ".")) * 10) / 10 || tile.h)),
       });
     });
   });
@@ -321,12 +318,3 @@ export function editView(view, boot) {
   });
 }
 
-export function confirm(title, text, okLabel = "Confirmer") {
-  return new Promise((resolve) => {
-    const dialog = openDialog(`<form class="dlg" method="dialog">
-      <div class="dlg-head"><h2>${F.escape(title)}</h2><p>${F.escape(text)}</p></div>
-      <div class="dlg-foot"><button class="btn" value="cancel" type="submit">Annuler</button><button class="btn btn-primary" value="ok" type="submit">${F.escape(okLabel)}</button></div>
-    </form>`);
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"));
-  });
-}

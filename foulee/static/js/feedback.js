@@ -1,4 +1,5 @@
-// Page « Un bug, une idée ? Parles-en ! ». D'abord un coup d'œil dans l'aide et sur GitHub, puis un
+// Page « Un bug, une idée ? Parles-en ! » de la version installée (celle de Foulée en ligne : feedback-en-ligne.js, qui
+// reprend d'ici les captures, les réponses de l'aide et le nom de l'appareil). D'abord un coup d'œil dans l'aide et sur GitHub, puis un
 // titre, un message et des captures. Foulée met le tout en forme et ouvre la page « nouveau sujet »
 // de GitHub, déjà remplie : rien ne part sans un clic, et le texte joint se lit avant l'envoi.
 import * as api from "./api.js";
@@ -8,7 +9,7 @@ import * as F from "./format.js";
 import { icon } from "./icons.js";
 
 const DRAFT_KEY = "foulee-retour";
-const MAX_SHOTS = 5;
+export const MAX_SHOTS = 5;
 const MAX_SHOT_BYTES = 10 * 1024 * 1024;
 const MAX_URL = 7000;     // au-delà, GitHub répond « 414 URI Too Long » : le message passe par le presse-papiers
 const MAX_MAILTO = 1800;  // les logiciels de messagerie coupent les liens mailto trop longs
@@ -104,7 +105,7 @@ const SCREENSHOT_TIPS = {
   autre: "",
 };
 
-function systemName() {
+export function systemName() {
   const ua = navigator.userAgent;
   const android = ua.match(/Android ([\d.]+)/);
   const ios = ua.match(/OS (\d+)_(\d+)/);
@@ -118,7 +119,7 @@ function systemName() {
   return "inconnu";
 }
 
-async function preciseWindows() {
+export async function preciseWindows() {
   // Seule l'API « Client Hints » distingue Windows 11 de Windows 10
   try {
     const data = await navigator.userAgentData?.getHighEntropyValues?.(["platformVersion"]);
@@ -127,7 +128,7 @@ async function preciseWindows() {
   return null;
 }
 
-function browserName() {
+export function browserName() {
   const ua = navigator.userAgent;
   const known = [[/Edg(?:A|iOS)?\/(\d+)/, "Edge"], [/OPR\/(\d+)/, "Opera"], [/SamsungBrowser\/(\d+)/, "Samsung Internet"],
     [/(?:Firefox|FxiOS)\/(\d+)/, "Firefox"], [/(?:Chrome|CriOS)\/(\d+)/, "Chrome"], [/Version\/(\d+)[\d.]* .*Safari/, "Safari"]];
@@ -138,14 +139,14 @@ function browserName() {
   return "inconnu";
 }
 
-function themeName() {
+export function themeName() {
   const chosen = document.documentElement.dataset.theme;
   if (chosen) return chosen === "dark" ? "sombre" : "clair";
   return matchMedia("(prefers-color-scheme: dark)").matches ? "sombre (automatique)" : "clair (automatique)";
 }
 
 /** « #/vue/accueil » → « vue « Accueil » » : la page où l'on était avant d'ouvrir le formulaire. */
-function pageName(hash, boot) {
+export function pageName(hash, boot) {
   if (!hash || hash.startsWith("#/retours")) return null;
   const [path, query] = hash.slice(1).split("?");
   const view = path.match(/^\/vue\/([^/]+)/);
@@ -154,7 +155,11 @@ function pageName(hash, boot) {
     const found = (boot.vues || []).find((v) => v.id === id);
     return `vue « ${found?.name || id} »${new URLSearchParams(query || "").get("seance") ? ", détail d'une séance" : ""}`;
   }
-  return { "/reglages": "Réglages", "/bienvenue": "page de bienvenue", "/aide": "Aide" }[path] || "première vue";
+  const first = `/${path.split("/")[1] || ""}`;
+  const coach = boot.coach?.role === "coach" ? "Mes élèves" : "Mon coach";
+  return { "/reglages": "Réglages", "/bienvenue": "page de bienvenue", "/aide": "Aide", "/atelier": "Atelier", "/plans": "Plans",
+    "/parcours": "Parcours", "/coach": coach, "/moncoach": "Mon coach", "/mise-en-route": "mise en route", "/partenaire": "application partenaire",
+    "/site": "site externe" }[first] || "première vue";
 }
 
 function syncText(boot) {
@@ -168,7 +173,7 @@ function syncText(boot) {
     const error = String(last.resume?.garmin?.erreur || "").replace(/\s+/g, " ").slice(0, 300);
     return `échec le ${F.dateTime(last.fin)}${error ? ` : « ${error} »` : ""} ; ${success}`;
   }
-  if (last.statut === "partiel") return `${success}, avec ${(last.resume?.garmin?.erreurs || []).length} alerte(s)`;
+  if (last.statut === "partiel") return `${success}, avec ${F.count((last.resume?.garmin?.erreurs || []).length, "alerte")}`;
   return success;
 }
 
@@ -216,6 +221,88 @@ function plainBody(kind, message, lines, count) {
   return parts.join("\n");
 }
 
+/** Le bloc « Des captures d'écran ? » : choisir, glisser ou coller des images (branché par wireShots). */
+export function shotsHTML() {
+  const coarse = matchMedia("(pointer: coarse)").matches;
+  const tip = SCREENSHOT_TIPS[platform()];
+  return `<div class="fb-shots">
+          <div class="fb-drop" data-drop>
+            ${icon("image")}
+            <div><b>Des captures d'écran ?</b> (facultatif, ${MAX_SHOTS} au plus)
+              <span>${coarse ? "" : "Glisse-les ici, colle-les, ou "}<button class="fb-link" type="button" data-pick>${coarse ? "Choisis des images" : "choisis des fichiers"}</button>.</span>
+              ${tip ? `<span class="fb-tip">${tip}</span>` : ""}</div>
+            <input type="file" accept="image/*" multiple hidden data-file>
+          </div>
+          <ul class="fb-shot-list" data-shots></ul>
+        </div>`;
+}
+
+/** Les gestes du bloc des captures ; rend de quoi tout retirer. Les captures choisies : currentShots(). */
+export function wireShots(page, { toast, keep }) {
+  const fileInput = page.querySelector("[data-file]");
+  const shotList = page.querySelector("[data-shots]");
+  const paintShots = () => {
+    shotList.innerHTML = shots.map((s, i) => `<li class="fb-shot">
+        <img src="${s.url}" alt="Capture ${i + 1}">
+        <div class="fb-shot-text"><b title="${F.escape(s.name)}">${F.escape(s.name)}</b><span>${F.size(s.size)}</span></div>
+        <button class="btn btn-ghost icon-btn" type="button" data-remove="${s.id}" aria-label="Retirer la capture ${i + 1}" title="Retirer">${icon("trash")}</button>
+      </li>`).join("");
+    page.querySelector("[data-drop]").classList.toggle("full", shots.length >= MAX_SHOTS);
+  };
+  const addFiles = (files) => {
+    const images = [...files].filter((f) => f.type.startsWith("image/"));
+    if (!images.length) { toast("Seules les images sont acceptées (PNG, JPEG, WebP…).", { error: true }); return; }
+    let refused = 0;
+    images.forEach((file) => {
+      if (shots.length >= MAX_SHOTS || file.size > MAX_SHOT_BYTES) { refused += 1; return; }
+      const name = file.name && file.name !== "image.png" ? file.name : `capture-${shots.length + 1}.png`;
+      shots.push({ id: ++shotSeq, name, type: file.type, size: file.size, blob: file, url: URL.createObjectURL(file) });
+    });
+    if (refused) toast(`${F.count(refused, "image laissée", "images laissées")} de côté : ${MAX_SHOTS} captures au plus, de 10 Mo chacune.`, { error: true });
+    paintShots();
+  };
+  shotList.addEventListener("click", (e) => {
+    const id = Number(e.target.closest("[data-remove]")?.dataset.remove);
+    if (!id) return;
+    const shot = shots.find((s) => s.id === id);
+    if (shot) URL.revokeObjectURL(shot.url);
+    shots = shots.filter((s) => s.id !== id);
+    paintShots();
+  });
+  page.querySelector("[data-pick]").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => { addFiles(fileInput.files); fileInput.value = ""; });
+  const drop = page.querySelector("[data-drop]");
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
+  });
+  // Ctrl+V n'importe où sur la page : une image du presse-papiers devient une capture
+  const onPaste = (e) => {
+    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+    if (!files.length) return;
+    e.preventDefault();
+    addFiles(files);
+    toast(files.length > 1 ? `${files.length} captures ajoutées.` : "Capture ajoutée.");
+  };
+  document.addEventListener("paste", onPaste);
+  keep({ dispose: () => document.removeEventListener("paste", onPaste) });
+  paintShots();
+  return { clear: () => { shots.forEach((s) => URL.revokeObjectURL(s.url)); shots = []; paintShots(); } };
+}
+
+export const currentShots = () => shots;
+
+/** Les réponses de l'aide qui ressemblent à ce qu'on tape, dans « box ». */
+export function suggestions(box, text, boot, intro) {
+  const found = suggest(text, boot, 3);
+  box.innerHTML = found.length ? `<p class="fb-suggest-intro">${intro}</p>${found.map((e) => `<details class="faq-item">
+        <summary><span>${F.escape(e.item.q)}</span>${icon("chevron")}</summary><div class="faq-answer">${e.html}
+        <p class="fb-more"><a href="#/aide?question=${e.id}">Voir dans l'aide</a></p></div></details>`).join("")}` : "";
+}
+
 // ================================================================ page
 /**
  * @param {HTMLElement} page
@@ -232,11 +319,9 @@ export function renderFeedback(page, boot, { toast, from = "", kind: wantedKind 
   };
   const origin = pageName(from, boot);
   let system = systemName();
-  const os = platform();
-  const coarse = matchMedia("(pointer: coarse)").matches;
 
   page.innerHTML = `
-    <header class="head"><div><h1>Un bug, une idée ? Parles-en !</h1>
+    <header class="head"><div><h1 data-short="Un bug, une idée ?">Un bug, une idée ? Parles-en !</h1>
       <div class="head-sub">Un défaut, une envie, une question : quelques lignes suffisent. Ton message arrive sur GitHub, où chaque sujet a sa page et sa discussion.</div></div></header>
     <div class="fb">
       <section class="fb-card" aria-labelledby="fb-first">
@@ -274,16 +359,7 @@ export function renderFeedback(page, boot, { toast, from = "", kind: wantedKind 
         <div class="fb-suggest" data-suggest-title aria-live="polite"></div>
         <label class="field"><span>Message</span>
           <textarea name="message" rows="7" maxlength="6000">${F.escape(draft.message)}</textarea></label>
-        <div class="fb-shots">
-          <div class="fb-drop" data-drop>
-            ${icon("image")}
-            <div><b>Des captures d'écran ?</b> (facultatif, ${MAX_SHOTS} au plus)
-              <span>${coarse ? "" : "Glisse-les ici, colle-les, ou "}<button class="fb-link" type="button" data-pick>${coarse ? "Choisis des images" : "choisis des fichiers"}</button>.</span>
-              ${SCREENSHOT_TIPS[os] ? `<span class="fb-tip">${SCREENSHOT_TIPS[os]}</span>` : ""}</div>
-            <input type="file" accept="image/*" multiple hidden data-file>
-          </div>
-          <ul class="fb-shot-list" data-shots></ul>
-        </div>
+        ${shotsHTML()}
         <label class="check"><input type="checkbox" name="infos" ${draft.infos ? "checked" : ""}>Joindre les informations techniques</label>
         <details class="fb-tech" data-tech>
           <summary>Voir ce qui sera joint</summary>
@@ -312,7 +388,6 @@ export function renderFeedback(page, boot, { toast, from = "", kind: wantedKind 
   const techText = page.querySelector("[data-tech-text]");
   const errorBox = page.querySelector("[data-error]");
   const next = page.querySelector("[data-next]");
-  const fileInput = page.querySelector("[data-file]");
 
   // ---------------------------------------------------- brouillon et aperçu
   const kind = () => form.elements.kind.value || "bug";
@@ -329,12 +404,7 @@ export function renderFeedback(page, boot, { toast, from = "", kind: wantedKind 
   preciseWindows().then((precise) => { if (precise) { system = precise; paint(); } });
 
   // ------------------------------------------------- réponses déjà dans l'aide
-  const showSuggestions = (box, text, intro) => {
-    const found = suggest(text, boot, 3);
-    box.innerHTML = found.length ? `<p class="fb-suggest-intro">${intro}</p>${found.map((e) => `<details class="faq-item">
-        <summary><span>${F.escape(e.item.q)}</span>${icon("chevron")}</summary><div class="faq-answer">${e.html}
-        <p class="fb-more"><a href="#/aide?question=${e.id}">Voir dans l'aide</a></p></div></details>`).join("")}` : "";
-  };
+  const showSuggestions = (box, text, intro) => suggestions(box, text, boot, intro);
   let timer = null;
   const later = (fn) => { clearTimeout(timer); timer = setTimeout(fn, 250); };
   const query = page.querySelector("[data-q]");
@@ -359,57 +429,7 @@ export function renderFeedback(page, boot, { toast, from = "", kind: wantedKind 
   });
   form.addEventListener("change", (e) => { if (e.target.name === "kind") { paint(); save(); } });
 
-  // ------------------------------------------------------------- captures
-  const shotList = page.querySelector("[data-shots]");
-  const paintShots = () => {
-    shotList.innerHTML = shots.map((s, i) => `<li class="fb-shot">
-        <img src="${s.url}" alt="Capture ${i + 1}">
-        <div class="fb-shot-text"><b title="${F.escape(s.name)}">${F.escape(s.name)}</b><span>${F.size(s.size)}</span></div>
-        <button class="btn btn-ghost icon-btn" type="button" data-remove="${s.id}" aria-label="Retirer la capture ${i + 1}" title="Retirer">${icon("trash")}</button>
-      </li>`).join("");
-    page.querySelector("[data-drop]").classList.toggle("full", shots.length >= MAX_SHOTS);
-  };
-  const addFiles = (files) => {
-    const images = [...files].filter((f) => f.type.startsWith("image/"));
-    if (!images.length) { toast("Seules les images sont acceptées (PNG, JPEG, WebP…).", { error: true }); return; }
-    let refused = 0;
-    images.forEach((file) => {
-      if (shots.length >= MAX_SHOTS || file.size > MAX_SHOT_BYTES) { refused += 1; return; }
-      const name = file.name && file.name !== "image.png" ? file.name : `capture-${shots.length + 1}.png`;
-      shots.push({ id: ++shotSeq, name, type: file.type, size: file.size, blob: file, url: URL.createObjectURL(file) });
-    });
-    if (refused) toast(`${refused} image(s) laissée(s) de côté : ${MAX_SHOTS} captures au plus, de 10 Mo chacune.`, { error: true });
-    paintShots();
-  };
-  shotList.addEventListener("click", (e) => {
-    const id = Number(e.target.closest("[data-remove]")?.dataset.remove);
-    if (!id) return;
-    const shot = shots.find((s) => s.id === id);
-    if (shot) URL.revokeObjectURL(shot.url);
-    shots = shots.filter((s) => s.id !== id);
-    paintShots();
-  });
-  page.querySelector("[data-pick]").addEventListener("click", () => fileInput.click());
-  fileInput.addEventListener("change", () => { addFiles(fileInput.files); fileInput.value = ""; });
-  const drop = page.querySelector("[data-drop]");
-  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
-  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-  drop.addEventListener("drop", (e) => {
-    e.preventDefault();
-    drop.classList.remove("over");
-    if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
-  });
-  // Ctrl+V n'importe où sur la page : une image du presse-papiers devient une capture
-  const onPaste = (e) => {
-    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
-    if (!files.length) return;
-    e.preventDefault();
-    addFiles(files);
-    toast(files.length > 1 ? `${files.length} captures ajoutées.` : "Capture ajoutée.");
-  };
-  document.addEventListener("paste", onPaste);
-  keep({ dispose: () => document.removeEventListener("paste", onPaste) });
-  paintShots();
+  const captures = wireShots(page, { toast, keep });
 
   // ------------------------------------------------------------- envoi
   const check = () => {
@@ -463,14 +483,12 @@ export function renderFeedback(page, boot, { toast, from = "", kind: wantedKind 
 
   function clearAll() {
     store(null);
-    shots.forEach((s) => URL.revokeObjectURL(s.url));
-    shots = [];
     titleInput.value = "";
     messageInput.value = "";
     titleBox.innerHTML = "";
     next.hidden = true;
     errorBox.hidden = true;
-    paintShots();
+    captures.clear();
     titleInput.focus();
   }
 

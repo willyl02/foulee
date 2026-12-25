@@ -7,7 +7,7 @@ Une séance, telle que l'interface l'envoie et la garde :
      "exercices": [{"nom": "Pont fessier", "series": 3, "reps": "15", "recup_s": 45}, …]}
 « reps » se lit comme le dosage de la bibliothèque : « 15 », « 10 par jambe », « 8 à 12 », ou une durée « 30 s ».
 Sur la montre, chaque série est une étape « jusqu'à la touche Lap » qui dit l'exercice et ses répétitions, puis la
-récup ; une série en secondes est chronométrée.
+récup ; une série en secondes est chronométrée. « 10 par jambe » : deux étapes de 10, une par côté. « recup_libre » : la récup dure elle aussi jusqu'à la touche Lap.
 """
 
 from __future__ import annotations
@@ -51,6 +51,16 @@ def _seconds(reps: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def split_side(reps: str) -> tuple[str, str | None]:
+    """« 10 par jambe » → (« 10 », « jambe ») ; « 30 s par côté » → (« 30 s », « côté ») ; « 12 » → (« 12 », None)."""
+    match = re.match(r"^(\d+(?:\s*à\s*\d+)?(?:\s*(?:s|sec|secondes?))?)\s*(?:par|/)\s*(côté|cote|jambe|bras|pied|main)s?$",
+                     reps.strip(), re.I)
+    if not match:
+        return reps, None
+    side = match.group(2).lower()
+    return match.group(1), "côté" if side == "cote" else side
+
+
 def _reps_note(reps: str) -> str:
     if not reps:
         return ""
@@ -84,6 +94,8 @@ def clean(raw: Any) -> dict:
         if item.get("garmin") and renfo_catalogue.garmin_key_ok(item["garmin"]):
             exercise["garmin"] = str(item["garmin"])
         load = _load(item.get("charge_kg"))
+        if item.get("recup_libre") is True:
+            exercise["recup_libre"] = True  # la récup dure jusqu'à la touche Lap (recup_s : gardé si on y revient)
         if load:
             exercise["charge_kg"] = load  # la charge (par haltère, ou la barre chargée), pour la montre et la progression
         exercises.append(exercise)
@@ -131,20 +143,26 @@ def to_item(session: dict, day: str | None = None) -> dict:
         key = e.get("garmin") or (renfo_catalogue.by_name(e["nom"]) or {}).get("cle")
         if key:
             block["garmin"] = key  # sur la montre (fichier .fit) : l'exercice de Garmin, son nom et son animation
-        seconds = _seconds(e["reps"])
+        # « par côté » : la montre fait une étape par côté, chacune avec son compte
+        amount, side = split_side(e["reps"])
+        if side:
+            block["cote"] = side
+        seconds = _seconds(amount)
         if seconds:
             block["duree_min"] = round(seconds / 60, 2)
         else:
             block["libre"] = True  # jusqu'à la touche Lap : la série finie, on appuie
-            if re.fullmatch(r"\d{1,3}", e["reps"]) and block.get("garmin"):
-                block["reps"] = int(e["reps"])  # la montre compte les répétitions (fichier .fit)
+            if re.fullmatch(r"\d{1,3}", amount) and block.get("garmin"):
+                block["reps"] = int(amount)  # la montre compte les répétitions (fichier .fit)
             note = _reps_note(e["reps"])
             if note:
                 block["note"] = note
         if e.get("charge_kg"):
             block["charge_kg"] = e["charge_kg"]
             block["note"] = " · ".join(x for x in (block.get("note"), f"{e['charge_kg']:g} kg".replace(".", ",")) if x)
-        if e["recup_s"]:
+        if e.get("recup_libre"):
+            block["recup_libre"] = True
+        elif e["recup_s"]:
             block["recup_min"] = round(e["recup_s"] / 60, 2)  # en circuit : la transition vers l'exercice suivant
         blocks.append(block)
     if session["etirements"]:
@@ -196,46 +214,48 @@ def save(conn: sqlite3.Connection, sessions: Any) -> list[dict]:
 # ------------------------------------------------------------------ séances toutes faites (l'Atelier)
 # Des points de départ, à reprendre, modifier et enregistrer sous un autre nom. Les noms sont ceux des exercices
 # conseillés (bibliothèque) : chacun se range du bon côté de l'équilibre avant / arrière. « 3 » séries est adapté
-# au niveau des réglages (2 pour un débutant, 4 pour un confirmé) par l'interface.
+# au niveau des réglages (2 pour un débutant, 4 pour un confirmé). La durée se calcule (templates) : écrite à la main,
+# elle ne comptait ni l'échauffement, ni les étirements, ni le niveau.
 def _ex(nom: str, reps: str, series: int = 3, recup_s: int = 45) -> dict:
     return {"nom": nom, "series": series, "reps": reps, "recup_s": recup_s}
 
 
 TEMPLATES: list[dict] = [
-    {"id": "tpl-express", "titre": "Renfo coureur express", "duree_min": 20,
+    {"id": "tpl-express", "titre": "Renfo coureur express", "etirements": False,
      "pour": "Deux fois par semaine, après un footing ou à la maison : l'essentiel du coureur en 20 minutes.",
      "consigne": "Enchaîne sans traîner : la qualité d'exécution d'abord.",
-     "exercices": [_ex("Pont fessier", "15"), _ex("Squat", "12"), _ex("Élévations des mollets sur une jambe", "15 par jambe"),
-                   _ex("Bird dog", "10 par côté"), _ex("Planche", "30 s", recup_s=30)]},
-    {"id": "tpl-arriere", "titre": "Chaîne postérieure", "duree_min": 30,
+     "exercices": [_ex("Pont fessier", "15", 2), _ex("Squat", "12", 2),
+                   _ex("Élévations des mollets sur une jambe", "15 par jambe", 2), _ex("Bird dog", "10 par côté", 2),
+                   _ex("Planche", "30 s", 2, recup_s=30)]},
+    {"id": "tpl-arriere", "titre": "Chaîne postérieure",
      "pour": "Fessiers, ischios, dos et mollets : ce qui manque le plus souvent aux coureurs.",
      "consigne": "Dos plat sur les mouvements de hanche ; descentes lentes.",
      "exercices": [_ex("Pont fessier sur une jambe", "10 par jambe"), _ex("Soulevé de terre roumain", "10"),
                    _ex("Rowing inversé", "10"), _ex("Superman", "10, tenir 3 s"),
                    _ex("Élévations des mollets genoux fléchis", "15")]},
-    {"id": "tpl-gainage", "titre": "Gainage du coureur", "duree_min": 20,
+    {"id": "tpl-gainage", "titre": "Gainage du coureur",
      "pour": "Le bassin tenu à chaque foulée, et le dos qui ne s'affaisse pas en fin de course.",
      "consigne": "Respire pendant les maintiens ; arrête la série si le dos se creuse.",
      "exercices": [_ex("Planche", "45 s", recup_s=30), _ex("Dead bug", "10 par côté"), _ex("Bird dog", "10 par côté"),
                    _ex("Planche latérale", "30 s par côté", recup_s=30), _ex("Planche inversée", "30 s", recup_s=30)]},
-    {"id": "tpl-pieds", "titre": "Pieds, chevilles et mollets", "duree_min": 20,
+    {"id": "tpl-pieds", "titre": "Pieds, chevilles et mollets",
      "pour": "Tendon d'Achille, voûte plantaire et tibias : la prévention des blessures de fond.",
      "consigne": "Pieds nus si possible ; descentes en 3 secondes.",
      "exercices": [_ex("Élévations des mollets sur une jambe", "15 par jambe"),
                    _ex("Élévations des mollets genoux fléchis", "15"), _ex("Élévations des orteils", "20"),
                    _ex("Équilibre sur une jambe", "30 s par jambe", recup_s=30), _ex("Fente arrière", "10 par jambe")]},
-    {"id": "tpl-trail", "titre": "Trail : cuisses et descentes", "duree_min": 30,
+    {"id": "tpl-trail", "titre": "Trail : cuisses et descentes",
      "pour": "Quadriceps et fessiers pour encaisser les descentes et relancer en montée.",
      "consigne": "Genoux dans l'axe des pieds ; contrôle la descente de chaque répétition.",
      "exercices": [_ex("Squat", "15"), _ex("Fente arrière", "10 par jambe"), _ex("Step-up", "10 par jambe"),
                    _ex("Squat bulgare", "8 par jambe"), _ex("Chaise contre le mur", "45 s", recup_s=30),
                    _ex("Pont fessier", "15")]},
-    {"id": "tpl-haut", "titre": "Haut du corps et posture", "duree_min": 25,
+    {"id": "tpl-haut", "titre": "Haut du corps et posture",
      "pour": "Le haut du dos et les épaules qui tiennent la posture quand la fatigue arrive.",
      "consigne": "Serre les omoplates sur les tirages ; corps gainé sur les pompes.",
      "exercices": [_ex("Rowing inversé", "12"), _ex("Pompes", "10"), _ex("Tirage horizontal à l'élastique", "15"),
                    _ex("Oiseau", "12"), _ex("Planche", "30 s", recup_s=30)]},
-    {"id": "tpl-halteres", "titre": "Avec haltères", "duree_min": 35,
+    {"id": "tpl-halteres", "titre": "Avec haltères",
      "pour": "À la salle ou à la maison avec deux haltères : force de base pour courir plus solide.",
      "consigne": "Charge qui laisse 2 répétitions en réserve à la fin de chaque série.",
      "exercices": [_ex("Soulevé de terre roumain", "10", recup_s=60), _ex("Squat", "12 (goblet)", recup_s=60),
@@ -252,8 +272,9 @@ def templates(settings: dict | None = None) -> list[dict]:
     for t in TEMPLATES:
         exercises = [{**e, "series": series if e["series"] == 3 else e["series"]} for e in t["exercices"]]
         missing = [e["nom"] for e in exercises if not renfo.has_gear(e["nom"], conf["materiel"])]
-        out.append({**t, "exercices": exercises, "materiel_manquant": missing,
-                    "echauffement": conf["echauffement"], "etirements": conf["etirements"]})
+        session = {**t, "exercices": exercises, "materiel_manquant": missing, "echauffement": conf["echauffement"],
+                   "etirements": conf["etirements"] and t.get("etirements", True)}
+        out.append({**session, "duree_min": renfo_catalogue.minutes_of(session)})
     return out
 
 

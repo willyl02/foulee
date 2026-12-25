@@ -3,14 +3,18 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { calendarCard, wireCalendar } from "./coach-cal.js";
+import { isOnline } from "./en-ligne.js";
 import { icon } from "./icons.js";
 import {
-  avatar, blocksHtml, myCoachHome, renfoHtml, dayLabel, fail, loading, mountThread, statusChip, sportIcon, ZONE_METHODS, zoneProfilesHTML, zoneSport,
+  avatar, blocksHtml, myCoachHome, renfoHtml, dayLabel, fail, loading, mountThread, statusChip, sportIcon, watchZonesMissing, ZONE_METHODS, zoneProfilesHTML,
+  zoneSport,
 } from "./coach-ui.js";
 import { clubLogoURL } from "./settings-club.js";
+import { ask, askErase } from "./fenetres.js";
 
 const CHOICES = [
   ["seances", "Tes séances des 4 dernières semaines", "En résumé : date, sport, distance, durée, allure, FC, charge, effet d'entraînement, tours, renfo, ta description. Jamais celles venues de Strava."],
+  ["ressenti", "… avec ton ressenti", "Ta note de 1 à 10 et ton mot, sous chaque séance : ton coach voit tout de suite si c'était dur.", "sub"],
   ["objectif", "Ton objectif et ta VMA", "La course visée, sa date et ton temps visé : ton coach calcule tes allures."],
   ["gps", "Le tracé GPS de tes séances", "Une version simplifiée de chaque parcours, sans fond de carte."],
   ["masquer", "… en masquant le départ et l'arrivée", "Les 500 premiers et derniers mètres restent cachés : ta maison n'apparaît pas.", "sub"],
@@ -19,10 +23,33 @@ const CHOICES = [
   ["zones", "Tes zones cardio (réglages Garmin)", "La méthode (FC max, FC de réserve ou seuil lactique), tes FC max, au repos et au seuil, et les bornes de tes 5 zones, en général et pour la course : ton coach vérifie qu'elles sont bien réglées."],
 ];
 
+/** Les cases de l'accord, seules : la mise en route les montre avec le choix du coach. */
+export function choicesHTML(values) {
+  return `<div class="co-toggles">${CHOICES.map(([key, title, text, cls]) => `<label class="co-toggle ${cls || ""}">
+    <input type="checkbox" data-a="${key}" ${values[key] ? "checked" : ""}><span class="co-sw" aria-hidden="true"></span><div><b>${title}</b><span>${text}</span></div></label>`).join("")}</div>`;
+}
+
+/** Ni tracé ni ressenti sans les séances, pas de masquage sans tracé. */
+export function wireChoices(root) {
+  const box = (key) => root.querySelector(`[data-a="${key}"]`);
+  const sync = () => {
+    ["gps", "ressenti"].forEach((key) => {
+      box(key).disabled = !box("seances").checked;
+      if (!box("seances").checked) box(key).checked = false;
+    });
+    box("masquer").disabled = !box("gps").checked;
+    root.querySelectorAll(".co-toggle").forEach((l) => l.classList.toggle("off", l.querySelector("input").disabled));
+  };
+  root.querySelectorAll("[data-a]").forEach((b) => b.addEventListener("change", sync));
+  sync();
+}
+
+export const readChoices = (root) => Object.fromEntries(CHOICES.map(([key]) => [key, root.querySelector(`[data-a="${key}"]`).checked]));
+
 function shareList(accord) {
-  if (!accord) return `<p class="co-empty">Tu n'as encore rien choisi : rien n'est parti vers le relais.</p>`;
+  if (!accord) return `<p class="co-empty">Tu n'as encore rien choisi : ton coach ne voit rien.</p>`;
   const yes = (v, extra = "") => (v ? `<span class="co-chip good">${icon("check")}oui${extra}</span>` : `<span class="co-chip">non</span>`);
-  return `<dl class="co-dl wide"><dt>Séances (4 semaines)</dt><dd>${yes(accord.seances)}</dd><dt>Objectif, VMA</dt><dd>${yes(accord.objectif)}</dd>
+  return `<dl class="co-dl wide"><dt>Séances (4 semaines)</dt><dd>${yes(accord.seances)}</dd><dt>Ton ressenti</dt><dd>${yes(accord.ressenti)}</dd><dt>Objectif, VMA</dt><dd>${yes(accord.objectif)}</dd>
     <dt>Tracés GPS</dt><dd>${yes(accord.gps, accord.gps && accord.masquer ? ", départ et arrivée masqués" : "")}</dd>
     <dt>Sommeil, VFC</dt><dd>${yes(accord.sante)}</dd><dt>Poids</dt><dd>${yes(accord.poids)}</dd>
     <dt>Zones cardio</dt><dd>${yes(accord.zones)}</dd></dl>`;
@@ -39,7 +66,7 @@ function proposal(p, vma, watch) {
   const href = p.seance ? `#/coach/seance/${encodeURIComponent(p.seance.cle)}` : "";
   const open = p.statut !== "fait" && p.statut !== "manque";
   const sent = p.montre && p.montre.a_jour;
-  return `<article class="co-myprop is-${F.escape(p.statut || "")}">
+  return `<article class="co-myprop is-${F.escape(p.statut || "")}" data-proposal="${p.id}">
     <header><span class="co-ico">${sportIcon(p.sport)}</span><div><b>${F.escape(p.titre)}</b><span>${F.escape(dayLabel(p.date))}${p.sport_label ? ` · ${F.escape(p.sport_label)}` : ""}</span></div><span class="co-chips">${watchChip(p.montre)}${statusChip(p.statut)}</span></header>
     ${p.renfo ? renfoHtml(p.renfo) : blocksHtml(p.blocs, vma)}
     ${p.consigne ? `<p class="co-consigne">« ${F.escape(p.consigne)} »</p>` : ""}
@@ -57,7 +84,7 @@ function watchCard(watch, first) {
   if (!watch?.disponible) return "";
   if (!watch.relie) {
     return `<section class="coach-card co-watchcard"><h2>${icon("watch")}Ta montre Garmin</h2>
-      <p>Relie une fois ton compte Garmin Connect : les séances de ${F.escape(first)} partiront ensuite sur ta montre en un clic, avec <b>tes</b> allures, à leur date dans ton calendrier Garmin.</p>
+      <p>Relie une fois ton compte Garmin Connect : les séances ${F.de(first)}${F.escape(first)} partiront ensuite sur ta montre en un clic, avec <b>tes</b> allures, à leur date dans ton calendrier Garmin.</p>
       <p class="hint">Tu te connectes chez Garmin, sur le site de Garmin, puis tu cliques sur «&nbsp;Accepter&nbsp;». Foulée ne voit jamais ton mot de passe et ne lit rien de ta montre : il ne fait qu'y déposer des séances.</p>
       <div class="inline-actions" style="margin:10px 0 0"><button type="button" class="btn btn-small" data-watch-link>${icon("watch")}Relier mon compte Garmin</button></div></section>`;
   }
@@ -69,7 +96,7 @@ function watchCard(watch, first) {
 
 export async function renderMyCoach(ctx) {
   const { page, me, host, toast } = ctx;
-  page.innerHTML = `${ctx.head(`<h1>Mon coach</h1>`)}${ctx.tabs("coach")}<div class="co-page wide">${loading("Lecture du relais…")}</div>`;
+  page.innerHTML = `${ctx.head(`<h1>Mon coach</h1>`)}${ctx.tabs("coach")}<div class="co-page wide">${loading("Chargement…")}</div>`;
   const data = await api.get("/api/coach/moi", null, { fresh: true });
   const coachName = data.coach?.nom || me.coach?.nom || "Ton coach";
   const first = coachName.split(" ")[0];
@@ -83,19 +110,24 @@ export async function renderMyCoach(ctx) {
   const clubLogo = sameClub ? clubLogoURL(ctx.boot?.club_logo) : null;
   const clubName = sameClub ? (ctx.boot?.club?.nom || "") : "";
 
-  page.innerHTML = `${ctx.head(`<h1>Mon coach</h1>`, `<span>Relais <b>${F.escape(host)}</b> · ton identifiant : <code>${F.escape(me.identifiant)}</code></span>`)}
+  const race = (data.objectifs || []).filter((g) => g.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const raceDays = race ? Math.round((F.parseDate(race.date) - F.parseDate(today)) / 86400000) : null;
+
+  page.innerHTML = `${ctx.head(`<h1>Mon coach</h1>`, `<span class="phone-off">Ses séances, ses messages, et ce que tu partages avec lui.</span>`)}
     ${ctx.tabs("coach")}
     ${!accord ? `<section class="co-callout">${icon("lock")}<div><b>Dernière étape : choisis ce que tu partages avec ${F.escape(first)}</b>
-        <span>Rien ne part vers le relais avant ton accord. Tu pourras changer d'avis à tout moment.</span></div><a class="btn btn-primary" href="#/coach/partage">${icon("check")}Choisir</a></section>` : ""}
-    ${data.mois ? calendarCard("Ton calendrier", `ce que ${first} voit`, data.mois, {
-      vma: data.vma_kmh, goals: data.objectifs || [], sessionHref: (s) => `#/coach/seance/${encodeURIComponent(s.cle)}`,
-      fetchRange: (debut, fin) => api.get("/api/coach/r/moi/calendrier", { debut, fin }) }) : ""}
+        <span>Rien n'est partagé avant ton accord. Tu pourras changer d'avis à tout moment.</span></div><a class="btn btn-primary" href="#/coach/partage">${icon("check")}Choisir</a></section>` : ""}
     <div class="co-grid2">
       <div class="co-page">
         <section class="coach-card co-coachcard">${avatar(coachName, { size: "lg" })}<div><h2>${F.escape(coachName)}</h2>
-            <span class="muted">${data.coach?.derniere_connexion ? `passé sur le relais ${F.escape(F.relative(data.coach.derniere_connexion))}` : "ton coach"}${clubName ? ` · ${F.escape(clubName)}` : ""}</span></div>
+            <span class="muted">${data.coach?.efface_le ? `a supprimé son compte, qui s'efface le ${F.escape(F.dateIn(data.coach.efface_le))} ; le tien reste` : data.coach?.derniere_connexion ? `dernier passage ${F.escape(F.relative(data.coach.derniere_connexion))}` : "ton coach"}${clubName ? ` · ${F.escape(clubName)}` : ""}</span></div>
           ${clubLogo ? `<img class="co-club-logo" src="${clubLogo}" alt="Logo du club${clubName ? ` ${F.escape(clubName)}` : ""}" title="${F.escape(first)} fait partie de ton club${clubName ? ` : ${F.escape(clubName)}` : ""}">` : ""}
-          <div class="co-actions"><a class="btn btn-small" href="#/coach/messages?fil=groupe">${icon("club")}Fil du groupe</a></div></section>
+          ${data.prepa ? `<p class="co-inprep">${icon("star")}<span><b>Tu es en prépa spécifique</b>${F.escape(first)} te suit de plus près${race ? `, cap sur ${F.escape(race.nom)}${raceDays ? ` (J-${raceDays})` : ", c'est aujourd'hui"}` : ""}.</span></p>` : ""}
+          <div class="co-actions"><a class="btn btn-small" href="#/coach/messages?fil=groupe">${icon("club")}Fil du groupe</a>
+            ${data.mois ? `<button type="button" class="btn btn-small btn-ghost" data-coach-view aria-expanded="false" aria-controls="co-vu">${icon("eye")}<span>Voir ce ${F.que(first)}${F.escape(first)} voit</span></button>` : ""}</div></section>
+        ${data.mois ? `<div id="co-vu" hidden>${calendarCard("Ton calendrier", `ce ${F.que(first)}${first} voit`, data.mois, {
+          fixe: true, vma: data.vma_kmh, goals: data.objectifs || [], sessionHref: (s) => `#/coach/seance/${encodeURIComponent(s.cle)}`,
+          fetchRange: (debut, fin) => api.get("/api/coach/r/moi/calendrier", { debut, fin }) })}</div>` : ""}
         <section class="coach-card"><h2>${icon("calendar")}Séances proposées par ${F.escape(first)} ${upcoming.length ? `<span class="co-count">${upcoming.length}</span>` : ""}</h2>
           ${upcoming.length ? upcoming.map((p) => proposal(p, data.vma_kmh, data.montre)).join("") : `<p class="co-empty">Rien de prévu pour l'instant.</p>`}
           ${upcoming.length ? `<p class="hint" style="margin:10px 0 0">Elles sont aussi dans ta vue « Calendrier », en pointillé bleu.${data.vma_kmh ? ` Allures calculées avec ta VMA (${F.dec1(data.vma_kmh)} km/h).` : " Indique ta VMA dans Réglages → Profil pour voir tes allures."}</p>` : ""}
@@ -110,18 +142,35 @@ export async function renderMyCoach(ctx) {
       </div>
       <div class="co-page">
         <div data-watch-wait hidden></div>
-        ${watchCard(data.montre, first)}
+        ${data.montre?.relie ? "" : watchCard(data.montre, first)}
         <section class="coach-card co-minichat"><h2>${icon("chat")}Conversation avec ${F.escape(first)}</h2><div data-thread></div>
           <a class="hint" href="#/coach/messages?fil=eleve-${me.id}">Ouvrir dans Messages ›</a></section>
         <section class="coach-card"><h2>${icon("lock")}Ce que tu partages</h2>${shareList(accord)}
-          ${accord ? `<p class="hint" style="margin:10px 0 0">${data.partage ? `${data.partage.seances} séance${data.partage.seances > 1 ? "s" : ""}${data.partage.traces ? ` dont ${data.partage.traces} avec tracé` : ""} chez le relais · ` : ""}${data.envoye_le ? `dernier envoi ${F.escape(F.relative(data.envoye_le))}` : "rien envoyé encore"}. Foulée envoie après chaque synchro.</p>` : ""}
+          ${accord ? `<p class="hint" style="margin:10px 0 0">${data.partage ? `${data.partage.seances} séance${data.partage.seances > 1 ? "s" : ""}${data.partage.traces ? ` dont ${data.partage.traces} avec tracé` : ""} partagée${data.partage.seances > 1 ? "s" : ""} · ` : ""}${data.envoye_le ? `dernier envoi ${F.escape(F.relative(data.envoye_le))}` : "rien envoyé encore"}. Foulée envoie après chaque synchro.</p>` : ""}
           <div class="inline-actions" style="margin:12px 0 0">${accord ? `<button class="btn btn-small" type="button" data-push>${icon("sync")}Envoyer maintenant</button>` : ""}
             <a class="btn btn-small btn-ghost" href="#/coach/partage">${icon("edit")}${accord ? "Changer mes choix" : "Choisir"}</a></div></section>
+        ${data.montre?.relie ? watchCard(data.montre, first) : ""}
       </div>
     </div>`;
 
-  wireCalendar(page);
+  // Le calendrier vu par le coach : presque celui du menu. Il sert à vérifier son partage, pas tous les jours.
+  page.querySelector("[data-coach-view]")?.addEventListener("click", (e) => {
+    const box = page.querySelector("#co-vu");
+    box.hidden = !box.hidden;
+    page.querySelector(".co-grid2").classList.toggle("is-one", !box.hidden);  // sept jours côte à côte : toute la largeur
+    if (!box.hidden) wireCalendar(box);
+    e.currentTarget.setAttribute("aria-expanded", String(!box.hidden));
+    e.currentTarget.querySelector("span").textContent = box.hidden ? `Voir ce ${F.que(first)}${first} voit` : "Masquer ce calendrier";
+  });
   bindWatch(ctx, page, data, first);
+  // une notification touchée mène à sa séance (#/coach?seance=12)
+  const meant = ctx.params?.get("seance");
+  const target = meant && page.querySelector(`[data-proposal="${CSS.escape(meant)}"]`);
+  if (target) {
+    target.closest("details")?.setAttribute("open", "");
+    target.classList.add("is-meant");
+    target.scrollIntoView({ block: "center" });
+  }
   page.querySelectorAll("[data-fit-help]").forEach((b) => b.addEventListener("click", () => {
     const box = page.querySelector("[data-fit-box]");
     box.hidden = !box.hidden;
@@ -138,7 +187,7 @@ export async function renderMyCoach(ctx) {
       const res = await api.post("/api/coach/echange");
       toast(res.envoi ? `C'est envoyé : ${res.envoi.seances} séance${res.envoi.seances > 1 ? "s" : ""} partagée${res.envoi.seances > 1 ? "s" : ""} avec ${first}.` : "À jour.");
       renderMyCoach(ctx);
-    } catch (err) { toast(err.message); btn.disabled = false; }
+    } catch (err) { toast(err.message, { error: true }); btn.disabled = false; }
   });
 }
 
@@ -200,7 +249,7 @@ function bindWatch(ctx, page, data, first) {
       }
     } catch (err) {
       win?.close();
-      toast(err.message);
+      toast(err.message, { error: true });
       btn.disabled = false;
     }
   }));
@@ -212,21 +261,22 @@ function bindWatch(ctx, page, data, first) {
       const res = await api.post("/api/coach/garmin/relier");
       go(win, res.adresse);
       waitForLink(res.adresse, "", null);
-    } catch (err) { win?.close(); toast(err.message); }
+    } catch (err) { win?.close(); toast(err.message, { error: true }); }
     btn.disabled = false;
   });
   page.querySelector("[data-watch-coach]")?.addEventListener("change", async (e) => {
     try {
       await api.put("/api/coach/garmin", { coach_peut_envoyer: e.target.checked });
       toast(e.target.checked ? `${first} peut envoyer ses séances sur ta montre.` : `${first} ne peut plus envoyer sur ta montre : toi seul le fais.`);
-    } catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
+    } catch (err) { toast(err.message, { error: true }); e.target.checked = !e.target.checked; }
   });
   page.querySelector("[data-watch-unlink]")?.addEventListener("click", async (e) => {
-    if (!window.confirm("Délier ton compte Garmin ? Foulée perd le droit d'y déposer des séances (l'autorisation est aussi retirée chez Garmin). Les séances déjà envoyées restent dans ton calendrier Garmin.")) return;
     const btn = e.currentTarget; // après un await, e.currentTarget ne vaut plus rien
+    const text = "Délier ton compte Garmin ? Foulée perd le droit d'y déposer des séances (l'autorisation est aussi retirée chez Garmin). Les séances déjà envoyées restent dans ton calendrier Garmin.";
+    if (!(await (isOnline(ctx.boot) ? askErase(text) : ask(text, "Délier")))) return;  // en ligne, délier efface l'espace
     btn.disabled = true;
     try { await api.del("/api/coach/garmin"); toast("Compte Garmin délié."); renderMyCoach(ctx); }
-    catch (err) { toast(err.message); btn.disabled = false; }
+    catch (err) { toast(err.message, { error: true }); btn.disabled = false; }
   });
 }
 
@@ -240,7 +290,7 @@ function showWait(box, url, title) {
 
 export async function renderAccord(ctx) {
   const { page, me, host, toast } = ctx;
-  page.innerHTML = `${ctx.head(`<h1>Ce que tu partages</h1>`)}${ctx.tabs("partage")}<div class="co-page wide">${loading()}</div>`;
+  page.innerHTML = `${ctx.head(`<h1 data-short="Mon partage">Ce que tu partages</h1>`)}${ctx.tabs("partage")}<div class="co-page wide">${loading()}</div>`;
   let data;
   try {
     data = await api.get("/api/coach/accord", null, { fresh: true });
@@ -252,20 +302,19 @@ export async function renderAccord(ctx) {
   const values = { ...data.defaut, ...(data.accord || {}) };
   const coachName = me.coach?.nom || "ton coach";
 
-  page.innerHTML = `${ctx.head(`<h1>Ce que tu partages avec ${F.escape(coachName)}</h1>`,
-    `<span>${firstTime ? "Dernière étape avant que ton coach voie tes séances : rien ne part tant que tu n'as pas validé." : "Une case décochée efface tout de suite la donnée chez le relais."}</span>`)}
+  page.innerHTML = `${ctx.head(`<h1 data-short="Mon partage">Ce que tu partages avec ${F.escape(coachName)}</h1>`,
+    `<span>${firstTime ? "Dernière étape avant que ton coach voie tes séances : rien ne part tant que tu n'as pas validé." : "Une case décochée, et ton coach ne voit plus la donnée, tout de suite."}</span>`)}
     ${ctx.tabs("partage")}
     <div class="co-grid2 even">
       <section class="coach-card"><h2>${icon("check")}Partagé avec ${F.escape(coachName.split(" ")[0])}</h2>
-        <div class="co-toggles">${CHOICES.map(([key, title, text, cls]) => `<label class="co-toggle ${cls || ""}">
-          <input type="checkbox" data-a="${key}" ${values[key] ? "checked" : ""}><span class="co-sw" aria-hidden="true"></span><div><b>${title}</b><span>${text}</span></div></label>`).join("")}</div>
+        ${choicesHTML(values)}
       </section>
       <div class="co-page">
         <section class="coach-card"><h2>${icon("lock")}Jamais partagé</h2>
           <div class="co-never"><span class="co-chip red">Séances venues de Strava</span><span class="co-chip red">Tes clés et mots de passe</span><span class="co-chip red">Ton historique au-delà de 4 semaines</span><span class="co-chip red">Tes autres profils</span></div>
-          <p>Le relais ne garde que les 4 dernières semaines, remplacées à chaque envoi. Quitter le groupe efface aussitôt ton compte et tout ce que tu as partagé.</p></section>
+          <p>Ton coach voit tes 4 dernières semaines, pas plus. Le quitter (Réglages → Coach et élèves) efface aussitôt tout ce que tu as partagé.</p></section>
         <section class="coach-card"><h2>${icon("user")}Récapitulatif</h2>
-          <dl class="co-dl"><dt>Coach</dt><dd>${F.escape(coachName)}</dd><dt>Relais</dt><dd>${F.escape(host)}</dd><dt>Identifiant</dt><dd>${F.escape(me.identifiant)}</dd>
+          <dl class="co-dl"><dt>Coach</dt><dd>${F.escape(coachName)}</dd><dt>Identifiant</dt><dd>${F.escape(me.identifiant)}</dd>
             ${data.envoye_le ? `<dt>Dernier envoi</dt><dd>${F.escape(F.relative(data.envoye_le))}</dd>` : ""}</dl>
           <div class="inline-actions" style="margin:14px 0 0"><button class="btn btn-primary" type="button" data-save>${icon("check")}${firstTime ? "Valider et partager" : "Enregistrer et envoyer"}</button>
             <a class="btn btn-ghost" href="${myCoachHome()}">${firstTime ? "Plus tard" : "Annuler"}</a></div>
@@ -273,21 +322,13 @@ export async function renderAccord(ctx) {
       </div>
     </div>`;
 
-  const box = (key) => page.querySelector(`[data-a="${key}"]`);
-  const sync = () => {
-    box("gps").disabled = !box("seances").checked;
-    if (!box("seances").checked) box("gps").checked = false;
-    box("masquer").disabled = !box("gps").checked;
-    page.querySelectorAll(".co-toggle").forEach((l) => l.classList.toggle("off", l.querySelector("input").disabled));
-  };
-  page.querySelectorAll("[data-a]").forEach((b) => b.addEventListener("change", sync));
-  sync();
+  wireChoices(page);
   page.querySelector("[data-save]").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     const status = page.querySelector("[data-status]");
-    const accord = Object.fromEntries(CHOICES.map(([key]) => [key, box(key).checked]));
+    const accord = readChoices(page);
     btn.disabled = true;
-    status.textContent = "Envoi au relais…";
+    status.textContent = "Envoi…";
     try {
       const res = await api.put("/api/coach/accord", accord);
       const sent = res.echange?.envoi;
@@ -307,7 +348,7 @@ const FOULEE_METHODS = { garmin: "les zones de ta montre", pct_max: "% de ta FC 
 
 /** « Mes zones FC » : les réglages de la montre, ceux que Foulée applique, et ce que voit le coach. */
 export async function renderMyZones(ctx) {
-  const { page, me } = ctx;
+  const { page, me, boot } = ctx;
   page.innerHTML = `${ctx.head(`<h1>Mes zones FC</h1>`)}${ctx.tabs("zones")}<div class="co-page wide">${loading()}</div>`;
   let data;
   try {
@@ -323,14 +364,14 @@ export async function renderMyZones(ctx) {
   const range = (i) => (i === 0 ? (floors[0] > 0 ? `${floors[0]}–${floors[1] - 1}` : `< ${floors[1]}`) : i === 4 ? `≥ ${floors[4]}` : `${floors[i]}–${floors[i + 1] - 1}`);
   const usedProfile = f.methode === "garmin" ? (data.profils.find((z) => z.sport === f.profil_garmin)
     || data.profils.find((z) => z.sport === "RUNNING") || data.profils.find((z) => z.sport === "DEFAULT")) : null;
-  page.innerHTML = `${ctx.head(`<h1>Mes zones FC</h1>`, `<span>Telles que réglées sur ta montre (Garmin Connect), et telles que Foulée les applique.</span>`)}
+  page.innerHTML = `${ctx.head(`<h1>Mes zones FC</h1>`, `<span>${data.profils.length ? "Telles que réglées sur ta montre (Garmin Connect), et telles que Foulée les applique." : "Celles que Foulée applique à tes séances."}</span>`)}
     ${ctx.tabs("zones")}
     <div class="co-grid2">
       <div class="co-page">
-        <section class="coach-card co-zones"><h2>${icon("watch")}Sur ta montre <span class="co-sub">réglages Garmin Connect, relus à chaque synchro</span></h2>
-          ${data.profils.length ? zoneProfilesHTML(data.profils, { fcMax: f.methode === "garmin" ? null : f.max })
-            : `<p class="co-empty">Garmin n'a pas encore donné tes zones : lance une synchro.</p>`}
-          <p class="hint" style="margin:10px 0 0">Pour les changer : dans Garmin Connect (réglages de l'utilisateur, zones de fréquence cardiaque) ou sur la montre. Foulée les relit à la synchro suivante.</p>
+        <section class="coach-card co-zones"><h2>${icon("watch")}Sur ta montre</h2>
+          ${data.profils.length ? `${zoneProfilesHTML(data.profils, { fcMax: f.methode === "garmin" ? null : f.max })}
+          <p class="hint" style="margin:10px 0 0">Les réglages de Garmin Connect, relus à chaque synchro. Pour les changer : dans Garmin Connect (réglages de l'utilisateur, zones de fréquence cardiaque) ou sur la montre.</p>`
+            : `<p class="co-empty">${watchZonesMissing(boot)}</p>`}
         </section>
       </div>
       <div class="co-page">

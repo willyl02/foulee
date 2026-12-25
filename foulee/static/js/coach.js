@@ -60,7 +60,7 @@ async function tick() {
       window.dispatchEvent(new CustomEvent("coach:news", { detail: news }));
       const onMessages = location.hash.startsWith("#/coach/messages");
       if (msgNow !== msgBefore && news.non_lus > watch.unread && !onMessages) {
-        watch.toast?.(news.non_lus === 1 ? "Un nouveau message sur le relais du club." : `${news.non_lus} messages non lus sur le relais du club.`);
+        watch.toast?.(news.non_lus === 1 ? "Tu as un nouveau message." : `Tu as ${news.non_lus} messages non lus.`);
       }
       if (watch.role === "eleve" && otherNow !== otherBefore) {
         try { await api.post("/api/coach/echange"); } catch (e) { /* le calendrier suivra à la prochaine synchro */ }
@@ -113,8 +113,31 @@ function head(title, sub = "", actions = "") {
   return `<header class="head co-head"><div>${title}${sub ? `<div class="head-sub">${sub}</div>` : ""}</div>${actions ? `<div class="head-tools">${actions}</div>` : ""}</header>`;
 }
 
+/** Au téléphone, les onglets débordent : celui qui est ouvert vient en vue (il restait caché hors de l'écran), et la
+ *  barre s'efface du côté où il en reste. Chaque page redessine la sienne : on la règle à chaque fois. */
+let tabWatch = null;
+function watchTabs(page) {
+  if (tabWatch) return;
+  tabWatch = new MutationObserver(() => {
+    const bar = page.querySelector(".co-tabs");
+    if (!bar || bar.dataset.ready) return;
+    bar.dataset.ready = "1";
+    const open = bar.querySelector('[aria-current="page"]');
+    if (open) bar.scrollLeft += open.getBoundingClientRect().left - bar.getBoundingClientRect().left - (bar.clientWidth - open.offsetWidth) / 2;
+    const edges = () => {
+      bar.classList.toggle("more-left", bar.scrollLeft > 4);
+      bar.classList.toggle("more-right", bar.scrollWidth - bar.scrollLeft - bar.clientWidth > 4);
+    };
+    bar.addEventListener("scroll", edges, { passive: true });
+    window.ResizeObserver && new ResizeObserver(edges).observe(bar);
+    edges();
+  });
+  tabWatch.observe(page, { childList: true });
+}
+
 export async function renderCoachPage(page, boot, { toast, onUnlinked, path = "/coach", params = new URLSearchParams() }) {
   const parts = path.split("/").filter(Boolean).slice(1).map(decodeURIComponent);  // sans « coach »
+  watchTabs(page);
   page.innerHTML = `<header class="head"><div><h1>…</h1></div></header><div class="co-page"><p class="computed co-wait">Chargement…</p></div>`;
   let info;
   try {
@@ -125,9 +148,15 @@ export async function renderCoachPage(page, boot, { toast, onUnlinked, path = "/
   }
   if (!info.relie) {
     page.innerHTML = `<header class="head"><div><h1>Coach et élèves</h1></div></header>
-      <div class="co-page">${fail("Ce profil n'est plus relié au relais (session fermée : mot de passe changé, compte retiré…).")}
+      <div class="co-page">${fail("Ta session est fermée (mot de passe changé, compte retiré…).")}
       <div class="inline-actions"><a class="btn btn-primary" href="#/reglages?section=coach">${icon("settings")}Me reconnecter</a></div></div>`;
     onUnlinked?.();
+    return;
+  }
+  if (info.compte.role === "solo") {  // élève sans coach (il a quitté le sien, ou n'en a pas encore choisi)
+    page.innerHTML = `${head("<h1>Mon coach</h1>")}
+      <div class="co-page"><section class="coach-card"><p>Tu n'as pas de coach pour l'instant. Choisis-en un dans la liste du club : il verra ce que tu lui partages, et te proposera des séances.</p>
+        <div class="inline-actions"><a class="btn btn-primary" href="${info.en_ligne ? "#/mise-en-route?seule=coach" : "#/reglages?section=coach"}">${icon("user")}Choisir un coach</a></div></section></div>`;
     return;
   }
   const double = Boolean(info.compte.double);

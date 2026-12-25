@@ -1,6 +1,6 @@
 """Les commandes usuelles du serveur du relais, expliquées : la carte « Commandes du serveur » de la page
-d'administration (enligne.py). La page ne les exécute pas : elles se tapent dans une session SSH sur la VM (ou la
-console de la VM dans Proxmox). Un terminal dans le navigateur donnerait la main sur le serveur à quiconque volerait
+d'administration (enligne_admin.py). La page ne les exécute pas : elles se tapent dans une session SSH sur la VM (ou la
+console de la VM chez Oracle Cloud). Un terminal dans le navigateur donnerait la main sur le serveur à quiconque volerait
 la session de l'administrateur.
 
 Le rappel affiché à la connexion SSH (scripts/motd-relais.sh) en cite une partie ; un test vérifie qu'il n'en cite
@@ -18,7 +18,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     ("Se connecter", "Une session sur la VM du relais, depuis ton PC.", [
         ("ssh UTILISATEUR@ADRESSE-DE-LA-VM", "Ouvrir une session sur la VM",
          "Dans PowerShell (Windows) ou le Terminal (Mac), avec ton utilisateur de la VM et son adresse (celle de "
-         "Tailscale, ou du réseau de la maison). Sans SSH, la console de la VM dans Proxmox fait pareil."),
+         "Tailscale, ou son adresse publique). Sans SSH, la console de la VM chez Oracle Cloud fait pareil."),
         ("sudo -i", "Passer en root",
          "Pour enchaîner plusieurs commandes sans retaper sudo devant chacune. « exit » pour revenir."),
         ("exit", "Fermer la session", "Ou Ctrl+D."),
@@ -35,7 +35,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
          "S'il est arrêté, plus rien n'arrive de l'extérieur : ni le site, ni l'appli en ligne, ni les données de Garmin."),
         ("df -h /", "Place libre sur le disque", "Aussi dans la rubrique « Serveur » de cette page."),
     ]),
-    ("Mises à jour et service", "Le relais se met à jour seul chaque nuit vers 4 h 30.", [
+    ("Mises à jour et service", "Le relais se met à jour seul chaque nuit vers 4 h 45, après la sauvegarde automatique.", [
         ("sudo bash {ROOT}/scripts/mettre-a-jour-serveur.sh", "Mettre à jour tout de suite",
          "Récupère la dernière version du canal suivi (beta ou stable) et relance le relais. Les données ne bougent "
          "pas."),
@@ -67,11 +67,14 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         ("sudo foulee relais mot-de-passe IDENTIFIANT", "Changer un mot de passe",
          "Toutes ses sessions se ferment. Depuis la page « Mot de passe oublié », le membre peut aussi le faire seul s'il "
          "a une adresse e-mail confirmée."),
+        ("sudo foulee relais code-admin", "Un code pour entrer dans l'administration",
+         "Quand l'e-mail avec le code n'arrive pas. Il vaut 15 minutes et ne sert qu'une fois."),
         ("sudo foulee relais desactiver IDENTIFIANT", "Bloquer un compte",
          "Il ne peut plus se connecter ; rien n'est effacé."),
         ("sudo foulee relais reactiver IDENTIFIANT", "Rouvrir un compte bloqué", ""),
         ("sudo foulee relais supprimer IDENTIFIANT", "Supprimer un compte",
-         "Définitif : son espace, ce qu'il a partagé, ses conversations. Pour un coach, tout son groupe."),
+         "Définitif : son espace, ce qu'il a partagé, ses conversations. Les élèves d'un coach gardent leur compte, sans "
+         "coach."),
         ("sudo foulee relais admin --force", "Créer un administrateur de plus", "Rarement utile."),
     ]),
     ("Garmin", "L'appli Garmin du club : envoi des séances sur les montres, réception des données.", [
@@ -85,8 +88,22 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
          "À sa demande seulement."),
         ("sudo foulee relais garmin verifier IDENTIFIANT", "Ce qu'il a permis chez Garmin",
          "Si une case manque (Training, Courses…), il refait « Relier ma montre »."),
+        ("sudo foulee relais garmin planning IDENTIFIANT", "Ses séances planifiées chez Garmin",
+         "Quand une séance envoyée ne se voit pas : ce que Garmin a vraiment noté, d'hier à dans 14 jours."),
         ("sudo foulee relais garmin rejouer IDENTIFIANT", "Ranger à nouveau ses données reçues",
          "Remet dans son espace ce que la file d'attente garde, après un souci."),
+    ]),
+    ("Parcours", "Le moteur qui calcule les chemins de la page « Parcours » : BRouter, un programme à part, avec les cartes "
+     "d'OpenStreetMap. Sans lui, tout le reste de Foulée marche.", [
+        ("sudo bash {ROOT}/scripts/installer-parcours.sh", "L'installer, ou le mettre à jour",
+         "Une seule fois : quelques minutes, le temps de télécharger les cartes. À la fin, il affiche la place et la mémoire "
+         "prises. La page s'ouvre alors à tout le monde ; tu peux la retirer dans la rubrique « Fonctions »."),
+        ("systemctl status foulee-parcours", "Son état", "« active (running) » : il répond. « q » pour sortir."),
+        ("journalctl -u foulee-parcours -n 30", "Ses 30 derniers messages", "Si la page « Parcours » dit qu'il est arrêté."),
+        ("sudo bash {ROOT}/scripts/installer-parcours.sh --cartes", "Rafraîchir les cartes tout de suite",
+         "Se fait seul chaque mois : utile après avoir corrigé un chemin sur openstreetmap.org (compter une semaine)."),
+        ("sudo bash {ROOT}/scripts/installer-parcours.sh --retirer", "L'enlever, avec ses cartes",
+         "Pour rendre la place. Les parcours et les zones des membres restent dans leur espace."),
     ]),
     ("E-mails", "Le service d'envoi (Brevo ou un autre SMTP) : inscription, mot de passe oublié, notifications.", [
         ("sudo foulee relais email", "Poser le service d'envoi", "La clé SMTP se tape ici, jamais ailleurs."),

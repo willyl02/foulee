@@ -1,5 +1,7 @@
-"""Le site public de Foulée (<domaine> et www.<domaine>) : présentation, liens vers l'appli en ligne et la version à
-installer, politique de confidentialité et conditions d'utilisation (exigés par Garmin et par la loi).
+"""Le site public de Foulée (<domaine> et www.<domaine>) : ce que fait Foulée, en images, les liens vers l'appli en ligne et les
+documents, politique de confidentialité et conditions d'utilisation (exigés par Garmin et par la loi).
+
+Les images (foulee/site/images) viennent de la démonstration : scripts/notice/captures_site.py les refait.
 
 Les pages (foulee/site/) ne contiennent ni nom ni adresse : ils viennent de l'environnement du serveur
 (FOULEE_RESPONSABLE, FOULEE_HEBERGEUR) et de l'adresse de contact de Foulée (retours.CONTACT_EMAIL).
@@ -13,10 +15,10 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
-from . import __version__, config, retours
+from . import __version__, config, francais, retours
 
 SITE_DIR = Path(__file__).with_name("site")
-UPDATED = "29 novembre 2026"
+UPDATED = "25 décembre 2026"
 PAGES = {"/": "index.html", "/confidentialite": "confidentialite.html", "/conditions": "conditions.html"}
 LOGO = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#182020"/>'
         '<rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" '
@@ -45,7 +47,7 @@ def render(name: str) -> str:
     text = (SITE_DIR / name).read_text(encoding="utf-8")
     for key, value in values().items():
         text = text.replace(key, value)
-    return text
+    return francais.spaces(text)      # aucun « : » seul en début de ligne, au téléphone surtout
 
 
 NOTICE = SITE_DIR / "notice-foulee-en-ligne.pdf"
@@ -110,6 +112,13 @@ def create_site_app() -> FastAPI:
             return PlainTextResponse("Introuvable.", status_code=404)
         return FileResponse(path, media_type="font/woff2", headers={**HEADERS, "Cache-Control": "public, max-age=86400"})
 
+    @app.get("/images/{name}")
+    def image(name: str) -> Response:
+        path = SITE_DIR / "images" / name
+        if "/" in name or not name.endswith(".webp") or not path.is_file():
+            return PlainTextResponse("Introuvable.", status_code=404)
+        return FileResponse(path, media_type="image/webp", headers={**HEADERS, "Cache-Control": "public, max-age=3600"})
+
     @app.get("/notice.pdf")
     def notice() -> FileResponse:
         return notice_response()
@@ -132,7 +141,6 @@ def create_site_app() -> FastAPI:
 
     @app.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"], include_in_schema=False)
     def missing(path: str) -> HTMLResponse:
-        return HTMLResponse('<!doctype html><meta charset="utf-8"><title>Foulée</title><p>Page introuvable. '
-                            '<a href="/">Accueil de Foulée</a></p>', status_code=404, headers=HEADERS)
+        return HTMLResponse(render("introuvable.html"), status_code=404, headers=HEADERS)
 
     return app

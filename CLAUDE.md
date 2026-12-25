@@ -15,6 +15,10 @@ des versions. Lis la partie du README qui touche à ce que tu modifies.
   (`sites_externes`, `actif`, `onglet`) : garde leur langue.
 - Un ton simple, tutoiement, sans jargon dans tout ce que voit un membre du club.
 - Des commentaires qui disent **pourquoi**, pas ce que fait la ligne.
+- Dans l'interface : une question passe par `fenetres.js` (jamais `window.confirm`), une erreur par `toast(texte, { error: true })`,
+  un nom par `F.de` / `F.que` (« d'Alex ») et un nombre par `F.count` (« 1 séance », « 3 séances ») ; une page où l'on peut
+  perdre du travail le dit à `garde.js` ; un formulaire qui se redessine passe par `focus.js`, pour garder le champ où l'on
+  tape. `tests/test_js_pieges.py` en vérifie une partie.
 - Python ≥ 3.12, `uv` pour tout (`uv run --frozen …`) ; JavaScript en modules ES sans framework ni étape de build
   (`foulee/static/js/*.js`), CSS dans `foulee/static/css/`.
 
@@ -22,14 +26,20 @@ des versions. Lis la partie du README qui touche à ce que tu modifies.
 
 | Où | Quoi |
 |---|---|
-| `foulee/enligne.py` | Foulée en ligne : connexion, inscription (code + e-mail vérifié), mot de passe oublié, page d'administration `/admin` et ses API `/api/en-ligne/admin/...` |
-| `foulee/web.py` | L'API de l'interface (`/api/...`), commune à la version en ligne et à la version installée |
-| `foulee/relais/` | Le relais : `store.py` (base `relais.db`, schéma et migrations), `service.py` (réglages du service), `espaces.py` (un espace par compte), `garmin.py` / `garmin_recus.py` (appli Garmin du club, données reçues), `notifs.py`, `courriel.py`, `hotes.py` (aiguillage relais./app./www.), `supervision.py`, `sauvegarde.py`, `commandes.py` |
+| `foulee/enligne.py` | Foulée en ligne : connexion, inscription (code + e-mail vérifié), mot de passe oublié, montre du compte, synchro automatique, lancement du serveur |
+| `foulee/enligne_*.py` | Autour : `_compte` (la session, l'espace du compte), `_pages` (HTML des pages sans connexion), `_club` (réglages du club diffusés), `_accueil` (la demande au coach et « À compléter » sur l'accueil), `_recap` (l'e-mail du dimanche), `_retours` (« Un bug, une idée ? »), `_push` (les appareils à avertir), `_admin` (la page `/admin`), `_admin_api` (`/api/en-ligne/admin/...`), `_admin_code` (le code par e-mail pour y entrer), `_donnees` (« Télécharger mes données »), `_depart` (« Supprimer mon compte », avec `relais/departs.py`) |
+| `foulee/web.py` | L'entrée de l'interface, commune à la version en ligne et à la version installée : contrôle des requêtes, profil visé |
+| `foulee/api/` | L'API de l'interface (`/api/...`), par sujet : `tableau`, `profils`, `machine`, `services`, `coachs` ; `commun.py` pour ce qu'elles partagent. Une nouvelle adresse va dans la partie de son sujet, et se classe dans `tests/test_enligne.py` |
+| `foulee/francais.py`, `foulee/saisie.py` | L'élision et les espaces insécables des textes écrits en Python ; une demande mal remplie : la réponse en français |
+| `foulee/statique.py`, `foulee/reseau.py` | Le cache des fichiers de l'interface ; les adresses données par les membres (Internet seulement) |
+| `foulee/relais/` | Le relais : `store.py` (base `relais.db`, schéma et migrations), `service.py` (réglages du service), `espaces.py` (un espace par compte), `club.py` et `attention.py` (« Mes élèves », « à voir d'abord »), `garmin.py` / `garmin_recus.py` (appli Garmin du club, données reçues), `notifs.py` et `push.py` (« M'avertir sur ce téléphone »), `courriel.py`, `hotes.py` (aiguillage relais./app./www.), `supervision.py`, `sauvegarde.py`, `commandes.py` |
+| `foulee/parcours/`, `foulee/api/parcours.py`, `static/js/parcours*.js` | Le générateur de parcours : `moteur.py` (BRouter, un programme à part, sur le serveur), `generateur.py` (composer) et `jugement.py` (noter, choisir), `voies.py`, `zones.py`, `fraicheur.py`, `mes_parcours.py` ; autour : `calage.py` (la séance), `allure.py` (la pente), `prets.py` (la veille), `variantes.py`, `importer.py`, `passages.py`, `alentours.py` et `explorer.py` (OpenStreetMap) |
 | `foulee/garmin/`, `foulee/withings/`, `foulee/strava/` | Les clients des services (le vrai Garmin : 0,4 s de politesse entre deux appels) |
 | `foulee/db.py`, `foulee/sync.py`, `foulee/metrics.py` | La base de chaque membre, la synchro, le catalogue des métriques |
+| `foulee/calendrier.py`, `foulee/esquisse.py`, `foulee/appariement.py` | Le calendrier relié ; une séance lue dans son texte (ses blocs, et sa durée seulement si elle est écrite) ; le prévu face au fait |
 | `foulee/mcp_server.py`, `foulee/claude_en_ligne.py` | Le connecteur Claude (outils MCP) |
-| `foulee/static/js/` | L'interface : `app.js` (coquille, menu, bandeaux), `settings-*.js`, `coach-*.js`, `tiles-*.js`, `admin-serveur.js` (schéma, supervision, sauvegardes de `/admin`) |
-| `foulee/site/` | Le site vitrine (www.) et les PDF publiés |
+| `foulee/static/js/` | L'interface : `app.js` (coquille, menu, bandeaux, panne de réseau), `settings-*.js`, `coach-*.js`, `tiles-*.js`, `admin-serveur.js` (schéma, supervision, sauvegardes de `/admin`) ; et partout : `fenetres.js` (poser une question), `garde.js` (quitter sans enregistrer), `focus.js` (garder le champ en cours), `barre.js` (au téléphone : les quatre boutons du bas, le nom de la page en haut), `avertir.js` (les notifications, côté navigateur), `typographie.js` (les espaces insécables, posées toutes seules), `format.js` (dates, durées, `F.de` / `F.count`) |
+| `foulee/site/` | Le site vitrine (www.), ses images (`scripts/notice/captures_site.py` les refait) et les PDF publiés |
 | `docs/notice/`, `docs/presentation-acct/` | La notice et la présentation (HTML → PDF avec `scripts/notice/pdf.py`) |
 | `scripts/` | Installation et mise à jour du serveur (`installer-relais.sh`, `mettre-a-jour-serveur.sh`, `maj_serveur.py`), captures (`scripts/notice/`) |
 | `tests/` | pytest : un faux Garmin et un faux Withings, jamais les vrais services |
@@ -57,6 +67,8 @@ produit en Python (les fichiers de `static/` se relisent seuls).
 - **On travaille sur `beta`.** `main` est la version stable : on n'y fusionne qu'avec l'accord explicite de William.
 - **Jamais de `git push` avant que la suite complète passe.** Un test qui échoue se corrige, il ne se désactive pas.
 - Un changement qui ne touche que le serveur en ligne part sur `beta` sans changer de version ni de CHANGELOG.
+- **Un réglage ajouté ou changé** (dans « Parcours » ou dans les Réglages) a sa ligne dans les tableaux de la notice
+  (`docs/notice/chapitres/16-parcours.html`, `28-tous-les-reglages.html`) : `tests/test_notice.py` le vérifie. Puis refais le PDF.
 - **Une version** = le numéro dans `foulee/__init__.py`, `pyproject.toml` et `uv.lock` (même numéro partout), une
   entrée en tête du CHANGELOG, puis sur `main` un commit de fusion « Fusion de beta : Foulée X.Y.Z ».
 - Les constructions Windows et Mac (`.github/workflows/windows.yml`) ne se lancent plus qu'à la main (Run workflow).

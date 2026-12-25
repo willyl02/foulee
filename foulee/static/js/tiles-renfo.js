@@ -3,6 +3,7 @@
 // de chaque séance.
 import * as api from "./api.js";
 import { bodyMap, legend } from "./bodymap.js";
+import { copyText } from "./feedback.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { openInAtelier, presetFrom } from "./renfo-seance.js";
@@ -369,6 +370,18 @@ export const renfo_exercices = {
 };
 
 // ------------------------------------------------------------- séance : exercices
+// Le résumé à coller dans Strava : une ligne par série, ou une par exercice. Le choix est gardé dans ce navigateur.
+const RESUMES = [["detaille", "Détaillé"], ["compact", "Compact"]];
+let resumeChoice = null;
+function resumeForm(value) {
+  if (value) resumeChoice = value;
+  try {
+    if (value) localStorage.setItem("foulee.renfo.resume", value);
+    resumeChoice ??= localStorage.getItem("foulee.renfo.resume");
+  } catch (e) { /* sans mémoire du navigateur : le temps de la page */ }
+  return resumeChoice || "detaille";
+}
+
 export const seance_renfo = {
   title: () => "Exercices de renfo",
   async render(body, p, ctx) {
@@ -388,6 +401,8 @@ export const seance_renfo = {
         <td class="num rf-c-bottom">${e.charge_max_kg ? F.escape(kg(e.charge_max_kg)) : `<span class="rf-muted">poids du corps</span>`}</td>
         <td class="num rf-c-hide">${e.tonnage_kg ? F.escape(`${F.int(e.tonnage_kg)} kg`) : "–"}</td>
         <td class="num rf-c-hide">${F.escape(F.duration(e.duree_s))}</td></tr>`).join("");
+    const form = r.resume?.[resumeForm()] ? resumeForm() : "compact";
+    const text = r.resume?.[form] || "";
     body.innerHTML = `<div class="rf rf--seance">
         <div class="rf-side">
           <div class="figures rf-figures">
@@ -399,9 +414,49 @@ export const seance_renfo = {
           ${balanceBlock(r.equilibre, r.cible)}
           <table class="table rf-table rf-cards"><thead><tr><th>Exercice</th><th class="num">Séries</th><th class="num">Charge</th>
             <th class="num">Tonnage</th><th class="num">Effort</th></tr></thead><tbody>${rows}</tbody></table>
+          ${text ? `<section class="rf-resume"><div class="rf-resume-head"><h4>Résumé de la séance</h4>
+            ${r.resume.detaille ? `<div class="segmented small" role="group" aria-label="Forme du résumé">${RESUMES.map(([k, label]) => `<button type="button" data-resume="${k}" aria-pressed="${k === form}">${label}</button>`).join("")}</div>` : ""}
+            <button class="btn small" type="button" data-copy-resume>${icon("copy")}Copier pour Strava</button></div>
+            <textarea rows="8" spellcheck="false" aria-label="Résumé de la séance, à coller dans la description de Strava">${F.escape(text)}</textarea></section>` : ""}
         </div>
         <div class="rf-map">${bodyMap(r.muscles, r.noms_muscles)}${legend()}</div>
       </div>`;
+    // À la hauteur du texte, lignes repliées comprises (sur téléphone) : rien de caché tant que ça reste raisonnable
+    const area = body.querySelector(".rf-resume textarea");
+    const fit = () => {
+      if (!area?.scrollHeight) return;
+      area.style.height = "auto";
+      area.style.height = `${Math.min(420, area.scrollHeight + 2)}px`;
+    };
+    requestAnimationFrame(fit);
+    body.querySelectorAll("[data-resume]").forEach((b) => b.addEventListener("click", () => {
+      resumeForm(b.dataset.resume);
+      area.value = r.resume[b.dataset.resume];
+      fit();
+      body.querySelectorAll("[data-resume]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    }));
+    // Ce qui est copié, c'est ce qui est affiché : on peut le retoucher avant
+    body.querySelector("[data-copy-resume]")?.addEventListener("click", async () => {
+      const ok = await copyText(area.value);
+      ctx.toast(ok ? "Résumé copié : colle-le dans la description de ta séance sur Strava." : "Copie impossible : sélectionne le texte à la main.", { error: !ok });
+    });
   },
 };
 
+// ------------------------------------------------------------- séance : effort et récup
+export const seance_renfo_mesures = {
+  title: () => "Effort et récup",
+  async render(body, p, ctx) {
+    const a = await ctx.activityDetail();
+    if (!a) return message(body, "Choisis une séance en haut de la vue.");
+    const groups = a.renfo?.mesures || [];
+    if (!groups.length) {
+      ctx.hide?.();
+      return message(body, "Pas de mesures de renfo pour cette séance.");
+    }
+    body.classList.add("scroll");
+    body.innerHTML = `<div class="rf-measures">${groups.map((g) => `<section><h4>${F.escape(g.titre)}</h4>
+      <dl>${g.lignes.map((x) => `<div><dt>${F.escape(x.label)}</dt><dd>${F.escape(x.affiche)}</dd></div>`).join("")}</dl>
+      ${g.aide ? `<p>${F.escape(g.aide)}</p>` : ""}</section>`).join("")}</div>`;
+  },
+};

@@ -1,0 +1,309 @@
+/* La page « Parcours » (js/parcours*.js) : réglages à gauche, carte au milieu, propositions en dessous ; sur le téléphone,
+   un écran pour les réglages et un pour la carte. */
+.pc { display: grid; grid-template-columns: 318px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: max(600px, calc(100vh - var(--pc-haut, 0px))); height: max(600px, calc(100dvh - var(--pc-haut, 0px))); margin: 0 -28px -48px; }
+.pc-attente, .pc-absent, .pm { padding: 34px 28px; }
+.pc-attente { display: block; }
+.pc-absent { max-width: 640px; }
+.pc-absent h1, .pm h1, .pc-titre h1 { margin: 0; font: 600 30px/1.05 var(--font-figures); }
+.pc-absent pre { padding: 12px 14px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--hair); overflow-x: auto; font-size: 13.5px; }
+
+/* ---------------------------------------------------------------- réglages */
+.pc-panneau { grid-row: 1 / 3; padding: 24px 20px 28px; overflow-y: auto; border-right: 1px solid var(--hair); display: flex; flex-direction: column; gap: 14px; }
+.pc-panneau .hint { margin: 5px 0 0; font-size: 13px; color: var(--muted); }
+/* « Mes parcours » : une vraie porte, tout en haut, avec la forme du prochain prévu ou du dernier couru */
+.pc-mes { display: flex; align-items: center; gap: 12px; padding: 9px 12px 9px 9px; border-radius: 13px; background: color-mix(in srgb, var(--gr-red) 9%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gr-red) 38%, transparent);
+  color: var(--ink); text-decoration: none; transition: box-shadow .15s ease; }
+.pc-mes:hover, .pc-mes:focus-visible { box-shadow: inset 0 0 0 1.5px var(--gr-red); }
+.pc-mes .pc-forme { flex: none; border-radius: 9px; background: var(--surface); }
+.pc-mes .pc-forme path { stroke: var(--gr-red); }
+.pc-mes > span { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.pc-mes b { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; }
+.pc-mes b i { min-width: 21px; padding: 0 6px; border-radius: 999px; background: var(--gr-red); color: #fff; font: 600 13px/21px var(--font-figures); text-align: center; }
+.pc-mes em { overflow: hidden; font-size: 14px; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.pc-mes small { font-size: 13px; color: var(--ink-2); }
+.pc-mes > svg:not(.pc-forme) { flex: none; width: 18px; height: 18px; color: var(--ink-2); }
+.pc-mes > svg:first-child:not(.pc-forme) { width: 24px; height: 24px; margin: 6px; color: var(--gr-red); }
+.pc-lab { font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+.pc-lieu { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.pc-lieu select { width: 100%; }
+.pc-champ { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 11px; border: 1px solid var(--hair); border-radius: 9px;
+  background: var(--surface); text-align: left; }
+button.pc-champ { cursor: pointer; }
+button.pc-champ:hover { border-color: var(--base); }
+.pc-champ > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-champ i { font-style: normal; font-size: 13px; color: var(--muted); flex: none; }
+.pc-champ select { width: auto; border: 0; padding: 0; min-height: 0; background: transparent; min-width: 0; max-width: 130px; }
+.pc-lien { border: 0; padding: 0; background: none; cursor: pointer; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.pc-lien:hover { color: var(--ink); }
+.pc-ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pc-choix { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--hair); border-radius: 9px; background: var(--surface-2); }
+.pc-choix .pc-ligne { justify-content: flex-start; flex-wrap: wrap; }
+.pc-choix input { width: 100%; }
+.pc-suggest { display: grid; }
+.pc-suggest button { border: 0; background: none; text-align: left; padding: 8px 6px; border-radius: 7px; cursor: pointer; font-size: 14px; }
+.pc-suggest button:hover { background: var(--surface); }
+.pc-seg { display: flex; width: 100%; }
+.pc-seg button { flex: 1; padding: 7px 6px; white-space: nowrap; }
+.pc-bloc { display: grid; gap: 10px; }
+.pc-deux { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pc-deux input { width: 100%; }
+.pc-unite { position: relative; }
+.pc-unite i { position: absolute; right: 11px; top: 9px; font-style: normal; font-size: 13px; color: var(--muted); pointer-events: none; }
+.pc-glisse { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; }
+.pc-glisse b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pc-glisse input { grid-column: 1 / -1; width: 100%; margin: 4px 0 2px; accent-color: var(--ink); cursor: pointer; }
+.pc-plus summary { cursor: pointer; font-size: 14px; color: var(--ink-2); padding: 3px 0; }
+.pc-plus[open] summary { margin-bottom: 10px; }
+.pc-plus .check { display: flex; gap: 8px; align-items: center; margin: 0 0 9px; font-size: 14px; }
+.pc-options { display: grid; gap: 14px; }
+.pc-options .check { margin: 0; }
+.pc-caler { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.pc-caler small { display: block; color: var(--muted); }
+.pc-options .hint { margin: 0; }
+.pc-nombre { display: inline-grid; place-items: center; min-width: 19px; height: 19px; margin-left: 4px; padding: 0 5px; border-radius: 10px; background: var(--btn-ink); color: var(--btn-text); font-size: 12px; font-weight: 600; }
+.pc-garde { flex-wrap: wrap; margin: 0; }
+.pc-pause { opacity: .55; }
+/* les puces : recettes, lieux, envies */
+.pc-puces { display: flex; flex-wrap: wrap; gap: 6px; }
+.pc-puce { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 5px 11px; border: 0; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink-2); font-size: 13.5px; cursor: pointer; }
+.pc-puce:hover { box-shadow: inset 0 0 0 1px var(--base); color: var(--ink); }
+.pc-puce svg { width: 15px; height: 15px; }
+.pc-puce[aria-pressed="true"] { background: var(--btn-ink); color: var(--btn-text); box-shadow: none; }
+.pc-pret { display: flex; gap: 10px; align-items: center; width: 100%; padding: 10px 12px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--s3) 12%, var(--surface)); color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.pc-pret:hover, .pc-pret[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--s3); }
+.pc-pret svg { flex: none; width: 18px; height: 18px; color: var(--s3); }
+.pc-pret span { display: grid; min-width: 0; }
+.pc-pret b { font-size: 14px; }
+.pc-pret small { overflow: hidden; color: var(--ink-2); text-overflow: ellipsis; white-space: nowrap; }
+.pc-temps { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--s1) 9%, var(--surface)); font-size: 13.5px; }
+.pc-temps p { margin: 0; line-height: 1.5; }
+.pc-temps select { min-height: 0; padding: 1px 4px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.pc-passage { font-size: 14px; }
+.pc-go { min-height: 46px; font-size: 16px; }
+
+/* ------------------------------------------------------------------- carte */
+.pc-scene { position: relative; min-width: 0; min-height: 0; }
+.pc-map { position: absolute; inset: 0; z-index: 0; background: var(--surface-2); }
+.pc-vise, .pc-trace { cursor: crosshair; }
+:root[data-theme="dark"] .pc-map .leaflet-tile-pane { filter: brightness(.82) saturate(.85); }
+.pc-pt { border-radius: 50%; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); background: #fff; border: 2px solid #15201b; }
+.pc-pt.depart { background: #15201b; border: 3px solid #fff; }
+.pc-pt.arrivee { background: #fff; border: 5px solid #15201b; }
+.pc-pt.passage { background: #eda100; border: 3px solid #fff; }
+.pc-pt.pose { background: #fff; border: 4px solid var(--gr-red); }
+.pc-pt.curseur { background: var(--s1); border: 3px solid #fff; }
+.pc-pt.choisi { outline: 3px solid var(--s4); outline-offset: 1px; }
+.pc-pt.evite { display: grid; place-items: center; border: 0; background: var(--gr-red); color: #fff; font: 700 13px/1 var(--font); }
+.pc-pt.fleche { border: 0; background: none; box-shadow: none; display: grid; place-items: center; }
+.pc-pt.fleche i { width: 0; height: 0; border: 5px solid transparent; border-top: 0; border-bottom: 9px solid #fff; filter: drop-shadow(0 0 1.5px #7d0f1c); }
+/* une cible de 30 px pour le doigt, un point plus petit pour l'œil */
+.pc-pt.coin, .pc-pt.milieu { background: none; border: 0; box-shadow: none; display: grid; place-items: center; }
+.pc-pt.coin::after, .pc-pt.milieu::after { content: ""; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+.pc-pt.coin::after { width: 17px; height: 17px; border: 4px solid var(--gr-red); }
+.pc-pt.milieu::after { width: 11px; height: 11px; opacity: .85; border: 2px solid var(--gr-red); }
+.pc-pt.coin.choisi { outline: 0; }
+.pc-pt.coin.choisi::after { background: var(--gr-red); box-shadow: 0 0 0 3px #fff, 0 1px 6px rgba(0, 0, 0, .6); }
+.pc-scene .leaflet-popup-content { margin: 8px; }
+.pc-scene .leaflet-popup-content-wrapper, .pc-scene .leaflet-popup-tip { background: var(--surface); color: var(--ink); }
+
+.pc-resume { display: none; }
+.pc-avance { position: absolute; inset: 0 0 auto; height: 4px; z-index: 6; background: color-mix(in srgb, var(--gr-red) 18%, transparent); }
+/* les calques de la carte : ce qu'on croise, et ce qu'on a déjà couru */
+:root { --pc-fait: #1b7a56; --pc-reste: #a03cb4; }
+.pc-calques { position: absolute; z-index: 4; right: 12px; top: 12px; display: grid; gap: 6px; justify-items: end; }
+.pc-calques .btn { min-height: 34px; padding: 6px 11px; gap: 6px; background: var(--surface); box-shadow: var(--shadow); font-size: 13px; }
+.pc-calques .btn svg { width: 16px; height: 16px; }
+.pc-calques .btn[aria-pressed="true"] { background: var(--btn-ink); color: var(--btn-text); }
+.pc-explorer { display: grid; gap: 5px; justify-items: start; padding: 11px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); font-size: 13.5px; }
+.pc-explorer p { margin: 0; }
+.pc-explorer i { display: inline-block; width: 18px; height: 4px; margin: 0 7px 3px 0; border-radius: 3px; background: var(--pc-fait); }
+.pc-explorer i.reste { background: var(--pc-reste); }
+.pc-calques .pc-explorer .btn { margin-top: 4px; background: var(--btn-ink); box-shadow: none; }
+.pc-pt.lieu { display: grid; place-items: center; border: 0; border-radius: 50%; background: #fff; color: #1f6fc4; box-shadow: 0 0 0 1.5px currentColor, 0 1px 4px rgba(0, 0, 0, .35); cursor: pointer; }
+.pc-pt.lieu svg { width: 15px; height: 15px; }
+.pc-pt.lieu.vue { color: #7a4bb5; }
+.pc-pt.lieu.wc { color: #51615b; }
+.pc-pt.lieu.cimetiere { color: #6d8ba6; }
+.pc-loin .pc-pt.lieu { display: none; }
+.pc-croise { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 13px; color: var(--ink-2); }
+.pc-croise span { display: inline-flex; align-items: center; gap: 5px; }
+.pc-croise svg { flex: none; width: 15px; height: 15px; color: #3987e5; }
+.pc-avance span { display: block; height: 100%; width: 0; background: var(--gr-red); transition: width .4s ease; }
+.pc-barre { position: absolute; z-index: 5; left: 14px; right: 14px; top: 14px; padding: 11px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 9px; }
+.pc-barre:has(> span) { grid-template-columns: 1fr auto; align-items: center; width: fit-content; right: auto; max-width: calc(100% - 28px); }
+.pc-compte { justify-content: flex-start; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--ink-2); }
+.pc-compte b { font: 600 22px/1 var(--font-figures); color: var(--ink); }
+.pc-compte input { width: 190px; font-weight: 600; color: var(--ink); }
+.pc-calcul { font-style: normal; color: var(--muted); }
+.pc-outils { flex-wrap: wrap; justify-content: flex-start; }
+.pc-outils .pc-seg { width: auto; }
+.pc-outils .pc-seg button { padding: 5px 11px; }
+.pc-outils select { padding: 4px 8px; min-height: 32px; font-size: 13.5px; }
+.pc-outils [aria-pressed="true"].btn { background: var(--btn-ink); color: var(--btn-text); }
+.pc-fin { margin-left: auto; display: flex; gap: 6px; }
+
+/* ------------------------------------------------------- le parcours choisi */
+.pc-fiche { position: absolute; z-index: 4; left: 14px; top: 14px; width: 312px; padding: 14px 16px; border-radius: 13px; background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 10px; }
+.pc-fiche p { margin: 0; }
+.pc-pages { display: none; }
+.pc-fiche > .retour { margin: -6px 0 -4px -9px; justify-self: start; }
+.pc-nom b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-etoile { color: var(--muted); }
+.pc-etoile[aria-pressed="true"] { color: var(--s4); }
+.pc-etoile[aria-pressed="true"] svg { fill: currentColor; }
+.pc-stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 8px; }
+.pc-stats b { display: block; font: 600 20px/1.1 var(--font-figures); white-space: nowrap; }
+.pc-stats span { font-size: 12.5px; color: var(--ink-2); }
+.pc-profil { touch-action: none; cursor: crosshair; }
+.pc-alt { display: block; width: 100%; height: 58px; }
+.pc-alt .effort { fill: var(--s4); opacity: .38; }
+.pc-alt .aire { fill: var(--gr-red); opacity: .13; }
+.pc-alt .trait { fill: none; stroke: var(--gr-red); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.pc-sol { display: block; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; }
+.pc-sol .sol-c, .pc-legende .sol-c { fill: #b07a3d; background: #b07a3d; }
+.pc-sol .sol-s, .pc-legende .sol-s { fill: #6f4418; background: #6f4418; }
+.pc-sol .sol-r, .pc-legende .sol-r { fill: #8a9691; background: #8a9691; }
+.pc-sol .sol-g, .pc-legende .sol-g { fill: var(--z4); background: var(--z4); }
+.pc-sol .sol-i { fill: var(--hair); }
+.pc-lu { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pc-legende { white-space: nowrap; }
+.pc-legende i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 4px 0 9px; }
+@media (min-width: 901px) {  /* trois sols ne tiennent pas à côté de l'altitude */
+  .pc-lu:has(.pc-legende :is(.sol-g, .sol-s)) { flex-wrap: wrap; }
+  .pc-legende:has(.sol-g, .sol-s) { flex-basis: 100%; }
+  .pc-legende:has(.sol-g, .sol-s) i:first-child { margin-left: 0; }
+}
+.pc-sols { font-size: 13px; color: var(--ink-2); }
+.pc-tenus { display: flex; flex-wrap: wrap; gap: 5px; }
+.pc-tenus span { padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--s3) 16%, var(--surface)); font-size: 12.5px; }
+.pc-tenu { color: var(--ink); }
+.pc-blocs { display: flex; align-items: baseline; gap: 7px; font-size: 13px; color: var(--ink-2); }
+.pc-blocs::before { content: ""; flex: none; width: 12px; height: 8px; border-radius: 3px; background: var(--s4); }
+.pc-blocs b { color: var(--ink); font-weight: 600; }
+.pc-date { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.pc-date svg { width: 16px; height: 16px; }
+.pc-frais { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; font-size: 13px; }
+.pc-frais em { font-style: normal; font-weight: 500; }
+.pc-frais small { text-align: right; color: var(--muted); font-size: 12.5px; }
+.pc-frais i { grid-column: 1 / -1; height: 5px; border-radius: 5px; background: var(--hair); overflow: hidden; }
+.pc-frais u { display: block; height: 100%; background: var(--s3); }
+.pc-liens { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; font-size: 13.5px; }
+.pc-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.pc-plan .table td:first-child, .pc-plan .table th:first-child { width: 3em; }
+.pc-courbes { display: block; width: 100%; height: auto; margin-bottom: 4px; }
+.pc-courbes path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.pc-courbes path.allure { stroke: var(--s1); }
+.pc-courbes path.fc { stroke: var(--gr-red); }
+.pc-courbes circle.allure, .pc-legende i.allure { fill: var(--s1); background: var(--s1); }
+.pc-courbes circle.fc, .pc-legende i.fc { fill: var(--gr-red); background: var(--gr-red); }
+.pc-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.pc-actions .btn { padding: 8px 6px; }
+
+/* ------------------------------------------------------------ propositions */
+.pc-bas { grid-column: 2; padding: 12px 16px 16px; background: var(--page); min-width: 0; }
+.pc-edite .pc-bas { display: none; }
+.pc-tete { margin-bottom: 9px; min-height: 32px; }
+.pc-cartes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 1fr); gap: 9px; overflow-x: auto; padding: 2px; }
+.pc-carte { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 9px 11px; border: 0; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); text-align: left; cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.pc-carte:hover { box-shadow: inset 0 0 0 1px var(--base); }
+.pc-carte[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--gr-red); }
+.pc-haut { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: -14px; }
+.pc-haut b { font: 600 20px/1.1 var(--font-figures); color: var(--ink); white-space: nowrap; }
+.pc-forme path { fill: none; stroke: var(--s1); stroke-width: 2; stroke-linejoin: round; }
+.pc-forme circle { fill: var(--ink); }
+.pc-carte[aria-pressed="true"] .pc-forme path { stroke: var(--gr-red); }
+.pc-carte .pc-frais { margin-top: 5px; color: var(--ink); }
+.pc-carte .pc-forme { min-width: 0; }  /* une carte étroite réduit le dessin, pas la marge */
+.pc-constat { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; padding: 10px 13px; border-radius: 10px;
+  background: color-mix(in srgb, var(--s4) 16%, var(--surface)); }
+.pc-constat p { display: flex; gap: 8px; margin: 0; font-size: 14.5px; }
+.pc-constat .pc-ligne { flex-wrap: wrap; justify-content: flex-start; }
+.pc-constat p svg { width: 19px; height: 19px; flex: none; margin-top: 1px; }
+.pc-liste { display: grid; gap: 8px; }
+
+/* ------------------------------------------------------------ mes parcours */
+.pm { padding: 30px 0; max-width: 980px; }
+.pm-tete { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 14px; margin-bottom: 18px; }
+.pm-tete p { margin: 6px 0 0; color: var(--ink-2); }
+.pm-tri { flex-wrap: wrap; justify-content: space-between; margin-bottom: 14px; }
+.pm-tri .pc-puce small { font-variant-numeric: tabular-nums; opacity: .7; }
+.pm-outils { flex-wrap: wrap; justify-content: flex-start; }
+.act-parcours { justify-self: start; margin-top: 8px; }
+.pm-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; }
+.pm-item { display: flex; align-items: center; gap: 6px; padding: 10px 10px 10px 12px; border-radius: 13px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); }
+.pm-ouvre { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; text-decoration: none; }
+.pm-ouvre svg.pc-forme { flex: none; }
+.pm-ouvre > span { display: grid; gap: 2px; min-width: 0; }
+.pm-ouvre b { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.pm-ouvre span span { font-size: 13.5px; color: var(--ink-2); }
+.pm-ouvre small { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ink-2); }
+.pm-ouvre small svg { flex: none; width: 14px; height: 14px; }
+.pm-ouvre small.pm-fait { color: var(--ink); font-weight: 500; }
+.pm-fait svg { padding: 1.5px; border-radius: 50%; background: var(--good); color: #fff; stroke-width: 3; }
+.pm-ouvre small.pm-neuf { color: var(--muted); }
+.pm-prevu svg { color: var(--gr-red); }
+.pm-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; }
+.pm-actions { display: grid; grid-template-columns: 32px 32px; flex: none; }
+.pm-rien { color: var(--ink-2); }
+
+/* --------------------------------------------------------------- téléphone */
+@media (max-width: 900px) {
+  .pc { display: block; height: auto; margin: 0 -16px -48px; }
+  .pc-panneau { border: 0; padding: 14px 16px 30px; overflow: visible; }
+  .pc[data-vue="reglages"] .pc-scene, .pc[data-vue="reglages"] .pc-bas { display: none; }
+  .pc[data-vue="carte"] .pc-panneau { display: none; }
+  /* --bar : la barre du bas du téléphone (app.css) */
+  .pc[data-vue="carte"] { display: flex; flex-direction: column; min-height: calc(100vh - var(--pc-haut, 58px) - var(--bar, 0px)); min-height: calc(100dvh - var(--pc-haut, 58px) - var(--bar, 0px)); }
+  /* la carte prend ce que la fiche lui laisse, et garde au moins un tiers de l'écran : au-delà, la page défile. Serrées dans la
+     hauteur de l'écran, la fiche passait par-dessus le constat (« je ne trouve pas 50 % de chemin ») et ses boutons */
+  .pc-scene { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 0; }
+  .pc-map { position: relative; flex: 1 0 auto; min-height: 260px; min-height: max(230px, 38dvh); }
+  .pc-resume { position: absolute; z-index: 5; left: 12px; right: 12px; top: 12px; display: flex; justify-content: space-between; gap: 10px; padding: 11px 14px; border: 0; border-radius: 11px;
+    background: var(--surface); box-shadow: var(--shadow); font-size: 14px; font-weight: 500; text-align: left; }
+  .pc-calques { top: 64px; }
+  .pc-calques > .btn { width: 38px; min-height: 38px; padding: 0; justify-content: center; }
+  .pc-calques > .btn span { display: none; }
+  .pc-explorer { padding: 9px 11px; font-size: 13px; }
+  .pc-resume span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pc-resume i { font-style: normal; font-weight: 400; color: var(--muted); }
+  .pc-vers-mes { right: auto; justify-content: flex-start; gap: 5px; padding: 10px 16px 10px 9px; color: inherit; text-decoration: none; }
+  .pc-vers-mes svg { width: 20px; height: 20px; }
+  .pc-fiche { position: relative; left: 0; top: 0; width: 100%; margin-top: -14px; border-radius: 16px 16px 0 0; padding: 10px 16px 12px; gap: 8px; box-shadow: 0 -4px 18px rgba(21, 32, 27, .14); }
+  .pc-pages { display: flex; }
+  .pc-sols { display: none; }
+  .pc-alt { height: 44px; }
+  .pc-bas { padding: 0 16px 12px; background: var(--surface); }
+  .pc-bas .pc-cartes, .pc-tete b { display: none; }
+  .pc-tete { margin: 0; justify-content: stretch; }
+  .pc-tete .btn { flex: 1; min-height: 40px; }
+  .pc-constat { margin: 0 0 8px; }
+  .pc-barre { left: 8px; right: 8px; top: 8px; padding: 9px 10px; }
+  .pc-barre .btn-small { padding: 7px 10px; }
+  .pc-edite .pc-barre { position: relative; order: 2; left: 0; right: 0; top: 0; border-radius: 0; box-shadow: 0 -4px 18px rgba(21, 32, 27, .14); }
+  .pc-fin { margin-left: 0; flex: 1 0 100%; }
+  .pc-fin .btn { flex: 1; }
+  .pc-compte input { flex: 1 0 100%; }
+  .pm-liste { grid-template-columns: minmax(0, 1fr); }
+}
+/* La barre du bas et celle du haut (barre.js, app.css) : la page s'arrête au-dessus de l'une, et son titre est dans l'autre */
+@media (max-width: 640px) {
+  .pc { margin-bottom: -24px; }
+  .pc-titre:has(> .in-bar) { display: contents; }
+  .pm { padding: 12px 0 8px; }
+}
+.sj-parcours { justify-self: start; }
+.sj-prets { display: grid; gap: 8px; font-size: 13px; }
+.sj-prets > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.sj-prets a { display: flex; gap: 8px; align-items: center; padding: 6px 10px 6px 6px; border-radius: 10px; color: inherit; text-decoration: none; background: var(--surface-2); box-shadow: 0 0 0 1px var(--hair); }
+.sj-prets a:hover { box-shadow: 0 0 0 1px var(--base); }
+.sj-prets a span { display: grid; min-width: 0; }
+.sj-prets a b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.sj-prets small { color: var(--ink-2); font-size: 12px; }
+
+/* le parcours d'une séance, dans « Ta semaine » et dans le calendrier : suivi, ou qui attend encore */
+.wday-route { text-decoration: none; }
+.wday-route svg, .wday-route.is-linked svg, .aitem.is-route svg, .aplan-coach.is-route svg, .sj-vs.is-route svg { color: var(--gr-red); }
+.wday.future > .wday-act.wday-route { opacity: 1; }
+.aitem.is-route { margin-left: 9px; border-color: transparent; color: var(--ink-2); }
+.aplan-coach.is-route { color: var(--ink-2); }
+.toast a { margin-left: 6px; color: inherit; font-weight: 600; text-underline-offset: 3px; }

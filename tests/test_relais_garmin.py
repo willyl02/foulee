@@ -36,8 +36,12 @@ class FakeGarmin:
         self.refused_access = set()
         self.reject_zones = False
         self.reject_exercises = False  # « exerciseName » refusé : le relais renvoie la séance sans
+        self.hides_schedules = False   # planification acceptée, mais introuvable ensuite
         self.registered = True
+        self.user = "garmin-user-1"    # le compte Garmin ouvert dans le navigateur
         self.tokens = 0
+        self.courses = {}              # les parcours (Courses API, une autre API du même programme)
+        self.courses_closed = False    # l'appli n'y est pas inscrite
 
     def authorize(self, url):
         """L'élève accepte chez Garmin : renvoie (state, code) comme le ferait la redirection."""
@@ -72,7 +76,7 @@ class FakeGarmin:
             return 401, None
         path = urlsplit(url).path
         if path == "/wellness-api/rest/user/id":
-            return 200, {"userId": "garmin-user-1"}
+            return 200, {"userId": self.user}
         if path == "/wellness-api/rest/user/permissions":
             return 200, self.permissions
         if path == "/wellness-api/rest/user/registration" and method == "DELETE":
@@ -91,10 +95,35 @@ class FakeGarmin:
             self.next_id += 1
             self.schedules[self.next_id] = body
             return 200, self.next_id
+        if path.startswith("/training-api/schedule/") and method == "GET":
+            found = self.schedules.get(int(path.rsplit("/", 1)[1])) if not self.hides_schedules else None
+            return (200, found) if found else (404, None)
+        if path == "/training-api/schedule" and method == "GET":
+            query = parse_qs(urlsplit(url).query)
+            return 200, [s for s in self.schedules.values()
+                         if query["startDate"][0] <= s["date"] <= query["endDate"][0]]
+        if path.startswith("/training-api/workout/v2/") and method == "GET":
+            found = self.workouts.get(int(path.rsplit("/", 1)[1]))
+            return (200, found) if found else (404, None)
         if path.startswith("/training-api/schedule/") and method == "DELETE":
             return (204, None) if self.schedules.pop(int(path.rsplit("/", 1)[1]), None) else (404, None)
         if path.startswith("/training-api/workout/v2/") and method == "DELETE":
             return (204, None) if self.workouts.pop(int(path.rsplit("/", 1)[1]), None) else (404, None)
+        if path.startswith("/training-api/courses/v1/course"):
+            if self.courses_closed or "COURSE_IMPORT" not in self.permissions:
+                return 403, None
+            if method == "POST":
+                self.next_id += 1
+                self.courses[self.next_id] = body
+                return 200, {"courseId": self.next_id, **body}
+            ident = int(path.rsplit("/", 1)[1])
+            if ident not in self.courses:
+                return 404, None
+            if method == "PUT":
+                self.courses[ident] = body
+                return 200, None
+            del self.courses[ident]
+            return 204, None
         return 404, None
 
 
@@ -207,7 +236,7 @@ def test_first_send_links_then_sends_directly(relay, fake):
     assert page.status_code == 200 and "Seuil 3 × 10" in page.text and "calendrier" in page.text
     assert page.headers["content-security-policy"].startswith("default-src 'none'")
     (workout,) = fake.workouts.values()
-    assert workout["workoutName"] == "Seuil 3 × 10" and workout["description"] == "Régulier sur les 3 blocs"
+    assert workout["workoutName"] == "Foulée Coach - Seuil 3 × 10" and workout["description"] == "Régulier sur les 3 blocs"
     (schedule,) = fake.schedules.values()
     assert schedule["date"] == (date.today() + timedelta(days=2)).isoformat()
     pace = workout["segments"][0]["steps"][0]
@@ -307,7 +336,7 @@ def test_coach_sends_edits_and_deletes(relay, fake):
         "date": (date.today() + timedelta(days=3)).isoformat(), "titre": "Seuil 2 × 15", "sport": "course",
         "blocs": BLOCKS})
     (new,) = fake.workouts
-    assert new != old and fake.workouts[new]["workoutName"] == "Seuil 2 × 15"
+    assert new != old and fake.workouts[new]["workoutName"] == "Foulée Coach - Seuil 2 × 15"
     assert list(fake.schedules.values())[0]["date"] == (date.today() + timedelta(days=3)).isoformat()
     # supprimée : elle quitte le calendrier Garmin
     relay.delete(f"/api/v1/propositions/{p_lucas}", headers=sophie)
@@ -320,6 +349,37 @@ def test_coach_sends_edits_and_deletes(relay, fake):
     # mais un élève ne peut pas envoyer pour un autre, ni le coach à la place de l'élève par cette route
     assert relay.post("/api/v1/garmin/envoyer", headers=emma, json={"proposition": p2}).status_code == 404
     assert relay.post("/api/v1/garmin/coach", headers=lucas, json={"propositions": [p2]}).status_code == 403
+
+
+def test_past_sessions_stay_off_the_watch(relay, fake):
+    """Une semaine de plan envoyée alors qu'elle est commencée : Garmin mettait ses jours passés à aujourd'hui."""
+    sophie = token(relay, "sophie")
+    lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
+    accept(relay, fake, relay.post("/api/v1/garmin/relier", headers=lucas).json()["adresse"])
+    gone = propose(relay, sophie, lucas_id, day=date.today() - timedelta(days=1))
+    soon = propose(relay, sophie, lucas_id, day=date.today() + timedelta(days=1))
+    res = relay.post("/api/v1/garmin/coach", headers=sophie, json={"propositions": [gone, soon]}).json()
+    assert res["envoyees"] == ["Lucas B."] and res["passees"] == ["Lucas B."] and len(fake.workouts) == 1
+
+
+def test_my_plan_week_waits_for_the_watch(relay, fake):
+    """« Envoyer la semaine », aussi sur ma montre, sans liaison avec Garmin : rien ne part et rien n'est marqué envoyé
+    (Foulée annonçait « 4 séances sur ta montre »). La liaison faite, la même semaine part, une seule fois."""
+    code = relay.post("/api/v1/invitations", headers=token(relay, "sophie")).json()["invitation"]["code"]
+    params = {"distance": "10k", "date_course": (date.today() + timedelta(weeks=12)).isoformat(), "vma_kmh": 14,
+              "volume_depart_km": 25, "seances": 4, "renfo": {"inclus": True, "mode": "seances", "duree_min": 20}}
+    with db.session() as conn:
+        coach.join(conn, ADDRESS, code=code, ident="lucas", name="Lucas B.", password=PASSWORD)
+        plan = coach._authed(conn, "POST", "/api/v1/plans", {"parametres": params})["plan"]
+        first = coach.send_my_plan_week(conn, plan["id"], 1, watch=True)
+        assert first["a_relier"] and first["adresse"] and not fake.workouts
+        assert not coach._authed(conn, "GET", f"/api/v1/plans/{plan['id']}")["plan"]["semaines"][0]["envoi"]
+    accept(relay, fake, first["adresse"])
+    with db.session() as conn:
+        sent = coach.send_my_plan_week(conn, plan["id"], 1, watch=True)
+        assert sent["montre"] == sent["seances"] == len(fake.workouts) and sent["plan"]["semaines"][0]["envoi"]
+        with pytest.raises(coach.CoachError, match="déjà envoyée"):
+            coach.send_my_plan_week(conn, plan["id"], 1, watch=True)
 
 
 def test_unlink_and_leaving_revoke_at_garmin(relay, fake):
@@ -424,3 +484,31 @@ def test_token_service_falls_back_to_the_other_address(monkeypatch):
     assert result["ok"] and calls == [garmin.TOKEN_URL, garmin.TOKEN_URL, garmin.TOKEN_URL_ALT]
     assert garmin._reason("<html><title>HTTP Status 401 – Unauthorized</title></html>") == "HTTP Status 401 – Unauthorized"
     garmin.vault.delete_secret("relais-garmin-appli")
+
+
+def test_changing_garmin_account_keeps_the_space(relay, fake):
+    """Relié au mauvais compte Garmin : « Changer de compte Garmin » refait la liaison, retire l'autorisation de
+    l'ancien chez Garmin, et n'efface pas l'espace du compte (délier, lui, l'efface)."""
+    from foulee.relais import espaces
+
+    sophie = token(relay, "sophie")
+    lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
+    accept(relay, fake, relay.post("/api/v1/garmin/relier", headers=lucas).json()["adresse"])
+    relay.post("/api/v1/garmin/envoyer", headers=lucas, json={"proposition": propose(relay, sophie, lucas_id)})
+    folder = espaces.folder(lucas_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "temoin.txt").write_text("là")
+    fake.user = "garmin-user-2"
+    before = len(fake.calls)
+    page = accept(relay, fake, relay.post("/api/v1/garmin/relier", headers=lucas).json()["adresse"])
+    assert page.status_code == 200
+    revoked = [c for c in fake.calls[before:] if c[0] == "DELETE" and c[1].endswith("/user/registration")]
+    assert len(revoked) == 1 and (folder / "temoin.txt").exists()
+    with store.session() as conn:
+        assert conn.execute("SELECT garmin_user FROM garmin_liens WHERE compte_id = ?", (lucas_id,)).fetchone()[0] == "garmin-user-2"
+        assert conn.execute("SELECT COUNT(*) FROM garmin_envois WHERE compte_id = ?", (lucas_id,)).fetchone()[0] == 0
+    # refaire la liaison avec le même compte Garmin ne retire rien
+    before = len(fake.calls)
+    accept(relay, fake, relay.post("/api/v1/garmin/relier", headers=lucas).json()["adresse"])
+    assert not [c for c in fake.calls[before:] if c[0] == "DELETE"]
+    assert relay.get("/api/v1/garmin", headers=lucas).json()["relie"] is True

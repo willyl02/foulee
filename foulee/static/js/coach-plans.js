@@ -7,8 +7,10 @@
 // décharge, affûtage, course) et le calendrier du plan. On l'envoie semaine par semaine dans le calendrier de l'élève.
 import * as api from "./api.js";
 import * as F from "./format.js";
-import { icon } from "./icons.js";
+import { icon, retour } from "./icons.js";
 import { avatar, blocksHtml, fail, loading, renfoHtml, rdel, rget, rpost, rput, watchSummary } from "./coach-ui.js";
+import { ask } from "./fenetres.js";
+import { guard } from "./garde.js";
 
 const DISTANCES = [["5k", "5 km"], ["10k", "10 km"], ["semi", "Semi-marathon"], ["marathon", "Marathon"]];
 const KM = { "5k": 5, "10k": 10, semi: 21.1, marathon: 42.195 };
@@ -19,6 +21,10 @@ const PH_INITIAL = { foncier: "F", developpement: "D", specifique: "S", affutage
 const TYPE_ICON = { qualite: "bolt", sortie_longue: "map", endurance: "run", renfo: "dumbbell", course: "flag" };
 const TYPE_NAME = { qualite: "Qualité", sortie_longue: "Sortie longue", endurance: "Endurance", renfo: "Renfo", course: "Course" };
 const nearest = (km) => (km && km <= 60 ? Object.entries(KM).reduce((a, b) => (Math.abs(b[1] - km) < Math.abs(a[1] - km) ? b : a))[0] : null);
+
+// La valeur d'un curseur, à côté de lui. L'unité se garde à part : relue dans le texte affiché, elle revenait avec
+// l'ancien chiffre (« 80 80 % »), les espaces y étant devenus insécables (typographie.js).
+const sayRange = (input, v = input.value) => { const out = input.nextElementSibling; out.textContent = `${v} ${out.dataset.unit}`; };
 
 export async function renderPlans(ctx) {
   const { params } = ctx;
@@ -43,7 +49,7 @@ export async function renderPlans(ctx) {
 function planList(plans, base, coachView) {
   return `<div class="pl-list">${plans.map((p) => `<a class="pl-item" href="${base}?id=${p.id}">
     ${avatar(p.eleve_nom || "?", { size: "sm" })}<span><b>${F.escape(p.titre)}</b>${p.par_eleve && coachView ? `<em class="pl-by">fait par l'élève</em>` : !p.par_eleve && !coachView ? `<em class="pl-by">fait par ton coach</em>` : ""}
-    <small>${coachView ? `${F.escape(p.eleve_nom || "Élève parti")} · ` : ""}course le ${F.escape(F.dateLong(p.date_course, { year: true }))} · ${p.total} semaines · pic ${F.dec1(p.resume.pic_km)} km</small></span>
+    <small>${coachView ? `${F.escape(p.eleve_nom || "Élève parti")} · ` : ""}course le ${F.escape(F.dateIn(p.date_course, { year: true }))} · ${p.total} semaines · pic ${F.dec1(p.resume.pic_km)} km</small></span>
     <span class="pl-sent" title="Semaines envoyées dans le calendrier">${p.envoyees}/${p.total}</span></a>`).join("")}</div>`;
 }
 
@@ -52,8 +58,9 @@ function planList(plans, base, coachView) {
 //   #/plans?nouveau=1  un nouveau plan ; #/plans?id=<id> un plan enregistré
 export async function renderMyPlans(page, boot, { toast, params = new URLSearchParams() }) {
   // la même tête que les pages coach (coach.js)
-  const head = (title, sub = "", actions = "") => `<header class="head co-head"><div><h1>${title}</h1>${sub ? `<div class="head-sub">${sub}</div>` : ""}</div>${actions ? `<div class="head-tools">${actions}</div>` : ""}</header>`;
-  const ctx = { page, params, toast, head: (t, s, a) => head(t.replace(/<\/?h1>/g, ""), s, a), tabs: () => "" };
+  const topped = (title, sub = "", actions = "") => `<header class="head co-head"><div>${title}${sub ? `<div class="head-sub">${sub}</div>` : ""}</div>${actions ? `<div class="head-tools">${actions}</div>` : ""}</header>`;
+  const head = (title, sub, actions) => topped(`<h1>${title}</h1>`, sub, actions);
+  const ctx = { page, params, toast, head: topped, tabs: () => "" };
   page.innerHTML = `${head("Mes plans", "Chargement…")}${loading()}`;
   let me;
   try {
@@ -75,7 +82,7 @@ export async function renderMyPlans(page, boot, { toast, params = new URLSearchP
       <section class="coach-card"><h2>${icon("flag")}Mes plans</h2>
         ${plans.length ? planList(plans, "#/plans", false) : `<p class="co-empty">Pas encore de plan.</p>`}</section>
       <section class="coach-card"><h2>${icon("plus")}Nouveau plan</h2>
-        ${goal ? `<p>Vers ton objectif : <b>${F.escape(goal.nom)}</b>${goal.date ? `, le ${F.escape(F.dateLong(goal.date, { year: true }))}` : ""}.</p>
+        ${goal ? `<p>Vers ton objectif : <b>${F.escape(goal.nom)}</b>${goal.date ? `, le ${F.escape(F.dateIn(goal.date, { year: true }))}` : ""}.</p>
           <a class="btn btn-primary" href="#/plans?nouveau=1">${icon("plus")}Faire mon plan</a>`
           : `<p>Le plan part de ton objectif : une course (distance, date, temps visé). Note-la d'abord dans <a href="#/objectifs">Objectifs</a>.</p>`}
         ${me.role === "eleve" ? `<p class="hint">Ton coach voit tes plans et peut les ajuster ; ceux qu'il te fait arrivent ici aussi.</p>`
@@ -92,7 +99,7 @@ async function renderPlan(ctx, who) {
   const { page, params, toast } = ctx;
   const coachMode = who.mode === "coach";
   const home = coachMode ? "#/coach/plans" : "#/plans";
-  const head = (title, sub, actions = "") => `${ctx.head(`<h1>${title}</h1>`, `<span>${sub}</span>`, actions)}${ctx.tabs("plans")}`;
+  const head = (title, sub, actions = "") => `${ctx.head(`${retour(home, coachMode ? "Tous les plans" : "Mes plans")}<h1 data-keep>${title}</h1>`, `<span>${sub}</span>`, actions)}${ctx.tabs("plans")}`;
   page.innerHTML = `${head("Plan d'entraînement", "Chargement…")}${loading()}`;
   let saved = params.get("id") ? (await rget(`plans/${Number(params.get("id"))}`)).plan : null;
   // d'où part le plan : la fiche de l'élève (coach), ou mes propres données (coureur)
@@ -136,13 +143,15 @@ async function renderPlan(ctx, who) {
   };
   let title = saved?.titre || (goal ? `${goal.nom}` : "");
   let current = saved;  // le dernier plan calculé
+  let unsaved = false;  // changé depuis le dernier enregistrement
+  if (!readOnly) guard(() => unsaved && form.isConnected && { titre: "Quitter ce plan sans l'enregistrer ?", texte: saved ? "Tes derniers changements seront perdus." : "Il n'est pas encore enregistré : il sera perdu." });
   let timer = 0;
   const wrongDistance = goal && goal.distance_km && !nearest(goal.distance_km);
   const first = coachMode ? runner.nom.split(" ")[0] : "";
-  const subtitle = `${coachMode ? F.escape(runner.nom) : "Mon plan"}${by}${goal ? ` · objectif : ${F.escape(goal.nom)}${goal.date ? `, le ${F.escape(F.dateLong(goal.date, { year: true }))}` : ""}` : ""}`;
+  const subtitle = `${coachMode ? F.escape(runner.nom) : "Mon plan"}${by}${goal ? ` · objectif : ${F.escape(goal.nom)}${goal.date ? `, le ${F.escape(F.dateIn(goal.date, { year: true }))}` : ""}` : ""}`;
 
   page.innerHTML = `${head(saved ? "Plan d'entraînement" : "Nouveau plan", subtitle,
-    readOnly ? `<a class="btn btn-ghost" href="${home}">${icon("left")}Mes plans</a>` : `${saved ? `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>` : ""}<button class="btn btn-primary" type="button" data-save>${icon("check")}${saved ? "Enregistrer" : "Enregistrer le plan"}</button>`)}
+    readOnly ? "" : `${saved ? `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>` : ""}<button class="btn btn-primary" type="button" data-save>${icon("check")}${saved ? "Enregistrer" : "Enregistrer le plan"}</button>`)}
     ${readOnly ? `<p class="computed">${icon("info")}<span>Ton coach a fait ce plan : il le règle et t'envoie ses semaines. Pour un changement, écris-lui.</span></p>` : ""}
     <div class="pl-stack">
       <form class="coach-card pl-form" data-form autocomplete="off"></form>
@@ -316,12 +325,12 @@ async function renderPlan(ctx, who) {
   const hills = (v) => (v === false ? "non" : v === true || v == null ? "foncier" : v);
   // des choix en texte (data-str) : la valeur part telle quelle, pas en nombre
   const segStr = (name, options, value) => `<span class="segmented small" data-seg="${name}" data-str>${options.map(([k, l]) => `<button type="button" data-val="${k}" aria-pressed="${value === k}">${l}</button>`).join("")}</span>`;
-  const range = (name, value, min, max, step, unit) => `<span class="pl-range"><input type="range" name="${name}" value="${value}" min="${min}" max="${max}" step="${step}"><output>${value} ${unit}</output></span>`;
+  const range = (name, value, min, max, step, unit) => `<span class="pl-range"><input type="range" name="${name}" value="${value}" min="${min}" max="${max}" step="${step}"><output data-unit="${unit}">${value} ${unit}</output></span>`;
   function drawForm(p) {
     const r = p.renfo || {};
     const days = p.jours || [];
     form.innerHTML = `
-      <div class="pl-tabs" role="tablist" aria-label="Les réglages du plan">${TABS.map(([id, ic, label]) => `<button type="button" role="tab" class="pl-tab" data-tab="${id}" aria-selected="${id === tab}"><span>${icon(ic)}${label}</span><small data-sum="${id}"></small></button>`).join("")}
+      <div class="pl-tabs"><div class="pl-tablist" role="tablist" aria-label="Les réglages du plan">${TABS.map(([id, ic, label]) => `<button type="button" role="tab" class="pl-tab" data-tab="${id}" aria-selected="${id === tab}"><span>${icon(ic)}${label}</span><small data-sum="${id}"></small></button>`).join("")}</div>
         <button type="button" class="pl-tabs-fold${tab ? " pl-open" : ""}" data-fold title="${tab ? "Replier les réglages" : "Déplier les réglages"}" aria-label="Replier ou déplier les réglages">${icon("chevron")}</button></div>
       <fieldset class="pl-panels" ${readOnly ? "disabled" : ""} ${tab ? "" : "hidden"}>
       <div class="pl-panel" data-panel="objectif" ${tab === "objectif" ? "" : "hidden"}>
@@ -459,7 +468,7 @@ async function renderPlan(ctx, who) {
   }
   // les valeurs calculées par le relais, dans les champs que l'entraîneur n'a pas touchés
   function fill(p) {
-    const set = (name, v) => { const el = form.elements[name]; if (el && !touched.has(name) && v != null) { el.value = v; el.closest(".pl-range")?.querySelector("output")?.replaceChildren(`${v} ${el.closest(".pl-range").querySelector("output").textContent.split(" ").pop()}`); } };
+    const set = (name, v) => { const el = form.elements[name]; if (el && !touched.has(name) && v != null) { el.value = v; if (el.type === "range") sayRange(el, v); } };
     set("volume_pic_km", p.volume_pic_km); set("affutage_reduction", p.affutage_reduction); set("part_facile", p.part_facile); set("debut", p.debut);
     if (!touched.has("volume_depart_km")) set("volume_depart_km", p.volume_depart_km);
     if (!touched.has("affutage_semaines")) form.querySelectorAll('[data-seg="affutage_semaines"] button').forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.val) === p.affutage_semaines)));
@@ -497,6 +506,7 @@ async function renderPlan(ctx, who) {
   }
 
   async function compute() {
+    unsaved = true;
     const p = read();
     try {
       current = await rpost("plans/apercu", { parametres: p });
@@ -520,7 +530,8 @@ async function renderPlan(ctx, who) {
   let geo = null;     // l'échelle du graphique, pour convertir un glissé en km
   function chart(weeks) {
     const editable = !readOnly;
-    const W = 760, H = 236, top = 40, bottom = 28, left = 34, gap = 4;
+    // À la largeur de l'écran quand il est étroit : réduit d'un bloc, le dessin avait des lettres de 4 pixels
+    const W = Math.max(320, Math.min(760, (out.clientWidth || 800) - 30)), H = 236, top = 40, bottom = 28, left = 34, gap = W < 500 ? 2 : 4;
     const max = Math.max(...weeks.map((w) => Math.max(w.volume_km, w.volume_vise || 0)), 10) * 1.15;
     const bw = (W - left - 8) / weeks.length;
     const y = (v) => top + (H - top - bottom) * (1 - v / max);
@@ -554,7 +565,7 @@ async function renderPlan(ctx, who) {
         <text class="pl-pa-val" x="0" y="4" text-anchor="middle">${F.dec1(v)} km</text>
         <g class="pl-pa-btn" data-adj="${w.lundi}:1" role="button" aria-label="Plus de volume"><rect x="24" y="-11" width="24" height="22" rx="11"/><text x="36" y="4.5" text-anchor="middle">+</text></g></g>`;
     };
-    return `<svg class="pl-chart${editable ? " pl-editable" : ""}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Volume par semaine">
+    return `<svg class="pl-chart${editable ? " pl-editable" : ""}" viewBox="0 0 ${W} ${H}" role="${editable ? "group" : "img"}" aria-label="Volume par semaine">
       ${ticks.map((t) => `<line x1="${left}" x2="${W - 4}" y1="${y(t)}" y2="${y(t)}" class="pl-grid-line"/><text x="${left - 6}" y="${y(t) + 4}" text-anchor="end" class="pl-axis">${t}</text>`).join("")}
       ${phases.map((ph, k) => `<g class="pl-phase pl-ph-${ph.phase}${k === pickedBlock ? " pl-ph-on" : ""}" data-block="${k}" data-from="${ph.from + 1}" data-to="${ph.to + 1}" role="button" tabindex="0" aria-label="Le bloc ${F.escape(ph.nom)}"><title>${F.escape(ph.nom)} · ${ph.from === ph.to ? `S${ph.from + 1}` : `S${ph.from + 1} à S${ph.to + 1}`} — clique pour voir le bloc</title><rect x="${left + ph.from * bw + 1}" y="4" width="${(ph.to - ph.from + 1) * bw - 2}" height="20" rx="5"/>
         ${(() => { const l = phLabel(ph, (ph.to - ph.from + 1) * bw - 2); return `<text x="${left + (ph.from + ph.to + 1) * bw / 2}" y="${14 + l.size * 0.36}" text-anchor="middle" style="font-size:${l.size.toFixed(1)}px">${F.escape(l.txt)}</text>`; })()}</g>`).join("")}
@@ -566,7 +577,7 @@ async function renderPlan(ctx, who) {
         ${adjustable(w) ? `<rect class="pl-grip" data-grip="${w.lundi}" x="${x}" y="${top_ - 7}" width="${bw - gap}" height="14"/><line class="pl-grip-mark" x1="${x + (bw - gap) * 0.3}" x2="${x + (bw - gap) * 0.7}" y1="${top_ + 4}" y2="${top_ + 4}"/>` : ""}
         ${w.alertes?.length ? `<text class="pl-alert" x="${left + i * bw + bw / 2}" y="${Math.min(top_, off(w) ? y(w.volume_vise) : 1e9) - 6}" text-anchor="middle">!</text>`
           : w.envoi ? `<circle cx="${left + i * bw + bw / 2}" cy="${top_ - 6}" r="3" class="pl-dot"/>` : ""}
-        <text x="${left + i * bw + bw / 2}" y="${H - 10}" text-anchor="middle" class="pl-axis">S${w.num}</text></g>`;
+        <text x="${left + i * bw + bw / 2}" y="${H - 10}" text-anchor="middle" class="pl-axis">${bw >= 24 || i % 2 === 0 ? `S${w.num}` : ""}</text></g>`;
       }).join("")}
       ${sel >= 0 ? pill(weeks[sel], sel) : ""}
       <text x="4" y="${top - 4}" class="pl-axis">km</text>
@@ -619,8 +630,8 @@ async function renderPlan(ctx, who) {
       ${chart(plan.semaines)}${blockCard(plan)}</section>
       <section class="coach-card"><h2>${icon("calendar")}Semaine par semaine</h2>
       ${readOnly ? "" : saved ? `<p class="hint">${icon("grip")}Glisse une séance par sa petite main vers un autre jour de sa semaine ; « Envoyer la semaine » quand elle te va.</p>`
-        : `<p class="hint">${icon("info")}Enregistre le plan pour envoyer ses semaines dans ${coachMode ? `le calendrier de ${F.escape(first)}` : "ton calendrier"}.</p>`}
-      ${!coachMode && !readOnly && saved && ["eleve", "solo"].includes(who.me.role) ? `<label class="co-check pl-watch"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi les séances sur ma montre (calendrier Garmin Connect)</span></label>` : ""}
+        : `<p class="hint">${icon("info")}Enregistre le plan pour envoyer ses semaines dans ${coachMode ? `le calendrier ${F.de(first)}${F.escape(first)}` : "ton calendrier"}.</p>`}
+      ${!coachMode && !readOnly && saved ? `<label class="co-check pl-watch"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi les séances sur ma montre (calendrier Garmin Connect)</span></label>` : ""}
       <div class="pl-weeks">${plan.semaines.map(weekRow).join("")}</div></section>`;
   }
 
@@ -629,6 +640,8 @@ async function renderPlan(ctx, who) {
     const sent = w.envoi ? `<span class="pl-sent-ok">${icon("check")}Envoyée le ${F.escape(F.dateShort(w.envoi.le.slice(0, 10)))}</span>` : "";
     const canSend = saved && !readOnly && !w.envoi && w.seances.some((s) => s.type !== "course");
     const movable = (s) => !readOnly && !w.envoi && s.type !== "course";
+    // les kilomètres, sinon les minutes, sauf si le titre les dit déjà (« Gainage · 20 min »)
+    const size = (s) => (s.km ? `<i>${F.dec1(s.km)} km</i>` : s.duree_min && !s.titre.includes(`${s.duree_min} min`) ? `<i>${s.duree_min} min</i>` : "");
     return `<article class="pl-week pl-t-${w.type}" data-week-row="${w.num}">
       <header><b>S${w.num}</b><span>${F.escape(F.dateShort(w.lundi))}</span><span class="pl-pill pl-ph-${w.phase}">${F.escape(w.phase_nom)}</span>
         ${w.type === "decharge" ? `<span class="pl-pill pl-light">Décharge</span>` : ""}
@@ -638,7 +651,7 @@ async function renderPlan(ctx, who) {
         ${sent}${canSend ? `<button type="button" class="btn btn-small" data-send-week="${w.num}">${icon("calendar")}Envoyer la semaine</button>` : ""}</header>
       ${(w.alertes || []).map((a) => `<p class="pl-week-warn">${icon("warning")}${F.escape(a)}</p>`).join("")}
       <div class="pl-days-grid">${byDay.map((list, i) => `<div class="pl-day" data-day="${w.num}:${i}"><small>${DAYS[i]}</small>${list.map((s, k) => `<button type="button" class="pl-chip pl-c-${s.type}${movable(s) ? " pl-movable" : ""}" data-session="${w.num}:${w.seances.indexOf(s)}" ${movable(s) ? "data-drag" : ""} title="${F.escape(s.titre)}">
-        ${icon(TYPE_ICON[s.type] || "run")}<span>${F.escape(s.titre)}</span>${s.km ? `<i>${F.dec1(s.km)} km</i>` : s.duree_min ? `<i>${s.duree_min} min</i>` : ""}</button>`).join("")}</div>`).join("")}</div>
+        ${icon(TYPE_ICON[s.type] || "run")}<span>${F.escape(s.titre)}</span>${size(s)}</button>`).join("")}</div>`).join("")}</div>
     </article>`;
   }
 
@@ -657,11 +670,23 @@ async function renderPlan(ctx, who) {
     dialog.showModal();
   }
 
+  /** La montre n'est pas (ou plus) reliée : où aller, sous la semaine qu'on voulait envoyer. */
+  function linkFirst(num, res) {
+    out.querySelector(".pl-link")?.remove();
+    out.querySelector(`[data-week-row="${num}"]`)?.insertAdjacentHTML("beforeend", `<p class="at-link pl-link" role="status">${icon("watch")}<span>${F.escape(res.raison || "Relie d'abord ton compte Garmin Connect (une seule fois) :")}
+      <a href="${F.escape(res.adresse || "")}" target="_blank" rel="noopener">ouvrir Garmin Connect</a>, accepte, puis renvoie la semaine. Ou décoche « Envoyer aussi les séances sur ma montre » : elle ira seulement dans ton calendrier.</span></p>`);
+  }
+
   async function sendWeek(button, num) {
     button.disabled = true;
     try {
       if (!coachMode) {  // mon plan : dans mon calendrier, et sur ma montre si je le veux
         const res = await api.post(`/api/plans/${saved.id}/semaines/${num}/envoi`, { montre: Boolean(out.querySelector("[data-to-watch]")?.checked) });
+        if (res.a_relier) {  // rien n'est parti : la semaine reste à envoyer
+          linkFirst(num, res);
+          button.disabled = false;
+          return;
+        }
         saved = res.plan;
         current = { ...current, semaines: mergeSent(current.semaines, saved.semaines) };
         toast(`Semaine ${num} : ${res.seances} séance${res.seances > 1 ? "s" : ""} dans ton calendrier${res.montre ? `, ${res.montre} sur ta montre` : ""}.${res.erreurs?.length ? ` ${res.erreurs.join(" · ")}` : ""}`);
@@ -676,7 +701,7 @@ async function renderPlan(ctx, who) {
         try { watched = ` ${watchSummary(await api.post("/api/coach/montres", { propositions: res.propositions }))}`; }
         catch (err) { watched = ` Montre : ${err.message}`; }
       }
-      toast(`Semaine ${num} envoyée : ${res.propositions.length} séance${res.propositions.length > 1 ? "s" : ""} dans le calendrier de ${first}.${watched}`);
+      toast(`Semaine ${num} envoyée : ${res.propositions.length} séance${res.propositions.length > 1 ? "s" : ""} dans le calendrier ${F.de(first)}${first}.${watched}`);
       drawOut();
     } catch (err) {
       toast(err.message, { error: true });
@@ -692,9 +717,11 @@ async function renderPlan(ctx, who) {
       const wasNew = !saved;
       saved = saved ? (await rput(`plans/${saved.id}`, body)).plan : (await rpost("plans", body)).plan;
       current = saved;
+      unsaved = false;
       history.replaceState(null, "", `${home}?id=${saved.id}`);
       if (!quiet) toast("Plan enregistré : envoie-le semaine par semaine, quand tu es d'accord avec chacune.");
       if (wasNew && button) {
+        page.querySelector(".head h1").textContent = "Plan d'entraînement";
         button.innerHTML = `${icon("check")}Enregistrer`;
         button.insertAdjacentHTML("beforebegin", `<button class="btn btn-ghost" type="button" data-drop>${icon("trash")}Supprimer</button>`);
       }
@@ -807,7 +834,7 @@ async function renderPlan(ctx, who) {
     const name = e.target.name;
     if (name) touched.add(name === "renfo_inclus" ? "renfo" : name);
     if (name === "distance") ["volume_pic_km", "affutage_semaines", "affutage_reduction"].forEach((k) => touched.delete(k));
-    if (e.target.type === "range") e.target.nextElementSibling.textContent = `${e.target.value} ${e.target.nextElementSibling.textContent.split(" ").pop()}`;
+    if (e.target.type === "range") sayRange(e.target);
     if (name === "renfo_inclus") form.querySelector("[data-renfo]").hidden = !e.target.checked;
     if (name === "jours") touched.add("jours");
     if (name === "jours" || name === "renfo_jours") limitDays();
@@ -895,14 +922,17 @@ async function renderPlan(ctx, who) {
       } else out.querySelector(`[data-week-row="${bar.dataset.week}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
     } else if (!e.target.closest(".pl-chart") && picked) { picked = null; drawOut(); }
   });
-  page.addEventListener("click", async (e) => {
+  // Sur l'en-tête, refait à chaque plan, et pas sur la page, qui reste : sinon « Enregistrer » et « Supprimer » agissent
+  // aussi sur les plans ouverts avant celui-ci
+  page.querySelector(".head").addEventListener("click", async (e) => {
     if (e.target.closest("[data-save]")) save(e.target.closest("[data-save]"));
-    else if (e.target.closest("[data-drop]") && saved && confirm(`Supprimer le plan « ${saved.titre} » ? Les séances déjà envoyées restent dans son calendrier.`)) {
+    else if (e.target.closest("[data-drop]") && saved && await ask(`Supprimer le plan « ${saved.titre} » ? Les séances déjà envoyées restent dans ${coachMode ? "son" : "ton"} calendrier.`, "Supprimer")) {
       await rdel(`plans/${saved.id}`);
+      unsaved = false;
       toast("Plan supprimé.");
       location.hash = home;
     }
   });
   if (saved) { drawOut(); fill(saved.parametres); }
-  if (!readOnly) compute();  // le plan de mon coach : tel qu'il l'a enregistré
+  if (!readOnly) { compute(); unsaved = false; }  // le plan de mon coach : tel qu'il l'a enregistré
 }

@@ -917,12 +917,31 @@ FOCUS: dict[str, tuple[str, str, list[str]]] = {  # clé → (nom, pour quoi, fa
               ["mollets", "releveurs", "mollets", "m:abducteurs", "genou", "mollets"]),
 }
 DURATIONS = (15, 20, 30, 45, 60)
-COUNT = {15: 4, 20: 5, 30: 6, 45: 8, 60: 10}
+SHORT = 30                 # en dessous, une séance proposée va à l'essentiel : deux séries, et pas d'étirements
+FEWEST, MOST = 3, 10       # exercices dans une séance proposée
+WARMUP_S = STRETCH_S = 300
+
+
+def seconds_of(exercise: dict, sets: int | None = None) -> int:
+    """Le temps d'un exercice : 40 s par série (ou la durée écrite), des deux côtés s'il se fait un côté à la fois, la
+    récup entre les séries, et 30 s pour passer au suivant. La même règle que l'Atelier à l'écran (atelier.js)."""
+    reps = str(exercise.get("reps") or "")
+    held = re.match(r"(\d+)(?:\s*à\s*\d+)?\s*s\b", reps, re.I)
+    once = (int(held.group(1)) if held else 40) * (2 if re.search(r"par (jambe|côté|bras)", reps, re.I) else 1)
+    sets = sets or int(exercise.get("series") or 1)
+    return sets * once + max(0, sets - 1) * int(exercise.get("recup_s") or 0) + 30
+
+
+def minutes_of(session: dict) -> int:
+    """La durée d'une séance entière, échauffement et étirements compris."""
+    total = (WARMUP_S if session.get("echauffement") else 0) + (STRETCH_S if session.get("etirements") else 0)
+    return round((total + sum(seconds_of(e) for e in session["exercices"])) / 60)
 
 
 def suggest(focus: str, minutes: int, settings: dict | None = None, seed: int | None = None,
             muscle: str | None = None) -> dict:
-    """Une séance faite avec le matériel des réglages (au poids du corps sans matériel), au niveau des réglages.
+    """Une séance faite avec le matériel des réglages (au poids du corps sans matériel), au niveau des réglages. Elle
+    dure ce qu'on a demandé, échauffement et étirements compris.
     ``seed`` change le tirage (« Une autre proposition ») ; ``muscle`` : tous les exercices pour ce muscle."""
     conf = renfo.settings_of(settings)
     gear = conf["materiel"]
@@ -930,20 +949,25 @@ def suggest(focus: str, minutes: int, settings: dict | None = None, seed: int | 
     series = renfo.LEVELS[conf["niveau"]][1]
     focus = focus if focus in FOCUS else "coureur"
     minutes = min(DURATIONS, key=lambda d: abs(d - int(minutes or 20)))
-    count = COUNT[minutes]
+    warm, stretch = conf["echauffement"], conf["etirements"] and minutes >= SHORT
+    # quatre ou cinq exercices en deux séries travaillent tout ce qu'il faut ; deux exercices en quatre séries, non
+    cuts = [text for text, cut in (("2 séries par exercice", series > 2), ("sans étirements", conf["etirements"])) if cut]
+    if minutes < SHORT:
+        series = 2
+    budget = minutes * 60 - (WARMUP_S if warm else 0) - (STRETCH_S if stretch else 0)
     rng = random.Random(seed)
     pool = [e for e in catalogue() if not e["mobilite"] and e["famille"] and fits(e, gear) and allowed(e, conf)
             and e["niveau"] <= max(level, 1) + (1 if level >= 2 else 0)]
     if muscle in renfo.MUSCLE_LABELS:
         pool = [e for e in pool if e["muscles"].get(muscle, 0) >= renfo.P]
         title, why = f"Pour les {renfo.MUSCLE_LABELS[muscle].lower()}", "Tous les exercices visent ce muscle."
-        families = [None] * count
+        order = [None]
     else:
         title, why, order = FOCUS[focus]
-        families = [order[i % len(order)] for i in range(count)]
+    luck = {id(e): rng.random() * 1.5 for e in pool}
 
     def score(e: dict) -> float:
-        value = rng.random() * 1.5
+        value = luck[id(e)]
         if e["conseille"]:
             value += 2.5
         if gear and e["materiel"]:
@@ -951,22 +975,48 @@ def suggest(focus: str, minutes: int, settings: dict | None = None, seed: int | 
         value -= abs(e["niveau"] - level) * 0.8
         return value
 
-    chosen: list[dict] = []
-    for family in families:
-        options = [e for e in pool if _slot_ok(e, family) and e not in chosen
-                   and not any(_same_move(e, c) for c in chosen)]
-        if not options:
-            continue
-        chosen.append(max(options, key=score))
     rest = conf["recup_s"]
-    exercises = [{"nom": e["nom"], "series": series, "reps": e["reps"],
-                  "recup_s": min(30, rest) if re.search(r"\bs\b", e["reps"]) else rest,
-                  **({"garmin": e["cle"]} if e["cle"] else {})} for e in chosen]
+
+    def fill(sets: int) -> tuple[list[dict], int, bool]:
+        """Les exercices qui remplissent le temps (dans l'ordre des familles : l'essentiel d'abord), le temps pris, et
+        si le temps demandé est rempli."""
+        chosen, exercises, total = [], [], 0
+        for i in range(MOST + len(order)):
+            options = [e for e in pool if _slot_ok(e, order[i % len(order)]) and e not in chosen
+                       and not any(_same_move(e, c) for c in chosen)]
+            if not options:
+                continue
+            e = max(options, key=score)
+            row = {"nom": e["nom"], "series": sets, "reps": e["reps"],
+                   "recup_s": min(30, rest) if re.search(r"\bs\b", e["reps"]) else rest,
+                   **({"garmin": e["cle"]} if e["cle"] else {})}
+            cost = seconds_of(row)
+            if len(exercises) >= FEWEST and total + cost / 2 > budget:
+                return exercises, total, True
+            if len(exercises) == MOST:
+                break
+            chosen.append(e)
+            exercises.append(row)
+            total += cost
+        return exercises, total, total >= budget - 120
+
+    exercises, total, full = fill(series)
+    while series > 2 and len(exercises) == FEWEST and total > budget + 120:  # trop long avec trois exercices déjà
+        series -= 1
+        exercises, total, full = fill(series)
+    if not full and series < 4:  # plus assez d'exercices différents pour remplir le temps : une série de plus
+        exercises, total, full = fill(series + 1)
     # l'arrière d'abord, quand on est frais (Réglages → Renfo, conseils)
     exercises.sort(key=lambda x: 0 if (by_name(x["nom"]) or {}).get("chaine") == "arriere" else 1)
     gear_text = ("au poids du corps" if gear == [] else "avec ton matériel" if gear else "avec tout le matériel")
-    return {"titre": f"{title} · {minutes} min", "consigne": f"{why} Proposée {gear_text}.",
-            "exercices": exercises, "focus": focus, "duree_min": minutes}
+    out = {"titre": title, "consigne": f"{why} Proposée {gear_text}.", "exercices": exercises, "focus": focus,
+           "echauffement": warm, "etirements": stretch}
+    real = minutes_of(out)
+    if real < minutes - 5:  # le nom dit la vraie durée, pas celle qu'on n'a pas pu tenir
+        out["consigne"] += f" Plus courte que {minutes} min : pas assez d'exercices différents pour ce choix."
+    elif minutes < SHORT and cuts:
+        out["consigne"] += f" Pour tenir en {minutes} min : {', '.join(cuts)}."
+    return {**out, "titre": f"{title} · {real if real < minutes - 5 else minutes} min", "duree_min": real}
 
 
 def _slot_ok(entry: dict, slot: str | None) -> bool:

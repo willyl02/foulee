@@ -1132,7 +1132,9 @@ def store_exercises(conn: sqlite3.Connection, activity_id: str, item: dict) -> i
     row = conn.execute("SELECT sport FROM activities WHERE id = ?", (activity_id,)).fetchone()
     if not row or row["sport"] not in SPORTS:
         return 0
-    exercises = parse_summary(item)
+    from . import renfo_series  # import tardif : il lit ce module
+
+    exercises = renfo_series.reconcile(conn, activity_id, parse_summary(item))
     for idx, e in enumerate(exercises):
         conn.execute(
             "INSERT INTO exercises(activity_id, idx, category, name, sets, reps, duration_s, max_kg, volume_kg) "
@@ -1140,6 +1142,14 @@ def store_exercises(conn: sqlite3.Connection, activity_id: str, item: dict) -> i
             (activity_id, idx, e["category"], e["name"], e["sets"], e["reps"], e["duration_s"], e["max_kg"],
              e["volume_kg"]),
         )
+    if exercises:  # les totaux de la séance disent la même chose que ses exercices
+        extra = conn.execute("SELECT extra FROM activities WHERE id = ?", (activity_id,)).fetchone()["extra"]
+        try:
+            values = json.loads(extra or "{}")
+        except ValueError:
+            values = {}
+        conn.execute("UPDATE activities SET extra = ? WHERE id = ?",
+                     (json.dumps({**values, **totals(exercises)}, ensure_ascii=False), activity_id))
     return len(exercises)
 
 
@@ -1215,7 +1225,10 @@ def session(conn: sqlite3.Connection, activity_id: str, settings: dict | None = 
     rows = _rows(conn, "e.activity_id = ?", [activity_id])
     if not rows and row["sport"] != "renfo":
         return None
+    from . import renfo_series
+
     return {
+        "resume": renfo_series.texts(conn, activity_id, rows),  # à coller dans la description de Strava
         "exercices": [describe(e) for e in rows],
         "muscles": _muscle_load(rows),
         "series": sum(e["sets"] for e in rows),

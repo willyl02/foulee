@@ -31,8 +31,28 @@ INTENSITY = {"echauffement": "warmup", "calme": "cooldown", "corps": "active", "
 GENRE_NAMES = {"echauffement": "Échauffement", "calme": "Retour au calme", "corps": "Effort", "libre": "Libre"}
 
 
+# Un exercice « par côté » : une étape par côté, dans l'ordre où on les fait
+SIDES = {"côté": ("côté gauche", "côté droit"), "jambe": ("jambe gauche", "jambe droite"),
+         "bras": ("bras gauche", "bras droit"), "pied": ("pied gauche", "pied droit"),
+         "main": ("main gauche", "main droite")}
+
+
+def sides(block: dict) -> tuple[str, ...]:
+    """Les étapes d'une série : une seule, ou une par côté (« 10 par jambe » : jambe gauche, puis jambe droite)."""
+    return SIDES.get(block.get("cote") or "", ("",))
+
+
 class WorkoutError(ValueError):
     pass
+
+
+BRAND = "Foulée Coach - "   # devant le nom de chaque séance envoyée : on la reconnaît dans Garmin et dans Strava
+
+
+def branded(title: str | None, limit: int) -> str:
+    """« Ma routine #1 » → « Foulée Coach - Ma routine #1 » (une seule fois), à la longueur que Garmin accepte."""
+    title = (title or "Séance du coach").strip()
+    return (title if title.lower().startswith(BRAND.strip(" -").lower()) else BRAND + title)[:limit].rstrip()
 
 
 def _pace(speed_ms: float) -> str:
@@ -63,18 +83,24 @@ def _target(block: dict, sport: str, vma: float | None) -> tuple[dict, str]:
     return {"target_type": "open"}, text
 
 
-def _rest_step(minutes: float, text: str | None = None, name: str = "Récup") -> dict:
-    return {"wkt_step_name": name, "intensity": "recovery", "target_type": "open",
+def rest_intensity(sport: str | None) -> str:
+    """En renfo, un repos : la montre compterait une « récupération » comme une série, avec ses répétitions à 0 kg.
+    Ailleurs, une récupération : on y trotte."""
+    return "rest" if sport == "renfo" else "recovery"
+
+
+def _rest_step(minutes: float, sport: str, text: str | None = None, name: str = "Récup") -> dict:
+    return {"wkt_step_name": name, "intensity": rest_intensity(sport), "target_type": "open",
             "duration_type": "time" if minutes else "open",
             "duration_value": round(minutes * 60 * 1000) if minutes else 0,
             **({"notes": text[:80]} if text else {})}
 
 
-def _effort_step(block: dict, sport: str, vma: float | None) -> dict:
+def _effort_step(block: dict, sport: str, vma: float | None, side: str = "") -> dict:
     genre = block.get("genre") or "corps"
     kind, value = _duration(block)
     target, said = _target(block, sport, vma)
-    notes = " · ".join(x for x in (said, block.get("note")) if x)
+    notes = " · ".join(x for x in (side, said, block.get("note")) if x)
     step = {"wkt_step_name": (block.get("nom") or GENRE_NAMES.get(genre, "Étape"))[:32],
             "duration_type": kind, "duration_value": value, **target,
             "intensity": INTENSITY.get(genre, "active"), **({"notes": notes[:80]} if notes else {})}
@@ -103,24 +129,24 @@ def steps_for(item: dict, vma: float | None) -> list[dict]:
             # En circuit : les exercices s'enchaînent, une série chacun (avec la transition), puis le tour se répète
             if loop_start is None:
                 loop_start = len(steps)
-            steps.append(_effort_step(block, sport, vma))
+            steps += [_effort_step(block, sport, vma, side) for side in sides(block)]
             last = index + 1 >= len(blocks) or (blocks[index + 1].get("genre") or "corps") != "corps"
-            if not last and block.get("recup_min"):
-                steps.append(_rest_step(float(block["recup_min"]), name="Transition"))
+            if not last and (block.get("recup_min") or block.get("recup_libre")):
+                steps.append(_rest_step(float(block.get("recup_min") or 0), sport, name="Transition"))
             if last:
                 rest = float(circuit.get("repos_min") or 0)
                 if rest:
-                    steps.append(_rest_step(rest, name="Repos du tour"))
+                    steps.append(_rest_step(rest, sport, name="Repos du tour"))
                 steps.append({"duration_type": "repeat_until_steps_cmplt", "duration_value": loop_start,
                               "target_type": "open", "target_value": max(2, min(10, int(circuit["tours"])))})
                 loop_start = None
             continue
         first = len(steps)
-        steps.append(_effort_step(block, sport, vma))
+        steps += [_effort_step(block, sport, vma, side) for side in sides(block)]
         if reps > 1:
             rest = float(block.get("recup_min") or 0)
             if rest or block.get("recup_texte") or block.get("recup_libre"):
-                steps.append(_rest_step(rest, block.get("recup_texte")))
+                steps.append(_rest_step(rest, sport, block.get("recup_texte")))
             steps.append({"duration_type": "repeat_until_steps_cmplt", "duration_value": first,
                           "target_type": "open", "target_value": reps})
     if not steps:
@@ -138,7 +164,7 @@ def build(item: dict, vma: float | None, *, created: datetime | None = None) -> 
                         "product": 0, "serial_number": zlib.crc32(str(item.get("id", item.get("titre"))).encode()) or 1,
                         "time_created": created})
     workout = {"mesg_num": MESG["WORKOUT"], "sport": sport, "sub_sport": sub_sport,
-               "wkt_name": (item.get("titre") or "Séance du coach")[:40], "num_valid_steps": len(steps)}
+               "wkt_name": branded(item.get("titre"), 40), "num_valid_steps": len(steps)}
     if sport == "swimming":
         workout.update({"pool_length": 25, "pool_length_unit": "metric"})
     if item.get("consigne"):

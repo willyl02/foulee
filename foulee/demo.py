@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import sqlite3
 from datetime import date, datetime, timedelta
 
 from . import analysis, config, db, renfo, utilisateurs, views
@@ -206,6 +207,11 @@ class Athlete:
         return [lap for lap in laps if lap["duration"] > 0]
 
 
+def sunday(day: date) -> date:
+    """Le dimanche qui suit (ou ce jour, si c'en est un) : une course d'exemple ne se court pas un mardi."""
+    return day + timedelta(days=6 - day.weekday())
+
+
 def build(days: int = 430, seed: int = 7, *, second_profile: bool = True) -> dict:
     """(Re)construit la démo : le profil principal et, en plus, un second profil. Renvoie quelques compteurs."""
     config.set_demo(True)
@@ -243,14 +249,20 @@ def _build_profile(days: int, seed: int, *, race_ago: int = 24, prep_ago: int = 
     start = today - timedelta(days=days)
     race_day = today - timedelta(days=race_ago)
     prep_start = today - timedelta(days=prep_ago)
-    settings_patch = {"historique_depuis": start.isoformat(),
+    settings_patch = {"historique_depuis": start.isoformat(), "vma_kmh": 16.0,
+                      "postes": {**db.DEFAULT_SETTINGS["postes"], "actif": True},  # la démo travaille en 2x8
                       # un objectif d'exemple, toujours à venir (une vraie installation n'en a pas)
-                      "objectif": {"nom": "Semi-marathon (exemple)", "date": (today + timedelta(days=110)).isoformat(),
+                      "objectif": {"nom": "Semi-marathon (exemple)", "date": sunday(today + timedelta(days=107)).isoformat(),
                                    "distance_km": 21.0975, "temps_cible": "1:35:00"}}
 
     with db.session() as conn:
         db.set_meta(conn, "garmin_hr_zones", json.dumps({"floors": FLOORS, "max": HR_MAX, "rest": HR_REST,
                                                          "method": "HR_MAX", "lthr": 171, "sport": "DEFAULT"}))
+        # les réglages de la montre, profil par profil : « Mes zones FC » et la fiche du coach les montrent
+        db.put_raw(conn, "garmin", "hr_zones", "latest", [
+            {"sport": sport, "trainingMethod": "HR_MAX_BASED", "maxHeartRateUsed": HR_MAX, "restingHeartRateUsed": HR_REST,
+             "lactateThresholdHeartRateUsed": 171, **{f"zone{i}Floor": floor for i, floor in enumerate(FLOORS, 1)}}
+            for sport in ("DEFAULT", "RUNNING")])
         db.set_meta(conn, "garmin_profil", json.dumps({"seuil_fc": 171, "seuil_vitesse": 4.08, "vo2max_course": 54,
                                                         "vo2max_velo": None, "poids_kg": 72.4, "taille_cm": 178,
                                                         "systeme": "metric"}))
@@ -314,6 +326,7 @@ def _build_profile(days: int, seed: int, *, race_ago: int = 24, prep_ago: int = 
                 if exercises:
                     payload["summarizedExerciseSets"] = exercises
                     renfo.store_exercises(conn, activity_id, payload)
+                    demo_sets(conn, activity_id, row["duration_s"])
                 db.put_raw(conn, "garmin", "activity", row["source_id"], payload)
                 day_load += row["garmin_load"]
                 if sim["streams"]:
@@ -820,6 +833,19 @@ def renfo_session(rng: random.Random, progress: float) -> tuple[str, list[dict]]
             "duration": sets * (seconds if timed else reps * rng.uniform(2.4, 3.2)) * 1000,
         })
     return name, out
+
+
+def demo_sets(conn: sqlite3.Connection, activity_id: str, duration: float) -> None:
+    """Les séries une à une d'une séance simulée, d'après ses exercices ; les récups remplissent le reste."""
+    from . import renfo_series
+
+    rows = [dict(r) for r in conn.execute("SELECT * FROM exercises WHERE activity_id = ? ORDER BY idx", (activity_id,))]
+    total = sum(e["sets"] for e in rows)
+    rest = max(0.0, (duration - sum(e["duration_s"] for e in rows)) / total) if total else 0.0
+    renfo_series.store(conn, activity_id, [
+        {"category": e["category"], "name": e["name"], "detail": None, "reps": (e["reps"] or 0) // e["sets"],
+         "duration_s": round(e["duration_s"] / e["sets"], 1), "kg": e["max_kg"], "rest_s": round(rest, 1), "pauses": 0}
+        for e in rows for _ in range(e["sets"])])
 
 
 def garmin_payload(row: dict, extra: dict) -> dict:

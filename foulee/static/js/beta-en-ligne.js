@@ -14,10 +14,10 @@ export function betaOnlinePanel(box, boot, { toast, refresh }) {
     const server = online.canal === "beta" ? "la version bêta" : "la version stable";
     box.innerHTML = `
       <div class="inline-actions"><label class="switch"><input type="checkbox" data-beta ${on ? "checked" : ""} ${admin ? "disabled" : ""}>
-        <span>${on ? "Je reçois les nouveautés en test" : "Je reste sur la version stable"}</span></label></div>
+        <span>Recevoir les nouveautés en test</span></label></div>
       <p class="hint">${admin ? "Administrateur : tu vois toujours les nouveautés en test." : on
         ? "Tu vois les nouveautés avant tout le monde, quand l'administrateur en propose à l'essai. Elles peuvent encore bouger : dis-nous ce que tu en penses (« Un bug, une idée ? »)."
-        : "Tu ne vois que ce qui est ouvert à tous. Coche pour essayer les nouveautés avant les autres."}</p>
+        : "Décoché : tu ne vois que ce qui est ouvert à tous. Coché : tu essaies les nouveautés avant les autres."}</p>
       <p class="computed">${icon("info")}<span>${tests.length
         ? `En test en ce moment : ${tests.map((t) => `<b>${F.escape(t)}</b>`).join(", ")}.`
         : "Aucune nouveauté en test en ce moment : la case prendra effet à la prochaine."}
@@ -30,7 +30,7 @@ export function betaOnlinePanel(box, boot, { toast, refresh }) {
         toast?.(on ? "C'est noté : tu recevras les nouveautés en test." : "C'est noté : tu restes sur la version stable.");
         paint();
         refresh?.();
-      } catch (err) { e.target.checked = !wanted; toast?.(err.message, true); }
+      } catch (err) { e.target.checked = !wanted; toast?.(err.message, { error: true }); }
     });
   };
   paint();

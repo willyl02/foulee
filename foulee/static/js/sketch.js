@@ -29,10 +29,6 @@ export function steps(blocs, vma) {
   return out;
 }
 
-export function totalMinutes(blocs, vma) {
-  return steps(blocs, vma).reduce((t, s) => t + s.minutes, 0);
-}
-
 /** Le SVG (largeur 100 %, hauteur en px) ; approx : séance type devinée du nom, dessinée en pâle. */
 export function sketchSVG(blocs, { vma = null, height = 18, approx = false, label = "" } = {}) {
   const list = steps(blocs, vma);

@@ -84,8 +84,18 @@ def read_vo2max(data: bytes) -> float | None:
     return vo2max_of(messages, sport)
 
 
+def messages_of(data: bytes) -> dict:
+    """Les messages bruts d'un FIT."""
+    decoder = Decoder(Stream.from_byte_array(bytearray(data)))
+    if not decoder.is_fit():
+        raise ValueError("Ce fichier n'est pas un fichier FIT")
+    return decoder.read(enable_crc_check=False)[0]
+
+
 def decode(data: bytes) -> dict:
-    """Décode un FIT (octets bruts) en dictionnaire de courbes, tours et résumé."""
+    """Décode un FIT (octets bruts) en dictionnaire de courbes, tours, séries de renfo et résumé."""
+    from . import renfo_series  # import tardif : il lit les nombres avec ce module
+
     decoder = Decoder(Stream.from_byte_array(bytearray(data)))
     if not decoder.is_fit():
         raise ValueError("Ce fichier n'est pas un fichier FIT")
@@ -177,6 +187,7 @@ def decode(data: bytes) -> dict:
         "start_utc": start.strftime("%Y-%m-%d %H:%M:%S"),
         "streams": streams,
         "laps": laps,
+        "sets": renfo_series.read(messages),
         "session": {
             "distance_m": _num(session.get("total_distance")),
             "timer_s": _num(session.get("total_timer_time")),

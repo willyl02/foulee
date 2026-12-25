@@ -50,6 +50,8 @@ SECRETS = {
     "relais-garmin-appli": ("relais-garmin-appli", "relais-garmin-appli", None),
     "relais-garmin-cle": ("relais-garmin-cle", "relais-garmin-cle", None),
     "relais-garmin-variante": ("relais-garmin-variante", "relais-garmin-variante", None),  # façon d'appeler Garmin qui marche
+    # la clé qui signe les notifications envoyées aux téléphones (relais/push.py)
+    "relais-push-cle": ("relais-push-cle", "relais-push-cle", None),
     # et le service d'envoi d'e-mails (serveur SMTP, identifiant, clé SMTP, expéditeur)
     "relais-email": ("relais-email", "relais-email", None),
 }

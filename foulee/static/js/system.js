@@ -4,7 +4,8 @@ import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { installUpdate, noAnswer as noUpdateAnswer, refreshUpdateAlert, waitFor } from "./maj.js";
-import { isOnline, onlineSections, wireOnline } from "./en-ligne.js";
+import { isOnline } from "./en-ligne.js";
+import { connectionSections, wireConnections } from "./settings-connexions.js";
 import { calendarPanel } from "./settings-calendrier.js";
 import { coachPanel } from "./settings-coach.js";
 import { KEY_STEPS, tutorial, wireTutorials } from "./tuto.js";
@@ -14,6 +15,7 @@ import { withingsPanel } from "./settings-withings.js";
 import { claudeOnlinePanel } from "./claude-en-ligne.js";
 import { betaOnlinePanel } from "./beta-en-ligne.js";
 import { installPanel } from "./installer.js";
+import { ask } from "./fenetres.js";
 
 const CLAUDE_DOWNLOAD = "https://claude.ai/download";
 const GITHUB_TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new";
@@ -31,15 +33,13 @@ function contentText(content) {
 // ================================================================ sections
 export function systemSections(boot) {
   if (isOnline(boot)) {
-    // Foulée en ligne : son compte et sa montre, puis les mêmes connexions que la version installée (sauf Strava,
-    // réservé à la version installée par ses règles) ; rien de la machine
+    // Foulée en ligne : son compte, puis une carte par service (sauf Strava, réservé à la version installée par ses
+    // règles) ; rien de la machine
     const on = (name) => boot.en_ligne?.fonctions?.[name] !== false;  // l'administrateur du club peut en retirer
-    return onlineSections(boot)
-      + (on("cle_garmin") ? section("cle", "Clé API Garmin (facultative)", "La liaison de ta montre (au-dessus) suffit : Garmin envoie tes données tout seul. Ta clé de l'API personnelle de Garmin, en plus, importe tout ton historique et complète chaque synchro, automatique (toutes les 3 heures par défaut) ou lancée avec le bouton « Synchroniser », comme dans la version installée. Elle est rangée sur le serveur, dans un fichier que seul Foulée lit ; « Supprimer » l'efface.") : "")
-      + (on("withings") ? section("withings", "Withings", "Balance, tensiomètre, Sleep Analyzer, montre : relie ton compte Withings et tes mesures arrivent dans Foulée avec la synchro, dans une vue « Withings » qui s'ajoute toute seule.") : "")
-      + (on("calendrier") ? section("calendrier", "Calendrier d'entraînement", "Tes séances prévues et tes courses, depuis ton calendrier Garmin Connect (ou un agenda Google, celui du club…) : colle son lien de publication, et Foulée ajoute une vue «&nbsp;Calendrier&nbsp;» à la colonne et tes séances prévues dans «&nbsp;Ta semaine&nbsp;», face à ce que tu as fait.") : "")
-      + section("coach", "Coach et élèves", "Ton compte en ligne est aussi ton compte sur le relais du club : comme coach, tu invites tes élèves (page «&nbsp;Mes élèves&nbsp;») ; comme élève, tu retrouves ton coach (page «&nbsp;Mon coach&nbsp;»), ses séances et ses messages, et tu choisis ce que tu partages. Les séances de l'Atelier partent sur ta montre par le même chemin.")
-      + (boot.coach ? section("notifications", "Notifications", `Sois prévenu sur ton téléphone ${boot.coach.role === "coach" ? "quand un élève t'écrit" : "quand ton coach t'envoie une séance, la modifie ou l'annule, et quand il t'écrit"} : c'est le relais du club qui envoie, même quand Foulée est fermé.`) : "")
+    return connectionSections(boot, on)
+      + section("coach", "Coach et élèves", boot.coach?.role === "coach" ? "Ton groupe est dans «&nbsp;Mes élèves&nbsp;», dans la colonne de gauche. Ici : ton compte de coach et ton mot de passe."
+        : "Ton coach te propose des séances et suit ton entraînement, avec ce que tu choisis de partager. Avec ou sans coach, les séances de l'Atelier partent sur ta montre.")
+      + section("notifications", "Notifications", `${boot.coach ? `Ton téléphone te prévient ${boot.coach.role === "coach" ? "quand un élève t'écrit" : "quand ton coach t'envoie une séance, la modifie ou l'annule, et quand il t'écrit"}, même quand Foulée est fermé. ` : "Ton adresse e-mail, et comment Foulée te prévient. "}Et ta semaine par e-mail le dimanche soir, si tu veux.`)
       // le connecteur Claude (l'administrateur du club peut le retirer)
       + (on("claude") ? section("claude-en-ligne", "Claude", "Pose tes questions à Claude sur tes séances, ta forme, ton sommeil ou tes allures : il lit tes données Foulée, celles de ton compte seulement, une fois que tu l'as autorisé.") : "")
       + section("installer", "Installer Foulée", "Foulée comme une application, sur cet ordinateur ou ce téléphone : rien à télécharger, c'est ton navigateur qui l'installe.")
@@ -54,7 +54,7 @@ export function systemSections(boot) {
   parts.push(section("strava", "Strava", `Une montre Coros, Suunto, Polar ou Apple, un compteur de vélo, une séance de musculation notée sur Strava : relie ton compte Strava, en lecture seule, et ces séances rejoignent les tiennes. Celles que Garmin donne déjà ne comptent qu'une fois${(boot.utilisateurs || []).length > 1 ? ". Chaque profil relie son propre compte" : ""}.`));
   parts.push(section("calendrier", "Calendrier d'entraînement", `Tes séances prévues et tes courses, depuis ton calendrier Garmin Connect (ou un agenda Google, celui du club…) : colle son lien de publication, et Foulée ajoute une vue «&nbsp;Calendrier&nbsp;» à la colonne et tes séances prévues dans «&nbsp;Ta semaine&nbsp;», face à ce que tu as fait${(boot.utilisateurs || []).length > 1 ? ". Chaque profil relie son propre calendrier" : ""}.`));
   parts.push(section("coach", "Coach et élèves", `Relie ce profil au relais de ton club : comme élève, avec le code d'invitation de ton coach, ou comme coach, pour inviter tes élèves (une page «&nbsp;Mon coach&nbsp;» ou «&nbsp;Mes élèves&nbsp;» s'ajoute alors à la colonne). Sans coach, un compte sur le relais Foulée sert à envoyer les séances de l'Atelier sur ta montre${(boot.utilisateurs || []).length > 1 ? ". Chaque profil se relie avec son propre compte" : ""}.`));
-  if (boot.coach) parts.push(section("notifications", "Notifications", `Sois prévenu sur ton téléphone ${boot.coach.role === "coach" ? "quand un élève t'écrit" : "quand ton coach t'envoie une séance, la modifie ou l'annule, et quand il t'écrit"} : c'est le relais du club qui envoie, même quand Foulée est fermé.`));
+  if (boot.coach) parts.push(section("notifications", "Notifications", `Ton téléphone te prévient ${boot.coach.role === "coach" ? "quand un élève t'écrit" : "quand ton coach t'envoie une séance, la modifie ou l'annule, et quand il t'écrit"}, même quand Foulée est fermé.`));
   if (boot.utilisateur && !boot.utilisateur.principal) {
     // Le reste concerne toute l'installation : c'est l'affaire de l'utilisateur principal
     const head = (boot.utilisateurs || []).find((u) => u.principal);
@@ -92,13 +92,13 @@ function section(name, title, intro) {
 
 export function wireSystem(root, boot, ctx) {
   const find = (name) => root.querySelector(`[data-section="${name}"] [data-body]`);
-  if (isOnline(boot)) wireOnline(root, boot, { toast: ctx.toast, onChange: ctx.onWithings });
+  if (isOnline(boot)) wireConnections(root, boot, { toast: ctx.toast, startSync: ctx.startSync, refresh: ctx.onWithings, keyPanel, section: ctx.section });
   if (find("cle")) keyPanel(find("cle"), boot, ctx);
   if (find("withings")) withingsPanel(find("withings"), boot, { toast: ctx.toast, startSync: ctx.startSync, onChange: ctx.onWithings });
   if (find("strava")) stravaPanel(find("strava"), boot, { toast: ctx.toast, startSync: ctx.startSync, onChange: ctx.onWithings });
   if (find("calendrier")) calendarPanel(find("calendrier"), boot, { toast: ctx.toast, onChange: ctx.onWithings });
   if (find("coach")) coachPanel(find("coach"), boot, { toast: ctx.toast, onChange: ctx.onWithings });
-  if (find("notifications")) notificationsPanel(find("notifications"), { toast: ctx.toast });
+  if (find("notifications")) notificationsPanel(find("notifications"), { toast: ctx.toast, boot });
   if (find("dossier")) folderPanel(find("dossier"), boot, ctx);
   if (find("claude")) claudePanel(find("claude"), ctx);
   if (find("claude-en-ligne")) claudeOnlinePanel(find("claude-en-ligne"), { toast: ctx.toast });
@@ -158,7 +158,7 @@ export async function keyPanel(box, boot, { toast, onSaved, compact = false, gui
     box.querySelector("[data-key-edit]")?.addEventListener("click", () => { render(true); box.querySelector("[data-key-input]")?.focus(); });
     box.querySelector("[data-key-cancel]")?.addEventListener("click", () => render(false));
     box.querySelector("[data-key-forget]")?.addEventListener("click", async () => {
-      if (!window.confirm(`Supprimer la clé ${where} ? La synchro s'arrêtera jusqu'à ce que tu en enregistres une autre.`)) return;
+      if (!(await ask(`Supprimer la clé ${where} ? La synchro s'arrêtera jusqu'à ce que tu en enregistres une autre.`, "Supprimer"))) return;
       try {
         info = await api.del("/api/cle");
         toast("Clé supprimée.");

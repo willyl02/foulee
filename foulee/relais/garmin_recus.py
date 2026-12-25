@@ -166,6 +166,8 @@ def process(data: dict) -> dict:
     batches: dict[int, dict[str, list[dict]]] = {}
     with store.session() as conn:
         links = _links(conn)
+        # un compte fermé par son membre (departs.py) : ce qui arrive attend, chiffré, qu'il le garde ou qu'il s'efface
+        asleep = {row["compte_id"] for row in conn.execute("SELECT compte_id FROM departs")}
         for item in data.get("deregistrations") or []:
             row = links.get(str((item or {}).get("userId") or ""))
             if row is not None:
@@ -194,7 +196,7 @@ def process(data: dict) -> dict:
                 counts["ranges"] += 1
                 if kind == "activityFiles":
                     files.append((row["compte_id"], record))
-                else:
+                elif row["compte_id"] not in asleep:
                     batches.setdefault(row["compte_id"], {}).setdefault(kind, []).append(record)
         # pour l'administrateur (« foulee relais garmin recus ») : le dernier envoi de Garmin, sans son contenu
         last = {"le": store.now(), "types": sorted(k for k in TYPES.values() if isinstance(data.get(k), list)),
@@ -314,11 +316,13 @@ def fetch_file(account_id: int, record: dict) -> bool:
         return False
     with store.session() as conn:
         row = garmin.link_row(conn, account_id)
+        asleep = conn.execute("SELECT 1 FROM departs WHERE compte_id = ?", (account_id,)).fetchone()
         if row is None or not row["donnees"]:
             return False  # accord retiré pendant le téléchargement
         save(conn, account_id, "fit", _key(record), _day(record),
              {"fileType": record.get("fileType"), "data": base64.b64encode(content).decode()})
-    _fit_into_space(account_id, _key(record), content, record)
+    if not asleep:
+        _fit_into_space(account_id, _key(record), content, record)
     return True
 
 

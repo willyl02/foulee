@@ -27,6 +27,7 @@ MIDDLE = (128, 232, 328, 320)  # barre du milieu, rouge (par-dessus la jambe)
 # nom : (taille, fond jusqu'aux bords, taille du F) ; Android découpe l'icône « maskable » en cercle
 PNG_ICONS = {"icon-192.png": (192, False, 1.0), "icon-512.png": (512, False, 1.0),
              "icon-maskable-512.png": (512, True, 0.72), "apple-touch-icon.png": (180, True, 0.86)}
+BADGE = ("badge-96.png", 96)
 
 
 def draw(size: int, full_bleed: bool = False, shrink: float | None = None):
@@ -82,7 +83,21 @@ def write_png_icons(folder: str | Path) -> list[Path]:
         path = folder / name
         image.save(path, format="PNG", optimize=True)
         written.append(path)
-    return written
+    path = folder / BADGE[0]
+    badge(BADGE[1]).save(path, format="PNG", optimize=True)
+    return [*written, path]
+
+
+def badge(size: int):
+    """La silhouette du F, seule : Android la peint de sa couleur dans la barre d'état, à côté de l'heure."""
+    from PIL import Image, ImageDraw
+
+    scale, unit = 4, size * 4 / (STEM[3] - STEM[1])
+    picture = Image.new("RGBA", (size * scale, size * scale), (0, 0, 0, 0))
+    pen, left = ImageDraw.Draw(picture), (size * scale - (TOP[2] - TOP[0]) * unit) / 2
+    for x0, y0, x1, y1 in (STEM, TOP, MIDDLE):
+        pen.rectangle((left + (x0 - STEM[0]) * unit, (y0 - STEM[1]) * unit, left + (x1 - STEM[0]) * unit - 1, (y1 - STEM[1]) * unit - 1), fill=WHITE)
+    return picture.resize((size, size), Image.Resampling.LANCZOS)
 
 
 def write_iconset(folder: str | Path) -> Path:

@@ -1,12 +1,35 @@
 import os
 import sys
+import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
+import requests
+
+# À l'heure du club, comme le serveur (scripts/configurer-serveur.sh) : les machines de GitHub sont en UTC, encore la
+# veille entre minuit et 1 h ou 2 h à Paris.
+os.environ["TZ"] = "Europe/Paris"
+if hasattr(time, "tzset"):  # absent de Windows
+    time.tzset()
 
 sys.path.insert(0, str(Path(__file__).parent))
 
 from foulee import sync as _sync  # noqa: E402
+
+# Aucun test ne sort sur Internet. Posé une fois pour toute la suite, et pas par test : une synchro lancée en fond peut
+# finir après le sien, quand les faux services et leurs adresses ne sont déjà plus en place.
+_real_send = requests.adapters.HTTPAdapter.send
+
+
+def _local_only(self, request, **kwargs):
+    host = urlsplit(request.url).hostname or ""
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise requests.ConnectionError(f"Appel à {host} refusé pendant les tests")
+    return _real_send(self, request, **kwargs)
+
+
+requests.adapters.HTTPAdapter.send = _local_only
 
 REAL_NEW_ACTIVITIES = _sync.new_garmin_activities  # la vraie veille, pour test_veille_vo2_periodes
 
@@ -50,6 +73,15 @@ def isolated(tmp_path, monkeypatch):
         raise AssertionError("Appel au vrai Garmin pendant les tests")
 
     monkeypatch.setattr(relay_garmin, "transport", no_garmin)
+    # Les parcours : jamais le vrai moteur de chemins, ni la recherche d'adresse de l'IGN
+    from foulee.parcours import adresse, moteur
+
+    def no_service(*args, **kwargs):
+        raise AssertionError("Appel à un vrai service de parcours pendant les tests")
+
+    monkeypatch.delenv("FOULEE_PARCOURS", raising=False)
+    monkeypatch.setattr(moteur, "fetch", no_service)
+    monkeypatch.setattr(adresse, "ask", no_service)
     # La politesse envers le vrai Garmin (0,4 s entre deux appels) ne sert à rien face au faux Garmin des tests
     from foulee.garmin import client as garmin_client
 
@@ -64,8 +96,19 @@ def isolated(tmp_path, monkeypatch):
     from foulee.relais import service
 
     service.forget_cache()
+    from foulee import enligne_accueil
+
+    monkeypatch.setattr(enligne_accueil, "SYNC", True)  # la réponse d'un coach se règle sur-le-champ, pas dans un fil
     monkeypatch.setattr(sync, "disabled_sources", None)
     monkeypatch.setattr(sync, "interval_floor", None)
     yield tmp_path
     updates.WATCH.forget()
     service.forget_cache()
+
+
+def version_installee(monkeypatch, version: str) -> None:
+    """Fait croire à l'interface qu'elle tourne en ``version`` (chaque partie de l'API lit son numéro)."""
+    from foulee.api import machine, tableau
+
+    for part in (machine, tableau):
+        monkeypatch.setattr(part, "__version__", version)

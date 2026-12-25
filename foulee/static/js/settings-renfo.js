@@ -83,7 +83,7 @@ export function renfoEditor(box, boot) {
 
       <div class="rr-block">
         <h3>Niveau</h3>
-        <div class="segmented rr-levels" role="radiogroup" aria-label="Niveau">${opts.niveaux.map((n) => `<button type="button" role="radio" data-level="${n.cle}" aria-checked="${z.niveau === n.cle}" aria-pressed="${z.niveau === n.cle}">${F.escape(n.libelle)}</button>`).join("")}</div>
+        <div class="segmented rr-levels" role="radiogroup" aria-label="Niveau">${opts.niveaux.map((n) => `<button type="button" role="radio" data-level="${n.cle}" aria-checked="${z.niveau === n.cle}">${F.escape(n.libelle)}</button>`).join("")}</div>
         <p class="hint">${F.escape(level?.texte || "")} Le nombre de séries proposé quand tu ajoutes un exercice dans l'Atelier, et celui des séances toutes faites.</p>
       </div>
 

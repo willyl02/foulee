@@ -29,7 +29,15 @@ DURATION_OFF = -15.0
 RACE = 5.0
 
 
+BRAND = "foulee coach "   # le préfixe des séances envoyées par Foulée (workout_fit.BRAND)
+
+
 def norm(text: str | None) -> str:
+    """Un titre, pour le comparer (voir _plain), sans le « Foulée Coach - » que Foulée met devant en l'envoyant."""
+    return _plain(text).removeprefix(BRAND)
+
+
+def _plain(text: str | None) -> str:
     """minuscules, sans accents ni ponctuation : « Mézy-Moulins - 21KM-S3-2-Seuil 60 » → « mezy moulins 21km s3 2 seuil 60 »."""
     text = COACH_SUFFIX.sub("", text or "")
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
@@ -117,4 +125,4 @@ def same_session(coach_title: str, coach_date: str, title: str, day: str) -> boo
     a, b = norm(coach_title), norm(title)
     if coach_date != day or not a or not b:
         return False
-    return a == b or (len(b) >= 40 and a.startswith(b))  # Garmin coupe le nom d'un entraînement à 50 caractères
+    return a == b or (len(_plain(title)) >= 40 and a.startswith(b))  # Garmin coupe le nom d'un entraînement à 50 caractères

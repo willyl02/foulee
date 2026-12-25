@@ -148,9 +148,10 @@ def describe(goal: dict | None, settings: dict, today: date | None = None) -> di
     distance = float(goal.get("distance_km") or 0)
     if seconds and distance:
         speed = distance * 1000 / seconds
-        vma = float(settings.get("vma_kmh") or 16)
+        vma = analysis.vma_of(settings)
         out.update(vitesse_cible=round(speed, 3), allure_cible=metrics.fmt_pace(speed),
-                   vitesse_cible_kmh=round(speed * 3.6, 2), pct_vma=round(speed * 3.6 / vma * 100, 1))
+                   vitesse_cible_kmh=round(speed * 3.6, 2), 
+                   pct_vma=round(speed * 3.6 / vma * 100, 1) if vma else None)
     return out
 
 
@@ -225,6 +226,59 @@ def _calendar_races(conn: sqlite3.Connection, known: list[dict], today: date) ->
         out.append({"date": row["date"], "nom": name[:80], "lieu": row["location"],
                     "distance_km": guess_distance(name), "dans_jours": (date.fromisoformat(row["date"]) - today).days})
     return out
+
+
+def _dated(settings: dict, start: date, end: date) -> list[dict]:
+    """Les objectifs datés de la période, le principal d'abord ; le même jour sur la même distance, c'est la même
+    course notée deux fois (« Semi de Paris », « Semi-marathon de Paris ») : une seule reste."""
+    out: list[dict] = []
+    for goal in [{**(settings.get("objectif") or {}), "id": PRINCIPAL}, *(settings.get("objectifs_secondaires") or [])]:
+        if not goal.get("nom") or not start.isoformat() <= (goal.get("date") or "") <= end.isoformat():
+            continue
+        if any(g["date"] == goal["date"] and (not g.get("distance_km") or not goal.get("distance_km")
+                                              or abs(g["distance_km"] - goal["distance_km"]) <= 0.05 * g["distance_km"])
+               for g in out):
+            continue
+        out.append(goal)
+    return out
+
+
+def with_goals(conn: sqlite3.Connection, settings: dict, planned: list[dict], start: date, end: date,
+               today: date | None = None) -> list[dict]:
+    """Les événements du calendrier (calendrier.plan) et les objectifs de la période. Une course déjà au calendrier
+    ce jour-là EST l'objectif : elle le porte (« objectif »), sans doublon ; sinon l'objectif s'ajoute comme une
+    course, avec un identifiant en texte (« objectif:… »)."""
+    today = today or date.today()
+    planned = [dict(p) for p in planned]
+    for goal in _dated(settings, start, end):
+        info = describe(goal, settings, today) or {}
+        card = {"id": goal.get("id"), "nom": goal["nom"], "principal": goal.get("id") == PRINCIPAL,
+                **{k: info.get(k) for k in ("distance_km", "d_plus_m", "temps_cible", "allure_cible")}}
+        race = next((p for p in planned if p["type"] == "course" and p["date"] == goal["date"]
+                     and not p.get("objectif")), None)
+        if race is not None:
+            race["objectif"] = card
+            continue
+        day = date.fromisoformat(goal["date"])
+        result = find_result(conn, goal) if day <= today else None
+        planned.append({
+            "id": f"objectif:{goal.get('id')}", "date": goal["date"], "heure": None, "fin": None, "titre": goal["nom"],
+            "description": goal.get("note") or None, "lieu": None, "type": "course", "sport": None, "sport_label": None,
+            "statut": "fait" if result else "manque" if day < today else "aujourdhui" if day == today else "a_venir",
+            "seance_id": result["seance_id"] if result else None, "seance_nom": result["nom"] if result else None,
+            "coach": False, "coach_id": None, "journee": True, "lien": "auto" if result else None, "objectif": card})
+    return sorted(planned, key=lambda p: p["date"])  # tri stable : l'ordre du jour ne change pas
+
+
+def next_goal(settings: dict, today: date | None = None) -> dict | None:
+    """Le prochain objectif daté, sous la forme de calendrier.next_race."""
+    today = today or date.today()
+    goals = _dated(settings, today, date.max)
+    if not goals:
+        return None
+    goal = min(goals, key=lambda g: g["date"])
+    return {"date": goal["date"], "heure": None, "titre": goal["nom"], "lieu": None,
+            "dans_jours": (date.fromisoformat(goal["date"]) - today).days}
 
 
 def _fold(text: Any) -> str:

@@ -4,7 +4,8 @@
 #
 # Services mis en place :
 #   foulee-relais          le relais, sur 127.0.0.1:8770 (le tunnel Cloudflare l'amène sur Internet en HTTPS)
-#   foulee-relais-maj      la mise à jour automatique depuis GitHub, chaque nuit vers 4 h 30
+#   foulee-relais-maj      la mise à jour automatique depuis GitHub, chaque nuit vers 4 h 45 (après la
+#                          sauvegarde automatique de 4 h 30)
 #                          (canal de FOULEE_CANAL : « beta » pendant les essais, puis « stable »)
 # Et le message d'accueil à la connexion SSH (/etc/update-motd.d/90-foulee, modèle scripts/motd-relais.sh) :
 # l'état du relais et les commandes usuelles (FOULEE_MOTD=0 dans /etc/default/foulee pour s'en passer).
@@ -90,7 +91,7 @@ Type=oneshot
 WorkingDirectory=$ROOT
 EnvironmentFile=$ENV_FILE
 Environment=HOME=/root GIT_TERMINAL_PROMPT=0 UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_CACHE_DIR=/opt/uv/cache PATH=/usr/local/bin:/usr/bin:/bin
-ExecStart=$ROOT/.venv/bin/python $ROOT/scripts/maj_serveur.py installer --console
+ExecStart=$ROOT/.venv/bin/python $ROOT/scripts/maj_serveur.py installer --auto --console
 TimeoutStartSec=20min
 EOF
 
@@ -99,7 +100,7 @@ cat > /etc/systemd/system/foulee-relais-maj.timer <<EOF
 Description=Foulée : mise à jour du relais, chaque nuit
 
 [Timer]
-OnCalendar=*-*-* 04:30
+OnCalendar=*-*-* 04:45
 RandomizedDelaySec=20min
 Persistent=true
 
@@ -109,6 +110,10 @@ EOF
 
 systemctl daemon-reload
 systemctl enable --now foulee-relais.service foulee-relais-maj.timer >/dev/null 2>&1
+
+# --- Le moteur des parcours, s'il est installé : son réglage suit la version de Foulée. Un souci de ce côté ne doit pas
+# faire échouer la mise à jour du relais
+bash "$ROOT/scripts/installer-parcours.sh" --configurer || echo "Moteur des parcours : réglages pas refaits." >&2
 
 # --- Message d'accueil à la connexion SSH : l'état du relais et les commandes usuelles
 MOTD=/etc/update-motd.d/90-foulee

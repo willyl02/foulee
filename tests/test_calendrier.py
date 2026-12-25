@@ -152,6 +152,103 @@ def test_history_is_kept_and_the_future_replaced():
     assert [r["date"] for r in rows if r["title"] == "10 km de la Vallée"] == [day(12).isoformat()]
 
 
+def follow(conn, ident: str, when: dt.date, title: str, sport: str = "course", source: str | None = None) -> None:
+    """Une activité faite en suivant l'entraînement ``title`` sur la montre."""
+    from foulee.garmin import seances
+
+    add_activity(conn, ident, when, sport, f"Nogentel - {title}")
+    seances.ensure_table(conn)
+    workout = {"workoutName": title, "sportType": {"sportTypeKey": "strength_training" if sport == "renfo" else "running"},
+               "workoutSegments": [], **({"_source": source} if source else {})}
+    seances._store(conn, seances.followed_key(ident), 200, workout)
+
+
+def test_days_without_a_reading_are_filled_from_the_sessions_followed():
+    """Une sauvegarde de douze jours remise en place : Garmin ne redonne pas les séances prévues entre-temps, l'activité
+    faite en les suivant garde leur nom."""
+    def plan_of(days):
+        return "\r\n".join(["BEGIN:VCALENDAR", "PRODID:-//Garmin Connect//ICalProvider 1.0//EN",
+                            *[line for i, (d, title) in enumerate(days) for line in
+                              ("BEGIN:VEVENT", f"UID:20261209T16332{i}Z-17851940{i}@172.0.0.1",
+                               f"DTSTART;VALUE=DATE:{day(d):%Y%m%d}", f"SUMMARY:{title}", "END:VEVENT")],
+                            "END:VCALENDAR"])
+
+    with db.session() as conn:
+        old = plan_of([(-12, "S6-4 Endurance"), (-11, "S6-5 Endurance"), (-10, "S6-6 Vitesse"), (-8, "S6-9 Sortie longue"),
+                       (-7, "Renforcement S7-1")])
+        calendrier.store(conn, calendrier.parse(old, day(-12)), today=day(-12))
+        conn.execute("UPDATE calendar_events SET fetched_at = ?", (f"{day(-12).isoformat()} 17:28:49",))
+        follow(conn, "garmin:1", day(-11), "S6-5 Endurance")
+        follow(conn, "garmin:2", day(-8), "S6-6 Vitesse")                       # déplacée de J-10 à J-8
+        follow(conn, "garmin:3", day(-7), "Renforcement S7-1", "renfo")
+        follow(conn, "garmin:4", day(-6), "S7-2 Seuil")                         # jamais lue
+        follow(conn, "garmin:5", day(-5), "Balade", source="intervalles")       # rien ne dit qu'elle était prévue
+        add_activity(conn, "garmin:6", day(-4), "course", "Footing libre")
+        feed = calendrier.parse_feed(plan_of([(0, "S8-2 Seuil"), (1, "S8-5 Endurance")]), TODAY)
+        for _ in range(3):  # à chaque lecture, sans rien doubler
+            calendrier.apply(conn, *feed)
+        items = {(p["date"], p["titre"]): p for p in calendrier.plan(conn, day(-12), day(-1))}
+        assert {k: p["statut"] for k, p in items.items()} == {
+            (day(-12).isoformat(), "S6-4 Endurance"): "manque",
+            (day(-11).isoformat(), "S6-5 Endurance"): "fait",
+            (day(-8).isoformat(), "S6-6 Vitesse"): "fait",
+            (day(-8).isoformat(), "S6-9 Sortie longue"): "manque",
+            (day(-7).isoformat(), "Renforcement S7-1"): "fait",
+            (day(-6).isoformat(), "S7-2 Seuil"): "fait"}
+        assert items[(day(-8).isoformat(), "S6-6 Vitesse")]["seance_id"] == "garmin:2"
+        # l'activité supprimée emporte la séance retrouvée grâce à elle
+        conn.execute("DELETE FROM activities WHERE id = 'garmin:4'")
+        calendrier.apply(conn, *feed)
+        assert not conn.execute("SELECT 1 FROM calendar_events WHERE title = 'S7-2 Seuil'").fetchone()
+
+
+def test_a_missed_session_can_be_removed():
+    """Annulée dans Garmin après la dernière lecture, elle resterait barrée pour toujours."""
+    def put(conn, title, offset, uid):
+        return conn.execute(calendrier.INSERT, (day(offset).isoformat(), None, None, 1, title, None, None, "seance", "course",
+                                                uid, db.now_iso())).lastrowid
+
+    with db.session() as conn:
+        db.set_meta(conn, "calendrier_info", json.dumps({"garmin": True}))
+        missed, done, later = put(conn, "S6-8", -3, "a"), put(conn, "S6-9", -2, "b"), put(conn, "S7-1", 2, "c")
+        coach = put(conn, "VMA (coach)", -4, "coach:3")
+        add_activity(conn, "garmin:1", day(-2), "course", "Nogentel - S6-9")
+        conn.commit()
+    with TestClient(web.create_app(), base_url="http://127.0.0.1:8765") as http:
+        def shown():
+            res = http.get("/api/calendrier", params={"start": day(-5).isoformat(), "end": day(5).isoformat()})
+            return {p["id"]: bool(p.get("retirable")) for p in res.json()["evenements"]}
+
+        assert shown() == {missed: True, done: False, later: False, coach: False}
+        for ident in (done, later, coach, 9999):
+            assert http.delete(f"/api/calendrier/evenements/{ident}", headers=WRITE).status_code == 400
+        assert http.delete(f"/api/calendrier/evenements/{missed}", headers=WRITE).json()["retiree"]["titre"] == "S6-8"
+        assert set(shown()) == {done, later, coach}
+        # un autre agenda publie son passé : elle y reviendrait
+        with db.session() as conn:
+            db.set_meta(conn, "calendrier_info", json.dumps({"garmin": False}))
+            again = put(conn, "S6-8", -3, "a")
+            conn.commit()
+        assert shown()[again] is False
+
+
+def test_a_calendar_read_every_day_is_never_filled():
+    """Une séance de la bibliothèque lancée sans être prévue reste « hors plan »."""
+    feed = calendrier.parse_feed(garmin_feed(TODAY), TODAY)
+    with db.session() as conn:
+        db.set_meta(conn, "calendrier_lu_le", f"{day(-1).isoformat()} 21:00:00")
+        follow(conn, "garmin:1", day(-1), "Séance libre")
+        calendrier.apply(conn, *feed)
+        assert not conn.execute("SELECT 1 FROM calendar_events WHERE date < ?", (TODAY.isoformat(),)).fetchone()
+        # trois jours sans lecture, et l'activité n'arrive qu'après la reprise : le trou est retenu
+        db.set_meta(conn, "calendrier_lu_le", f"{day(-4).isoformat()} 21:00:00")
+        calendrier.apply(conn, *feed)
+        follow(conn, "garmin:2", day(-2), "Séance du plan")
+        calendrier.apply(conn, *feed)
+        assert {r["title"] for r in conn.execute("SELECT title FROM calendar_events WHERE date < ?", (TODAY.isoformat(),))} \
+            == {"Séance libre", "Séance du plan"}
+
+
 def test_a_session_of_today_that_leaves_the_feed_stays():
     with db.session() as conn:
         calendrier.store(conn, calendrier.parse(garmin_feed(TODAY), TODAY), today=TODAY)
@@ -318,6 +415,28 @@ def test_claude_sees_the_plan_but_never_the_link(calendar):
     assert any(p["titre"] == "Footing 45 min" for d in week["jours"] for p in d["prevu"])
     rows = mcp_server.requete_sql("SELECT * FROM meta")
     assert secret_free(state, plan, week, rows, mcp_server.schema_base())
+
+
+def test_a_session_has_a_duration_only_when_it_is_written(isolated):
+    """La même réponse partout (calendrier, séance du jour, Parcours, Claude) : calendrier.plan la donne."""
+    with db.session() as conn:
+        for title in ("Sortie longue 1 h 20", "21KM-S8-5-Endurance Fondamentale", "Seuil 3 × 10 min"):
+            conn.execute(calendrier.INSERT, (TODAY.isoformat(), None, None, 1, title, None, None, "seance", "course", None, "x"))
+        assert [p["minutes"] for p in calendrier.plan(conn, TODAY, TODAY)] == [80, None, None]
+
+
+def test_claude_never_gets_a_guessed_session(isolated):
+    """« Endurance fondamentale » : le dessin type (50 min) n'est pas le contenu prévu, Claude le citerait comme tel."""
+    from foulee import mcp_server
+
+    with db.session() as conn:
+        for title in ("21KM-S8-5-Endurance Fondamentale", "Footing 45 min"):
+            conn.execute(calendrier.INSERT, (TODAY.isoformat(), None, None, 1, title, None, None, "seance", "course", None, "x"))
+        assert [p["esquisse_approchee"] for p in calendrier.plan(conn, TODAY, TODAY)] == [True, False]
+    today = next(d["prevu"] for d in mcp_server.semaine()["jours"] if d["date"] == TODAY.isoformat())
+    for guessed, written in (mcp_server.calendrier_entrainement()["evenements"], today):
+        assert "blocs" not in guessed and guessed["contenu"] == "inconnu : le calendrier ne donne que le titre"
+        assert written["blocs"][0]["duree_min"] == 45
 
 
 def test_a_view_of_the_same_name_is_never_touched():
