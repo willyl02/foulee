@@ -77,6 +77,23 @@ def test_day_form_reads_each_signal_against_habits():
     assert "pas un avis médical" in form["note"]
 
 
+def test_a_short_night_before_a_race_does_not_say_to_rest():
+    """« Une journée facile te fera du bien », le matin de sa course : non. Le soir, si."""
+    today = date.today()
+    with db.session() as conn:
+        for i in range(1, 31):
+            _day(conn, today - timedelta(days=i), resting_hr=46)
+        _day(conn, today, resting_hr=53, sleep_s=5 * 3600, sleep_need_min=480, sleep_score=58)
+        settings = db.get_settings(conn)
+        settings["objectif"] = {"nom": "10 km du Lac", "date": today.isoformat(), "distance_km": 10, "temps_cible": "45:00"}
+        form = analysis.day_form(conn, today, settings)
+        assert form["verdict"] == "alerte"
+        assert form["bref"] == "Récupération incomplète, c'est fréquent avant une course : pars prudemment."
+        assert "FC de repos" in form["resume"] and "pars prudemment" in form["resume"] and "journée facile" not in form["resume"]
+        _activity(conn, "a1", today.isoformat(), 10.0)
+        assert analysis.day_form(conn, today, settings)["bref"].endswith("une journée facile te fera du bien.")
+
+
 def test_a_short_night_is_advice_not_an_alarm():
     """Deux grands bandeaux rouges, avec un triangle, accueillaient qui avait mal dormi : ça faisait peur, pour un conseil.
     Le rouge reste aux erreurs et aux séances manquées."""

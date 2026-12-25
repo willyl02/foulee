@@ -286,6 +286,35 @@ def test_a_quiet_day_tells_the_next_session():
         assert jour.day_page(conn, settings, date(2026, 12, 1))["prochaine"] is None
 
 
+def test_a_race_kept_only_among_my_goals_is_still_my_race():
+    """Le matin de sa course, l'Accueil disait « Rien de prévu aujourd'hui » à qui ne l'avait notée que dans Foulée, et la veille
+    il annonçait le footing d'après. Le calendrier, lui, la montrait."""
+    race = date(2026, 12, 27)
+    with db.session() as conn:
+        settings = db.get_settings(conn)
+        settings["objectif"] = {"nom": "10 km du Lac", "date": race.isoformat(), "distance_km": 10, "temps_cible": "45:00"}
+        _plan(conn, date(2026, 12, 29), "Footing 1h10")
+        found = jour.day_page(conn, settings, date(2026, 12, 26))["prochaine"]
+        assert (found["date"], found["titre"], found["type"], found["minutes"]) == ("2026-12-27", "10 km du Lac", "course", None)
+        page = jour.day_page(conn, settings, race)
+        (mine,) = page["prevues"]
+        assert (mine["titre"], mine["type"], mine["objectif"]["temps_cible"]) == ("10 km du Lac", "course", "45:00")
+        assert page["conseil"]["titre"] == "C'est le jour de ta course"
+        # un footing prévu le même jour ne passe pas devant elle
+        _plan(conn, race, "Footing 20min")
+        assert jour.day_page(conn, settings, date(2026, 12, 26))["prochaine"]["titre"] == "10 km du Lac"
+        assert [p["titre"] for p in jour.day_page(conn, settings, race)["prevues"]] == ["10 km du Lac", "Footing 20min"]
+        conn.execute("DELETE FROM calendar_events WHERE title = 'Footing 20min'")
+        # la même course, au calendrier aussi : une seule fois
+        _plan(conn, race, "10 km du Lac", kind="course")
+        (mine,) = jour.day_page(conn, settings, race)["prevues"]
+        assert mine["objectif"]["nom"] == "10 km du Lac" and isinstance(mine["id"], int)
+        # courue : place à la récup
+        _run(conn, race, [(10000, 2680, None)], name="10 km du Lac")
+        page = jour.day_page(conn, settings, race)
+        assert page["conseil"]["niveau"] == "fait" and page["prevues"][0]["statut"] == "fait"
+
+
 def _run(conn, day, laps, name="Course à pied", sport="course"):
     seconds, meters = sum(x[1] for x in laps), sum(x[0] for x in laps)
     conn.execute("INSERT INTO activities(id, source, source_id, date, start_local, sport, name, duration_s, moving_s, distance_m, "

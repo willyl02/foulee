@@ -550,6 +550,7 @@ def forme_du_jour(date_jour: str | None = None) -> dict[str, Any]:
         form = analysis.day_form(conn, analysis.to_date(date_jour) if date_jour else None, db.get_settings(conn))
     for signal in form["signaux"]:
         signal.get("graphe", {}).pop("affiches", None)  # les mêmes valeurs mises en forme : inutile ici
+    form.pop("bref", None)  # la même phrase sans la liste des signaux, pour la tuile
     return form
 
 

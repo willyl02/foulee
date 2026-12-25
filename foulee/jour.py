@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 
 import requests
 
-from . import analysis, calendrier, config, db, metrics, schedule
+from . import analysis, calendrier, config, db, metrics, objectifs, schedule
 
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 CACHE_KEY = "meteo_cache"
@@ -79,11 +79,17 @@ def _ready(conn: sqlite3.Connection, day: date) -> dict[int, dict]:
     return {r["id"]: {"cle": key, "parcours": found[key]} for r in rows if (key := calendrier.event_key(r)) in found}
 
 
-def _next(conn: sqlite3.Connection, day: date) -> dict | None:
+def _planned(conn: sqlite3.Connection, settings: dict, start: date, end: date, rows: list | None = None) -> list[dict]:
+    """Les séances et les courses prévues : celles du calendrier, et les objectifs qui n'y sont pas (une course notée seulement
+    dans Foulée est une course quand même). Une course passe devant les autres séances de son jour."""
+    plan = objectifs.with_goals(conn, settings, calendrier.plan(conn, start, end, activities=rows), start, end)
+    return sorted((p for p in plan if p["type"] != "autre"), key=lambda p: (p["date"], p["type"] != "course"))
+
+
+def _next(conn: sqlite3.Connection, settings: dict, day: date) -> dict | None:
     """La prochaine séance (ou course) après ce jour, dans les trois semaines."""
-    coming = calendrier.plan(conn, day + timedelta(days=1), day + timedelta(days=NEXT_DAYS))
-    found = next((p for p in coming if p["type"] != "autre"), None)
-    return {k: found[k] for k in ("date", "titre", "type", "sport", "minutes")} if found else None
+    coming = _planned(conn, settings, day + timedelta(days=1), day + timedelta(days=NEXT_DAYS))
+    return {k: coming[0].get(k) for k in ("date", "titre", "type", "sport", "minutes")} if coming else None
 
 
 def efforts(conn: sqlite3.Connection, activity: sqlite3.Row, planned: dict | None, vma: float | None) -> dict | None:
@@ -109,7 +115,7 @@ def efforts(conn: sqlite3.Connection, activity: sqlite3.Row, planned: dict | Non
 def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) -> dict:
     day = day or date.today()
     rows = analysis.fetch_activities(conn, day, day)
-    planned = [p for p in calendrier.plan(conn, day, day, activities=rows) if p["type"] != "autre"]
+    planned = _planned(conn, settings, day, day, rows)
     vma = settings.get("vma_kmh") or None
     form = analysis.day_form(conn, day, settings)
     hrp = analysis.hr_profile(conn, settings) if rows else None
@@ -137,7 +143,7 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
     return {"date": day.isoformat(), "poste": plan, "vma": vma,
             "forme": {"verdict": form.get("verdict"), "resume": form.get("resume")},
             "conseil": advice(form.get("verdict"), todo, len(done)),
-            "prevues": planned, "faites": done, "prochaine": None if todo else _next(conn, day)}
+            "prevues": planned, "faites": done, "prochaine": None if todo else _next(conn, settings, day)}
 
 
 # ------------------------------------------------------------------ météo et créneau
@@ -297,9 +303,8 @@ def weather_page(conn: sqlite3.Connection, settings: dict, day: date | None = No
     day = day or date.today()
     plan = schedule.Schedule.of(settings).day(day)
     rows = analysis.fetch_activities(conn, day, day)
-    planned = [p for p in calendrier.plan(conn, day, day, activities=rows)
-               if p["type"] != "autre" and p["statut"] != "fait"]
-    minutes = max((p["minutes"] or 0 for p in planned), default=0) or None
+    planned = [p for p in _planned(conn, settings, day, day, rows) if p["statut"] != "fait"]
+    minutes = max((p.get("minutes") or 0 for p in planned), default=0) or None
     data = weather(conn, day)
     return {"meteo": data, "creneau": best_slot(plan, data["heures"] if data else None, minutes, day=day) if planned
             or not rows else None}

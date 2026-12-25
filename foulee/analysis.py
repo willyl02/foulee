@@ -1608,6 +1608,14 @@ def _graph(conn: sqlite3.Connection, key: str, when: str, days: int, kind: str =
             "affiches": [None if v is None else metrics.format_value(key, v) for v in values], **extra}
 
 
+def _race_today(conn: sqlite3.Connection, day: date, settings: dict) -> bool:
+    """Une course ce jour-là, au calendrier ou dans les objectifs, et pas encore courue."""
+    from . import calendrier, objectifs  # import tardif : ils importent les métriques et ce module
+
+    planned = objectifs.with_goals(conn, settings, calendrier.plan(conn, day, day), day, day)
+    return any(p["type"] == "course" and p["statut"] != "fait" for p in planned)
+
+
 def day_form(conn: sqlite3.Connection, day: date | None, settings: dict) -> dict:
     """Signaux de récupération du jour, chacun lu face à ta référence, et une phrase de synthèse. Chaque signal
     porte sa petite courbe (``graphe``) : les derniers jours, la moyenne, la fourchette ou le seuil."""
@@ -1687,8 +1695,9 @@ def day_form(conn: sqlite3.Connection, day: date | None, settings: dict) -> dict
         verdict, summary = None, "Pas encore de mesures de la nuit : synchronise ta montre."
     elif states.count("alerte") >= 2 or (states.count("alerte") and states.count("moyen") >= 2):
         verdict = "alerte"
-        summary = f"Récupération incomplète ({', '.join(watch)}) : une journée facile te fera du bien."
-        brief = "Récupération incomplète : une journée facile te fera du bien."
+        said = ", c'est fréquent avant une course : pars prudemment." if _race_today(conn, day, settings) \
+            else " : une journée facile te fera du bien."
+        summary, brief = f"Récupération incomplète ({', '.join(watch)}){said}", f"Récupération incomplète{said}"
     elif states.count("alerte") or states.count("moyen") >= 2:
         verdict = "moyen"
         summary = f"Récupération correcte, à surveiller : {', '.join(watch)}."

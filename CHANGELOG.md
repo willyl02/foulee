@@ -25,7 +25,8 @@ Courir et se renforcer :
 Chaque jour :
 
 - **L'Accueil s'ouvre sur ta séance du jour** : le matin, le conseil de ta nuit, la séance et le meilleur moment ; le soir, le
-  prévu face au fait et ton ressenti. Après une mauvaise nuit, Foulée conseille sans alarmer : plus de bandeau rouge.
+  prévu face au fait et ton ressenti. Après une mauvaise nuit, Foulée conseille sans alarmer : plus de bandeau rouge. Le jour
+  d'une course, c'est elle qui passe devant, avec ton temps visé et ton allure.
 - **Au téléphone** : quatre boutons sous le pouce, et **« M'avertir sur ce téléphone »** : une séance, un message, et il sonne,
   sans autre appli.
 - **Calendrier** : tes objectifs y figurent, une séance faite se relie à la main à celle qui était prévue, et une sortie porte
