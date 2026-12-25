@@ -68,6 +68,7 @@ th { color: var(--muted); font-weight: 600; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
 .row > * { flex: 1 1 180px; }
 code { font: 600 15px ui-monospace, Consolas, monospace; background: var(--surface-2); padding: 2px 6px; border-radius: 6px; }
+p.hint > code { white-space: nowrap; font-size: 13px; }   /* une commande ne se coupe pas à son tiret */
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .scroll { overflow-x: auto; }
 footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 28px; }

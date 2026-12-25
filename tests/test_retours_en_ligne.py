@@ -129,7 +129,7 @@ def test_captures_leave_a_month_after_the_answer_and_with_the_account(server, mo
     assert enligne_retours.purge() == 1 and files() == [f"{second}-1.jpg"]       # celui qui attend encore garde la sienne
     assert {r["id"]: r["captures"] for r in lea.get("/api/en-ligne/retours").json()["retours"]} == {first: 0, second: 1}
     where, who = enligne_retours.folder(account_id("lea")), account_id("lea")
-    admin.delete(f"/api/en-ligne/admin/comptes/{who}")
+    login(server, ADMIN).delete(f"/api/en-ligne/admin/comptes/{who}")
     assert not where.exists() and not espaces.exists(who)
     with store.session() as conn:
         assert conn.execute("SELECT COUNT(*) FROM retours").fetchone()[0] == 0

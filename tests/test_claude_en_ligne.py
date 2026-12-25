@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
+from test_enligne import admitted
 
 from foulee import claude_en_ligne, db
 from foulee.enligne import COOKIE, create_online_app
@@ -43,6 +44,8 @@ def login(app, ident):
     res = client.post("/connexion", data={"identifiant": ident, "mot_de_passe": PASSWORD})
     assert res.status_code == 303 and COOKIE in res.cookies, res.text
     client.headers["X-Foulee"] = "1"
+    if ident == "admin.club":
+        admitted(client, ident)
     return client
 
 

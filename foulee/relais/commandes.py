@@ -67,11 +67,14 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         ("sudo foulee relais mot-de-passe IDENTIFIANT", "Changer un mot de passe",
          "Toutes ses sessions se ferment. Depuis la page « Mot de passe oublié », le membre peut aussi le faire seul s'il "
          "a une adresse e-mail confirmée."),
+        ("sudo foulee relais code-admin", "Un code pour entrer dans l'administration",
+         "Quand l'e-mail avec le code n'arrive pas. Il vaut 15 minutes et ne sert qu'une fois."),
         ("sudo foulee relais desactiver IDENTIFIANT", "Bloquer un compte",
          "Il ne peut plus se connecter ; rien n'est effacé."),
         ("sudo foulee relais reactiver IDENTIFIANT", "Rouvrir un compte bloqué", ""),
         ("sudo foulee relais supprimer IDENTIFIANT", "Supprimer un compte",
-         "Définitif : son espace, ce qu'il a partagé, ses conversations. Pour un coach, tout son groupe."),
+         "Définitif : son espace, ce qu'il a partagé, ses conversations. Les élèves d'un coach gardent leur compte, sans "
+         "coach."),
         ("sudo foulee relais admin --force", "Créer un administrateur de plus", "Rarement utile."),
     ]),
     ("Garmin", "L'appli Garmin du club : envoi des séances sur les montres, réception des données.", [

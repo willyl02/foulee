@@ -71,8 +71,11 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 // « d'Alex Moreau », « de Camille Roux » (francais.py fait de même pour les textes du serveur)
 const of = (name) => `${/^(?:[aeiou]|y[^aeiouy])/.test(String(name).toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")) ? "d'" : "de "}${esc(name)}`;
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Les 30 jours de l'appareil sont passés (enligne_admin_code.py) : la page rechargée demande un code
+window.askCode = (res) => { if (res.headers.get("X-Foulee-Code")) location.reload(); };
 async function call(method, url, body) {
   const res = await fetch(url, { method, headers: H, body: body ? JSON.stringify(body) : undefined });
+  window.askCode(res);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || res.statusText);
   return data;
@@ -504,6 +507,7 @@ ADMIN_SECTIONS = (
     ("beta", "Bêta et version", '<path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3"/><path d="M7 15h10"/>'),
     ("maintenance", "Maintenance", '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>'),
     ("sauvegardes", "Sauvegardes", '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>'),
+    ("securite", "Sécurité", '<path d="M12 3l7 3v5c0 4.6-2.9 8-7 10-4.1-2-7-5.4-7-10V6z"/><path d="M9 12l2.2 2.2L15.2 10"/>'),
     ("comptes", "Comptes", '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>'),
     ("commandes", "Commandes", '<path d="M4 17l6-5-6-5M12 19h8"/>'),
 )
@@ -728,6 +732,9 @@ la restauration remet tout ou partie d'une sauvegarde, après en avoir fait une 
 gardée ; celles que tu fais à la main ne sont jamais effacées.</p>
 <div id="bk"><p class="hint">Chargement…</p></div></div>
 </section>
+{_section("securite", "Sécurité", "Qui entre dans cette page : un code par e-mail sur chaque nouvel appareil.")}
+<div id="acces"><p class="hint">Chargement…</p></div>
+</section>
 {_section("comptes", "Comptes", "Coachs et élèves, en liste ou en organigramme.")}
 <div class="card" id="carte-comptes"><div class="tabs-head"><h2>Comptes</h2>
 <div class="seg" role="group" aria-label="Affichage des comptes"><button type="button" data-tab="liste" aria-pressed="true">Liste</button>
@@ -743,4 +750,5 @@ gardée ; celles que tu fais à la main ne sont jamais effacées.</p>
 </section>""",
                 script=ADMIN_SCRIPT + f'<script type="module" src="{statique.url("/static/js/admin-serveur.js")}"></script>'
                 f'<script type="module" src="{statique.url("/static/js/admin-club.js")}"></script>'
-                f'<script type="module" src="{statique.url("/static/js/admin-retours.js")}"></script>')
+                f'<script type="module" src="{statique.url("/static/js/admin-retours.js")}"></script>'
+                f'<script type="module" src="{statique.url("/static/js/admin-securite.js")}"></script>')

@@ -7,7 +7,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from foulee import db, web
+from foulee import db, enligne_admin_code, web
 from foulee.enligne import COOKIE, create_online_app
 from foulee.relais import courriel, espaces, garmin, hotes, notifs, store
 from foulee.relais.app import create_relay_app
@@ -85,11 +85,19 @@ def browser(app, host="app.foulee.test"):
     return TestClient(app, base_url=f"https://{host}", follow_redirects=False)
 
 
+def admitted(client, ident):
+    """Un appareil qui a déjà donné le code de l'administration (test_enligne_admin_code.py)."""
+    with store.session() as conn:
+        client.cookies.set(enligne_admin_code.COOKIE, enligne_admin_code.remember(conn, store.find(conn, ident)["id"]))
+
+
 def login(app, ident, password=PASSWORD):
     client = browser(app)
     res = client.post("/connexion", data={"identifiant": ident, "mot_de_passe": password})
     assert res.status_code == 303 and COOKIE in res.cookies, res.text
     client.headers["X-Foulee"] = "1"
+    if ident == ADMIN:
+        admitted(client, ident)
     return client
 
 

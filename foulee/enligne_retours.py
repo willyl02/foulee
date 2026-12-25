@@ -183,10 +183,9 @@ def install(app: FastAPI) -> None:
     def refuse(exc: store.RelayError) -> HTTPException:
         return HTTPException(400, str(exc))
 
-    def one(conn: sqlite3.Connection, item_id: int, account: dict | None = None) -> sqlite3.Row:
-        """Le message ; avec ``account``, seulement s'il est à lui (ou s'il est administrateur)."""
+    def one(conn: sqlite3.Connection, item_id: int) -> sqlite3.Row:
         row = conn.execute("SELECT * FROM retours WHERE id = ?", (item_id,)).fetchone()
-        if row is None or (account is not None and row["compte_id"] != account["id"] and not account.get("admin")):
+        if row is None:
             raise HTTPException(404, "Message introuvable.")
         return row
 
@@ -236,7 +235,12 @@ def install(app: FastAPI) -> None:
     def shot(request: Request, item_id: int, number: int) -> Response:
         account = _need(request)
         with store.session() as conn:
-            files = _files(one(conn, item_id, account))
+            row = one(conn, item_id)
+        if row["compte_id"] != account["id"]:
+            if not account.get("admin"):
+                raise HTTPException(404, "Message introuvable.")
+            _admin(request)                          # celle d'un membre : seulement depuis l'administration, code donné
+        files = _files(row)
         if not 1 <= number <= len(files) or not files[number - 1].exists():
             raise HTTPException(404, "Capture introuvable.")
         return Response(files[number - 1].read_bytes(), media_type="image/jpeg",

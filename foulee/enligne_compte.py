@@ -287,9 +287,14 @@ def _need(request: Request) -> dict:
 
 
 def _admin(request: Request) -> dict:
+    """L'administrateur, sur un appareil qui a donné le code reçu par e-mail (enligne_admin_code.py)."""
+    from . import enligne_admin_code
+
     account = _need(request)
     if not account.get("admin"):
         raise HTTPException(403, "Réservé à l'administrateur.")
+    if enligne_admin_code.device(request, account["id"]) is None:
+        raise HTTPException(403, "L'administration te redemande un code : recharge la page.", headers={"X-Foulee-Code": "1"})
     return account
 
 

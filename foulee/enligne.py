@@ -9,7 +9,8 @@ coach), l'accord d'un parent pour les moins de 15 ans, la page d'administration,
 (relier, « Recevoir mes données Garmin », délier).
 
 Autour : enligne_compte.py (le compte de la requête et son espace), enligne_pages.py (les pages vues sans être
-connecté), enligne_club.py (les réglages du club diffusés), enligne_admin.py et enligne_admin_api.py (/admin).
+connecté), enligne_club.py (les réglages du club diffusés), enligne_admin.py et enligne_admin_api.py (/admin),
+enligne_admin_code.py (le code par e-mail pour y entrer).
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from . import (
     desktop,
     enligne_accueil,
     enligne_admin_api,
+    enligne_admin_code,
     enligne_recap,
     enligne_retours,
     saisie,
@@ -433,12 +435,11 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
     @app.get("/admin", response_class=HTMLResponse)
     def admin(request: Request):
-        account = account_of(request)
-        if account is None:
-            return RedirectResponse("/connexion", status_code=303)
-        if not account.get("admin"):
-            return page("Administration", '<div class="card"><h1>Réservé à l\'administrateur</h1>'
-                        '<p><a href="/">Retour à Foulée</a></p></div>', status=403)
+        account = enligne_admin_code.visitor(request)
+        if not isinstance(account, dict):
+            return account
+        if enligne_admin_code.device(request, account["id"]) is None:
+            return enligne_admin_code.ask(request, account)
         return admin_page(account)
 
     # ------------------------------------------------------------ API
@@ -617,6 +618,7 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
         return {"beta": payload["beta"] or bool(account.get("admin"))}
 
     enligne_admin_api.install(app)
+    enligne_admin_code.install(app)
     enligne_retours.install(app)
 
     @app.post("/api/coach/mot-de-passe")

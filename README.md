@@ -845,8 +845,8 @@ du relais, son espace y est relié d'office (sans s'en déconnecter : c'est l'af
 l'administrateur), et ses appels au relais restent sur la machine. Plusieurs comptes dans un même navigateur (la
 famille) : « Ajouter un compte », puis le menu en haut à droite de l'Accueil passe de l'un à l'autre sans mot de
 passe, comme les profils de la version installée (cookie « foulee_autres »). La page `/admin` est bâtie comme l'appli :
-une colonne de rubriques à gauche (Serveur, Inscriptions, Club, Fonctions, Bêta et version, Maintenance, Sauvegardes,
-Comptes, Commandes) avec « Retour à Foulée », et une rubrique à la fois à droite (`#/comptes` dans l'adresse ; les
+une colonne de rubriques à gauche (Serveur, Retours, Inscriptions, Club, Fonctions, Bêta et version, Maintenance, Sauvegardes,
+Sécurité, Comptes, Commandes) avec « Retour à Foulée », et une rubrique à la fois à droite (`#/comptes` dans l'adresse ; les
 anciens liens vers une carte mènent à sa rubrique). Elle règle aussi le service
 pour tous (`foulee/relais/service.py`) : ce que diffusent les réglages du club (application partenaire, sites
 externes, club, logos ; les sites, logos et infos du club choisis un par un ; chaque partie diffusée ou retirée
@@ -859,6 +859,14 @@ en liste ou en organigramme (chaque coach et ses élèves : « Passer coach » ;
 qui reprend ses élèves, et défait un « Passer coach » de moins d'une semaine sans rien perdre, `store.demote`), et les commandes usuelles de la VM, expliquées et à copier
 (`foulee/relais/commandes.py` ; la page ne les exécute pas, un test vérifie que le rappel SSH n'en cite aucune
 d'autre).
+
+**Entrer dans `/admin`** (`foulee/enligne_admin_code.py`) : sur un appareil nouveau, le mot de passe ne suffit pas, un code à
+six chiffres part à l'adresse de l'administrateur (15 minutes, cinq essais, cinq codes par heure, valable dans le navigateur
+qui l'a demandé). L'appareil est ensuite retenu 30 jours (cookie `foulee_admin`, en empreinte dans `admin_appareils`) et un
+e-mail annonce chaque entrée. L'adresse est celle des notifications le jour du premier code, puis ne change plus que depuis
+la rubrique « Sécurité » : avec le mot de passe seul, on pourrait sinon y mettre la sienne. Changer de mot de passe oublie
+tous les appareils. Sans e-mail, `sudo foulee relais code-admin` affiche un code de secours sur le serveur. Foulée de tous
+les jours, et le reste de l'API du compte, ne demandent rien de plus.
 
 **Le serveur et les sauvegardes, dans `/admin`** (`static/js/admin-serveur.js`, `static/css/admin-serveur.css`) : un
 schéma animé de qui parle à qui (membres, Cloudflare, VM du relais, GitHub, Brevo, ntfy, Withings, Garmin, la version
@@ -1290,7 +1298,7 @@ foulee/
   enligne.py       Foulée en ligne : connexion, inscription, montre du compte, synchro automatique, lancement
   enligne_*.py     compte (la session et l'espace), pages (vues sans être connecté), club (réglages diffusés),
                    accueil (« À compléter »), recap (l'e-mail du dimanche), retours (« Un bug, une idée ? »), admin
-                   (la page /admin) et admin_api (ses adresses)
+                   (la page /admin), admin_api (ses adresses) et admin_code (le code pour y entrer)
   statique.py      les fichiers de l'interface à une adresse qui change avec leur contenu (/static/v-…/) : le
                    navigateur les garde jusqu'à la version suivante
   reseau.py        en ligne, les adresses données par un membre (calendrier, ntfy) ne mènent que sur Internet

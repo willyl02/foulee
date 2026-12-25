@@ -278,6 +278,31 @@ CREATE TABLE IF NOT EXISTS retours (
     lu_le       TEXT                   -- quand le membre a vu la dernière réponse
 );
 
+-- L'administration (/admin) demande un code sur un appareil nouveau (enligne_admin_code.py) : les appareils retenus 30
+-- jours, l'adresse où partent les codes, et les codes en cours (sans session : de secours, affiché sur le serveur)
+CREATE TABLE IF NOT EXISTS admin_appareils (
+    id          INTEGER PRIMARY KEY,
+    empreinte   TEXT NOT NULL UNIQUE,  -- du jeton posé sur l'appareil
+    compte_id   INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    nom         TEXT NOT NULL,
+    cree_le     TEXT NOT NULL,
+    expire_le   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_adresses (
+    compte_id   INTEGER PRIMARY KEY REFERENCES comptes(id) ON DELETE CASCADE,
+    adresse     TEXT NOT NULL,
+    depuis      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_codes (
+    id          INTEGER PRIMARY KEY,
+    compte_id   INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    session     TEXT,
+    code        TEXT NOT NULL,         -- empreinte du code à six chiffres
+    essais      INTEGER NOT NULL DEFAULT 0,
+    expire_le   TEXT NOT NULL,
+    cree_le     TEXT NOT NULL
+);
+
 -- Inscription en ligne : la demande attend le code à six chiffres envoyé à l'adresse e-mail donnée. Le compte n'existe
 -- qu'une fois l'adresse confirmée ; le mot de passe n'y est qu'en empreinte, le jeton du formulaire et le code aussi.
 CREATE TABLE IF NOT EXISTS inscriptions_attente (
@@ -760,12 +785,15 @@ def opened_by(rows: list[sqlite3.Row], password: str) -> list[sqlite3.Row]:
 def set_password(conn: sqlite3.Connection, account_id: int, password: str, *,
                  keep: str | tuple[str, ...] | None = None) -> None:
     """Nouveau mot de passe ; toutes les sessions du compte sont fermées (sauf celle qui fait le changement ; en
-    ligne, aussi celle de l'espace du compte, qui le relie au relais)."""
+    ligne, aussi celle de l'espace du compte, qui le relie au relais). Pour un administrateur, chaque appareil redemandera
+    un code : l'ancien mot de passe était peut-être connu."""
     conn.execute("UPDATE comptes SET mot_de_passe = ? WHERE id = ?", (hash_password(validate_password(password)),
                                                                        account_id))
     kept = [keep] if isinstance(keep, str) else [k for k in (keep or ()) if k]
     marks = ",".join("?" * len(kept)) or "''"
     conn.execute(f"DELETE FROM sessions WHERE compte_id = ? AND empreinte NOT IN ({marks})", (account_id, *kept))
+    for table in ("admin_appareils", "admin_codes"):
+        conn.execute(f"DELETE FROM {table} WHERE compte_id = ?", (account_id,))
 
 
 def set_active(conn: sqlite3.Connection, account_id: int, active: bool) -> None:

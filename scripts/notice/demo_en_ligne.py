@@ -5,7 +5,7 @@ groupe (Camille, avec 14 mois de données simulées, Hugo et Léna) et un compte
 
     uv run python scripts/notice/demo_en_ligne.py DOSSIER [PORT]
 
-Écrit DOSSIER/comptes.json (les jetons de session, pour les captures) puis sert l'appli sur 127.0.0.1:PORT ; les
+Écrit DOSSIER/comptes.json (les jetons de session, et celui d'un appareil déjà admis dans l'administration) puis sert l'appli sur 127.0.0.1:PORT ; les
 adresses app.foulee.test, relais.foulee.test et foulee.test y mènent (« --host-resolver-rules » de Chromium).
 
 Avec FOULEE_PARCOURS=http://127.0.0.1:17779 (carte_demo.py doit tourner), la page « Parcours » s'ouvre à tous, et Camille
@@ -33,7 +33,7 @@ if os.environ.get("FOULEE_PARCOURS"):
 import requests
 import uvicorn
 
-from foulee import db, demo, enligne_accueil, jour, logotheque, objectifs
+from foulee import db, demo, enligne_accueil, enligne_admin_code, jour, logotheque, objectifs
 from foulee.enligne import create_online_app, start_server
 from foulee.relais import courriel, espaces, garmin, hotes, notifs, store
 from foulee.relais.app import create_relay_app
@@ -85,7 +85,7 @@ with store.session() as conn:
         runners[ident] = store.join(conn, code=code, ident=ident, name=name, password=PASSWORD)
     sam = store.create_account(conn, ident="sam", name="Sam Laurent", password=PASSWORD, role="solo")
     signup_code = store.create_invitation(conn, alex["id"])["code"]  # l'inscription des captures
-    for account in (alex, *runners.values()):  # une adresse confirmée, comme après une vraie inscription
+    for account in (admin, alex, *runners.values()):  # une adresse confirmée, comme après une vraie inscription
         notifs.signup_email(conn, account["id"], f"{account['identifiant']}@exemple.fr", verified=True)
     # « Un bug, une idée ? » : un message de Camille, et sa réponse (déjà lue : pas d'annonce sur l'Accueil)
     conn.execute("INSERT INTO retours(compte_id, genre, titre, message, statut, reponse, cree_le, repondu_le, lu_le) "
@@ -101,6 +101,7 @@ with store.session() as conn:
                      (runners[ident]["id"], date.today().isoformat(), store.now()))   # la montre vient de se synchroniser
     tokens = {ident: store.open_session(conn, account["id"], "notice")
               for ident, account in (("admin", admin), ("alex", alex), ("sam", sam), *runners.items())}
+    admin_device = enligne_admin_code.remember(conn, admin["id"], "Chrome sur Windows")
 
 HOME = (50.01745, 11.50285)  # Saint-Aubin, le village inventé de carte_demo.py
 if os.environ.get("FOULEE_PARCOURS"):
@@ -320,8 +321,8 @@ def seed_routes(account_id: int) -> None:
 if os.environ.get("FOULEE_PARCOURS"):
     seed_routes(runners["camille"]["id"])
 with open(os.path.join(OUT, "comptes.json"), "w", encoding="utf-8") as handle:
-    json.dump({"port": PORT, "jetons": tokens, "ids": {k: v["id"] for k, v in runners.items()}, "code": signup_code},
-              handle)
+    json.dump({"port": PORT, "jetons": tokens, "appareil_admin": admin_device, "ids": {k: v["id"] for k, v in runners.items()},
+               "code": signup_code}, handle)
 print("prêt", flush=True)
 while True:
     time.sleep(3600)

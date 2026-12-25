@@ -28,6 +28,7 @@ async function call(method, url, body, raw) {
   const headers = { "X-Foulee": "1" };
   if (body !== undefined && !raw) headers["Content-Type"] = "application/json";
   const res = await fetch(url, { method, headers, body: raw ? body : body === undefined ? undefined : JSON.stringify(body) });
+  window.askCode(res);
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) throw Object.assign(new Error("Session terminée : reconnecte-toi (une restauration de la base du relais remet les sessions d'alors)."), { session: true });
   if (!res.ok) throw new Error(data.detail || res.statusText);

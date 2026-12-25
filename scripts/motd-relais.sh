@@ -18,6 +18,7 @@ printf '  sudo foulee relais comptes                   tous les comptes (coachs 
 printf '  sudo foulee relais groupes                   chaque coach et ses élèves\n'
 printf '  sudo foulee relais coach                     créer un compte coach\n'
 printf '  sudo foulee relais mot-de-passe IDENTIFIANT  changer un mot de passe\n'
+printf '  sudo foulee relais code-admin                un code pour entrer dans l'"'"'administration (sans e-mail)\n'
 printf '  sudo foulee relais desactiver IDENTIFIANT    bloquer un compte (reactiver pour le rouvrir)\n'
 printf '  sudo foulee relais supprimer IDENTIFIANT     supprimer un compte et ce qu'"'"'il a partagé\n'
 printf '%sGarmin%s  %s(envoi des séances sur les montres)%s\n' "$B" "$R" "$D" "$R"

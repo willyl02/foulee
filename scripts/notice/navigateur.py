@@ -46,6 +46,8 @@ def context(browser, who=None, *, width=1280, height=860, scale=1.5, others=(), 
     cookies = []
     if who:
         cookies.append({"name": "foulee_compte", "value": TOKENS[who], "domain": "app.foulee.test", "path": "/"})
+        if who == "admin":   # un appareil déjà admis dans l'administration : pas de code à taper
+            cookies.append({"name": "foulee_admin", "value": info["appareil_admin"], "domain": "app.foulee.test", "path": "/"})
     if others:
         cookies.append({"name": "foulee_autres", "value": ".".join(TOKENS[o] for o in others),
                         "domain": "app.foulee.test", "path": "/"})
