@@ -7,6 +7,7 @@ import { renderMesParcours, renderParcours } from "./parcours.js";
 import { opensInTab, renderPartnerPage, siteIcon } from "./appli-externe.js";
 import * as C from "./charts.js";
 import { applyAppearance } from "./apparence.js";
+import { shortcuts, tabbarHTML, watchTitle, watchTyping } from "./barre.js";
 import { applyBodyColors } from "./bodymap.js";
 import * as E from "./editor.js";
 import * as F from "./format.js";
@@ -254,7 +255,18 @@ function setupChrome() {
   paintFeedbackLink();  // à droite du thème : la colonne garde sa place pour les vues
   document.querySelectorAll("#help-link, #feedback-link").forEach((link) => link.addEventListener("click", closeMenu));
   $("#menu-btn").innerHTML = icon("menu");
-  $("#menu-btn").addEventListener("click", () => { $("#rail").classList.toggle("open"); markNavMore(); });
+  $("#menu-btn").addEventListener("click", toggleMenu);
+  // Toucher à côté du menu, ou Échap, le referme : il cachait son propre bouton
+  $("#rail-veil").addEventListener("click", closeMenu);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+  $("#tabbar").addEventListener("click", (e) => {
+    if (e.target.closest("[data-menu]")) { toggleMenu(); return; }
+    const tab = e.target.closest("a");
+    if (!tab) return;
+    closeMenu();
+    if (tab.getAttribute("href") === location.hash) window.scrollTo({ top: 0, behavior: "smooth" });  // déjà là : on remonte
+  });
+  watchTyping();
   $("#nav").addEventListener("scroll", markNavMore, { passive: true });
   window.addEventListener("resize", markNavMore);
   $("#theme-btn").addEventListener("click", cycleTheme);
@@ -264,7 +276,9 @@ function setupChrome() {
   // Sur téléphone, les pastilles de connexion vont dans la barre du haut (toujours visible)
   paintConn();
   wireConn($(".topbar"), connState, { onSync: startSync });
+  renderTopWho();
   renderNav();
+  state.paintTitle = watchTitle($("#page"), $("#topbar-title"), () => $('#nav [aria-current="page"] > span')?.textContent || "");
   renderSyncLine();
 }
 
@@ -333,7 +347,29 @@ function renderStrip() {
   });
 }
 
-function closeMenu() { $("#rail").classList.remove("open"); }
+/** Le menu, sur téléphone et tablette : il s'ouvre par « Menu », en bas, ou par ☰. */
+function openMenu(open) {
+  $("#rail").classList.toggle("open", open);
+  $("#rail-veil").hidden = !open;
+  document.querySelectorAll("#menu-btn, #tabbar [data-menu]").forEach((b) => b.setAttribute("aria-expanded", String(open)));
+  if (open) markNavMore();
+}
+function toggleMenu() { openMenu(!$("#rail").classList.contains("open")); }
+function closeMenu() { if ($("#rail").classList.contains("open")) openMenu(false); }
+
+/** Au téléphone, le compte passe de l'Accueil à la barre du haut : le même bouton, réduit à son image. */
+function renderTopWho() {
+  state.topWho?.dispose();
+  $("#topbar-who").innerHTML = whoButton(state.boot);
+  state.topWho = wireWho($("#topbar-who"), state.boot, { toast });
+}
+
+function renderTabbar() {
+  const tabs = shortcuts({ views: state.views, coach: state.boot?.coach, parcours: isOnline(state.boot) && state.boot.en_ligne?.nouveautes?.parcours });
+  const onCoach = location.hash.startsWith("#/coach") && !(state.boot?.coach?.double && onStudentSide());
+  const isHere = (tab) => (tab.view ? !isOtherPage() && tab.view === state.viewId : tab.unread ? onCoach : location.hash.startsWith(tab.href));
+  $("#tabbar").innerHTML = tabbarHTML(tabs, { isHere, unread: coachUnread(), open: $("#rail").classList.contains("open") });
+}
 
 // Logo choisi (ou photo de profil) dans la colonne, la barre du téléphone et l'onglet du navigateur
 function renderBrand() {
@@ -347,6 +383,7 @@ async function refreshBoot() {
   api.clearCache();
   await loadBoot();
   renderBrand();
+  renderTopWho();
   renderStrip();
   renderNav();
   renderSyncLine();                     // « Synchroniser » apparaît avec la première source à relire
@@ -433,6 +470,7 @@ function renderNav() {
   // La rubrique ouverte se voit, même quand la fenêtre est trop basse pour toute la colonne
   nav.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
   markNavMore();
+  renderTabbar();
 }
 
 /** Pour l'administrateur : les messages « Un bug, une idée ? » qui attendent une réponse. */
@@ -596,21 +634,23 @@ async function renderView() {
   const usesPeriod = state.editing || !view.spec.tuiles.length || view.spec.tuiles.some(followsView);
   state.days = viewDays(view);
   const todayIso = F.isoDate(new Date());
+  const edit = `<button class="btn${state.editing ? " btn-primary" : ""}" type="button" data-edit>${icon(state.editing ? "check" : "edit")}${state.editing ? "Terminer" : "Modifier la vue"}</button>`;
   page.innerHTML = `
-    <header class="head">
+    <header class="head head-view${usesPeriod || state.editing ? "" : " head-bare"}${state.editing ? " is-editing" : ""}">
       <div class="conn" role="group" aria-label="Connexions">${connPills(connList(), connBusy())}</div>
-      <div><h1>${F.escape(view.name)}</h1>
+      <div class="head-name"><h1>${F.escape(view.name)}</h1>
         <div class="head-sub"><span>${F.escape(F.dateLong(todayIso))}</span>${shiftChip()}${garminAttribution(state.boot)}</div></div>
       <div class="head-tools">
         ${usesPeriod ? `<div class="segmented" role="group" aria-label="Période affichée">${PERIODS.map(([d, l]) =>
           `<button type="button" data-days="${d}" aria-pressed="${d === state.days}">${l}</button>`).join("")}</div>` : ""}
-        <button class="btn${state.editing ? " btn-primary" : ""}" type="button" data-edit>${icon(state.editing ? "check" : "edit")}${state.editing ? "Terminer" : "Modifier la vue"}</button>
+        ${edit}
       </div>
       ${view.id === "accueil" && !state.editing ? whoButton(state.boot) : ""}
     </header>
     ${state.editing ? viewBar() : ""}
     ${needsActivity ? '<div class="picker" id="picker"></div>' : ""}
-    <div class="grid${state.editing ? " editing" : ""}" id="grid"></div>`;
+    <div class="grid${state.editing ? " editing" : ""}" id="grid"></div>
+    <div class="view-foot">${edit}</div>`;
 
   page.querySelectorAll("[data-days]").forEach((b) => b.addEventListener("click", () => {
     state.days = Number(b.dataset.days);
@@ -618,7 +658,12 @@ async function renderView() {
     store("foulee-period", String(state.days));  // et la dernière choisie sert aux vues sans période
     renderView();
   }));
-  page.querySelector("[data-edit]").addEventListener("click", () => { state.editing = !state.editing; renderNav(); renderView(); });
+  page.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => {
+    state.editing = !state.editing;
+    renderNav();
+    renderView();
+    if (b.closest(".view-foot")) window.scrollTo(0, 0);  // au téléphone, le bouton est en bas et les outils en haut
+  }));
   const who = wireWho(page, state.boot, { toast });
   if (who) state.pass.disposers.push(who);
   const conn = wireConn(page.querySelector(".head"), connState, { onSync: startSync });
@@ -1197,7 +1242,14 @@ function showSettings(section = null) {
       if (res.planning) state.boot.planning = res.planning;
       api.clearCache();
     },
-    onProfile: (profil) => { state.boot.profil = profil; renderBrand(); },
+    onProfile: (profil) => {
+      state.boot.profil = profil;
+      // le bouton du compte (Accueil, barre du téléphone) : la nouvelle photo, le nouveau prénom, sans recharger la page
+      const me = (state.boot.utilisateurs || []).find((u) => u.courant);
+      if (me) Object.assign(me, { prenom: profil.prenom_affiche || me.prenom, photo: profil.photo, photo_maj: profil.photo_maj, logo: profil.logo });
+      renderBrand();
+      renderTopWho();
+    },
     getTheme: themeChoice,
     setTheme,
     refreshBoot: async (again) => { await refreshBoot(); if (again) showSettings(again); return state.boot; },

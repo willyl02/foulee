@@ -77,7 +77,8 @@ export function renderPartnerPage(page, boot, { keep, siteId = null }) {
   page.querySelector("[data-reload]").addEventListener("click", () => { frame.src = app.adresse; });
   const fit = () => {
     const top = frame.getBoundingClientRect().top + window.scrollY;
-    frame.style.height = `${Math.max(420, window.innerHeight - top - 18)}px`;
+    const bar = document.querySelector("#tabbar")?.offsetHeight || 0;   // au téléphone, la barre du bas
+    frame.style.height = `${Math.max(420, window.innerHeight - bar - top - 18)}px`;
   };
   fit();
   window.addEventListener("resize", fit);

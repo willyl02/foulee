@@ -160,7 +160,7 @@ function slide(draw) {
 
 export async function renderGroup(ctx) {
   const { page, me, host, toast } = ctx;
-  page.innerHTML = `${ctx.head(`<h1>Mes élèves</h1>`, `<span>Leurs séances, leur semaine et leur prochaine course, d'un coup d'œil.</span>`,
+  page.innerHTML = `${ctx.head(`<h1>Mes élèves</h1>`, `<span class="phone-off">Leurs séances, leur semaine et leur prochaine course, d'un coup d'œil.</span>`,
     `<a class="btn" href="#/coach/messages?fil=groupe">${icon("club")}Fil du groupe</a><button class="btn btn-primary" type="button" data-invite-top>${icon("plus")}Inviter un élève</button>`)}
     ${ctx.tabs("eleves")}
     <div class="co-page wide">

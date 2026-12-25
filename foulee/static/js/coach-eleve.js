@@ -113,7 +113,7 @@ export async function renderMyCoach(ctx) {
   const race = (data.objectifs || []).filter((g) => g.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
   const raceDays = race ? Math.round((F.parseDate(race.date) - F.parseDate(today)) / 86400000) : null;
 
-  page.innerHTML = `${ctx.head(`<h1>Mon coach</h1>`, `<span>Ses séances, ses messages, et ce que tu partages avec lui.</span>`)}
+  page.innerHTML = `${ctx.head(`<h1>Mon coach</h1>`, `<span class="phone-off">Ses séances, ses messages, et ce que tu partages avec lui.</span>`)}
     ${ctx.tabs("coach")}
     ${!accord ? `<section class="co-callout">${icon("lock")}<div><b>Dernière étape : choisis ce que tu partages avec ${F.escape(first)}</b>
         <span>Rien n'est partagé avant ton accord. Tu pourras changer d'avis à tout moment.</span></div><a class="btn btn-primary" href="#/coach/partage">${icon("check")}Choisir</a></section>` : ""}
@@ -282,7 +282,7 @@ function showWait(box, url, title) {
 
 export async function renderAccord(ctx) {
   const { page, me, host, toast } = ctx;
-  page.innerHTML = `${ctx.head(`<h1>Ce que tu partages</h1>`)}${ctx.tabs("partage")}<div class="co-page wide">${loading()}</div>`;
+  page.innerHTML = `${ctx.head(`<h1 data-short="Mon partage">Ce que tu partages</h1>`)}${ctx.tabs("partage")}<div class="co-page wide">${loading()}</div>`;
   let data;
   try {
     data = await api.get("/api/coach/accord", null, { fresh: true });
@@ -294,7 +294,7 @@ export async function renderAccord(ctx) {
   const values = { ...data.defaut, ...(data.accord || {}) };
   const coachName = me.coach?.nom || "ton coach";
 
-  page.innerHTML = `${ctx.head(`<h1>Ce que tu partages avec ${F.escape(coachName)}</h1>`,
+  page.innerHTML = `${ctx.head(`<h1 data-short="Mon partage">Ce que tu partages avec ${F.escape(coachName)}</h1>`,
     `<span>${firstTime ? "Dernière étape avant que ton coach voie tes séances : rien ne part tant que tu n'as pas validé." : "Une case décochée, et ton coach ne voit plus la donnée, tout de suite."}</span>`)}
     ${ctx.tabs("partage")}
     <div class="co-grid2 even">

@@ -64,7 +64,7 @@ export const FAQ = [
   {
     id: "vues", titre: "Tableaux de bord", icone: "chart",
     questions: [
-      { id: "modifier", q: "Comment modifier une vue ?", r: () => `<p>« Modifier la vue » en haut à droite : déplace les tuiles (glisser, ou flèches), change leur largeur (en % de la page) et leur hauteur (de 1 à 8 rangées) avec les petits − et +, règle-les avec la roue dentée, retire-les ou ajoute-en. Tout s'enregistre au fur et à mesure ; « Terminer » quand c'est fini.</p>` },
+      { id: "modifier", q: "Comment modifier une vue ?", r: () => `<p>« Modifier la vue », en haut à droite (tout en bas de la page sur téléphone) : déplace les tuiles (glisser, ou flèches), change leur largeur (en % de la page) et leur hauteur (de 1 à 8 rangées) avec les petits − et +, règle-les avec la roue dentée, retire-les ou ajoute-en. Tout s'enregistre au fur et à mesure ; « Terminer » quand c'est fini.</p>` },
       { id: "creer", q: "Comment créer une vue ou changer leur ordre ?", r: () => `<p>« Nouvelle vue » dans la colonne de gauche : un nom, une icône, puis tes tuiles. Pour changer leur ordre, glisse une vue dans la colonne (un trait rouge montre où elle va), ou, au clavier, Alt + ↑ / ↓ sur la vue. L'ordre est retenu pour ton profil.</p>` },
       { id: "partenaire", q: "Comment ouvrir le site de mon club (Club en ligne) dans Foulée ?", r: () => `<p>Réglages → <b>Application partenaire</b> : coche «&nbsp;Afficher l'application dans la colonne de gauche&nbsp;». Par défaut c'est Club en ligne (<code>https://app.clubenligne.fr/</code>) ; change le nom et l'adresse à ta guise, jusqu'à une page précise du site (copie son adresse depuis ton navigateur). Son logo dans le menu se choisit dans la même liste que celui du club (les logos de l'ACCT, ou le tien, importé et nommé).</p><p>Club en ligne n'accepte pas d'être affiché à l'intérieur d'un autre site : il s'ouvre dans un nouvel onglet, où ta connexion est gardée.</p><p>Un site qui l'accepte s'ouvre dans Foulée avec <b>précédent</b>, <b>suivant</b> et <b>recharger</b> (qui repart de l'adresse réglée : Foulée ne peut pas lire la page où tu es sur un autre site). Si la connexion au site ne tient pas dans Foulée, «&nbsp;Ouvrir dans le navigateur&nbsp;» l'ouvre à part.</p>` },
       { id: "donnee-absente", q: "Je cherche une donnée Garmin qui n'est pas dans la liste.", r: () => `<p>Dans le choix d'une métrique, tape quelques mots dans la recherche : en plus des métriques de Foulée, la liste propose toutes les valeurs des réponses de Garmin (« Données brutes »), avec un exemple de valeur pour t'aider à choisir.</p>` },
@@ -313,7 +313,7 @@ export function renderHelp(page, boot, { query = "", theme = "", question = "" }
   const list = themes(boot);
   const all = entries(boot, list);
   page.innerHTML = `
-    <header class="head"><div><h1>Aide et questions fréquentes</h1>
+    <header class="head"><div><h1 data-short="Aide et FAQ">Aide et questions fréquentes</h1>
       <div class="head-sub">${all.length} questions rangées par thème : clique sur une question pour lire la réponse, ou cherche un mot.</div></div>
       <div class="head-actions"><a class="btn" href="${boot.machine === "en_ligne" ? "/notice.pdf" : "https://www.foulee-coach.com/notice.pdf"}" target="_blank" rel="noopener">${icon("download")}La notice de Foulée en ligne (PDF)</a><a class="btn" href="${boot.machine === "en_ligne" ? "/presentation.pdf" : "https://www.foulee-coach.com/presentation.pdf"}" target="_blank" rel="noopener">${icon("download")}La présentation (PDF)</a></div></header>
     <div class="faq">

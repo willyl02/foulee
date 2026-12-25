@@ -58,8 +58,9 @@ function planList(plans, base, coachView) {
 //   #/plans?nouveau=1  un nouveau plan ; #/plans?id=<id> un plan enregistré
 export async function renderMyPlans(page, boot, { toast, params = new URLSearchParams() }) {
   // la même tête que les pages coach (coach.js)
-  const head = (title, sub = "", actions = "") => `<header class="head co-head"><div><h1>${title}</h1>${sub ? `<div class="head-sub">${sub}</div>` : ""}</div>${actions ? `<div class="head-tools">${actions}</div>` : ""}</header>`;
-  const ctx = { page, params, toast, head: (t, s, a) => head(t.replace(/<\/?h1>/g, ""), s, a), tabs: () => "" };
+  const topped = (title, sub = "", actions = "") => `<header class="head co-head"><div>${title}${sub ? `<div class="head-sub">${sub}</div>` : ""}</div>${actions ? `<div class="head-tools">${actions}</div>` : ""}</header>`;
+  const head = (title, sub, actions) => topped(`<h1>${title}</h1>`, sub, actions);
+  const ctx = { page, params, toast, head: topped, tabs: () => "" };
   page.innerHTML = `${head("Mes plans", "Chargement…")}${loading()}`;
   let me;
   try {
@@ -98,7 +99,7 @@ async function renderPlan(ctx, who) {
   const { page, params, toast } = ctx;
   const coachMode = who.mode === "coach";
   const home = coachMode ? "#/coach/plans" : "#/plans";
-  const head = (title, sub, actions = "") => `${ctx.head(`${retour(home, coachMode ? "Tous les plans" : "Mes plans")}<h1>${title}</h1>`, `<span>${sub}</span>`, actions)}${ctx.tabs("plans")}`;
+  const head = (title, sub, actions = "") => `${ctx.head(`${retour(home, coachMode ? "Tous les plans" : "Mes plans")}<h1 data-keep>${title}</h1>`, `<span>${sub}</span>`, actions)}${ctx.tabs("plans")}`;
   page.innerHTML = `${head("Plan d'entraînement", "Chargement…")}${loading()}`;
   let saved = params.get("id") ? (await rget(`plans/${Number(params.get("id"))}`)).plan : null;
   // d'où part le plan : la fiche de l'élève (coach), ou mes propres données (coureur)

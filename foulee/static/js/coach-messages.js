@@ -17,7 +17,7 @@ function preview(t) {
 export async function renderMessages(ctx) {
   const { page, role, me, toast, params } = ctx;
   const coachSide = role === "coach";
-  page.innerHTML = `${ctx.head(`<h1>Messages</h1>`, `<span>${coachSide ? "Le fil du groupe, une conversation par élève, et un fil sous chaque séance" : "Ton coach, le fil du groupe, et les fils sous tes séances"}</span>`)}
+  page.innerHTML = `${ctx.head(`<h1>Messages</h1>`, `<span class="phone-off">${coachSide ? "Le fil du groupe, une conversation par élève, et un fil sous chaque séance" : "Ton coach, le fil du groupe, et les fils sous tes séances"}</span>`)}
     ${ctx.tabs("messages")}
     <div class="co-chat" data-chat><div class="co-convs" data-convs>${loading()}</div><div class="co-pane" data-pane></div></div>`;
   const chat = page.querySelector("[data-chat]");

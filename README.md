@@ -361,6 +361,12 @@ garde la sienne (Entraînement, Récup & postes, Objectifs : 6 mois à l'ouvertu
 90 jours). Il n'apparaît que là où il change quelque chose. Une tuile à période fixe
 (réglage « Période » de la tuile) porte un petit cadenas avec sa période.
 
+**Sur téléphone** (`static/js/barre.js`) : quatre boutons en bas de l'écran, Accueil, Calendrier, Mon coach
+(« Mes élèves » pour un coach, « Parcours » sans coach) et Menu, avec les messages non lus en rouge ; en haut, une
+seule ligne : le nom de la page, la mention Garmin, l'image du compte et les pastilles. « Modifier la vue » est en
+bas de la page. La barre du bas s'efface pendant qu'on écrit. Ordinateur et tablette (au-dessus de 640 px) : la
+colonne de gauche, ou le menu ☰.
+
 **Pastilles de connexion** : en haut à droite de chaque vue (dans la barre du haut
 sur téléphone), une pastille par source branchée sur le profil (Garmin, Withings, Strava,
 calendrier) :
@@ -436,7 +442,7 @@ Les **Réglages** contiennent :
   l'état de la connexion), dossier des données, Claude Desktop, démarrage avec Windows
   et mises à jour.
 
-**Aide et retours**, en bas de la colonne de gauche (menu ☰ sur téléphone) :
+**Aide et retours**, en bas de la colonne de gauche (derrière « Menu » sur téléphone) :
 
 - **Aide et FAQ** : les questions les plus courantes, rangées par thème (premiers
   pas, profils, clé Garmin, synchro, tableaux de bord, calculs, renfo, mon club, Withings, horaires,

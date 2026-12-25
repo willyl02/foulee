@@ -63,7 +63,7 @@ export function renderOnlineFeedback(page, boot, { toast, from = "", kind: wante
   let system = systemName();
 
   page.innerHTML = `
-    <header class="head"><div><h1>Un bug, une idée ? Parles-en !</h1>
+    <header class="head"><div><h1 data-short="Un bug, une idée ?">Un bug, une idée ? Parles-en !</h1>
       <div class="head-sub">Quelques lignes suffisent. L'administrateur de Foulée lit ton message, et sa réponse arrive ici.</div></div></header>
     <div class="fb">
       <section class="fb-card" data-mine hidden><h2>Tes messages</h2><div data-list></div></section>

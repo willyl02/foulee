@@ -13,7 +13,7 @@ export const EN_LIGNE = {
   "debut-demo": null,
 
   "profils-ajouter": { q: "Comment utiliser Foulée à plusieurs sur le même appareil ?", r: () => `<p>Chacun a son compte. Sur l'Accueil, clique sur ton prénom, en haut à droite, puis « Ajouter un compte », et connecte-toi avec l'e-mail ou l'identifiant de l'autre personne. Vous passez ensuite de l'un à l'autre d'un clic, sans mot de passe : 8 comptes au plus par navigateur.</p>` },
-  "profils-changer": { q: "Comment passer d'un compte à l'autre ?", r: () => `<p>Clique sur le prénom affiché en haut à droite de l'Accueil, puis sur le compte voulu. Sur un nouvel appareil, connecte-toi d'abord à chacun.</p>` },
+  "profils-changer": { q: "Comment passer d'un compte à l'autre ?", r: () => `<p>Clique sur le prénom affiché en haut à droite de l'Accueil (sur téléphone : l'image de ton compte, en haut de chaque page), puis sur le compte voulu. Sur un nouvel appareil, connecte-toi d'abord à chacun.</p>` },
   "profils-separe": { q: "Qu'est-ce qui est propre à chaque compte ?", r: () => `<p>Tout : les données, la montre, les vues, les réglages, le club, le coach, les messages. Seule exception, si tu le coches : une séance de l'Atelier « Visible depuis mes autres comptes de ce navigateur ».</p>` },
   "profils-code": { q: "Comment empêcher quelqu'un d'ouvrir mon compte sur cet appareil ?", r: () => `<p>${lien("en-ligne", "Réglages → Connexions → Mon compte")} → « Déconnexion » : il faudra ton mot de passe pour y revenir. Les autres comptes ouverts dans ce navigateur ne bougent pas.</p>` },
   "profils-claude": null,
@@ -64,7 +64,7 @@ export const EN_LIGNE = {
   "coach-demo": null,
   "coach-quitter": { q: "Comment changer de coach, ou retirer un élève ?", r: () => `<p>L'élève : ${lien("coach", "Réglages → Club et coach → Coach et élèves")} → « Quitter mon coach ». Le coach : « Mes élèves » → « Gérer les comptes du groupe » → « Retirer ».</p><p>Dans les deux cas, l'élève <b>garde son compte et ses données</b>. Ce qu'il partageait, les séances et les plans de ce coach et leur conversation sont effacés ; les séances déjà dans son calendrier Garmin y restent. Il peut ensuite choisir un autre coach, ou continuer sans.</p>` },
 
-  "mobile-telephone": { r: () => `<p>Oui : ouvre <b>app.foulee-coach.com</b> dans son navigateur et connecte-toi. Tout y est, sur une colonne ; le menu est derrière ☰.</p>` },
+  "mobile-telephone": { r: () => `<p>Oui : ouvre <b>app.foulee-coach.com</b> dans son navigateur et connecte-toi. Tout y est, sur une colonne.</p><p>En bas de l'écran, quatre boutons : <b>Accueil</b>, <b>Calendrier</b>, <b>Mon coach</b> (« Mes élèves » si tu es coach, « Parcours » si tu cours sans coach) et <b>Menu</b>, pour tout le reste. Les messages non lus s'y comptent en rouge. La barre s'efface pendant que tu écris.</p>` },
   "mobile-https-tailscale": null, "mobile-appli": null, "mobile-reglages-differents": null, "mobile-injoignable": null,
 
   "installation-mac": null, "installation-mac-bloque": null, "installation-mac-icone": null, "installation-alerte-maj": null,
@@ -73,7 +73,7 @@ export const EN_LIGNE = {
   "installation-maj": { r: () => `<p>Rien à faire : Foulée en ligne se met à jour tout seul, le plus souvent la nuit. Une page te semble bizarre ? Recharge-la.</p>` },
   "installation-beta": { q: "Comment voir les nouveautés avant les autres ?", r: () => `<p>${lien("beta", "Réglages → Application → Version bêta")} : coche la case pour recevoir les nouveautés en test. Elles peuvent encore bouger : dis-nous ce que tu en penses.</p>` },
 
-  "retours-signaler": { r: () => `<p>La petite bulle rouge <a href="#/retours">« Un bug, une idée ? Parles-en ! »</a>, tout en bas de la colonne (menu ☰ sur téléphone) : un titre, ton message, tes captures d'écran, et « Envoyer ». La réponse arrive sur la même page ; une pastille te le dit.</p>` },
+  "retours-signaler": { r: () => `<p>La petite bulle rouge <a href="#/retours">« Un bug, une idée ? Parles-en ! »</a>, tout en bas de la colonne (derrière « Menu » sur téléphone) : un titre, ton message, tes captures d'écran, et « Envoyer ». La réponse arrive sur la même page ; une pastille te le dit.</p>` },
   "retours-github": { q: "Qui lit mon message, et mes captures ?", r: () => `<p>L'administrateur de Foulée, et lui seul. Les captures s'effacent un mois après sa réponse ; tu peux effacer un message quand tu veux.</p>` },
   "retours-compte": null,
 

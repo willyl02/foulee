@@ -321,7 +321,7 @@ export function renderFeedback(page, boot, { toast, from = "", kind: wantedKind 
   let system = systemName();
 
   page.innerHTML = `
-    <header class="head"><div><h1>Un bug, une idée ? Parles-en !</h1>
+    <header class="head"><div><h1 data-short="Un bug, une idée ?">Un bug, une idée ? Parles-en !</h1>
       <div class="head-sub">Un défaut, une envie, une question : quelques lignes suffisent. Ton message arrive sur GitHub, où chaque sujet a sa page et sa discussion.</div></div></header>
     <div class="fb">
       <section class="fb-card" aria-labelledby="fb-first">
