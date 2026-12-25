@@ -4,6 +4,59 @@ Les versions « bêta » (par exemple 0.4.0b1) sont des avant-premières : elles
 sur le canal bêta (Réglages → Application → Mises à jour → « Recevoir les versions bêta »), puis sortent en
 version stable une fois éprouvées.
 
+## 0.9.0 — 25 décembre 2026
+
+Un gros mois de décembre pour Foulée en ligne. Tout ce qui était à l'essai est ouvert à tout le monde.
+
+Courir et se renforcer :
+
+- **Parcours** (colonne de gauche) : jusqu'à six boucles autour de chez toi, de la distance ou de la durée que tu veux, sans
+  jamais sortir de ta zone. Route ou chemin, plat ou vallonné, de nuit, après la pluie, au calme, en forêt. Elles se font
+  pour ta séance (les efforts sur du plat), et la veille, trois t'attendent déjà. Tu peux aussi tracer à la main, importer
+  un GPX, suivre un plan d'allure pour une course, voir l'eau et les points de vue, et explorer les chemins jamais courus.
+  Un parcours part sur ta montre, s'attache à une date et garde tes passages, avec leurs temps.
+- **Plans** : un plan complet vers ton objectif (5 km, 10 km, semi, marathon), semaine par semaine, avec ses blocs, ses jours,
+  son volume, le renfo et les courses en chemin. Tout se règle, et chaque semaine part dans ton calendrier et sur ta montre.
+- **Atelier renfo** : 726 exercices, dont 498 avec leur mouvement en animation, la carte des muscles, ton matériel, des séances
+  proposées à la durée que tu as, tes charges et ta progression, les circuits, tes favoris, une fiche à imprimer.
+- **Après le renfo** : tes séries telles que tu les as faites, une tuile « Effort et récup », et un résumé à copier dans
+  Strava. Sur la montre, les pauses sont de vraies pauses, et « par côté » compte les deux côtés.
+
+Chaque jour :
+
+- **L'Accueil s'ouvre sur ta séance du jour** : le matin, le conseil de ta nuit, la séance et le meilleur moment ; le soir, le
+  prévu face au fait et ton ressenti. Après une mauvaise nuit, Foulée conseille sans alarmer : plus de bandeau rouge.
+- **Au téléphone** : quatre boutons sous le pouce, et **« M'avertir sur ce téléphone »** : une séance, un message, et il sonne,
+  sans autre appli.
+- **Calendrier** : tes objectifs y figurent, une séance faite se relie à la main à celle qui était prévue, et une sortie porte
+  le nom du parcours suivi.
+- **Le récap du dimanche** : ta semaine en cinq lignes, par e-mail, si tu le demandes.
+- **Journée en détail** : la fréquence cardiaque, les phases du sommeil et la VFC de la nuit, même sans clé Garmin.
+- **Apparence** : dix styles, clairs et sombres (dont deux aux couleurs du club), ou le tien.
+
+Ton compte :
+
+- **Première connexion** en cinq étapes, avec le code de ton coach ou le code général du club, et plus aucun réglage inventé.
+- **Se connecter** avec son e-mail ou son identifiant ; changer de compte Garmin sans rien effacer.
+- **« Télécharger mes données »** et **« Supprimer mon compte »**, sans rien demander à personne. Quitter son coach ne fait plus
+  perdre son compte.
+- **« Un bug, une idée ? »** s'envoie de Foulée, et la réponse arrive au même endroit.
+
+Pour les coachs :
+
+- **« Mes élèves »** commence par ceux à voir d'abord, et dit pourquoi ; les élèves en prépa spécifique ont leur section, et la
+  fiche d'un élève commence par l'essentiel.
+- **Un plan complet** vers l'objectif d'un élève, et **une séance de renfo** pour un élève ou tout un groupe, sur leur montre.
+- **Coureur aussi** : tes propres plans et ta montre, sur le même compte.
+
+Et partout :
+
+- **Une soixantaine de défauts corrigés** après une relecture complète : quitter sans enregistrer demande avant, une panne de
+  réseau se dit en français, un double-clic n'envoie plus en double.
+- **Serveur** : une sauvegarde chaque nuit, une copie chiffrée gardée ailleurs, une mise à jour qui remet la version d'avant si
+  elle échoue, et un code par e-mail pour entrer dans l'administration.
+- **Notice** complète (144 pages, avec sommaire et index), guides de l'élève et du coach, présentation et site refaits.
+
 ## 0.8.6 — 1er décembre 2026
 
 - **La version installée (Windows, Mac) n'est plus suivie** : un grand encadré, en haut de chaque page, l'annonce.

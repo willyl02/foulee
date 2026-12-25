@@ -6,9 +6,9 @@
 
 La page est copiée dans un dossier de travail avec les polices et les logos de Foulée, les autres fichiers de son
 dossier (un QR code…) et les captures, réduites (1600 pixels de large au plus, « --largeur=N » pour changer, JPEG
-qualité 80, « --qualite=N ») pour que le PDF reste léger ; « {{DATE} } » y devient le mois en cours. Le format de page
-est celui de la page (@page) ; « --sans-pied » retire le pied de page (nom et numéro), pour une présentation ;
-« --pied=TEXTE » change le nom du pied de page (« Foulée en ligne » sinon).
+qualité 80, « --qualite=N ») pour que le PDF reste léger ; « {{DATE} } » y devient la version de Foulée et le mois en
+cours. Le format de page est celui de la page (@page) ; « --sans-pied » retire le pied de page (nom et numéro), pour
+une présentation ; « --pied=TEXTE » change le nom du pied de page (« Foulée en ligne » sinon).
 
 La notice a en plus :
 - « {{CHAPITRES} } » : les fichiers de chapitres/, mis bout à bout dans l'ordre de leur nom ;
@@ -32,7 +32,8 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from foulee.francais import spaces  # noqa: E402 (aucune dépendance : le Python du système suffit)
+from foulee import __version__  # noqa: E402 (aucune dépendance : le Python du système suffit)
+from foulee.francais import spaces  # noqa: E402
 
 MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre",
           "décembre"]
@@ -66,7 +67,7 @@ def expand(html: str) -> str:
         html = re.sub(r"\{\{REF:(\w+)\}\}", lambda m: tables[m[1]], html)
     html = re.sub(r"\{\{FIG:([^}]+)\}\}", figure, html)
     today = date.today()  # noqa: DTZ011 (le jour local)
-    return html.replace("{{DATE}}", f"{MONTHS[today.month - 1].capitalize()} {today.year}")
+    return html.replace("{{DATE}}", f"Version {__version__}, {MONTHS[today.month - 1]} {today.year}")
 
 
 def pages_of(pdf: Path) -> dict[str, int]:
