@@ -98,7 +98,7 @@ export function wireSystem(root, boot, ctx) {
   if (find("strava")) stravaPanel(find("strava"), boot, { toast: ctx.toast, startSync: ctx.startSync, onChange: ctx.onWithings });
   if (find("calendrier")) calendarPanel(find("calendrier"), boot, { toast: ctx.toast, onChange: ctx.onWithings });
   if (find("coach")) coachPanel(find("coach"), boot, { toast: ctx.toast, onChange: ctx.onWithings });
-  if (find("notifications")) notificationsPanel(find("notifications"), { toast: ctx.toast });
+  if (find("notifications")) notificationsPanel(find("notifications"), { toast: ctx.toast, boot });
   if (find("dossier")) folderPanel(find("dossier"), boot, ctx);
   if (find("claude")) claudePanel(find("claude"), ctx);
   if (find("claude-en-ligne")) claudeOnlinePanel(find("claude-en-ligne"), { toast: ctx.toast });

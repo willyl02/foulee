@@ -67,7 +67,7 @@ def _shut(conn: sqlite3.Connection, account: sqlite3.Row, until: str, keep_sessi
     conn.execute("UPDATE comptes SET actif = 0, coach_id = NULL, role = CASE role WHEN 'eleve' THEN 'solo' ELSE role END WHERE id = ?",
                  (account["id"],))
     conn.execute("DELETE FROM sessions WHERE compte_id = ? AND empreinte IS NOT ?", (account["id"], keep_session))
-    for table in ("admin_appareils", "admin_codes", "courriels_attente", "claude_codes", "claude_jetons"):
+    for table in ("admin_appareils", "admin_codes", "courriels_attente", "push_attente", "claude_codes", "claude_jetons"):
         conn.execute(f"DELETE FROM {table} WHERE compte_id = ?", (account["id"],))
 
 

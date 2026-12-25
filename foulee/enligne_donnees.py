@@ -28,7 +28,7 @@ from fastapi.responses import StreamingResponse
 from . import analysis, atelier, config, db, metrics, profile, reglages, renfo, renfo_seances, vault
 from .enligne_compte import SPACE_DEVICE, _need, device
 from .francais import day_text, de
-from .relais import club, espaces, garmin, notifs, store
+from .relais import club, espaces, garmin, notifs, push, store
 
 log = logging.getLogger("foulee.enligne")
 
@@ -358,6 +358,8 @@ def _identity(conn: sqlite3.Connection, account: sqlite3.Row, linked: dict[str, 
             *(f"- {s['appareil'].removesuffix(' (en ligne)') or 'appareil'}, depuis le {s['cree_le']}, vu le {s['vu_le']}" for s in
               # sans celle de son espace, qui n'est pas un appareil (enligne_compte.link_relay)
               conn.execute("SELECT * FROM sessions WHERE compte_id = ? AND appareil != ? ORDER BY cree_le", (me, SPACE_DEVICE)))]
+    if warned := push.devices(conn, me):
+        out += ["", "Les appareils que Foulée avertit :", *(f"- {d['appareil']}, depuis le {d['cree_le']}" for d in warned)]
     return _text(out)
 
 

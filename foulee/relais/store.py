@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 import unicodedata
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -152,6 +153,15 @@ CREATE TABLE IF NOT EXISTS notifications_envois (id INTEGER PRIMARY KEY, compte_
 -- E-mails retenus par les heures calmes, envoyés à leur fin (notifs.flush_due)
 CREATE TABLE IF NOT EXISTS courriels_attente (id INTEGER PRIMARY KEY, compte_id INTEGER NOT NULL REFERENCES comptes(id)
   ON DELETE CASCADE, evenement TEXT NOT NULL, sujet TEXT NOT NULL, texte TEXT NOT NULL, a_envoyer_le TEXT NOT NULL,
+  cree_le TEXT NOT NULL);
+-- « M'avertir sur ce téléphone » (push.py) : un appareil par navigateur et par compte, muet dès que sa session se ferme ; et les
+-- notifications retenues par les heures calmes, dont « groupe » dit la séance ou la conversation
+CREATE TABLE IF NOT EXISTS push_abonnements (id INTEGER PRIMARY KEY, compte_id INTEGER NOT NULL REFERENCES comptes(id)
+  ON DELETE CASCADE, session TEXT NOT NULL REFERENCES sessions(empreinte) ON DELETE CASCADE, adresse TEXT NOT NULL,
+  cle TEXT NOT NULL, secret TEXT NOT NULL, appareil TEXT NOT NULL DEFAULT '', site TEXT NOT NULL, cree_le TEXT NOT NULL,
+  vu_le TEXT NOT NULL, UNIQUE (compte_id, adresse));
+CREATE TABLE IF NOT EXISTS push_attente (id INTEGER PRIMARY KEY, compte_id INTEGER NOT NULL REFERENCES comptes(id)
+  ON DELETE CASCADE, evenement TEXT NOT NULL, contenu TEXT NOT NULL, groupe TEXT, a_envoyer_le TEXT NOT NULL,
   cree_le TEXT NOT NULL);
 -- Envoi des séances sur la montre (Training API de Garmin, voir garmin.py) : le lien de chaque élève (jetons
 -- chiffrés), les autorisations en cours (15 minutes) et les séances envoyées
@@ -469,9 +479,20 @@ def _add_columns(conn: sqlite3.Connection) -> None:
     _COLUMNS_READY.add(path)
 
 
+_OPEN = threading.local()
+
+
 @contextmanager
 def session() -> Iterator[sqlite3.Connection]:
-    conn = sqlite3.connect(db_path(), timeout=10)
+    """Une transaction sur la base du relais : elle la prend dès le début (deux demandes d'affilée ne se marchent pas dessus),
+    l'enregistre à la fin, ou oublie tout si une erreur la traverse. Ouverte dans une autre du même fil, c'est la même : sinon
+    la seconde attendait dix secondes que la première la laisse passer, puis échouait."""
+    path = str(db_path())
+    held = getattr(_OPEN, "held", None)              # (la connexion, sa base)
+    if held and held[1] == path:
+        yield held[0]
+        return
+    conn = sqlite3.connect(path, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
@@ -480,7 +501,11 @@ def session() -> Iterator[sqlite3.Connection]:
         _allow_solo(conn)
         _add_columns(conn)
         conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
-        yield conn
+        _OPEN.held = (conn, path)
+        try:
+            yield conn
+        finally:
+            _OPEN.held = held
         conn.commit()
         jobs = _AFTER_COMMIT.pop(id(conn), [])
     finally:

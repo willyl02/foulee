@@ -21,7 +21,7 @@ export function installed() {
     || window.navigator.standalone === true;
 }
 
-function platform() {
+export function platform() {
   const ua = navigator.userAgent || "";
   const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   if (ios) return "ios";

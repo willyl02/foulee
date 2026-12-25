@@ -66,7 +66,7 @@ function proposal(p, vma, watch) {
   const href = p.seance ? `#/coach/seance/${encodeURIComponent(p.seance.cle)}` : "";
   const open = p.statut !== "fait" && p.statut !== "manque";
   const sent = p.montre && p.montre.a_jour;
-  return `<article class="co-myprop is-${F.escape(p.statut || "")}">
+  return `<article class="co-myprop is-${F.escape(p.statut || "")}" data-proposal="${p.id}">
     <header><span class="co-ico">${sportIcon(p.sport)}</span><div><b>${F.escape(p.titre)}</b><span>${F.escape(dayLabel(p.date))}${p.sport_label ? ` · ${F.escape(p.sport_label)}` : ""}</span></div><span class="co-chips">${watchChip(p.montre)}${statusChip(p.statut)}</span></header>
     ${p.renfo ? renfoHtml(p.renfo) : blocksHtml(p.blocs, vma)}
     ${p.consigne ? `<p class="co-consigne">« ${F.escape(p.consigne)} »</p>` : ""}
@@ -163,6 +163,14 @@ export async function renderMyCoach(ctx) {
     e.currentTarget.querySelector("span").textContent = box.hidden ? `Voir ce ${F.que(first)}${first} voit` : "Masquer ce calendrier";
   });
   bindWatch(ctx, page, data, first);
+  // une notification touchée mène à sa séance (#/coach?seance=12)
+  const meant = ctx.params?.get("seance");
+  const target = meant && page.querySelector(`[data-proposal="${CSS.escape(meant)}"]`);
+  if (target) {
+    target.closest("details")?.setAttribute("open", "");
+    target.classList.add("is-meant");
+    target.scrollIntoView({ block: "center" });
+  }
   page.querySelectorAll("[data-fit-help]").forEach((b) => b.addEventListener("click", () => {
     const box = page.querySelector("[data-fit-box]");
     box.hidden = !box.hidden;

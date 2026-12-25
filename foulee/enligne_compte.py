@@ -32,6 +32,7 @@ def account_of(request: Request) -> dict | None:
         row = found[0]
         account = store.account_dict(row, conn)
     account["profil"] = espaces.profile(account["id"])
+    account["session"] = found[1]         # son empreinte : ce qui ne vaut que pour ce navigateur (enligne_push.py)
     account["autres"] = others_of(request)
     account["ferme"] = lambda method, path: service.closed_path(service_settings(), path, account)
     account["boot"] = lambda conn: boot(account, conn)
@@ -212,7 +213,7 @@ def space_session(account_id: int) -> str | None:
 
 def boot(account: dict, conn) -> dict:
     """Ce que /api/bootstrap remplace en ligne : rien de la machine, ni des autres comptes."""
-    from . import db, enligne_accueil, enligne_retours
+    from . import db, enligne_accueil, enligne_push, enligne_retours
 
     with store.session() as relay:
         row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
@@ -222,6 +223,7 @@ def boot(account: dict, conn) -> dict:
         coach_state = {"demande": choice.get("demande"), "reponse": choice.get("reponse")}
         reminders = enligne_accueil.todo(relay, row, conn, settings) if row else []
         feedback = enligne_retours.news(relay, row) if row else {}
+        here = enligne_push.here(relay, account)
     return {
         "machine": "en_ligne", "acces": "en_ligne", "installation": "en_ligne", "application": False,
         "dossier_donnees": "", "maj": False, "claude_possible": False, "utilisateurs": browser_cards(account),
@@ -234,6 +236,7 @@ def boot(account: dict, conn) -> dict:
                      "coach": coach_state, "a_completer": reminders,
                      "sans_montre": enligne_accueil.without_watch(conn, watch),
                      "retours": feedback,             # « Un bug, une idée ? » : les pastilles
+                     "push": here,                    # « M'avertir sur ce téléphone » : ce navigateur l'est-il ?
                      # choisis par l'administrateur pour tous (relais/service.py)
                      "fonctions": {name: service.enabled(settings, name) for name in service.FEATURES},
                      "annonce": service.active_announcement(settings),

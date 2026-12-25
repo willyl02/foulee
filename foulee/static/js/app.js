@@ -8,6 +8,7 @@ import { opensInTab, renderPartnerPage, siteIcon } from "./appli-externe.js";
 import * as C from "./charts.js";
 import { applyAppearance } from "./apparence.js";
 import { shortcuts, tabbarHTML, watchTitle, watchTyping } from "./barre.js";
+import { forWhom, keepAlerts } from "./avertir.js";
 import { applyBodyColors } from "./bodymap.js";
 import * as E from "./editor.js";
 import * as F from "./format.js";
@@ -140,6 +141,7 @@ async function start() {
     rerender();
   });
   route();
+  keepAlerts(state.boot);  // « M'avertir sur ce téléphone » : l'abonnement est-il toujours là ?
   if (state.boot.synchro?.en_cours) pollSync();
   // Pastilles de connexion : revérifiées toutes les 2 minutes et au retour sur l'onglet (synchros automatiques)
   setInterval(refreshConn, 120000);
@@ -546,7 +548,23 @@ function markRailLinks(path) {
   });
 }
 
+/** Une notification touchée dit pour quel compte elle est : ce téléphone peut en avoir plusieurs d'ouverts. */
+async function openFor({ hash, switchTo, unknown }) {
+  history.replaceState(null, "", unknown ? "#/" : hash);
+  if (switchTo) {
+    try {
+      await api.post("/api/utilisateurs/choisir", { id: switchTo });
+      location.reload();
+      return;
+    } catch (err) { toast(err.message, { error: true }); }
+  }
+  if (unknown) toast("Cette notification est pour un autre compte. Touche ton image, en haut, puis « Ajouter un compte » pour l'ouvrir ici.");
+  route();
+}
+
 function route() {
+  const meant = forWhom(location.hash, state.boot.utilisateurs || []);
+  if (meant) { openFor(meant); return; }
   const [path, query] = location.hash.slice(1).split("?");
   const params = new URLSearchParams(query || "");
   const welcome = path === "/bienvenue" || path === "/mise-en-route";   // l'accueil dit déjà tout…

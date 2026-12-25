@@ -11,6 +11,7 @@ import { setOnboardingReturn, watchPanel } from "./en-ligne.js";
 import { scheduleEditor } from "./settings-schedule.js";
 import { keyPanel } from "./system.js";
 import { installPanel } from "./installer.js";
+import { alertsPanel } from "./avertir.js";
 import { calendarPanel } from "./settings-calendrier.js";
 import { choicesHTML, readChoices, wireChoices } from "./coach-eleve.js";
 import { vmaHelpHTML, wireVmaHelp } from "./vma.js";
@@ -394,11 +395,12 @@ const BODIES = {
   },
 
   // La fin dit ce qui est fait et ce qui reste, d'après le serveur (« À compléter »), pas d'après les clics
-  fin(body, { steps, toast, refreshBoot, title }) {
+  fin(body, { boot: first, steps, toast, refreshBoot, title }) {
     body.innerHTML = `<div data-recap><p class="computed">Un instant…</p></div>
       <div class="mer-install"><h3>${icon("laptop")}Foulée comme une application</h3>
         <p class="hint">Sa propre fenêtre, sans barre d'adresse, et son icône sur le bureau ou l'écran d'accueil.</p>
-        <div data-install></div></div>`;
+        <div data-install></div></div>
+      <div class="mer-alerts" data-alerts-here></div>`;
     const recap = body.querySelector("[data-recap]");
     refreshBoot().then((boot) => {
       const waiting = new Set((boot.en_ligne?.a_completer || []).map((item) => item.id));
@@ -410,5 +412,6 @@ const BODIES = {
         <ul class="mer-recap">${list.map((s) => `<li class="${s.ok ? "ok" : ""}">${icon(s.ok ? "check" : s.icone)}<span><b>${F.escape(s.titre)}</b>${s.ok ? "" : "<small>À faire</small>"}</span></li>`).join("")}</ul>`;
     }).catch(() => { recap.innerHTML = `<p class="mer-lead">Tu peux ouvrir ton tableau de bord.</p>`; });
     installPanel(body.querySelector("[data-install]"), { toast, compact: true });
+    alertsPanel(body.querySelector("[data-alerts-here]"), first, { toast });
   },
 };

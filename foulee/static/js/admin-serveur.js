@@ -82,7 +82,7 @@ const NODES = {
   github: [C.gh, "GitHub", ["les versions de Foulée", { t: "mise à jour chaque nuit", id: "gh-l2" }]],
   proxmox: [C.px, "Proxmox · maison", ["sauvegardes automatiques", "à venir"], { dashed: true }],
   brevo: [C.mail, "Brevo · e-mails", [{ t: "inscriptions, notifications", id: "mail-l1" }]],
-  ntfy: [C.ntfy, "ntfy · notifications", ["sur le téléphone des membres"], { status: false }],
+  ntfy: [C.ntfy, "Notifications", ["Google, Apple, Mozilla… ou ntfy"], { status: false }],
   withings: [C.wi, "Withings", ["balance, tension, sommeil"], { status: false }],
   garmin: [C.garmin, "Garmin", ["Garmin Connect, API santé", "les données arrivent (push)", "séances → montres (Training)"]],
 };

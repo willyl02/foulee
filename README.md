@@ -889,7 +889,7 @@ qui rend tout ; ensuite `departs.purge()` (toutes les heures) efface comme `stor
 sauvegarde, `departs.reapply()` les referme. Le seul administrateur ne peut pas partir.
 
 **Le serveur et les sauvegardes, dans `/admin`** (`static/js/admin-serveur.js`, `static/css/admin-serveur.css`) : un
-schéma animé de qui parle à qui (membres, Cloudflare, VM du relais, GitHub, Brevo, ntfy, Withings, Garmin, la version
+schéma animé de qui parle à qui (membres, Cloudflare, VM du relais, GitHub, Brevo, les notifications, Withings, Garmin, la version
 installée en fin de vie, Proxmox à venir), en largeur ou en hauteur au téléphone, avec des pastilles d'état relues
 toutes les 5 secondes ; dessous, la supervision de la VM (`foulee/relais/supervision.py`,
 `GET /api/en-ligne/admin/supervision`) : processeur (et temps volé par l'hyperviseur), mémoire, disques, réseau, le
@@ -1162,10 +1162,19 @@ fil sous chaque séance ; Foulée relève les nouveautés toutes les minutes (ba
 part après chaque synchro.
 
 **Notifications** (Réglages → Club et coach → Notifications) : le relais prévient l'élève d'une séance reçue,
-modifiée ou annulée et d'un message, et le coach du message d'un élève, même Foulée fermé. Sur le téléphone avec
-**ntfy** (appli gratuite, sans compte : on scanne un QR code), et **par e-mail** : l'adresse se confirme avec un
-code à six chiffres reçu à cette adresse. Heures calmes (la notification ou l'e-mail attend leur fin), détail
-masqué au choix. En ligne, **le récap du dimanche** (`foulee/enligne_recap.py`, coupé au départ) envoie la semaine en cinq
+modifiée ou annulée et d'un message, et le coach du message d'un élève, même Foulée fermé.
+
+- **« M'avertir sur ce téléphone »** (en ligne, `relais/push.py`, `enligne_push.py`, `static/js/avertir.js`, `static/sw.js`) : les
+  notifications du navigateur (Web Push), sans autre appli ; toucher la notification ouvre la séance ou le message, dans le bon
+  compte si le navigateur en a plusieurs d'ouverts. Le texte part chiffré pour l'appareil (RFC 8291) et signé (VAPID, clé tirée au
+  premier besoin, dans les secrets : `relais-push-cle`). L'abonnement suit la session du navigateur : se déconnecter, changer de
+  mot de passe ou fermer son compte le coupe. Un téléphone le perd parfois : Foulée le reprend en s'ouvrant. Sur iPhone, il faut
+  d'abord l'écran d'accueil (iOS 16.4). Les heures calmes sont tenues ici (`push_attente`), une seule sonnerie par séance ou par
+  conversation au matin.
+- **ntfy** (appli gratuite, sans compte : on scanne un QR code), pour qui le préfère ; c'est lui qui retient pendant les heures calmes.
+- **Par e-mail** : l'adresse se confirme avec un code à six chiffres reçu à cette adresse.
+
+Heures calmes (tout attend leur fin), détail masqué au choix. En ligne, **le récap du dimanche** (`foulee/enligne_recap.py`, coupé au départ) envoie la semaine en cinq
 lignes le dimanche à 20 h, sans donnée de santé, avec un lien qui l'arrête (`/recap/arret`) ; 200 envois par jour au plus,
 pour laisser passer les codes. Pour les e-mails, l'administrateur branche une fois un service d'envoi sur la machine du relais
 (Brevo par défaut, gratuit jusqu'à 300 e-mails par jour, ou tout autre SMTP) :
@@ -1319,10 +1328,11 @@ foulee/
   enligne_*.py     compte (la session et l'espace), pages (vues sans être connecté), club (réglages diffusés),
                    accueil (« À compléter »), recap (l'e-mail du dimanche), retours (« Un bug, une idée ? »), admin
                    (la page /admin), admin_api (ses adresses), admin_code (le code pour y entrer), donnees (tout
-                   emporter dans un .zip) et depart (supprimer son compte, avec relais/departs.py)
+                   emporter dans un .zip), depart (supprimer son compte, avec relais/departs.py) et push (« M'avertir
+                   sur ce téléphone », avec relais/push.py)
   statique.py      les fichiers de l'interface à une adresse qui change avec leur contenu (/static/v-…/) : le
                    navigateur les garde jusqu'à la version suivante
-  reseau.py        en ligne, les adresses données par un membre (calendrier, ntfy) ne mènent que sur Internet
+  reseau.py        en ligne, les adresses données par un membre (calendrier, ntfy, notifications) ne mènent que sur Internet
   updates.py       mises à jour (versions GitHub du PC, canaux stable et bêta)
   retours.py       aide et retours : adresses des sujets GitHub, dépôt public ou privé
   utilisateurs.py  profils : liste, profil courant (cookie signé), codes, accès de Claude

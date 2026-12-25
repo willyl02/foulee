@@ -5,6 +5,7 @@ import base64
 import csv
 import io
 import json
+import re
 import zipfile
 from xml.etree import ElementTree
 
@@ -172,7 +173,8 @@ def test_a_coach_takes_his_work_not_the_health_of_his_runners(server):  # noqa: 
     assert json.loads(files["Coach/Modèles.json"])[0]["titre"] == "Ma VMA"
     assert [m["Message"] for m in table(files["Messages.csv"])] == ["Belle séance !"]
     everything = b"\n".join(files.values()).decode("utf-8", "replace")
-    assert "Séance privée de Léa" not in everything and "151" not in everything
+    assert "Séance privée de Léa" not in everything
+    assert not re.search(r"\b151\b", everything)             # un nombre à part : les identifiants des tuiles sont tirés au hasard
     # et elle, de son côté, emporte ce que son coach lui a proposé
     mine, = table(unzip(login(server, "lea").get(ZIP))["Séances de mon coach.csv"])
     assert mine["Titre"] == "VMA 10 × 400 m" and mine["Coach"] == "Simon C."

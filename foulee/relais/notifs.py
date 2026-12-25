@@ -1,5 +1,8 @@
 """Notifications du relais : prévenir un élève (séance reçue, modifiée, annulée ; message du coach) ou un coach
-(message d'un élève), sur son téléphone par ntfy, et par e-mail.
+(message d'un élève), sur ses appareils (le navigateur, push.py), par ntfy, et par e-mail.
+
+« M'avertir sur ce téléphone » (Foulée en ligne) passe par le navigateur : rien à installer, et toucher la notification ouvre la
+séance ou la conversation (``link``).
 
 ntfy (https://ntfy.sh) : une appli gratuite (Android, iPhone), sans compte. Chaque compte a son « sujet », un nom
 long et aléatoire que lui seul connaît : il s'y abonne dans l'appli (QR code dans Foulée), le relais y publie.
@@ -33,12 +36,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
+from urllib.parse import quote
 
 import requests
 
 from .. import reseau
 from ..francais import de
-from . import courriel, store
+from . import courriel, push, store
 
 log = logging.getLogger("foulee.relais")
 
@@ -58,6 +62,11 @@ TIMEOUT = 10
 CODE_MINUTES = 30
 CODE_TRIES = 5
 CODES_PER_HOUR = 5
+# où mène la notification du téléphone (sans « link » donné par l'appelant)
+LINKS = {"seance": "#/coach", "seance_modifiee": "#/coach", "seance_annulee": "#/coach", "demande": "#/coach",
+         "coach_reponse": "#/vue/accueil", "retour_reponse": "#/retours", "retour": "/admin#/retours",
+         "essai": "#/reglages?section=notifications"}
+STUDENT_SIDE = {"seance", "seance_modifiee", "seance_annulee"}      # la double casquette : « Mon coach », pas « Mes élèves »
 HINTS = {"seance": "Elle t'attend dans Foulée, page « Mon coach », et dans ton calendrier.",
          "seance_modifiee": "La nouvelle version est dans Foulée, page « Mon coach ».",
          "seance_annulee": "Elle a disparu de « Mon coach » et de ton calendrier.",
@@ -66,6 +75,7 @@ HINTS = {"seance": "Elle t'attend dans Foulée, page « Mon coach », et dans to
          "retour_reponse": "La réponse est dans Foulée, page « Un bug, une idée ? » (la bulle rouge).",
          "retour": "Le message et ses captures sont dans Foulée : Administration, rubrique Retours.",
          "essai": "Les e-mails de Foulée arriveront à cette adresse."}
+TRIAL = ("Foulée : ça marche !", "Tu recevras ici les séances et les messages du club.", "Notification d'essai.")
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="notif")
 SYNC = False  # les tests envoient sur-le-champ
 
@@ -373,15 +383,16 @@ def flush_due() -> int:
 
 
 def start_ticker(every: int = 60) -> None:
-    """Le tour des e-mails différés, en tâche de fond, pendant que le relais tourne."""
+    """Le tour de ce que les heures calmes ont retenu (e-mails, notifications), pendant que le relais tourne."""
     def loop() -> None:
         while True:
             time.sleep(every)
-            try:
-                if courriel.ready():
-                    flush_due()
-            except Exception:  # le relais continue quoi qu'il arrive
-                log.exception("Tour des e-mails différés")
+            for turn in (flush_due if courriel.ready() else None, push.flush_due):
+                try:
+                    if turn:
+                        turn()
+                except Exception:  # le relais continue quoi qu'il arrive
+                    log.exception("Tour des envois différés")
 
     threading.Thread(target=loop, name="courriels", daemon=True).start()
 
@@ -391,10 +402,25 @@ def _queue(conn: sqlite3.Connection, job: Callable[[], None]) -> None:
     store.after_commit(conn, job if SYNC else lambda: _POOL.submit(job))
 
 
+def _link(conn: sqlite3.Connection, account_id: int, event: str, link: str | None, student: bool) -> str:
+    """La page à ouvrir, et pour quel compte : un téléphone peut en avoir plusieurs d'ouverts."""
+    link = link or LINKS.get(event) or "#/"
+    if not link.startswith("#"):
+        return link                         # l'administration a sa propre page
+    if student and link.startswith("#/coach"):
+        row = conn.execute("SELECT role FROM comptes WHERE id = ?", (account_id,)).fetchone()
+        if row and row["role"] == "coach":
+            link = f"#/moncoach{link[len('#/coach'):]}"
+    return f"{link}{'&' if '?' in link else '?'}pour=compte-{account_id}"
+
+
 def notify(conn: sqlite3.Connection, account_ids: list[int], event: str, title: str, body: str,
-           discreet: str, *, force: str | None = None) -> int:
-    """Prévient ces comptes (ceux qui ont coché l'événement), sur ntfy et par e-mail selon leurs réglages ; renvoie
-    le nombre d'envois. force="ntfy" ou "email" : l'essai, sur ce canal seul, tout de suite."""
+           discreet: str, *, force: str | None = None, link: str | None = None, group: str | None = None,
+           student: bool | None = None, session: str | None = None) -> int:
+    """Prévient ces comptes (ceux qui ont coché l'événement), sur leurs appareils, sur ntfy et par e-mail selon leurs réglages ;
+    renvoie le nombre d'envois. force="push", "ntfy" ou "email" : l'essai, sur ce canal seul, tout de suite (``session`` :
+    sur cet appareil). ``link`` : ce que la notification ouvre ; ``group`` : la séance ou la conversation dont elle parle ;
+    ``student`` : c'est l'élève qu'on prévient (selon l'événement, sauf si on le dit)."""
     sent = 0
     moment = store.local_now()
     mail_ready = courriel.ready()
@@ -405,6 +431,13 @@ def notify(conn: sqlite3.Connection, account_ids: list[int], event: str, title: 
         if not force and not current["evenements"].get(event, False):
             continue
         later = None if force else quiet_until(current["calme"], moment)
+        if force in (None, "push"):
+            side = event in STUDENT_SIDE if student is None else student
+            content = {"titre": title if current["detail"] else "Foulée", "texte": body if current["detail"] else discreet,
+                       "lien": _link(conn, account_id, event, link, side)}
+            if group and event in STUDENT_SIDE:
+                content["etiquette"] = group            # la même séance, modifiée : la notification remplace la première
+            sent += push.send(conn, account_id, event, content, group=group, later=later, session=session)
         ntfy = current["ntfy"]
         if force == "ntfy" or (not force and ntfy["actif"]):
             payload = {"topic": ntfy["sujet"], "title": title if current["detail"] else "Foulée",
@@ -428,6 +461,12 @@ def notify(conn: sqlite3.Connection, account_ids: list[int], event: str, title: 
     return sent
 
 
+def test_device(conn: sqlite3.Connection, account_id: int, session: str) -> None:
+    """« Envoyer un essai », sur l'appareil qui le demande."""
+    if not notify(conn, [account_id], "essai", *TRIAL, force="push", session=session):
+        raise store.RelayError("Cet appareil n'est pas encore averti : touche d'abord « M'avertir ».")
+
+
 def test(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict | None = None) -> dict:
     """« Envoyer un essai » : tout de suite, même pendant les heures calmes, sur ntfy ou par e-mail ; ou le récap de la
     semaine en cours."""
@@ -443,8 +482,7 @@ def test(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict | None = 
             raise store.RelayError("Le relais du club n'envoie pas encore d'e-mails.")
         if not (email["adresse"] and email["verifiee_le"]):
             raise store.RelayError("Confirme d'abord ton adresse avec le code reçu par e-mail.")
-    notify(conn, [account["id"]], "essai", "Foulée : ça marche !",
-           "Tu recevras ici les séances et les messages du club.", "Notification d'essai.", force=channel)
+    notify(conn, [account["id"]], "essai", *TRIAL, force=channel)
     return {"ok": True}
 
 
@@ -474,7 +512,8 @@ def proposal_event(conn: sqlite3.Connection, event: str, item: dict) -> None:
                 "seance_annulee": "Ton coach a annulé une séance"}
     body = f"{item.get('titre') or 'Séance'}{f', {when}' if when else ''}"
     try:
-        notify(conn, [item["eleve_id"]], event, titles[event], body, discreet[event])
+        notify(conn, [item["eleve_id"]], event, titles[event], body, discreet[event], group=f"seance-{item['id']}",
+               link=None if event == "seance_annulee" else f"#/coach?seance={item['id']}")
     except (sqlite3.Error, KeyError):
         log.exception("Notification de séance impossible")
 
@@ -493,7 +532,9 @@ def message_event(conn: sqlite3.Connection, author: sqlite3.Row, thread: str, gr
     preview = " ".join(text.split())
     preview = preview if len(preview) <= 140 else preview[:137] + "…"
     try:
-        notify(conn, others, "message", f"Message {de(who)}{f' {where}' if where else ''}", preview,
-               "Nouveau message dans Foulée")
+        for member in others:
+            notify(conn, [member], "message", f"Message {de(who)}{f' {where}' if where else ''}", preview,
+                   "Nouveau message dans Foulée", link=f"#/coach/messages?fil={quote(thread)}", group=f"fil-{thread}",
+                   student=member != group)
     except sqlite3.Error:
         log.exception("Notification de message impossible")

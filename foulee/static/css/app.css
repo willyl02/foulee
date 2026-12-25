@@ -746,6 +746,17 @@ details.token .key-row { margin-top: 6px; }
 .nf-mail svg { width: 17px; height: 17px; flex: none; color: var(--good); }
 .nf-mail-actions { margin-top: 10px; flex-wrap: wrap; align-items: center; }
 .nf-head > .btn { margin-left: auto; }
+.nf-push-go { margin-top: 12px; }
+.mer-alerts { margin-top: 14px; }
+.check input { flex: none; }  /* un libellé sur deux lignes ne rétrécit plus sa case */
+.nf-devices { display: grid; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--hair); font-size: 14px; }
+.nf-devices > div { display: flex; align-items: center; gap: 9px; }
+.nf-devices svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.nf-devices span { flex: 1; min-width: 0; }
+.nf-devices small { display: block; color: var(--muted); font-size: 12.5px; }
+.nf-devices .btn svg { color: inherit; }
+.nf-other > .nf-card { margin-top: 4px; }
+.nf-card > .nf-more { margin: 12px 0 0; }
 @media (max-width: 700px) { .nf-grid { grid-template-columns: minmax(0, 1fr); } .nf-sub { flex-direction: column; align-items: flex-start; } }
 
 /* application partenaire (Club en ligne…) dans un cadre */
@@ -2808,6 +2819,7 @@ a.lv-who:hover b { text-decoration: underline; }
 .co-coachcard .co-actions { border: 0; padding: 0; }
 .co-myprop { padding: 12px 0; border-bottom: 1px solid var(--hair); }
 .co-myprop:last-of-type { border-bottom: 0; }
+.co-myprop.is-meant { margin: 6px -10px; padding: 12px 10px; border-radius: 12px; box-shadow: inset 0 0 0 2px var(--coach); }  /* celle de la notification */
 .co-myprop header { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-bottom: 8px; }
 .co-myprop header b { display: block; color: var(--ink); }
 .co-myprop header span:not(.co-chip):not(.co-ico) { display: block; color: var(--muted); font-size: 13px; }

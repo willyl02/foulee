@@ -1,11 +1,13 @@
-// Réglages → Notifications (profil relié au relais du club) : sur le téléphone par ntfy (appli gratuite, sans
-// compte), et par e-mail (adresse confirmée par un code, quand le relais a un service d'envoi). Les réglages vivent
-// sur le relais : c'est lui qui voit passer séances et messages.
+// Réglages → Notifications (profil relié au relais du club) : sur cet appareil par le navigateur (avertir.js, Foulée en
+// ligne), par ntfy pour qui le préfère (appli gratuite, sans compte), et par e-mail (adresse confirmée par un code, quand le
+// relais a un service d'envoi). Les réglages vivent sur le relais : c'est lui qui voit passer séances et messages.
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { ask } from "./fenetres.js";
 import { keepFocus } from "./focus.js";
+import { alertsCard, readAlerts, wireAlerts } from "./avertir.js";
+import { isOnline } from "./en-ligne.js";
 
 const R = (path) => `/api/coach/r/${path}`;
 const STORES = [
@@ -14,10 +16,13 @@ const STORES = [
   ["iPhone (App Store)", "https://apps.apple.com/app/ntfy/id1625396347"],
 ];
 
-export async function notificationsPanel(box, { toast }) {
+export async function notificationsPanel(box, { toast, boot }) {
   box.innerHTML = `<p class="hint">Lecture des réglages…</p>`;
   let data;
-  try { data = await api.get(R("notifications"), null, { fresh: true }); } catch (err) {
+  let alerts = null;  // Foulée en ligne seulement : la version installée n'a pas de quoi joindre un navigateur fermé
+  try {
+    [data, alerts] = await Promise.all([api.get(R("notifications"), null, { fresh: true }), isOnline(boot) ? readAlerts() : null]);
+  } catch (err) {
     box.innerHTML = `<p class="hint">${F.escape(err.message)}</p>`;
     return;
   }
@@ -60,11 +65,10 @@ export async function notificationsPanel(box, { toast }) {
       <p class="hint nf-note">${ready ? "Tes séances faites et prévues, tes kilomètres, la semaine qui vient et ton objectif. Rien sur ton sommeil ni sur ton cœur. Un lien, en bas de l'e-mail, l'arrête d'un clic." : "Confirme d'abord ton adresse, juste au-dessus."}</p>
       ${ready ? `<div class="inline-actions nf-mail-actions"><button class="btn btn-small" type="button" data-recap-test>${icon("chat")}M'envoyer celui de cette semaine</button>${lastLine(last)}</div>` : ""}</div>`;
   };
-  const draw = () => {
+  const ntfyCard = () => {
     const s = data.reglages;
-    const last = data.dernier && data.dernier.canal !== "email" ? data.dernier : null;
-    box.innerHTML = `
-      <div class="nf-card">
+    const last = data.dernier?.canal === "ntfy" ? data.dernier : null;
+    return `<div class="nf-card">
         <div class="nf-head">${icon("bell")}<div><b>Sur ton téléphone, avec ntfy</b><span>Une appli gratuite, sans compte ni publicité.</span></div>
           <label class="switch"><input type="checkbox" data-on ${s.ntfy.actif ? "checked" : ""}><span>Activer</span></label></div>
         <ol class="nf-steps">
@@ -78,7 +82,16 @@ export async function notificationsPanel(box, { toast }) {
           <li><b>Essaie</b> : <button class="btn btn-small" type="button" data-test>${icon("bell")}Envoyer une notification d'essai</button>
             ${lastLine(last)}</li>
         </ol>
-      </div>
+        <details class="nf-more"><summary>Serveur ntfy</summary>
+          <label class="field"><span>Adresse du serveur</span><input type="text" inputmode="url" data-server value="${F.escape(s.ntfy.serveur)}" spellcheck="false"></label>
+          <p class="hint">ntfy.sh par défaut. Tu as ton propre serveur ntfy ? Donne son adresse ici.</p>
+        </details>
+      </div>`;
+  };
+  const draw = () => {
+    const s = data.reglages;
+    box.innerHTML = `
+      ${alerts ? alertsCard(boot, alerts, lastLine(data.dernier?.canal === "push" ? data.dernier : null)) : ntfyCard()}
       <div class="nf-grid">
         <fieldset class="nf-box"><legend>Me prévenir quand</legend>
           ${data.evenements.map((e) => `<label class="check"><input type="checkbox" data-event="${e.cle}" ${s.evenements[e.cle] ? "checked" : ""}> ${F.escape(e.libelle)}</label>`).join("")}
@@ -91,12 +104,9 @@ export async function notificationsPanel(box, { toast }) {
           <p class="hint">Pendant ces heures, la notification et l'e-mail attendent leur fin (pratique en horaires postés).</p>
         </fieldset>
       </div>
-      <details class="nf-more"><summary>Serveur ntfy</summary>
-        <label class="field"><span>Adresse du serveur</span><input type="text" inputmode="url" data-server value="${F.escape(s.ntfy.serveur)}" spellcheck="false"></label>
-        <p class="hint">ntfy.sh par défaut. Tu as ton propre serveur ntfy ? Donne son adresse ici.</p>
-      </details>
       ${emailCard()}
-      ${recapCard()}`;
+      ${recapCard()}
+      ${alerts ? `<details class="nf-more nf-other" ${s.ntfy.actif ? "open" : ""}><summary>Autrement : avec l'appli ntfy</summary>${ntfyCard()}</details>` : ""}`;
     wire();
   };
   // Une case, une heure : la page montre déjà le choix, on ne la redessine que si le reste en dépend (« redraw »).
@@ -110,6 +120,8 @@ export async function notificationsPanel(box, { toast }) {
   };
   const wire = () => {
     const $ = (sel) => box.querySelector(sel);
+    if (alerts) wireAlerts(box, boot, alerts, { toast, ntfy: data.reglages.ntfy.actif, stopNtfy: () => save({ ntfy: { actif: false } }, "ntfy est arrêté.", true),
+      after: async (state) => { alerts = state; try { data = await api.get(R("notifications"), null, { fresh: true }); } catch (err) { /* plus tard */ } keepFocus(box, draw); } });
     $("[data-on]").addEventListener("change", (e) => save({ ntfy: { actif: e.target.checked } },
       e.target.checked ? "Notifications activées : abonne-toi au sujet dans ntfy, puis fais un essai." : "Notifications désactivées."));
     box.querySelectorAll("[data-event]").forEach((el) => el.addEventListener("change", () => save({ evenements: { [el.dataset.event]: el.checked } })));

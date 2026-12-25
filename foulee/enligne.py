@@ -35,6 +35,7 @@ from . import (
     enligne_admin_code,
     enligne_depart,
     enligne_donnees,
+    enligne_push,
     enligne_recap,
     enligne_retours,
     saisie,
@@ -627,6 +628,7 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
     enligne_donnees.install(app)
     enligne_depart.install(app, throttle)
     enligne_retours.install(app)
+    enligne_push.install(app)
 
     @app.post("/api/coach/mot-de-passe")
     def change_password(request: Request, payload: dict = Body(...)) -> dict:  # noqa: B008
