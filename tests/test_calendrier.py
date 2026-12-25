@@ -20,6 +20,13 @@ def day(offset: int) -> dt.date:
     return TODAY + dt.timedelta(days=offset)
 
 
+@pytest.fixture(autouse=True)
+def same_day():
+    """La suite dure plusieurs minutes : commencée avant minuit, elle compterait encore depuis la veille."""
+    global TODAY
+    TODAY = dt.date.today()
+
+
 def add_activity(conn, ident: str, when: dt.date, sport: str = "course", name: str | None = None) -> None:
     conn.execute("INSERT INTO activities(id, source, source_id, start_local, date, sport, name, distance_m, duration_s) "
                  "VALUES (?, 'garmin', ?, ?, ?, ?, ?, 8000, 2700)",
