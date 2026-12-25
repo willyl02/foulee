@@ -47,8 +47,8 @@ def advice(verdict: str | None, planned: list[dict], done: int = 0) -> dict:
                for p in planned for b in p.get("blocs") or [])
     if verdict == "alerte":
         if hard:
-            return {"niveau": "repos", "titre": "Récupération incomplète : allège la séance",
-                    "texte": "Remplace l'intensité par un footing facile, ou décale la séance à demain."}
+            return {"niveau": "repos", "titre": "Allège la séance",
+                    "texte": "Ta nuit n'a pas suffi : remplace l'intensité par un footing facile, ou décale la séance à demain."}
         return {"niveau": "repos", "titre": "Journée facile", "texte": "Ta nuit n'a pas suffi : reste en endurance, ou repose-toi."}
     if verdict == "moyen":
         return {"niveau": "doucement", "titre": "Vas-y, sans forcer",

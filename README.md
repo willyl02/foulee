@@ -16,7 +16,9 @@ les coureurs d'un club et leurs coachs.
 | Changer le code | plus bas : [Faire évoluer Foulée](#faire-évoluer-foulée), et `CLAUDE.md` |
 | La version à installer (Windows, Mac, serveur à la maison) | [tout en bas](#la-version-installée-plus-suivie) : elle n'est plus suivie depuis la 0.8.6 |
 
-## Les dernières nouveautés (novembre et décembre 2026)
+## Les nouveautés de la 0.9.0 (décembre 2026)
+
+L'essentiel ; le reste est dans l'[historique des versions](CHANGELOG.md).
 
 - **Ma séance du jour**, sur l'Accueil : ce que ton coach a prévu, tes allures, ta forme, et le bon créneau selon la météo et
   tes horaires.
@@ -28,6 +30,7 @@ les coureurs d'un club et leurs coachs.
 - **« À voir d'abord »**, pour les coachs : qui a besoin d'eux passe devant, avec la raison.
 - **Ta semaine, le dimanche**, en cinq lignes par e-mail.
 - **« Télécharger mes données »** et **« Supprimer mon compte »**, sans rien demander à personne.
+- **L'Atelier renfo** : 726 exercices, leur mouvement en animation, tes charges, et de vraies pauses sur la montre.
 - **Le connecteur Claude** : pose tes questions à l'assistant d'Anthropic, il répond avec tes vrais chiffres.
 
 ## Le serveur du club

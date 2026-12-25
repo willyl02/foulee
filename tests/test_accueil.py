@@ -72,7 +72,27 @@ def test_day_form_reads_each_signal_against_habits():
                       "bb_wake": "alerte"}
     assert form["verdict"] == "alerte" and "journée facile" in form["resume"]
     assert "(FC de repos, VFC de la nuit, durée de sommeil, score de sommeil, Body Battery au réveil)" in form["resume"]
+    # la tuile montre ses signaux en cartes juste dessous : sa phrase ne les récite pas (cinq lignes sur un téléphone)
+    assert form["bref"] == "Récupération incomplète : une journée facile te fera du bien."
     assert "pas un avis médical" in form["note"]
+
+
+def test_a_short_night_is_advice_not_an_alarm():
+    """Deux grands bandeaux rouges, avec un triangle, accueillaient qui avait mal dormi : ça faisait peur, pour un conseil.
+    Le rouge reste aux erreurs et aux séances manquées."""
+    import re
+    from pathlib import Path
+    static = Path(analysis.__file__).parent / "static"
+    css = re.sub(r"/\*.*?\*/", "", (static / "css" / "app.css").read_text(encoding="utf-8"), flags=re.S)
+    rules = [(sel.strip(), body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+             if re.search(r"\.(sj-verdict|form-verdict|signal)\b", sel)]
+    assert len(rules) > 8
+    for selector, body in rules:
+        assert "--bad" not in body and "--gr-red" not in body, selector
+        assert not re.search(r"background:[^;]*(--good|--warn|--soft)", body), selector  # la couleur est dans la pastille, pas en bandeau
+    for name in ("tiles-jour.js", "tiles-home.js"):
+        icons = re.search(r"const (?:LEVEL|STATE)_ICON = \{[^}]*\}", (static / "js" / name).read_text(encoding="utf-8")).group(0)
+        assert "warning" not in icons, name
 
 
 def test_day_form_without_data():

@@ -9,7 +9,7 @@ import { brandMark } from "./logos.js";
 import { routeOf, SPORT_ICON, weekPlanChip } from "./tiles-agenda.js";
 import { message } from "./tiles-data.js";
 
-const STATE_ICON = { bon: "check", moyen: "flat", alerte: "warning" };
+const STATE_ICON = { bon: "check", moyen: "gauge", alerte: "moon" };
 
 function greeting() {
   const h = new Date().getHours();
@@ -74,7 +74,7 @@ export const profil = {
 };
 
 // -------------------------------------------------------------- forme du jour
-const STATE_COLOR = { bon: "var(--good)", moyen: "var(--warn)", alerte: "var(--bad)" };
+const STATE_COLOR = { bon: "var(--good)", moyen: "var(--warn)", alerte: "var(--soft)" };
 
 /** La petite courbe d'un signal : ses derniers jours, sa moyenne, sa fourchette ou son repère. */
 function miniChart(g, state) {
@@ -149,10 +149,10 @@ export const forme = {
     const d = await ctx.get("/api/forme");
     if (!d.signaux.length) return message(body, d.resume);
     const today = F.isoDate(new Date());
-    ctx.sub(`${d.verdict === "bon" ? "Feu vert" : d.verdict === "moyen" ? "À surveiller" : d.verdict === "alerte" ? "Prudence" : ""} · indicatif`);
+    ctx.sub(`${d.verdict === "bon" ? "Feu vert" : d.verdict === "moyen" ? "À surveiller" : d.verdict === "alerte" ? "Journée facile" : ""} · indicatif`);
     body.classList.add("scroll");
     body.innerHTML = `<div class="form-day">
-      <p class="form-verdict ${d.verdict || ""}" title="${F.escape(d.note)}">${icon(STATE_ICON[d.verdict] || "info")}<span>${F.escape(d.resume)}</span></p>
+      <p class="form-verdict ${d.verdict || ""}" title="${F.escape(d.note)}">${icon(STATE_ICON[d.verdict] || "info")}<span>${F.escape(d.bref)}</span></p>
       <div class="signals" style="--n:${d.signaux.length > 4 ? Math.ceil(d.signaux.length / 2) : d.signaux.length}">${d.signaux.map((s) => `<div class="signal ${s.etat || ""}" title="${F.escape(`${s.label} : ${s.affiche}${s.reference ? ` (${s.reference})` : ""}`)}">
           <span class="signal-label">${F.escape(s.label)}${s.date && s.date !== today ? ` <small>au ${F.escape(F.dateShort(s.date))}</small>` : ""}</span>
           <b class="signal-value">${F.escape(s.affiche)}</b>

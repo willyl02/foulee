@@ -20,7 +20,7 @@ def test_advice_in_one_sentence():
     hard = [{"blocs": [{"genre": "corps", "pct_vma": 95}]}]
     assert jour.advice("bon", hard)["niveau"] == "feu"
     assert jour.advice("moyen", hard)["texte"].startswith("Fais la séance, mais garde de la marge")
-    assert jour.advice("alerte", hard)["titre"] == "Récupération incomplète : allège la séance"
+    assert jour.advice("alerte", hard)["titre"] == "Allège la séance" and "footing facile" in jour.advice("alerte", hard)["texte"]
     assert jour.advice("alerte", [])["titre"] == "Journée facile"
     assert jour.advice(None, [])["niveau"] is None
 
