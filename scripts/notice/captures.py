@@ -97,7 +97,7 @@ with sync_playwright() as p:
     home_on(home, "matin")
     shot(home, "accueil")
     shot(home, "accueil-complet", full=True)
-    home.click("[data-who-toggle]")
+    home.click("[data-who-toggle]:visible")
     home.wait_for_timeout(400)
     shot(home, "comptes", clip={"x": 820, "y": 0, "width": 460, "height": 360})
     home.keyboard.press("Escape")
@@ -151,7 +151,6 @@ with sync_playwright() as p:
                               ("#/reglages?section=profil", "reglages-moi", 3000),
                               ("#/reglages?section=horaires", "reglages-horaires", 3000),
                               ("#/reglages?section=coach", "reglages-coach", 3000),
-                              ("#/reglages?section=notifications", "reglages-notifications", 3000),
                               ("#/reglages?section=sites", "reglages-sites", 3000),
                               ("#/reglages?section=partenaire", "reglages-partenaire", 3000),
                               ("#/reglages?section=club", "reglages-club", 3000),
@@ -269,7 +268,23 @@ with sync_playwright() as p:
     page = page_of(ctx)
     home_on(page, "matin")
     shot(page, "telephone-accueil")
+    page.locator("#tabbar button").last.tap()       # « Menu » : toutes les rubriques, par-dessus la page
+    page.wait_for_timeout(700)
+    shot(page, "telephone-menu")
     ctx.close()
+    browser.close()
+
+    # « M'avertir » n'existe que sur un site sûr (https). La démonstration ne l'est pas : ce navigateur-là fait comme si
+    browser = p.chromium.launch(args=[*CHROMIUM, f"--unsafely-treat-insecure-origin-as-secure={APP}"], env=FRENCH, channel="chromium")
+    for name, size in (("reglages-notifications", {}), ("telephone-notifications", {"width": 390, "height": 844, "scale": 2.5, "mobile": True})):
+        if ONLY and name not in ONLY:
+            continue
+        ctx = context(browser, "camille", **size)
+        ctx.grant_permissions(["notifications"], origin=APP)
+        page = page_of(ctx)
+        go(page, APP + "/#/reglages?section=notifications", 3500)
+        shot(page, name)
+        ctx.close()
     browser.close()
 
 print("ERREURS:", ERRORS[:10])

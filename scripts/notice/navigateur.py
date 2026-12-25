@@ -20,6 +20,8 @@ APP, SITE = f"http://app.foulee.test:{PORT}", f"http://foulee.test:{PORT}"
 ERRORS = []
 CHROMIUM = ["--host-resolver-rules=MAP foulee.test 127.0.0.1, MAP *.foulee.test 127.0.0.1", "--no-proxy-server"]
 FRENCH = {**os.environ, "LANGUAGE": "fr", "LANG": "fr_FR.UTF-8"}  # les champs de date et d'heure en français
+ANDROID = ("Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile "
+           "Safari/537.36")
 TILES = "http://127.0.0.1:8799"
 LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -36,8 +38,8 @@ def tiles(route):
 def context(browser, who=None, *, width=1280, height=860, scale=1.5, others=(), mobile=False):
     options = {"viewport": {"width": width, "height": height}, "device_scale_factor": scale, "color_scheme": "dark",
                "locale": "fr-FR", "timezone_id": "Europe/Paris"}
-    if mobile:
-        options.update(is_mobile=True, has_touch=True)
+    if mobile:      # avec le nom d'un vrai téléphone : Foulée écrit « sur ce téléphone », et non « sur cet ordinateur »
+        options.update(is_mobile=True, has_touch=True, user_agent=ANDROID)
     ctx = browser.new_context(**options)
     # « Revenir en haut de la page » apparaît quand la capture fait défiler : il couvrirait le coin de l'image
     ctx.add_init_script("""const s = new CSSStyleSheet(); s.replaceSync(".to-top { display: none !important; }");

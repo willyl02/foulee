@@ -307,6 +307,14 @@ def settings(page):
             page.add_init_script(RELINKED)
         go(page, APP + f"/#/reglages?section={section}", 3000)
         part(page, name, f'[data-section="{section}"]', height=height or 2000, pad=10)
+    for button, name in (("[data-my-data]", "telecharger-mes-donnees"), ("[data-delete-account]", "supprimer-mon-compte")):
+        if want(name):
+            go(page, APP + "/#/reglages?section=en-ligne", 3000)
+            page.locator(button).first.click()
+            page.wait_for_timeout(1800)
+            shot(page, name, element="dialog .dlg")
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(400)
 
 
 def coach(browser):

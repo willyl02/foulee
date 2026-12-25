@@ -31,6 +31,9 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from foulee.francais import spaces  # noqa: E402 (aucune dépendance : le Python du système suffit)
+
 MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre",
           "décembre"]
 UP = "↑ Sommaire"
@@ -102,8 +105,8 @@ for image in captures.glob("*.jpg"):
         if im.width > width:
             im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
         im.save(work / "captures" / image.name, quality=quality, optimize=True, progressive=True)
-(work / "page.html").write_text(html, encoding="utf-8")
 toc = "data-toc" in html
+(work / "page.html").write_text(html if toc else spaces(html), encoding="utf-8")      # avec un sommaire, sommaire.js s'en charge
 middle = f'<span style="color:#d3263a">{UP}</span>' if toc else ""
 footer = {} if "--sans-pied" in flags else {
     "display_header_footer": True, "header_template": "<span></span>",

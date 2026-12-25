@@ -39,6 +39,9 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 .frame.cal { justify-content: flex-start; }
 .frame.pair { flex-direction: column; align-items: stretch; justify-content: center; gap: 4mm; }
 .frame.pair .shot { position: static; transform: none; width: 100%; height: auto; }
+.frame.pair.coupe .shot { object-fit: cover; object-position: 0 0; max-height: 74mm; }
+.frame.avec-tel .shot { width: 168mm; }
+.frame .shot.tel { left: auto; right: -6mm; top: auto; bottom: 5mm; transform: none; width: 47mm; border-radius: 6mm; border-width: 1mm; z-index: 2; box-shadow: 0 6mm 18mm rgba(0,0,0,.7); }
 .frame.cal .shot { position: static; transform: none; width: auto; height: 100%; max-height: 156mm; max-width: 100%; }
 
 /* 1. couverture */
@@ -56,7 +59,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 .badge { border: 0.35mm solid var(--hair); background: rgba(255,255,255,.04); border-radius: 20mm; padding: 2mm 5mm; font-weight: 600; font-size: 11pt; }
 .badge.red { background: var(--red); border-color: var(--red); }
 
-/* 5. et aussi */
+/* 9. et aussi */
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; flex: 1; min-height: 0; margin-top: 3mm; }
 .tile { background: var(--panel); border: 0.35mm solid var(--hair); border-radius: 3.5mm; overflow: hidden; display: flex; flex-direction: column; }
 .tile img { width: 100%; height: 42mm; object-fit: cover; object-position: 0 0; display: block; border-bottom: 0.35mm solid var(--hair); }
@@ -64,7 +67,9 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 .tile b { display: block; color: #fff; font-size: 12.5pt; }
 .tile span { color: var(--ink2); font-size: 10.5pt; line-height: 1.35; display: block; }
 
-/* 6. Club en ligne */
+.aussi { margin: 5mm 0 0; color: var(--ink2); font-size: 12.5pt; } .aussi b { color: #fff; font-weight: 600; }
+
+/* 10. Club en ligne */
 .partner { display: grid; grid-template-columns: 84mm 1fr; gap: 10mm; flex: 1; min-height: 0; align-items: center; }
 .partner .link { display: inline-flex; align-items: center; gap: 3mm; margin-top: 5mm; padding: 3mm 5mm; border-radius: 3mm;
   background: var(--panel); border: 0.35mm solid var(--hair); font-weight: 600; }
@@ -76,7 +81,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 .partner .stack .tag { position: absolute; z-index: 2; font-size: 9pt; font-weight: 700; color: #fff; background: var(--red);
   border-radius: 10mm; padding: 0.6mm 3mm; }
 
-/* 7. Claude */
+/* 11. Claude */
 .claude { display: grid; grid-template-columns: 96mm 1fr; gap: 10mm; flex: 1; min-height: 0; align-items: center; }
 .chat { background: var(--panel); border: 0.35mm solid var(--hair); border-radius: 4mm; padding: 5mm 6mm; display: grid; gap: 3mm;
   box-shadow: 0 5mm 16mm rgba(0,0,0,.45); }
@@ -91,7 +96,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 .chat .a .tool { display: inline-block; font-size: 8.5pt; color: var(--muted); border: 0.35mm solid var(--hair);
   border-radius: 10mm; padding: 0.3mm 2.5mm; margin-bottom: 1mm; }
 
-/* 8. démarrer */
+/* 13. démarrer */
 .start { display: grid; grid-template-columns: 1fr 70mm; gap: 14mm; flex: 1; align-items: center; }
 .steps { display: grid; gap: 6mm; }
 .step { display: grid; grid-template-columns: 14mm 1fr; gap: 5mm; align-items: center; }
@@ -103,7 +108,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 .qr b { display: block; margin-top: 2mm; font-size: 13pt; }
 .promise { margin-top: 8mm; display: flex; gap: 3mm; flex-wrap: wrap; }
 
-/* 8. pas à pas */
+/* 12. pas à pas */
 .howto-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm 5mm; flex: 1; min-height: 0; margin: 0 0 3mm; }
 .hstep { background: var(--panel); border: 0.35mm solid var(--hair); border-radius: 3.5mm; padding: 3mm 3.5mm 3.5mm;
   display: flex; flex-direction: column; gap: 1.5mm; min-height: 0; }
@@ -142,13 +147,13 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 <!-- 2 -->
 <section class="slide">
   <div class="kicker">Chaque matin</div>
-  <h2>Ta forme <em>en un coup d'œil</em></h2>
+  <h2>Ta forme, <em>et ta séance du jour</em></h2>
   <div class="row">
     <ul class="points">
-      <li><span class="ic">1</span><div><b>Repos ou on y va ?</b><span>Sommeil, VFC, FC au repos, Body Battery : Foulée lit ta nuit et te dit si c'est une journée facile ou si tu peux appuyer.</span></div></li>
-      <li><span class="ic">2</span><div><b>Ton objectif, jour après jour</b><span>Le compte à rebours de ta course, l'allure à tenir, sa part de ta VMA.</span></div></li>
-      <li><span class="ic">3</span><div><b>Ta semaine</b><span>Ce que ton coach a prévu, ce que tu as fait, ce qu'il reste.</span></div></li>
-      <li><span class="ic">4</span><div><b>Ton club à un clic</b><span>Club en ligne et le site de l'ACCT s'ouvrent depuis la colonne de gauche.</span></div></li>
+      <li><span class="ic">1</span><div><b>Repos ou on y va ?</b><span>Sommeil, VFC, FC de repos, Body Battery : Foulée lit ta nuit et te dit si c'est une journée facile ou si tu peux appuyer.</span></div></li>
+      <li><span class="ic">2</span><div><b>Ta séance, prête à courir</b><span>Ce que ton coach a prévu, bloc par bloc, avec tes allures à toi. Un appui, et elle part sur ta montre.</span></div></li>
+      <li><span class="ic">3</span><div><b>Le bon créneau</b><span>Selon la météo de la journée et tes horaires de travail, même en 2x8 ou en 3x8.</span></div></li>
+      <li><span class="ic">4</span><div><b>Ton objectif, jour après jour</b><span>Le compte à rebours de ta course, l'allure à tenir, et ta semaine : ce qui est fait, ce qu'il reste.</span></div></li>
     </ul>
     <div class="frame"><img class="shot" src="captures/accueil-hd.jpg" alt=""></div>
   </div>
@@ -156,6 +161,22 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
 </section>
 
 <!-- 3 -->
+<section class="slide">
+  <div class="kicker">Avant de partir · à l'essai</div>
+  <h2>Un parcours <em>fait pour ta séance</em></h2>
+  <div class="row">
+    <ul class="points">
+      <li><span class="ic">1</span><div><b>Dans ta zone, à ta façon</b><span>Tu dessines ton coin une fois. Ensuite, dis la distance, la part de chemin, le relief : Foulée trace des boucles depuis chez toi.</span></div></li>
+      <li><span class="ic">2</span><div><b>Au service de la séance</b><span>Tes efforts (en orange) tombent sur du plat, loin des carrefours ; tes côtes, sur une vraie montée.</span></div></li>
+      <li><span class="ic">3</span><div><b>Du neuf, pas toujours la même boucle</b><span>Il connaît les chemins que tu prends souvent, et t'emmène ailleurs.</span></div></li>
+      <li><span class="ic">4</span><div><b>Sur ta montre</b><span>Elle te guide. Et pour une course, importe son parcours : tu as l'allure à tenir à chaque kilomètre, côtes comprises.</span></div></li>
+    </ul>
+    <div class="frame avec-tel"><img class="shot" src="captures/parcours-seance.jpg" alt=""><img class="shot tel" src="captures/parcours-tel-reglages.jpg" alt=""></div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Pour l'essayer : Réglages → Application → Version bêta · Carte d'exemple, villages inventés</span></div>
+</section>
+
+<!-- 4 -->
 <section class="slide">
   <div class="kicker">Après chaque sortie</div>
   <h2>Chaque séance <em>décortiquée</em></h2>
@@ -170,14 +191,14 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   <div class="foot"><span class="brand">Foulée</span><span>Carte, courbes, tours et renforcement : tout est là</span></div>
 </section>
 
-<!-- 4 -->
+<!-- 5 -->
 <section class="slide">
   <div class="kicker">Avec ton coach</div>
   <h2>Ses séances <em>sur ta montre</em>, en un clic</h2>
   <div class="row">
     <ul class="points">
-      <li><span class="ic">1</span><div><b>Tes allures, calculées pour toi</b><span>Ton coach propose une séance au groupe : Foulée la règle sur ta VMA et elle arrive dans ton calendrier.</span></div></li>
-      <li><span class="ic">2</span><div><b>Directement sur ta Garmin</b><span>Un clic, et la séance t'attend sur ta montre : plus besoin de retenir les fractions.</span></div></li>
+      <li><span class="ic">1</span><div><b>Tes allures, calculées pour toi</b><span>Ton coach propose une séance au groupe : Foulée la règle sur ta VMA. Un clic, et elle t'attend sur ta montre.</span></div></li>
+      <li><span class="ic">2</span><div><b>Tu le sais tout de suite</b><span>Une notification sur ton téléphone, sans autre appli, quand une séance ou un message arrive. La toucher l'ouvre.</span></div></li>
       <li><span class="ic">3</span><div><b>Ta semaine, d'un coup d'œil</b><span>Chaque séance faite passe au vert, avec son profil : ton coach suit ton entraînement sans avoir à te demander.</span></div></li>
       <li><span class="ic">4</span><div><b>Échanger, partager</b><span>Les annonces du groupe, ta conversation avec ton coach, et toi seul choisis ce qu'il voit.</span></div></li>
     </ul>
@@ -186,7 +207,39 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   <div class="foot"><span class="brand">Foulée</span><span>Et pour les coachs : la semaine de tout le groupe sur une page</span></div>
 </section>
 
-<!-- 5 -->
+<!-- 6 -->
+<section class="slide">
+  <div class="kicker">Jusqu'à ta course</div>
+  <h2>Un plan, <em>semaine par semaine</em></h2>
+  <div class="row">
+    <ul class="points">
+      <li><span class="ic">1</span><div><b>Du 5 km au marathon</b><span>Foncier, développement, spécifique, affûtage : les blocs se posent tout seuls jusqu'au jour J.</span></div></li>
+      <li><span class="ic">2</span><div><b>Il se règle, il ne s'impose pas</b><span>Volume, jours de course, charge et décharge : bouge un curseur, la courbe suit aussitôt.</span></div></li>
+      <li><span class="ic">3</span><div><b>Avec ton coach, ou seul</b><span>Il construit ton plan ou ajuste le tien ; tu vois toujours la même chose que lui.</span></div></li>
+      <li><span class="ic">4</span><div><b>Une semaine part d'un clic</b><span>Dans ton calendrier et sur ta montre, avec ton renfo si tu en fais.</span></div></li>
+    </ul>
+    <div class="frame pair coupe"><img class="shot" src="captures/plan-graphique.jpg" alt=""><img class="shot" src="captures/plan-semaines.jpg" alt=""></div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Un semi-marathon en quinze semaines, sur un compte de démonstration</span></div>
+</section>
+
+<!-- 7 -->
+<section class="slide">
+  <div class="kicker">Côté coach</div>
+  <h2>Qui a besoin de toi, <em>aujourd'hui</em></h2>
+  <div class="row">
+    <ul class="points">
+      <li><span class="ic">1</span><div><b>« À voir d'abord »</b><span>Une séance notée très dure, deux manquées, trois nuits courtes, un message : l'élève passe devant, et tu lis pourquoi.</span></div></li>
+      <li><span class="ic">2</span><div><b>Un mot, et c'est réglé</b><span>Tu lui réponds : il retrouve sa place parmi les autres.</span></div></li>
+      <li><span class="ic">3</span><div><b>La semaine du groupe</b><span>Fait, prévu, manqué, jour par jour ; la charge, la VMA, et la prochaine course de chacun.</span></div></li>
+      <li><span class="ic">4</span><div><b>Chacun montre ce qu'il veut</b><span>Case par case. Ce qu'un élève ne partage pas, tu ne le vois pas, et Foulée le dit.</span></div></li>
+    </ul>
+    <div class="frame"><img class="shot" src="captures/mes-eleves.jpg" alt=""></div>
+  </div>
+  <div class="foot"><span class="brand">Foulée</span><span>Élèves fictifs d'un groupe de démonstration</span></div>
+</section>
+
+<!-- 8 -->
 <section class="slide">
   <div class="kicker">Côté coach</div>
   <h2>Tout ton groupe, <em>rangé par VMA</em></h2>
@@ -202,7 +255,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   <div class="foot"><span class="brand">Foulée</span><span>Groupe simulé : seize coureurs fictifs, quatre groupes de VMA</span></div>
 </section>
 
-<!-- 6 -->
+<!-- 9 -->
 <section class="slide">
   <div class="kicker">Et aussi</div>
   <h2>Tout ton entraînement, <em>au même endroit</em></h2>
@@ -214,9 +267,10 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
     <div class="tile"><img src="captures/vue-objectifs.jpg" alt=""><div><b>Objectifs</b><span>Tes fractions rapides face à l'allure de ta prochaine course.</span></div></div>
     <div class="tile"><img src="captures/comptes.jpg" alt="" style="object-position:50% 30%"><div><b>Toute la famille</b><span>Un compte par coureur, sur ordinateur et téléphone.</span></div></div>
   </div>
+  <p class="aussi"><b>Le dimanche à 20 h</b>, si tu le demandes : ta semaine en cinq lignes, par e-mail.</p>
 </section>
 
-<!-- 7 -->
+<!-- 10 -->
 <section class="slide">
   <div class="kicker">Le club, à un clic</div>
   <h2>Club en ligne, <em>depuis Foulée</em></h2>
@@ -239,9 +293,9 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   <div class="foot"><span class="brand">Foulée</span><span>Club en ligne, l'application du club, indépendante de Foulée · noms et photos floutés</span></div>
 </section>
 
-<!-- 8 -->
+<!-- 11 -->
 <section class="slide">
-  <div class="kicker">Nouveau</div>
+  <div class="kicker">Si tu utilises Claude</div>
   <h2>Pose tes questions <em>à Claude</em></h2>
   <div class="claude">
     <ul class="points">
@@ -266,7 +320,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   <div class="foot"><span class="brand">Foulée</span><span>Avec ton compte Claude (l'offre gratuite suffit) · Réglages → Application → Claude · Exemple sur un compte de démonstration</span></div>
 </section>
 
-<!-- 9 -->
+<!-- 12 -->
 <section class="slide">
   <div class="kicker">Pour commencer</div>
   <h2>Ton compte, <em>pas à pas</em></h2>
@@ -279,7 +333,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
       <p>Ton nom, <i>ton e-mail</i>, ton identifiant et ton mot de passe.</p>
       <div class="crop"><img src="captures/pas-compte.jpg" alt=""></div></div>
     <div class="hstep"><header><span class="n">3</span><b>Ton e-mail confirmé</b></header>
-      <p>Tape le <i>code à six chiffres</i> reçu par e-mail : ton compte est créé. C'est là que tu seras prévenu des séances de ton coach.</p>
+      <p>Tape le <i>code à six chiffres</i> reçu par e-mail : ton compte est créé. C'est là que Foulée te préviendra des séances de ton coach.</p>
       <div class="crop"><img src="captures/pas-email.jpg" alt=""></div></div>
     <div class="hstep"><header><span class="n">4</span><b>Ton coach</b></header>
       <p>Déjà là avec son code ; sinon, <i>choisis-le</i> et il t'accepte. Tu décides de ce qu'il voit.</p>
@@ -294,7 +348,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
   <div class="foot"><span class="brand">Foulée</span><span>Le calendrier, l'objectif et l'historique : quand tu veux, depuis l'Accueil · Le détail : la notice, foulee-coach.com/notice.pdf</span></div>
 </section>
 
-<!-- 10 -->
+<!-- 13 -->
 <section class="slide">
   <div class="kicker">Pour commencer</div>
   <h2>Prêt <em>en 5 minutes</em></h2>
@@ -305,7 +359,7 @@ h2 em, h1 em { font-style: normal; color: var(--red); }
         <div class="step"><span class="n">2</span><div><b>Crée ton compte</b><span>sur app.foulee-coach.com (ou scanne le QR code), avec ton e-mail : un code arrive pour le confirmer.</span></div></div>
         <div class="step"><span class="n">3</span><div><b>Relie ta montre Garmin</b><span>guidé en images, deux clics chez Garmin. C'est tout : tes données arrivent toutes seules.</span></div></div>
       </div>
-      <div class="promise"><span class="badge">Sans publicité</span><span class="badge">Tes données restent à toi</span><span class="badge">La notice : foulee-coach.com/notice.pdf</span></div>
+      <div class="promise"><span class="badge">Gratuit, sans publicité</span><span class="badge">Tout se télécharge, tout s'efface</span><span class="badge">La notice : foulee-coach.com/notice.pdf</span></div>
     </div>
     <div class="qr"><img src="qr.svg" alt="QR code vers app.foulee-coach.com"><b>app.foulee-coach.com</b></div>
   </div>

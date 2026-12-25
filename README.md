@@ -577,7 +577,7 @@ changement d'interface :
 - `scripts/notice/pdf.py docs/notice/notice.html CAPTURES foulee/site/notice-foulee-en-ligne.pdf --largeur=1400 --qualite=74` : le sommaire
   cliquable, les numéros de page, l'index et les signets se font tout seuls (`scripts/notice/sommaire.js`).
 
-Voir l'en-tête de chaque script. **La présentation pour les membres de l'ACCT** (10 pages en paysage, servie en `/presentation.pdf`)
+Voir l'en-tête de chaque script. **La présentation pour les membres de l'ACCT** (13 pages en paysage, servie en `/presentation.pdf`)
 part des mêmes captures : `docs/presentation-acct/presentation.html`, puis
 `scripts/notice/pdf.py … foulee/site/presentation-foulee-acct.pdf --sans-pied --largeur=2200`.
 
