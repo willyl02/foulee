@@ -39,6 +39,7 @@
   --vb-recup: #cfe2f3; --vb-ef: #d9ead3; --vb-es: #6aa84f; --vb-seuil: #ffe599; --vb-pa: #f9cb9c; --vb-vma: #e06666; --vb-lactique: #8e7cc3;
   --vb-ink-strong: #15201b; --vb-ink: #15201b;
   --warn: #b07800;
+  --soft: color-mix(in srgb, var(--warn) 55%, var(--bad));  /* une nuit courte, un jour à ménager : un cran après l'ambre, sans le rouge des erreurs */
   /* Effet d'entraînement (couleurs de Garmin Connect) et équilibre avant / arrière du renfo */
   --te-0: #a7b1ac; --te-1: #7d8984; --te-2: #2a78d6; --te-3: #13a06e; --te-4: #eb6834; --te-5: #d3263a;
   --te-low: #13a06e; --te-high: #eb6834; --te-ana: #8b5cd6;
@@ -625,17 +626,18 @@ details.token .key-row { margin-top: 6px; }
 .sj-quiet p { display: flex; gap: 10px; align-items: flex-start; margin: 0; flex: 1 1 300px; min-width: 0; font-size: 15px; line-height: 1.45; color: var(--ink-2); }
 .sj-quiet p > svg { width: 20px; height: 20px; flex: none; color: var(--muted); }
 .sj-quiet b { color: var(--ink); }
-.sj-verdict { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 12px 14px; border-radius: 12px;
-  background: var(--surface-2); font-size: 15px; line-height: 1.4; }
-.sj-verdict > svg { width: 24px; height: 24px; flex: none; }
-.sj-verdict b { font-size: 16px; margin-right: 4px; }
-.sj-verdict small { display: block; margin-top: 3px; color: var(--ink-2); font-size: 13px; }
-.sj-verdict.feu, .sj-verdict.fait { background: color-mix(in srgb, var(--good) 13%, var(--surface)); }
-.sj-verdict.feu > svg, .sj-verdict.fait > svg { color: var(--good); }
-.sj-verdict.doucement { background: color-mix(in srgb, var(--warn) 14%, var(--surface)); }
-.sj-verdict.doucement > svg { color: var(--warn); }
-.sj-verdict.repos { background: color-mix(in srgb, var(--bad) 12%, var(--surface)); }
-.sj-verdict.repos > svg { color: var(--bad); }
+/* Le conseil est un avis, pas une alarme : le fond reste neutre, et seule la pastille prend la couleur de la nuit
+   (vert, ambre, orange doux). Jamais de rouge : un grand bandeau rouge au réveil inquiète plus qu'il n'aide. */
+.sj-verdict, .form-verdict { --tone: var(--muted); }
+:is(.sj-verdict, .form-verdict):is(.feu, .fait, .bon) { --tone: var(--good); }
+:is(.sj-verdict, .form-verdict):is(.doucement, .moyen) { --tone: var(--warn); }
+:is(.sj-verdict, .form-verdict):is(.repos, .alerte) { --tone: var(--soft); }
+:is(.sj-verdict, .form-verdict) > svg { flex: none; border-radius: 50%; color: var(--tone); background: color-mix(in srgb, var(--tone) 17%, transparent); }
+.sj-verdict { display: flex; gap: 12px; align-items: center; margin: 0; padding: 10px 14px 10px 12px; border-radius: 12px;
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair); font-size: 14.5px; line-height: 1.4; color: var(--ink-2); }
+.sj-verdict > svg { width: 38px; height: 38px; padding: 9px; }
+.sj-verdict b { display: block; font-size: 16px; color: var(--ink); }
+.sj-verdict small { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; }
 .sj-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .sj-col { min-width: 0; }
 .sj-plan, .sj-done { display: grid; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--hair); }
@@ -895,14 +897,9 @@ details.token .key-row { margin-top: 6px; }
 
 /* ----------------------------------------------------------- forme du jour */
 .form-day { display: flex; flex-direction: column; gap: 10px; }
-.form-verdict { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); font-size: 14.5px; }
-.form-verdict svg { width: 20px; height: 20px; flex: none; margin-top: 1px; }
-.form-verdict.bon { background: color-mix(in srgb, var(--good) 10%, var(--surface)); }
-.form-verdict.bon svg { color: var(--good); }
-.form-verdict.moyen { background: color-mix(in srgb, var(--warn) 12%, var(--surface)); }
-.form-verdict.moyen svg { color: var(--warn); }
-.form-verdict.alerte { background: color-mix(in srgb, var(--bad) 11%, var(--surface)); }
-.form-verdict.alerte svg { color: var(--bad); }
+/* une ligne, sans fond : les cartes juste dessous disent déjà quel signal est en retrait (ses couleurs : « Ma séance du jour ») */
+.form-verdict { display: flex; gap: 9px; align-items: flex-start; margin: 0; font-size: 14.5px; line-height: 1.45; }
+.form-verdict > svg { width: 24px; height: 24px; padding: 4.5px; margin-top: -1px; }
 /* Les signaux sur deux rangées équilibrées (--n colonnes, posé par l'interface), jamais plus étroits que 132 px ;
    la tuile s'agrandit-elle, les petites courbes prennent la hauteur en plus. */
 .form-day { min-height: 100%; }
@@ -912,7 +909,7 @@ details.token .key-row { margin-top: 6px; }
   border-left: 4px solid var(--base); min-width: 0; }
 .signal.bon { border-left-color: var(--good); }
 .signal.moyen { border-left-color: var(--warn); }
-.signal.alerte { border-left-color: var(--bad); }
+.signal.alerte { border-left-color: var(--soft); }
 .signal-label { font-size: 12.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .signal-label small { color: var(--muted); }
 .signal-value { font: 600 22px/1.15 var(--font-figures); }

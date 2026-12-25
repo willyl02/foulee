@@ -10,7 +10,7 @@ import { km, pct, shape } from "./parcours-outils.js";
 import { sketchSVG } from "./sketch.js";
 import { zoneTableHTML } from "./zone-table.js";
 
-const LEVEL_ICON = { feu: "check", fait: "check", doucement: "flat", repos: "warning" };
+const LEVEL_ICON = { feu: "check", fait: "check", doucement: "gauge", repos: "moon" };  // pas de triangle : c'est un conseil
 const LAST_HOUR = 21;      // la dernière heure de la météo du jour
 const STILL = ["renfo", "souplesse"];  // le cœur n'y dit pas l'effort : le temps par zone reste replié
 

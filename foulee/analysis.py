@@ -1682,11 +1682,13 @@ def day_form(conn: sqlite3.Connection, day: date | None, settings: dict) -> dict
             "95 % et plus = habituel", "", _graph(conn, "sleep_spo2_avg", when, 14, seuil=95, legende="14 nuits, repère à 95 %"))
     states = [i["etat"] for i in items if i["etat"]]
     watch = [francais.inside(i["label"]) for i in items if i["etat"] in ("moyen", "alerte")]
+    brief = None  # la même chose sans la liste des signaux : la tuile les montre juste dessous
     if not states:
         verdict, summary = None, "Pas encore de mesures de la nuit : synchronise ta montre."
     elif states.count("alerte") >= 2 or (states.count("alerte") and states.count("moyen") >= 2):
         verdict = "alerte"
-        summary = f"Récupération incomplète ({', '.join(watch)}) : une journée facile serait prudente."
+        summary = f"Récupération incomplète ({', '.join(watch)}) : une journée facile te fera du bien."
+        brief = "Récupération incomplète : une journée facile te fera du bien."
     elif states.count("alerte") or states.count("moyen") >= 2:
         verdict = "moyen"
         summary = f"Récupération correcte, à surveiller : {', '.join(watch)}."
@@ -1694,7 +1696,7 @@ def day_form(conn: sqlite3.Connection, day: date | None, settings: dict) -> dict
         verdict = "bon"
         summary = "Bien récupéré : tous les signaux sont dans tes habitudes." if not watch else \
             f"Bien récupéré dans l'ensemble (à surveiller : {', '.join(watch)})."
-    return {"date": iso(day), "verdict": verdict, "resume": summary, "signaux": items,
+    return {"date": iso(day), "verdict": verdict, "resume": summary, "bref": brief or summary, "signaux": items,
             "note": "Indications tirées de tes propres moyennes, pas un avis médical."}
 
 
