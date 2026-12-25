@@ -238,14 +238,14 @@ def boot(account: dict, conn) -> dict:
                      "retours": feedback,             # « Un bug, une idée ? » : les pastilles
                      "push": here,                    # « M'avertir sur ce téléphone » : ce navigateur l'est-il ?
                      # choisis par l'administrateur pour tous (relais/service.py)
-                     "fonctions": {name: service.enabled(settings, name) for name in service.FEATURES},
+                     "fonctions": features(settings, account),
                      "annonce": service.active_announcement(settings),
                      # nouveautés en test : ouvertes à ce compte ou non (testeurs, ou tous)
                      "testeur": service.is_tester(account),
                      "canal": service.server_channel(settings)[0],
                      "en_test": [PREVIEW_LABELS.get(name, (name,))[0] for name in service.PREVIEWS
                                  if settings.get(name) == "testeurs"],
-                     "nouveautes": previews(settings, account),
+                     "nouveautes": {name: service.open_to(settings, name, account) for name in service.PREVIEWS},
                      "maintenance": bool(settings["maintenance"])},
     }
 
@@ -306,17 +306,14 @@ def _cookie(response, token: str) -> None:
 
 
 # Les nouveautés en test de la carte du même nom (relais/service.py, PREVIEWS) : (titre, explication)
-PREVIEW_LABELS: dict[str, tuple[str, str]] = {
-    "parcours": ("Parcours", "La page « Parcours » : des boucles variées dans la zone de chacun, à garder et à courir. Il "
-                             "faut d'abord installer son moteur sur le serveur (rubrique « Commandes »)."),
-}
+PREVIEW_LABELS: dict[str, tuple[str, str]] = {}
 
 
-def previews(settings: dict, account: dict) -> dict[str, bool]:
-    """Les nouveautés ouvertes à ce compte. Sans le moteur des parcours, un membre ne voit pas une page morte ;
+def features(settings: dict, account: dict) -> dict[str, bool]:
+    """Les fonctions proposées à ce compte. Sans le moteur des parcours, un membre ne voit pas une page morte ;
     l'administrateur si, avec la commande qui l'installe."""
     from .parcours import moteur
 
-    out = {name: service.open_to(settings, name, account) for name in service.PREVIEWS}
+    out = {name: service.enabled(settings, name) for name in service.FEATURES}
     out["parcours"] = out["parcours"] and bool(account.get("admin") or moteur.actuel())
     return out

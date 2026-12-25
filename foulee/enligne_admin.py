@@ -697,6 +697,7 @@ Chacun peut le fermer ; une nouvelle annonce réapparaît.</p>
 {_switch("withings", "Withings", "Balance, tensiomètre, Sleep Analyzer : chacun relie son compte Withings.")}
 {_switch("calendrier", "Calendrier d'entraînement", "Le calendrier Garmin Connect (ou un agenda) de chacun, relu à chaque synchro.")}
 {_switch("claude", "Le connecteur Claude", "Claude (claude.ai, l'appli de bureau, le téléphone) lit les données Foulée de ceux qui l'autorisent, compte par compte. Retiré : plus aucune connexion de Claude ne passe.")}
+{_switch("parcours", "Parcours", "Des boucles faites pour la séance de chacun, dans sa zone, à garder et à courir. Son moteur s'installe sur le serveur (rubrique « Commandes »). Retiré : la page disparaît, ce que chacun a gardé reste.")}
 <p class="hint">Une fonction retirée disparaît des Réglages et de la mise en route de tous ; les montres continuent
 d'envoyer leurs données.</p></div>
 <div class="card"><h2>Synchro automatique</h2>

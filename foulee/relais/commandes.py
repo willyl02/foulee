@@ -97,7 +97,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
      "d'OpenStreetMap. Sans lui, tout le reste de Foulée marche.", [
         ("sudo bash {ROOT}/scripts/installer-parcours.sh", "L'installer, ou le mettre à jour",
          "Une seule fois : quelques minutes, le temps de télécharger les cartes. À la fin, il affiche la place et la mémoire "
-         "prises. La page s'ouvre ensuite dans « Bêta et version », à qui tu veux."),
+         "prises. La page s'ouvre alors à tout le monde ; tu peux la retirer dans la rubrique « Fonctions »."),
         ("systemctl status foulee-parcours", "Son état", "« active (running) » : il répond. « q » pour sortir."),
         ("journalctl -u foulee-parcours -n 30", "Ses 30 derniers messages", "Si la page « Parcours » dit qu'il est arrêté."),
         ("sudo bash {ROOT}/scripts/installer-parcours.sh --cartes", "Rafraîchir les cartes tout de suite",

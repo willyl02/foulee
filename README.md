@@ -23,7 +23,7 @@ les coureurs d'un club et leurs coachs.
 - **Au téléphone, quatre boutons sous le pouce**, et une seule ligne en haut : la page garde presque tout l'écran.
 - **« M'avertir sur ce téléphone »** : une séance ou un message de ton coach arrive en notification, sans autre appli.
 - **Des plans d'entraînement** jusqu'à ta course, du 5 km au marathon, que ton coach ou toi réglez au curseur.
-- **Des parcours** (à l'essai) : des boucles faites pour ta séance, dans la zone que tu dessines, avec les chemins que tu n'as
+- **Des parcours** : des boucles faites pour ta séance, dans la zone que tu dessines, avec les chemins que tu n'as
   pas pris depuis longtemps. Et l'allure à tenir, kilomètre par kilomètre, sur le parcours de ta course.
 - **« À voir d'abord »**, pour les coachs : qui a besoin d'eux passe devant, avec la raison.
 - **Ta semaine, le dimanche**, en cinq lignes par e-mail.
@@ -185,7 +185,7 @@ externes, club, logos ; les sites, logos et infos du club choisis un par un ; ch
 à part ; en fusion avec les réglages de chacun ou en les
 écrasant ; à tous ou aux comptes choisis, `static/js/admin-club.js`), inscriptions ouvertes ou non,
 validation de chaque nouveau compte, durée des codes, codes créés par les coachs, fonctions proposées (clé API
-Garmin, Withings, calendrier), synchro automatique et délai minimal, annonce du club en haut de l'Accueil,
+Garmin, Withings, calendrier, connecteur Claude, parcours), synchro automatique et délai minimal, annonce du club en haut de l'Accueil,
 maintenance (seul l'administrateur entre ; la réception Garmin continue), et montre l'état du serveur, les comptes
 en liste ou en organigramme (chaque coach et ses élèves : « Passer coach » ; « Repasser élève » demande qui le suivra et
 qui reprend ses élèves, et défait un « Passer coach » de moins d'une semaine sans rien perdre, `store.demote`), et les commandes usuelles de la VM, expliquées et à copier
@@ -256,7 +256,7 @@ compte choisit lui-même la bêta (Réglages → Application → Version bêta, 
 voit ce choix (colonne « Version » de la liste des comptes), peut le changer, et l'est toujours. L'interface lit
 `en_ligne.nouveautes` dans `/api/bootstrap`. La **version du serveur** (bêta ou stable) se choisit aussi dans `/admin`
 (carte « Bêta ») : écrite dans `DONNEES/canal-maj`, elle passe avant `FOULEE_CANAL` pour la mise à jour automatique. Une nouveauté validée rejoint les fonctions proposées en ligne (comme le
-connecteur Claude, le 30 novembre 2026) ; aucune en test pour l'instant.
+connecteur Claude, le 30 novembre 2026, et les parcours, le 25 décembre) ; aucune en test pour l'instant.
 
 **Le connecteur Claude en ligne** (`foulee/claude_en_ligne.py`, proposé à tous, retirable dans `/admin`) : les outils du connecteur de
 Claude Desktop, servis en MCP sur `https://app.<domaine>/mcp`, chacun sur l'espace du seul compte qui a autorisé
@@ -436,8 +436,8 @@ n'a pas d'animation plutôt qu'une fausse : 10 exercices.
 ### Les parcours
 
 Dans `foulee/parcours/` (page « Parcours ») : des boucles variées qui ne sortent jamais de la
-zone du coureur. La conception et le plan sont dans `docs/superpowers/`. En test : l'administrateur choisit à qui la page est
-ouverte (`/admin`, « Bêta et version »).
+zone du coureur. La conception et le plan sont dans `docs/superpowers/`. Proposés à tous ; l'administrateur peut les retirer
+(`/admin`, « Fonctions »).
 
 - *Le moteur* : [BRouter](https://github.com/abrensch/brouter), un programme Java à part, avec les cartes d'OpenStreetMap. Il
   s'installe une fois sur le serveur, et ses cartes se rafraîchissent chaque mois :

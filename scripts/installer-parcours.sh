@@ -221,5 +221,5 @@ say "Il répond : un trajet d'essai en $SECONDS_TAKEN s, $((MEMORY / 1000000)) M
 systemctl restart foulee-relais.service
 
 printf "\n\033[1;32m=== C'est prêt ===\033[0m\n"
-say "Ouvre Foulée : « Parcours » est dans ton menu (à toi seul pour l'instant)."
-say "Pour l'ouvrir aux testeurs ou à tous : page /admin, rubrique « Bêta et version »."
+say "Ouvre Foulée : « Parcours » est dans ton menu, et dans celui de chaque membre."
+say "Pour la retirer à tous : page /admin, rubrique « Fonctions »."

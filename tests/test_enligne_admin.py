@@ -125,12 +125,12 @@ def test_features_can_be_withdrawn(server, monkeypatch):
     simon.get("/api/bootstrap")
     with espaces.using(account_id("simon")):
         vault.set_key("GCDC_cle-de-test")
-    admin_set(server, withings=False, cle_garmin=False, calendrier=False)
+    admin_set(server, withings=False, cle_garmin=False, calendrier=False, parcours=False)
     boot = simon.get("/api/bootstrap").json()
-    assert boot["en_ligne"]["fonctions"] == {"cle_garmin": False, "withings": False, "calendrier": False, "claude": True}
+    assert boot["en_ligne"]["fonctions"] == {"cle_garmin": False, "withings": False, "calendrier": False, "claude": True, "parcours": False}
     with espaces.using(account_id("simon")):
         assert not vault.has_key()                                        # la clé ne reste pas sur le serveur
-    for path in ("/api/withings", "/api/cle", "/api/calendrier/statut"):
+    for path in ("/api/withings", "/api/cle", "/api/calendrier/statut", "/api/parcours"):
         res = simon.get(path)
         assert res.status_code == 403 and "administrateur" in res.json()["detail"], path
     # les synchros du serveur suivent : sources retirées, délai minimal pour tous

@@ -82,7 +82,7 @@ export const EN_LIGNE = {
   "vie-privee-export": { r: () => `<p>Tes réglages (VMA, FC, objectif, horaires, zones…), tes vues et ta photo si tu la joins. Jamais ta clé Garmin, ni un mot de passe, ni le lien de ton calendrier.</p>` },
 };
 
-// « Parcours » est à l'essai : ses questions n'apparaissent qu'à ceux qui ont la page
+// « Parcours » : ses questions n'apparaissent qu'à ceux qui ont la page (l'administrateur peut la retirer)
 const PARCOURS = { id: "parcours", titre: "Parcours", icone: "map", questions: [
   { id: "comment", q: "Comment trouver un parcours ?", r: () => `<p>Dans <a href="#/parcours">Parcours</a>, choisis une séance de ton calendrier, ou une distance et un terrain, puis «&nbsp;Proposer des parcours&nbsp;». Les boucles partent de chez toi et ne sortent jamais de ta zone, dessinée d'après tes sorties : tu peux la corriger.</p>` },
   { id: "seance", q: "Un parcours peut-il être fait pour ma séance ?", r: () => `<p>Oui : choisis-la dans «&nbsp;Pour&nbsp;». Ses efforts tombent sur du plat, sans carrefour, juste après l'échauffement ; une séance de côtes trouve sa montée. La veille d'une séance, trois parcours t'attendent déjà, sur l'Accueil, sous la séance du jour, et en haut de Parcours.</p>` },
@@ -97,7 +97,7 @@ const PARCOURS = { id: "parcours", titre: "Parcours", icone: "map", questions: [
 /** L'aide telle que ce Foulée la montre : les thèmes, avec leurs questions, réponses comprises. */
 export function adapte(faq, online, boot) {
   if (!online) return faq;
-  const more = boot?.en_ligne?.nouveautes?.parcours ? [PARCOURS] : [];
+  const more = boot?.en_ligne?.fonctions?.parcours ? [PARCOURS] : [];
   const at = faq.findIndex((cat) => cat.id === "entrainement") + 1;
   return [...faq.slice(0, at), ...more, ...faq.slice(at)].map((cat) => ({ ...cat, titre: TITRES[cat.id] || cat.titre,
     questions: cat.questions.flatMap((item) => {

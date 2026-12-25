@@ -1,7 +1,8 @@
-"""Le générateur de parcours par l'interface : ouverture progressive, recherche suivie, zones et parcours gardés, et rien
+"""Le générateur de parcours par l'interface : ouvert à tous, recherche suivie, zones et parcours gardés, et rien
 pour le coach."""
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -9,9 +10,9 @@ import pytest
 from faux_moteur import CENTRE, ZONE, FauxMoteur, spot
 from test_enligne import ADMIN, account_id, login, server  # noqa: F401 — server : le serveur de test
 
-from foulee import coach, db
+from foulee import coach, db, enligne
 from foulee.parcours import adresse, generateur, moteur, recherches
-from foulee.relais import espaces, service
+from foulee.relais import espaces, service, store
 
 OUTLINE = [list(p) for p in ZONE]
 WANTED = {"zone": {"contour": OUTLINE}, "depart": list(CENTRE), "distance_m": 8000}
@@ -33,7 +34,8 @@ def admin(server, engine):  # noqa: F811
     return client
 
 
-def level(client, value):
+def offer(client, value):
+    """La case « Parcours » de l'administration (Fonctions proposées en ligne)."""
     assert client.put("/api/en-ligne/admin/service", json={"parcours": value}).status_code == 200
 
 
@@ -54,29 +56,39 @@ def search(client, **wanted):
     return wait(client)
 
 
-def test_opened_step_by_step(server, admin):  # noqa: F811
+def opened(client):
+    return client.get("/api/bootstrap").json()["en_ligne"]["fonctions"]["parcours"]
+
+
+def test_open_to_every_member(server, admin):  # noqa: F811
     simon = login(server, "simon")
-    opened = lambda c: c.get("/api/bootstrap").json()["en_ligne"]["nouveautes"]["parcours"]  # noqa: E731
-    # d'office : l'administrateur seul
-    assert opened(admin) and not opened(simon)
-    assert admin.get("/api/parcours").status_code == 200 and simon.get("/api/parcours").status_code == 403
-    level(admin, "testeurs")
-    assert not opened(simon)
-    simon.put("/api/en-ligne/beta", json={"beta": True})
+    assert opened(admin) and opened(simon)                  # d'office, sans rien choisir
+    assert simon.get("/api/parcours").status_code == 200 and account_id("simon") in enligne._with_routes()
+    # une fonction comme les autres : l'administrateur peut la retirer à tous, et la remettre
+    offer(admin, False)
+    assert not opened(admin) and not opened(simon) and simon.get("/api/parcours").status_code == 403
+    assert enligne._with_routes() == []                     # plus rien ne se prépare non plus la nuit
+    offer(admin, True)
     assert opened(simon) and simon.get("/api/parcours").status_code == 200
-    level(admin, "non")
-    assert not opened(admin) and admin.get("/api/parcours").status_code == 403
-    level(admin, "tous")
-    assert opened(simon)
-    assert "Parcours" in admin.get("/admin").text
+    assert 'data-svc="parcours"' in admin.get("/admin").text
+
+
+@pytest.mark.parametrize("before", ["non", "admin", "testeurs", "tous"])
+def test_the_trial_is_over_whatever_was_chosen(server, admin, before):  # noqa: F811
+    """À l'essai, le réglage disait à qui la page était ouverte ; ce qu'il en reste dans la base ne la ferme à personne."""
+    with store.session() as conn:
+        conn.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                     (service.KEY, json.dumps({"parcours": before, "codes_jours": 14})))
+    service.forget_cache()
+    assert opened(login(server, "simon"))
+    with store.session() as conn:
+        assert service.get(conn)["codes_jours"] == 14       # les autres réglages ne bougent pas
 
 
 def test_without_the_engine(server, admin, monkeypatch):  # noqa: F811
     monkeypatch.setattr(moteur, "actuel", lambda: None)
-    level(admin, "tous")
     # pas installé : l'administrateur voit la page, avec quoi faire ; un membre ne voit pas une page morte
-    assert admin.get("/api/bootstrap").json()["en_ligne"]["nouveautes"]["parcours"] is True
-    assert login(server, "simon").get("/api/bootstrap").json()["en_ligne"]["nouveautes"]["parcours"] is False
+    assert opened(admin) is True and opened(login(server, "simon")) is False
     assert admin.get("/api/parcours").json()["moteur"] == {"installe": False, "repond": False}
     res = admin.post("/api/parcours/recherche", json=WANTED)
     assert res.status_code == 503 and "arrêté" in res.json()["detail"]
@@ -99,7 +111,6 @@ def test_search_then_again(admin):
 
 
 def test_one_search_at_a_time_and_each_his_own(server, admin, engine, monkeypatch):  # noqa: F811
-    level(admin, "tous")
     answer, go = engine.relier, threading.Event()     # le moteur ne répond qu'au feu vert : la 1re recherche est bien en cours
     monkeypatch.setattr(engine, "relier", lambda *a, **k: (go.wait(30), answer(*a, **k))[1])
     assert admin.post("/api/parcours/recherche", json=WANTED).status_code == 200
@@ -225,13 +236,6 @@ def test_nothing_goes_to_the_coach(admin):
     with espaces.using(account_id(ADMIN)), db.session() as conn:
         shared = str(coach.snapshot(conn, {k: True for k in coach.ACCORD_DEFAULT}))
     assert "secret" not in shared and "secrète" not in shared
-
-
-def test_levels():
-    boss, tester, member = {"admin": True}, {"testeur": True}, {}
-    assert [service.open_to({"parcours": "admin"}, "parcours", a) for a in (boss, tester, member)] == [True, False, False]
-    assert [service.open_to({"parcours": "testeurs"}, "parcours", a) for a in (boss, tester, member)] == [True, True, False]
-    assert service.DEFAULTS["parcours"] == "admin"
 
 
 # ------------------------------------------------------------------ tracer à la main

@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from faux_moteur import CENTRE, ZONE, FauxMoteur, spot
 from test_enligne import account_id, login, server  # noqa: F401 — server : le serveur de test
-from test_parcours_api import WANTED, admin, engine, level, wait  # noqa: F401 — l'administrateur et le faux moteur
+from test_parcours_api import WANTED, admin, engine, wait  # noqa: F401 — l'administrateur et le faux moteur
 
 from foulee import coach, db, enligne, jour, reglages
 from foulee.parcours import generateur, mes_parcours, moteur, page, prets, zones
@@ -163,7 +163,6 @@ def test_without_a_known_length_the_last_distance_is_kept(conn):
 # ------------------------------------------------------------------ en ligne
 def test_every_evening_for_every_member_who_has_a_zone(server, admin, engine, monkeypatch):  # noqa: F811
     monkeypatch.setattr(jour, "_data", lambda conn: None)
-    level(admin, "tous")
     simon = login(server, "simon")
     simon.get("/api/bootstrap")
     for client, name in ((admin, None), (simon, "simon")):
@@ -198,7 +197,6 @@ def test_every_evening_for_every_member_who_has_a_zone(server, admin, engine, mo
 
 
 def test_a_broken_space_does_not_stop_the_others(server, admin, engine, monkeypatch):  # noqa: F811
-    level(admin, "tous")
     login(server, "simon").get("/api/bootstrap")
     seen = []
 

@@ -194,7 +194,7 @@ export const seance_resume = {
         ${notes ? `<div class="act-desc" title="${F.escape(notes)}">${F.escape(notes)}</div>` : ""}
         ${a.telechargement && a.telechargement !== "ok" ? `<div class="act-desc">Fichier FIT : ${F.escape(a.telechargement)}</div>` : ""}
         ${a.parcours ? `<a class="btn btn-small act-parcours" href="#/parcours?id=${encodeURIComponent(a.parcours.id)}">${icon("map")}Ton parcours : ${F.escape(suivi(a.parcours))}</a>`
-    : ctx.boot.en_ligne?.nouveautes?.parcours && FOOT_SPORTS.includes(a.sport) && a.start_lat != null && a.has_streams === 1 ? `<a class="btn btn-small act-parcours" href="#/parcours?activite=${encodeURIComponent(a.id)}">${icon("map")}En faire un parcours</a>` : ""}
+    : ctx.boot.en_ligne?.fonctions?.parcours && FOOT_SPORTS.includes(a.sport) && a.start_lat != null && a.has_streams === 1 ? `<a class="btn btn-small act-parcours" href="#/parcours?activite=${encodeURIComponent(a.id)}">${icon("map")}En faire un parcours</a>` : ""}
         ${a.strava_message ? `<div class="act-desc">Strava : ${F.escape(a.strava_message)}</div>` : ""}
       </div>
       <div class="figures">${keyFigures(a, { extra: true })}</div>

@@ -207,8 +207,8 @@ def test_light_beta_testers_and_previews(server):
     simon = next(c for c in admin.get("/api/en-ligne/admin").json()["comptes"] if c["identifiant"] == "simon")
     assert simon["testeur"] is True
     member, tester, chief = {"admin": False}, {"testeur": True}, {"admin": True}
-    for level, expected in (("non", (False, False, False)), ("testeurs", (False, True, True)),
-                            ("tous", (True, True, True))):
+    for level, expected in (("non", (False, False, False)), ("admin", (False, False, True)),
+                            ("testeurs", (False, True, True)), ("tous", (True, True, True))):
         settings = {"essai": level}
         assert tuple(service.open_to(settings, "essai", who) for who in (member, tester, chief)) == expected, level
 
@@ -283,6 +283,6 @@ def test_the_consent_form_refuses_other_sites(server):
 def test_admin_page_and_settings_offer_it(server):
     admin = login(server, "admin.club")
     page = admin.get("/admin").text
-    assert 'data-svc="claude"' in page and 'data-svc="parcours"' in page   # une fonction, et la nouveauté en test
+    assert 'data-svc="claude"' in page
     assert "data-tester" in page
     assert claude_en_ligne.online_instructions().count("Foulée en ligne") >= 1

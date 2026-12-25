@@ -118,7 +118,7 @@ def test_three_addresses_on_one_relay(server):
         assert "style=" not in page.text
     # la règle de sécurité du site refuse tout style écrit dans la page : une couleur posée là ne se verrait jamais
     assert "style=" not in home.text and "style-src 'self'" in home.headers["content-security-policy"]
-    assert home.text.count("Windows") == 1 and home.text.index("à l'essai") < home.text.index("Windows")   # une ligne, tout en bas
+    assert home.text.count("Windows") == 1 and home.text.index("Par où passer") < home.text.index("Windows")   # une ligne, tout en bas
     # les images de la page existent, chacune décrite pour qui ne la voit pas
     shown = re.findall(r'<img src="(/images/[^"]+)"[^>]*? alt="([^"]*)"', home.text)
     assert len(shown) == 3 and all(len(text) > 40 for _, text in shown)

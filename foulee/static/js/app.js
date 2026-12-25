@@ -367,7 +367,7 @@ function renderTopWho() {
 }
 
 function renderTabbar() {
-  const tabs = shortcuts({ views: state.views, coach: state.boot?.coach, parcours: isOnline(state.boot) && state.boot.en_ligne?.nouveautes?.parcours });
+  const tabs = shortcuts({ views: state.views, coach: state.boot?.coach, parcours: isOnline(state.boot) && state.boot.en_ligne?.fonctions?.parcours });
   const onCoach = location.hash.startsWith("#/coach") && !(state.boot?.coach?.double && onStudentSide());
   const isHere = (tab) => (tab.view ? !isOtherPage() && tab.view === state.viewId : tab.unread ? onCoach : location.hash.startsWith(tab.href));
   $("#tabbar").innerHTML = tabbarHTML(tabs, { isHere, unread: coachUnread(), open: $("#rail").classList.contains("open") });
@@ -454,8 +454,8 @@ function renderNav() {
       : `<a class="nav-item nav-site" href="#/site/${encodeURIComponent(x.id)}" ${location.hash === `#/site/${x.id}` ? 'aria-current="page"' : ""}>${siteIcon(x)}<span>${F.escape(x.nom)}</span></a>`).join("")
     // L'Atelier (composer ses séances) et le coach : ce qu'on prépare, ensemble
     + `<div class="nav-sep" role="separator"></div><a class="nav-item nav-atelier" href="#/atelier" ${location.hash.startsWith("#/atelier") ? 'aria-current="page"' : ""}>${icon("atelier")}<span>Atelier</span></a>`
-    // le générateur de parcours : encore en test, ouvert par l'administrateur (relais/service.py)
-    + (isOnline(state.boot) && state.boot.en_ligne?.nouveautes?.parcours ? `<a class="nav-item nav-parcours" href="#/parcours" ${location.hash.startsWith("#/parcours") ? 'aria-current="page"' : ""}>${icon("map")}<span>Parcours</span></a>` : "")
+    // le générateur de parcours, si l'administrateur ne l'a pas retiré (relais/service.py)
+    + (isOnline(state.boot) && state.boot.en_ligne?.fonctions?.parcours ? `<a class="nav-item nav-parcours" href="#/parcours" ${location.hash.startsWith("#/parcours") ? 'aria-current="page"' : ""}>${icon("map")}<span>Parcours</span></a>` : "")
     // mes plans d'entraînement : élève, compte sans coach, et coach pour lui-même (ceux de ses élèves sont dans
     // « Mes élèves »)
     + (coach || isOnline(state.boot) ? `<a class="nav-item nav-plans" href="#/plans" ${location.hash.startsWith("#/plans") ? 'aria-current="page"' : ""}>${icon("flag")}<span>${coach?.role === "coach" ? "Mes plans" : "Plans"}</span></a>` : "")

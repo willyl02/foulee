@@ -803,11 +803,12 @@ def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> Non
 
 
 def _with_routes() -> list[int]:
-    """Les comptes à qui la page « Parcours » est ouverte."""
-    settings = service_settings()
+    """Les comptes qui ont la page « Parcours » : tous, sauf si l'administrateur l'a retirée."""
+    if not service.enabled(service_settings(), "parcours"):
+        return []
     with store.session() as conn:
-        accounts = [dict(row) for row in conn.execute("SELECT * FROM comptes WHERE actif = 1 ORDER BY id")]
-    return [a["id"] for a in accounts if service.open_to(settings, "parcours", a) and espaces.exists(a["id"])]
+        accounts = [row["id"] for row in conn.execute("SELECT id FROM comptes WHERE actif = 1 ORDER BY id")]
+    return [ident for ident in accounts if espaces.exists(ident)]
 
 
 def prepare_routes(now: datetime | None = None) -> int:

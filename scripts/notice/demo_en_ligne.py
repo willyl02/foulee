@@ -239,7 +239,6 @@ def seed_routes(account_id: int) -> None:
     small, usual, long_one, tarmac = (tour[0] for tour in tours)
     found, kept_tracks = [route for tour in tours for route in tour], []
     with store.session() as conn:
-        service.update(conn, {"parcours": "tous"})
     with espaces.using(account_id), db.session() as conn:
         # les fractions des dernières semaines gardent leurs courbes, posées sur une boucle de la carte ; le reste s'efface
         loop = geo.dense(tours[2][1].trace.points, 3)

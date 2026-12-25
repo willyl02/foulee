@@ -563,10 +563,10 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
 export { renderMesParcours };
 
-/** L'administrateur a ouvert la page avant d'installer le moteur : la commande, et où elle se tape. Un membre n'arrive ici
+/** Le moteur n'est pas installé : à l'administrateur, la commande, et où elle se tape. Un membre n'arrive ici
  *  que par une adresse gardée (son menu n'a pas l'entrée) : la commande ne le regarde pas. */
 function missingEngine(admin) {
-  if (!admin) return `<div class="pc-absent"><h1>Parcours</h1><p>Cette page n'est pas encore ouverte. Reviens un peu plus tard.</p></div>`;
+  if (!admin) return `<div class="pc-absent"><h1>Parcours</h1><p>Cette page n'est pas disponible en ce moment. Reviens un peu plus tard.</p></div>`;
   return `<div class="pc-absent"><h1>Parcours</h1><p>Il manque le moteur qui calcule les chemins. Il s'installe une fois, en SSH sur la VM du relais :</p>
     <pre>sudo bash /opt/foulee/scripts/installer-parcours.sh</pre>
     <p class="hint">Il télécharge aussi la carte de ta région. Compte quelques minutes, puis recharge cette page. Tant qu'il n'est pas là, aucun membre ne voit cette page.</p></div>`;
