@@ -230,6 +230,41 @@ console.log(lastData({ synchro: { derniere_reussie: null }, connexions: [push] }
 """) == "false true true true true\n2026-12-24T21:00:00 2026-12-24T21:00:00 null"
 
 
+def test_every_tile_wears_the_same_card():
+    """Les deux chiffres clés de la page Entraînement n'avaient ni fond ni cadre, juste un trait épais en haut : à côté des autres
+    tuiles, on aurait dit un défaut. Le fond, le cadre, l'arrondi et les marges viennent de « .tile », pour toutes."""
+    css = re.sub(r"/\*.*?\*/", "", (JS.parent / "css" / "app.css").read_text(encoding="utf-8"), flags=re.S)
+    rules = [(one.strip(), body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) for one in sel.split(",")
+             if re.search(r"\.tile--\w+(?::[\w-]+(?:\([^()]*\))?)*$", one.strip())]
+    assert len(rules) > 20
+    apart = [f"{sel} : {prop}" for sel, body in rules
+             for prop in re.findall(r"(?:^|;)\s*(background[\w-]*|border[\w-]*|padding[\w-]*|box-shadow|outline)\s*:", body)]
+    assert not apart, "tuile habillée autrement que les autres : " + ", ".join(apart)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js absent")
+def test_a_key_figure_and_its_small_curve(tmp_path):
+    """Un chiffre clé a le titre des autres tuiles (il ne le redessine pas), et sa courbe relie les jours mesurés : une pesée par
+    semaine ne donnait que des points, qui ne se voyaient pas."""
+    out = _module(tmp_path, """
+const { kpi } = await import("./js/tiles-data.js");
+const draw = async (spark, more = {}, h = 1) => {
+  const body = {}, said = [];
+  const d = { window: "jour", baseline_days: 30, date: "2026-12-14", value: 72, baseline: 73, delta: -1, delta_pct: -1.4, spark: spark.map((v, i) => [`2026-12-${10 + i}`, v]), ...more };
+  await kpi.render(body, { metrique: "wi_weight_kg" }, { meta: () => ({ label: "Poids", unit: "kg", fmt: "kg" }), get: async () => d, sub: (t) => said.push(t) }, { h });
+  const line = (cls) => (body.innerHTML.match(new RegExp(`${cls}" d="([^"]+)"`)) || [])[1];
+  return { html: body.innerHTML, said, line: line("ks-line"), dot: line("ks-dot"), mean: line("ks-ref") };
+};
+const a = await draw([75, null, 71, null, 72]);
+console.log(kpi.ownHead, a.said.join(), a.line, a.dot, a.mean, a.html.includes("kpi--tall"), a.html.includes("Poids</"));
+const flat = await draw([54, 54, 54], { value: 54, baseline: 54, delta: 0, delta_pct: 0 }, 2);
+console.log(flat.line, flat.html.includes("kpi--tall"), (await draw([null, 71, 72])).html.includes("<svg class=\\"kpi-spark"));
+""").splitlines()
+    assert out == [
+        "undefined au 14 déc. M0.0,3.0L60.0,27.0L120.0,21.0 M120.0,21.0h0 M0,15.0H120 false false",
+        "M0.0,15.0L60.0,15.0L120.0,15.0 true false"]
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js absent")
 def test_the_session_of_the_day_follows_the_day(tmp_path):
     """En haut de l'Accueil, trois moments : rien de prévu (une ligne, et la prochaine séance), avant, après (le prévu face
