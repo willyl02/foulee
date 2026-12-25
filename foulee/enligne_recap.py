@@ -12,6 +12,7 @@ import time
 from datetime import date, datetime, timedelta
 
 from . import analysis, calendrier, db, metrics, objectifs
+from .francais import DAYS, MONTHS
 from .relais import courriel, espaces, hotes, notifs, store
 
 log = logging.getLogger("foulee.enligne")
@@ -23,9 +24,6 @@ TESTS = 5               # « M'envoyer celui de cette semaine » : par jour et p
 PER_DAY = 200           # Brevo envoie 300 e-mails par jour (offre gratuite) : les codes de connexion passent d'abord
 EVERY = 600
 HARD = 80               # % de VMA : à partir de là, c'est la séance dure de la semaine
-DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
-MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre",
-          "décembre")
 FOOTER = "Tu reçois cet e-mail parce que tu as coché « Le récap du dimanche » dans Foulée (Réglages › Club et coach › Notifications)."
 
 

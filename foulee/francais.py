@@ -4,6 +4,18 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import date
+
+DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre",
+          "décembre")
+
+
+def day_text(day: date | str, *, weekday: bool = True, year: bool = False) -> str:
+    """« vendredi 1er janvier » (« 2027 » avec ``year``) ; un texte ISO convient aussi, avec ou sans l'heure."""
+    day = day if isinstance(day, date) else date.fromisoformat(str(day)[:10])
+    return " ".join(filter(None, (DAYS[day.weekday()] if weekday else "", "1er" if day.day == 1 else str(day.day),
+                                  MONTHS[day.month - 1], str(day.year) if year else "")))
 
 
 def de(name: str | None) -> str:

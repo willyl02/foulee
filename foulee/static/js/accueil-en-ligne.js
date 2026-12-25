@@ -32,6 +32,10 @@ function coachBanner(state) {
       return `<div class="demo-strip coach-news">${icon("info")}<span><b>${name} est maintenant ton coach.</b> Il reprend le groupe ${F.de(reponse.reprend)}${F.escape(reponse.reprend)}. Tes séances prévues restent ; dis-lui ce que tu partages avec lui.</span>
           <a class="btn btn-ghost" href="#/coach/partage" data-coach-seen>Choisir</a>${close}</div>`;
     }
+    if (reponse.parti) {
+      return `<div class="demo-strip coach-news two-acts">${icon("info")}<span><b>${name} a quitté Foulée.</b> Ton compte et tes données restent ; tu peux choisir un autre coach.</span>
+          <a class="btn btn-ghost" href="${alone("coach")}" data-coach-seen>Choisir un autre coach</a>${close}</div>`;
+    }
     if (reponse.retire) {
       return `<div class="demo-strip coach-news two-acts">${icon("info")}<span><b>Tu n'es plus dans le groupe ${F.de(name)}${name}.</b> Ton compte et tes données restent ; tu peux choisir un autre coach.</span>
           <a class="btn btn-ghost" href="${alone("coach")}" data-coach-seen>Choisir un autre coach</a><button class="btn btn-ghost icon-btn" type="button" data-coach-seen title="Fermer" aria-label="Fermer">${icon("close")}</button></div>`;

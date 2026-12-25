@@ -16,8 +16,8 @@ from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import __version__, saisie
-from ..francais import de
-from . import API_VERSION, club, garmin, garmin_parcours, garmin_recus, notifs, plans, service, store
+from ..francais import day_text, de
+from . import API_VERSION, club, departs, garmin, garmin_parcours, garmin_recus, notifs, plans, service, store
 
 log = logging.getLogger("foulee.relais")
 
@@ -191,6 +191,10 @@ def create_relay_app() -> FastAPI:
             if not account["actif"]:
                 if store.waiting_validation(conn, account["id"]):
                     raise HTTPException(403, "Ton compte attend la validation de l'administrateur du club.")
+                leaving = departs.pending(conn, account["id"])
+                if leaving:
+                    raise HTTPException(403, f"Tu as supprimé ce compte : il s'efface le {day_text(leaving['efface_le'])}. Pour le "
+                                             "garder, connecte-toi à Foulée en ligne d'ici là.")
                 raise HTTPException(403, "Ce compte est désactivé : vois avec ton coach ou l'administrateur.")
             token = store.open_session(conn, account["id"], payload.get("appareil"))
             fresh = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()

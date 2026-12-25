@@ -1145,7 +1145,9 @@ def my_page(conn: sqlite3.Connection, student: sqlite3.Row) -> dict:
     content, received = shared(conn, student["id"])
     coach = conn.execute("SELECT id, nom, derniere_connexion FROM comptes WHERE id = ?",
                          (student["coach_id"],)).fetchone()
-    return {"coach": {"nom": coach["nom"], "derniere_connexion": coach["derniere_connexion"]} if coach else None,
+    leaving = conn.execute("SELECT efface_le FROM departs WHERE compte_id = ?", (student["coach_id"],)).fetchone()
+    return {"coach": {"nom": coach["nom"], "derniere_connexion": coach["derniere_connexion"],
+                      "efface_le": leaving["efface_le"][:10] if leaving else None} if coach else None,
             "accord": get_accord(conn, student["id"]), "partage_recu_le": received,
             "prepa": bool((follow := _follow(conn, [student["id"]]).get(student["id"]))
                           and follow["prepa_par"] == student["coach_id"]),

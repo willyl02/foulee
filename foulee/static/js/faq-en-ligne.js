@@ -18,7 +18,7 @@ export const EN_LIGNE = {
   "profils-code": { q: "Comment empêcher quelqu'un d'ouvrir mon compte sur cet appareil ?", r: () => `<p>${lien("en-ligne", "Réglages → Connexions → Mon compte")} → « Déconnexion » : il faudra ton mot de passe pour y revenir. Les autres comptes ouverts dans ce navigateur ne bougent pas.</p>` },
   "profils-claude": null,
   "profils-synchro": null,
-  "profils-supprimer": { q: "Comment supprimer mon compte ?", r: () => `<p>Demande-le à l'administrateur de Foulée, avec <a href="#/retours">la bulle rouge</a> : ton compte et toutes tes données dans Foulée sont effacés. Celles de Garmin Connect ne bougent pas.</p>` },
+  "profils-supprimer": { q: "Comment supprimer mon compte ?", r: () => `<p>${lien("en-ligne", "Réglages → Connexions → Mon compte")} → « Supprimer mon compte ». Il se ferme tout de suite, et tout s'efface <b>sept jours plus tard</b>. Tu changes d'avis d'ici là ? Reconnecte-toi, « Le garder », et tu retrouves tout. Tes données de Garmin Connect ne bougent pas.</p>` },
 
   "cle-trouver": (html) => `<p>Elle est facultative : ta montre reliée envoie déjà tes nouvelles données. La clé sert à récupérer ton historique.</p>${html}`,
   "cle-securite": { r: () => `<p>Chiffrée, dans ton espace sur le serveur. Ni l'interface, ni ton coach, ni Claude, ni les messages d'erreur ne la montrent jamais. Tu peux la retirer quand tu veux, par exemple une fois ton historique importé.</p>` },
@@ -31,7 +31,7 @@ export const EN_LIGNE = {
   "synchro-seance-absente": { r: () => `<p>Regarde d'abord dans l'appli Garmin Connect de ton téléphone. Elle n'y est pas ? Synchronise ta montre. Elle y est, mais pas ici ? Clique sur la pastille « Garmin », en haut à droite : elle dit si ta montre est bien reliée et si « Recevoir mes données Garmin » est coché.</p>` },
   "synchro-historique": { r: () => `<p>Garmin n'envoie que ce qui suit la liaison de ta montre. Pour le reste, mets ta clé API personnelle et choisis jusqu'où remonter (2 ans conseillés) : <a href="#/mise-en-route?seule=historique">Tes anciennes séances</a>. Les données déjà présentes ne sont pas dupliquées.</p>` },
   "synchro-journee": { r: () => `<p>De Garmin : FC minute par minute, phases du sommeil, VFC de la nuit et Body Battery. Une courbe vide ? Ta montre n'a pas mesuré cette donnée ce jour-là, ou elle n'est pas encore arrivée.</p>` },
-  "synchro-dossier": { q: "Où sont mes données ?", r: () => `<p>Sur le serveur de Foulée, dans un espace à toi, séparé de celui des autres membres. Une sauvegarde est faite chaque nuit. Tes réglages et tes vues s'exportent aussi dans un fichier : ${lien("sauvegarde", "Réglages → Application → Sauvegarde des réglages")}.</p>` },
+  "synchro-dossier": { q: "Où sont mes données ?", r: () => `<p>Sur le serveur de Foulée, dans un espace à toi, séparé de celui des autres membres. Une sauvegarde est faite chaque nuit. Pour tout emporter (séances, sommeil, parcours, messages) : ${lien("en-ligne", "Réglages → Connexions → Mon compte")} → « Télécharger mes données ».</p>` },
 
   "entrainement-atelier": remplace([/, par le relais Foulée : avec ton compte élève.*?ne partage rien\./, ", une fois ta montre reliée, avec ou sans coach."]),
   "renfo-corrections": { r: () => `<p>Oui : c'est la version de Garmin Connect qui fait foi (exercice changé, répétitions ou poids ajustés). Garmin renvoie la séance corrigée, et avec ta clé Garmin, chaque synchro relit celles des 7 derniers jours.</p>` },

@@ -117,7 +117,7 @@ export async function renderMyCoach(ctx) {
     <div class="co-grid2">
       <div class="co-page">
         <section class="coach-card co-coachcard">${avatar(coachName, { size: "lg" })}<div><h2>${F.escape(coachName)}</h2>
-            <span class="muted">${data.coach?.derniere_connexion ? `dernier passage ${F.escape(F.relative(data.coach.derniere_connexion))}` : "ton coach"}${clubName ? ` · ${F.escape(clubName)}` : ""}</span></div>
+            <span class="muted">${data.coach?.efface_le ? `a supprimé son compte, qui s'efface le ${F.escape(F.dateIn(data.coach.efface_le))} ; le tien reste` : data.coach?.derniere_connexion ? `dernier passage ${F.escape(F.relative(data.coach.derniere_connexion))}` : "ton coach"}${clubName ? ` · ${F.escape(clubName)}` : ""}</span></div>
           ${clubLogo ? `<img class="co-club-logo" src="${clubLogo}" alt="Logo du club${clubName ? ` ${F.escape(clubName)}` : ""}" title="${F.escape(first)} fait partie de ton club${clubName ? ` : ${F.escape(clubName)}` : ""}">` : ""}
           ${data.prepa ? `<p class="co-inprep">${icon("star")}<span><b>Tu es en prépa spécifique</b>${F.escape(first)} te suit de plus près${race ? `, cap sur ${F.escape(race.nom)}${raceDays ? ` (J-${raceDays})` : ", c'est aujourd'hui"}` : ""}.</span></p>` : ""}
           <div class="co-actions"><a class="btn btn-small" href="#/coach/messages?fil=groupe">${icon("club")}Fil du groupe</a>

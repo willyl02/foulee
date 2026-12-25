@@ -15,8 +15,8 @@ from .enligne_admin import server_state
 from .enligne_club import CLUB_FOLDERS, MODES, apply_club, club_material, club_settings, retire_club
 from .enligne_compte import _admin
 from .enligne_pages import origin, service_settings
-from .francais import de
-from .relais import espaces, notifs, service, store
+from .francais import day_text, de
+from .relais import departs, espaces, notifs, service, store
 
 log = logging.getLogger("foulee.enligne")
 
@@ -218,13 +218,14 @@ def install(app: FastAPI) -> None:
             links = {r["compte_id"]: r for r in conn.execute("SELECT compte_id, donnees FROM garmin_liens")}
             waiting = {r["compte_id"] for r in conn.execute(
                 "SELECT compte_id FROM accords_parentaux WHERE accepte_le IS NULL")}
+            leaving = {r["compte_id"]: r["efface_le"][:10] for r in conn.execute("SELECT compte_id, efface_le FROM departs")}
             accounts = []
             for row in conn.execute("SELECT * FROM comptes ORDER BY role, nom COLLATE NOCASE").fetchall():
                 item = store.account_dict(row, conn)
                 link = links.get(row["id"])
                 item.update({"garmin": link is not None, "donnees": bool(link and link["donnees"]),
                              "parent_en_attente": row["id"] in waiting, "moi": row["id"] == me_["id"],
-                             "ancien_coach": store.previous_coach(row)})
+                             "ancien_coach": store.previous_coach(row), "efface_le": leaving.get(row["id"])})
                 accounts.append(item)
             codes = [{"code": r["code"], "role": r["role"], "coach": r["nom"] if r["role"] == "eleve" else None,
                       "expire_le": r["expire_le"], "lien": signup_link(request, r["code"])}
@@ -323,6 +324,13 @@ def install(app: FastAPI) -> None:
         me_ = _admin(request)
         with store.session() as conn:
             row = target(conn, me_, account_id)
+            leaving = departs.pending(conn, row["id"])
+            if leaving and payload.get("actif") is True:     # son membre l'avait supprimé, et demande à le retrouver
+                departs.keep(conn, row["id"])
+                return {"ok": True}
+            if leaving:
+                raise HTTPException(400, f"Ce compte s'efface le {day_text(leaving['efface_le'])}, à la demande de son membre : "
+                                         "rouvre-le d'abord.")
             if "actif" in payload:
                 store.set_active(conn, row["id"], payload["actif"] is True)
                 if payload["actif"] is True:  # rouvrir par l'administrateur vaut aussi pour un accord parental reçu ailleurs

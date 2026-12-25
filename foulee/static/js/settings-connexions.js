@@ -4,6 +4,7 @@
 import { watchPanel } from "./en-ligne.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { deleteAccount, downloadData } from "./mon-compte.js";
 import { calendarPanel } from "./settings-calendrier.js";
 import { withingsPanel } from "./settings-withings.js";
 
@@ -68,7 +69,9 @@ function accountSection(boot) {
         <a class="btn btn-ghost btn-small" href="/deconnexion" title="Les autres comptes ouverts dans ce navigateur restent dans le menu de l'Accueil">${icon("power")}Déconnexion</a></div></div>
     <p class="svc-links">${[link("#/reglages?section=coach", "Mot de passe"), link("#/reglages?section=notifications", "Adresse e-mail"),
       link("#/mise-en-route?depuis=debut", "Relancer la mise en route"), link("/notice.pdf", "La notice (PDF)", true),
-      link(`${site}/confidentialite`, "Confidentialité", true), link(`${site}/conditions`, "Conditions d'utilisation", true)].join("")}</p></section>`;
+      link(`${site}/confidentialite`, "Confidentialité", true), link(`${site}/conditions`, "Conditions d'utilisation", true)].join("")}</p>
+    <div class="svc-foot"><button class="btn btn-ghost btn-small" type="button" data-my-data>${icon("download")}Télécharger mes données</button>
+      <button class="btn btn-ghost btn-small btn-danger" type="button" data-delete-account>${icon("trash")}Supprimer mon compte</button></div></section>`;
 }
 
 /** Les cartes, repliées. ``on(nom)`` : l'administrateur du club propose-t-il ce service ? */
@@ -86,6 +89,8 @@ export function connectionSections(boot, on) {
  */
 export function wireConnections(root, boot, { toast, startSync, refresh, keyPanel, section }) {
   let now = boot;
+  root.querySelector("[data-my-data]")?.addEventListener("click", () => downloadData({ toast }));
+  root.querySelector("[data-delete-account]")?.addEventListener("click", () => deleteAccount({ toast }));
   const cards = [...root.querySelectorAll("[data-service]")];
   const paint = () => cards.forEach((card) => {
     const { tone, text, action } = serviceState(card.dataset.service, now);

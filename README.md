@@ -868,6 +868,17 @@ la rubrique « Sécurité » : avec le mot de passe seul, on pourrait sinon y me
 tous les appareils. Sans e-mail, `sudo foulee relais code-admin` affiche un code de secours sur le serveur. Foulée de tous
 les jours, et le reste de l'API du compte, ne demandent rien de plus.
 
+**Emporter ses données, supprimer son compte** (Réglages → Connexions → Mon compte, `static/js/mon-compte.js`). « Télécharger mes
+données » (`foulee/enligne_donnees.py`) envoie un .zip fabriqué au fil de l'envoi, sans rien laisser sur le serveur : des CSV
+pour un Excel français (point-virgule, virgule décimale, UTF-8 annoncé), les parcours en GPX, les messages, l'export des
+réglages et, avec `?complet=1`, les fichiers .fit et la table `raw`. Aucun secret, ni les données que des élèves partagent avec leur
+coach. « Supprimer mon compte » (`foulee/enligne_depart.py`, `foulee/relais/departs.py`, table `departs`) redemande le mot de passe
+et ferme le compte aussitôt (`actif = 0`, sessions et accès Claude effacés, l'élève détaché de son coach sans rien perdre) ; ce que
+sa montre envoie encore reste dans la file chiffrée sans être lu. Pendant sept jours, le bon mot de passe mène à la page « Le garder »,
+qui rend tout ; ensuite `departs.purge()` (toutes les heures) efface comme `store.delete_account`. « Rouvrir », dans `/admin`, vaut
+« Le garder ». `departs.json`, à côté de la base, garde le numéro et les dates des comptes partis : après la remise en place d'une
+sauvegarde, `departs.reapply()` les referme. Le seul administrateur ne peut pas partir.
+
 **Le serveur et les sauvegardes, dans `/admin`** (`static/js/admin-serveur.js`, `static/css/admin-serveur.css`) : un
 schéma animé de qui parle à qui (membres, Cloudflare, VM du relais, GitHub, Brevo, ntfy, Withings, Garmin, la version
 installée en fin de vie, Proxmox à venir), en largeur ou en hauteur au téléphone, avec des pastilles d'état relues
@@ -1298,7 +1309,8 @@ foulee/
   enligne.py       Foulée en ligne : connexion, inscription, montre du compte, synchro automatique, lancement
   enligne_*.py     compte (la session et l'espace), pages (vues sans être connecté), club (réglages diffusés),
                    accueil (« À compléter »), recap (l'e-mail du dimanche), retours (« Un bug, une idée ? »), admin
-                   (la page /admin), admin_api (ses adresses) et admin_code (le code pour y entrer)
+                   (la page /admin), admin_api (ses adresses), admin_code (le code pour y entrer), donnees (tout
+                   emporter dans un .zip) et depart (supprimer son compte, avec relais/departs.py)
   statique.py      les fichiers de l'interface à une adresse qui change avec leur contenu (/static/v-…/) : le
                    navigateur les garde jusqu'à la version suivante
   reseau.py        en ligne, les adresses données par un membre (calendrier, ntfy) ne mènent que sur Internet

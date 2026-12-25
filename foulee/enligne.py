@@ -33,6 +33,8 @@ from . import (
     enligne_accueil,
     enligne_admin_api,
     enligne_admin_code,
+    enligne_depart,
+    enligne_donnees,
     enligne_recap,
     enligne_retours,
     saisie,
@@ -71,7 +73,7 @@ from .enligne_pages import (
     signup_page,
     verify_page,
 )
-from .relais import club, courriel, espaces, garmin, notifs, service, store
+from .relais import club, courriel, departs, espaces, garmin, notifs, service, store
 from .relais.app import SignInRefused, Throttle, client_ip, sign_in
 
 log = logging.getLogger("foulee.enligne")
@@ -122,7 +124,7 @@ de Foulée remet ton mot de passe : préviens-le, ou ton coach.</p><a class="btn
         with store.session() as conn:
             for row in store.candidates(conn, identifiant):
                 mail = notifs.settings(conn, row["id"]).get("email") or {}
-                if row["actif"] and mail.get("verifiee_le") and mail.get("adresse"):
+                if (row["actif"] or departs.pending(conn, row["id"])) and mail.get("verifiee_le") and mail.get("adresse"):
                     asked[row["id"]], address = row, mail["adresse"]
             token, pins = store.reset_request(conn, list(asked))
         if pins:
@@ -175,7 +177,8 @@ Claude s'il était relié).</p>
                 row = sign_in(conn, throttle, client_ip(request), ident, mot_de_passe)
             except SignInRefused as exc:
                 return login_page(str(exc), ident, exc.status, adding=adding, suite=nxt)
-            if not row["actif"]:
+            leaving = not row["actif"] and departs.pending(conn, row["id"])
+            if not row["actif"] and not leaving:
                 waiting = store.parent_pending(conn, row["id"])
                 message = ("Ton compte attend l'accord de ton parent : il a reçu un e-mail avec un lien." if waiting
                            else "Ton compte attend la validation de l'administrateur du club." if row["a_valider"]
@@ -183,8 +186,10 @@ Claude s'il était relié).</p>
                 return login_page(message, ident, 403, adding=adding, suite=nxt)
             if service_settings()["maintenance"] and not row["admin"]:
                 return login_page(maintenance_text(), ident, 503, adding=adding, suite=nxt)
-            token = store.open_session(conn, row["id"], "navigateur (en ligne)")
+            token = None if leaving else store.open_session(conn, row["id"], "navigateur (en ligne)")
             account_id = row["id"]
+        if leaving:                                  # supprimé il y a moins de sept jours : le garder ?
+            return enligne_depart.shut_page(row) or login_page("Ce compte a été supprimé.", ident, 403, adding=adding, suite=nxt)
         response = RedirectResponse(nxt or ("/#/vue/accueil" if adding else "/"), status_code=303)
         open_in_browser(request, response, account_id, token)
         log.info("Connexion en ligne de %s", row["identifiant"])     # jamais l'adresse e-mail dans le journal
@@ -619,6 +624,8 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
     enligne_admin_api.install(app)
     enligne_admin_code.install(app)
+    enligne_donnees.install(app)
+    enligne_depart.install(app, throttle)
     enligne_retours.install(app)
 
     @app.post("/api/coach/mot-de-passe")
@@ -789,6 +796,7 @@ def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> Non
     sauvegarde.start_ticker()  # chaque nuit à 4 h 30
     enligne_recap.start_ticker()  # le dimanche soir
     enligne_retours.start_ticker()  # les captures des messages réglés depuis un mois
+    departs.start_ticker()  # les comptes supprimés depuis sept jours
     threading.Thread(target=_routes_loop, name="parcours-prets", daemon=True).start()
 
 

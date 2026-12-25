@@ -19,7 +19,7 @@ import secrets
 import sqlite3
 import unicodedata
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
@@ -301,6 +301,19 @@ CREATE TABLE IF NOT EXISTS admin_codes (
     essais      INTEGER NOT NULL DEFAULT 0,
     expire_le   TEXT NOT NULL,
     cree_le     TEXT NOT NULL
+);
+
+-- « Supprimer mon compte » (departs.py) : fermé aussitôt, effacé sept jours plus tard. Ce qu'il était, pour le lui rendre s'il
+-- change d'avis, et l'empreinte du bouton « Le garder »
+CREATE TABLE IF NOT EXISTS departs (
+    compte_id   INTEGER PRIMARY KEY REFERENCES comptes(id) ON DELETE CASCADE,
+    ferme_le    TEXT NOT NULL,
+    efface_le   TEXT NOT NULL,
+    role        TEXT NOT NULL,
+    coach_id    INTEGER,
+    coach_nom   TEXT,
+    jeton       TEXT,
+    expire_le   TEXT
 );
 
 -- Inscription en ligne : la demande attend le code à six chiffres envoyé à l'adresse e-mail donnée. Le compte n'existe
@@ -646,19 +659,19 @@ def _forget_work(conn: sqlite3.Connection, student_id: int) -> None:
         conn.execute(f"DELETE FROM {table} WHERE eleve_id = ? AND coach_id != eleve_id", (student_id,))
 
 
-def leave_coach(conn: sqlite3.Connection, account_id: int, *, removed: bool = False) -> None:
+def leave_coach(conn: sqlite3.Connection, account_id: int, *, removed: bool = False, gone: bool = False) -> None:
     """Il n'a plus de coach, son compte reste : un élève devient un compte sans coach (son espace, sa montre, ses
     propres plans ne bougent pas), un administrateur à double casquette reste coach. Ce qu'il partageait, les séances et
-    les plans de son ancien coach et leurs conversations sont effacés. ``removed`` : c'est le coach qui le retire ; son
-    accueil le lui dit."""
+    les plans de son ancien coach et leurs conversations sont effacés. ``removed`` : c'est le coach qui le retire (``gone`` :
+    il a quitté Foulée) ; son accueil le lui dit."""
     row = conn.execute("SELECT c.role, c.coach_id, k.nom AS coach FROM comptes c LEFT JOIN comptes k ON k.id = c.coach_id "
                        "WHERE c.id = ? AND c.role != 'solo'", (account_id,)).fetchone()
     if row is None or not row["coach_id"]:
         return
     _forget_sharing(conn, account_id)
     _forget_work(conn, account_id)
-    answer = json.dumps({"accepte": False, "retire": True, "nom": row["coach"], "le": now()}, ensure_ascii=False) \
-        if removed and row["role"] == "eleve" else None
+    answer = json.dumps({"accepte": False, "retire": True, **({"parti": True} if gone else {}), "nom": row["coach"], "le": now()},
+                        ensure_ascii=False) if removed and row["role"] == "eleve" else None
     conn.execute("UPDATE comptes SET role = CASE role WHEN 'eleve' THEN 'solo' ELSE role END, coach_id = NULL, "
                  "coach_demande = NULL, coach_demande_le = NULL, coach_relance_le = NULL, coach_reponse = ? WHERE id = ?",
                  (answer, account_id))
@@ -810,7 +823,7 @@ def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
 
     # avant l'effacement : sinon la cascade de coach_id emporterait les comptes du groupe
     for student in conn.execute("SELECT id FROM comptes WHERE coach_id = ?", (account_id,)).fetchall():
-        leave_coach(conn, student["id"], removed=True)
+        leave_coach(conn, student["id"], removed=True, gone=True)
     conn.execute("UPDATE comptes SET ancien_coach = NULL WHERE ancien_coach = ?", (account_id,))
     garmin.unlink_all(conn, account_id)
     espaces.erase(account_id)  # sa base Foulée sur le serveur, s'il en avait une
@@ -1343,7 +1356,8 @@ def reset_confirm(conn: sqlite3.Connection, token: str | None, pin: str | None, 
         raise RelayError(f"Code incorrect ({left} essai{'s' if left > 1 else ''} restant{'s' if left > 1 else ''})."
                          if left else "Code incorrect. Demande un nouveau code.")
     account = conn.execute("SELECT * FROM comptes WHERE id = ?", (row["compte_id"],)).fetchone()
-    if account is None or not account["actif"]:
+    leaving = account and conn.execute("SELECT 1 FROM departs WHERE compte_id = ?", (account["id"],)).fetchone()
+    if account is None or not (account["actif"] or leaving):     # supprimé il y a peu : il peut encore le garder
         raise RelayError("Ce compte est fermé : vois avec l'administrateur de Foulée.")
     set_password(conn, account["id"], password)
     conn.execute("DELETE FROM mots_de_passe_oublies WHERE compte_id = ?", (account["id"],))

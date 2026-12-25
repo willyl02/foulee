@@ -399,6 +399,8 @@ def notify(conn: sqlite3.Connection, account_ids: list[int], event: str, title: 
     moment = store.local_now()
     mail_ready = courriel.ready()
     for account_id in dict.fromkeys(account_ids):
+        if not force and not conn.execute("SELECT 1 FROM comptes WHERE id = ? AND actif = 1", (account_id,)).fetchone():
+            continue                        # un compte bloqué, ou que son membre a supprimé, n'est plus dérangé
         current = settings(conn, account_id)
         if not force and not current["evenements"].get(event, False):
             continue

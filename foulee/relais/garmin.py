@@ -30,13 +30,14 @@ import os
 import re
 import secrets
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 import requests
 
 from .. import garmin_training, vault
+from ..francais import day_text
 from ..workout_fit import WorkoutError
 from . import espaces, store
 
@@ -401,7 +402,7 @@ def complete(conn: sqlite3.Connection, state: str | None, code: str | None, erro
                 done["texte"] += f" La séance « {row['titre']} » n'est pas partie : {exc} Réessaie depuis Foulée."
             else:
                 done["texte"] = (f"Ton compte est relié, et la séance « {row['titre']} » est dans ton calendrier "
-                                 f"Garmin Connect pour le {_day_label(sent['date'])}. Synchronise ta montre "
+                                 f"Garmin Connect pour le {day_text(sent['date'], weekday=False)}. Synchronise ta montre "
                                  f"(appli Garmin Connect ouverte) : elle l'y trouvera.")
     return done
 
@@ -456,13 +457,6 @@ def unlink_all(conn: sqlite3.Connection, account_id: int) -> None:
 
 
 # ---------------------------------------------------------------------- envoi
-def _day_label(day: str) -> str:
-    months = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
-              "novembre", "décembre")
-    value = date.fromisoformat(day)
-    return f"{value.day} {months[value.month - 1]}"
-
-
 def _item(row: sqlite3.Row) -> dict:
     content = json.loads(row["contenu"])
     return {"id": row["id"], "date": row["date"], "titre": row["titre"], "sport": row["sport"],
@@ -584,7 +578,7 @@ def send(conn: sqlite3.Connection, row: sqlite3.Row, vma: float | None, *, by: s
                                {"workoutId": workout_id, "date": day})
     if status >= 400:
         _with_retry(conn, student_id, "DELETE", f"/training-api/workout/v2/{workout_id}")
-        raise GarminError(f"Garmin n'a pas pu planifier la séance au {_day_label(day)} (HTTP {status}).", 502)
+        raise GarminError(f"Garmin n'a pas pu planifier la séance au {day_text(day, weekday=False)} (HTTP {status}).", 502)
     schedule_id = _schedule_id(data)
     stamp = store.now()
     conn.execute("INSERT INTO garmin_envois(proposition_id, compte_id, workout_id, schedule_id, date, envoye_le, par, "
@@ -752,7 +746,7 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
     status, data = _with_retry(conn, account["id"], "POST", "/training-api/schedule/", {"workoutId": workout_id, "date": day})
     if status >= 400:
         _with_retry(conn, account["id"], "DELETE", f"/training-api/workout/v2/{workout_id}")
-        raise GarminError(f"Garmin n'a pas pu planifier la séance au {_day_label(day)} (HTTP {status}).", 502)
+        raise GarminError(f"Garmin n'a pas pu planifier la séance au {day_text(day, weekday=False)} (HTTP {status}).", 502)
     schedule_id = _schedule_id(data)
     log.info("Séance perso envoyée sur le compte Garmin de %s : séance %s, planification %s (HTTP %s)", account["id"],
              workout_id, schedule_id if schedule_id is not None else f"sans numéro ({str(data)[:120]})", status)

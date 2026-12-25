@@ -36,6 +36,11 @@ class MailError(Exception):
     """Un réglage refusé ou un envoi qui échoue, avec un message à montrer tel quel (jamais la clé)."""
 
 
+def masked(address: str) -> str:
+    """« l•••@exemple.fr » : assez pour reconnaître son adresse, pas pour la donner à qui passe."""
+    return f"{address[0]}•••@{address.rsplit('@', 1)[1]}"
+
+
 def valid_address(value: str | None) -> str | None:
     text = (value or "").strip()
     return text if len(text) <= 254 and EMAIL.fullmatch(text) else None

@@ -1758,7 +1758,15 @@ dialog:has(.dlg-ask) { width: min(480px, calc(100vw - 32px)); }
 .dlg-ask .dlg-head p { margin-top: 8px; font-size: 15px; line-height: 1.5; }
 .dlg-ask .dlg-body { padding-top: 0; padding-bottom: 14px; }
 .dlg-ask .dlg-body > input { width: 100%; }
+.dlg-ask .dlg-body > p:first-child { margin-top: 0; }
 .dlg-ask .field { margin-bottom: 0; }
+/* Supprimer son compte : ce qui se passe, et quand */
+.leave-steps { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 10px; }
+.leave-steps li { display: grid; gap: 1px; padding-left: 12px; border-left: 3px solid var(--hair); font-size: 15px; line-height: 1.45; }
+.leave-steps li:last-child { border-left-color: var(--bad); }
+.leave-steps span { color: var(--ink-2); }
+.leave-pass { margin-top: 16px; }
+.leave-wrong { margin: 8px 0 0; color: var(--bad); font-size: 14px; }
 .dlg-erase { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; font-size: 14px; background: color-mix(in srgb, var(--bad) 11%, transparent); }
 
 /* Les onglets des pages « Mon coach » et « Mes élèves » : ce qui dépasse s'efface au bord (coach.js) */
@@ -3196,6 +3204,7 @@ details.co-foldcard > summary:focus-visible { outline: 2px solid var(--focus); o
 .svc-body > :first-child { margin-top: 0; }
 .svc-links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--hair); font-size: 14px; }
 .svc-links a { color: var(--ink-2); text-underline-offset: 2px; }
+.svc-foot { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 12px 0 0 -8px; }
 @media (max-width: 620px) {  /* au téléphone : le compte garde ses boutons sur une ligne à lui */
   .svc-head { gap: 4px 12px; }
   .svc[data-section="en-ligne"] .svc-actions { grid-column: 1 / -1; justify-content: flex-start; margin-top: 10px; }

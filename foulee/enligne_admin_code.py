@@ -94,10 +94,6 @@ def _keep(conn: sqlite3.Connection, account_id: int, value: str) -> None:
                  "adresse = excluded.adresse, depuis = excluded.depuis", (account_id, value, store.now()))
 
 
-def _masked(value: str) -> str:
-    return f"{value[0]}•••@{value.rsplit('@', 1)[1]}"
-
-
 # ------------------------------------------------------------------ les codes
 def _digest(account_id: int, pin: str) -> str:
     return hashlib.sha256(f"foulee-admin:{account_id}:{pin}".encode()).hexdigest()
@@ -162,7 +158,7 @@ def confirm(conn: sqlite3.Connection, account_id: int, session: str, typed: str)
 # ------------------------------------------------------------------ la page
 def _page(note: str = "", *, to: str | None = None, why: str = "", retry: bool = False, status: int = 200) -> HTMLResponse:
     """``to`` : où le code est parti. Sinon ``why`` dit pourquoi il n'est pas parti, et il reste le code de secours."""
-    intro = (f"""<p>Un code à six chiffres vient de partir à <b>{esc(_masked(to))}</b>. Tape-le ici : cet appareil sera retenu
+    intro = (f"""<p>Un code à six chiffres vient de partir à <b>{esc(courriel.masked(to))}</b>. Tape-le ici : cet appareil sera retenu
 {DAYS} jours.</p><p class="hint">Il vaut {MINUTES} minutes. Rien reçu ? Regarde dans les indésirables.</p>""" if to else f"<p>{why}</p>")
     again = '<form method="post" action="/admin/code/renvoyer"><button type="submit">Renvoyer un code</button></form>' if to or retry else ""
     return page("Administration", f"""<div class="card"><h1>Un code pour entrer</h1>

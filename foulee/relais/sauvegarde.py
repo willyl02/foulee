@@ -35,7 +35,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .. import __version__, config
-from . import espaces, service, store
+from . import departs, espaces, service, store
 
 FORMAT = 1
 PARTS = {
@@ -476,6 +476,8 @@ def restore(name: str, parts, *, accounts=None, passphrase: str | None = None) -
                 path_.write_bytes(base64.b64decode(content))
                 os.chmod(path_, 0o600)
             done["secrets"] = len(vault)
+    if "relais" in parts:
+        departs.reapply()
     return done
 
 

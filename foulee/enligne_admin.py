@@ -199,13 +199,13 @@ async function load() {
   paintGeneral(state.code_general);
   $("#comptes").innerHTML = state.comptes.map((c) => `<tr id="compte-${c.id}"><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
     <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br> <span class="hint">${of(c.coach.nom)}</span>` : ""}</td>
-    <td>${c.actif ? '<span class="chip good">actif</span>' : c.a_valider ? '<span class="chip warn">à valider</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}${c.a_valider && c.parent_en_attente ? '<br><span class="chip warn">accord parental attendu</span>' : ""}</td>
+    <td>${c.actif ? '<span class="chip good">actif</span>' : c.efface_le ? `<span class="chip warn" title="Supprimé par son membre, qui peut encore le garder en se reconnectant">s'efface le ${esc(dateOnly(c.efface_le))}</span>` : c.a_valider ? '<span class="chip warn">à valider</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}${c.a_valider && c.parent_en_attente ? '<br><span class="chip warn">accord parental attendu</span>' : ""}</td>
     <td${c.garmin ? "" : ' class="none"'}>${c.garmin ? `<span class="chip good">montre reliée</span>${c.donnees ? ' <span class="chip good">données reçues</span>' : ""}` : '<span class="hint">—</span>'}</td>
     <td>${c.admin ? '<span class="chip good">bêta</span><br><span class="hint">toujours</span>' : c.testeur ? '<span class="chip good">bêta</span>' : '<span class="hint">stable</span>'}</td>
     <td class="hint" data-l="Dernière connexion">${esc(day(c.derniere_connexion))}</td>
     <td><div class="actions">${c.moi ? '<span class="hint">toi</span>' : `
       ${c.a_valider ? `<button class="small" data-validate="${c.id}">Valider</button>` : `<button class="small" data-active="${c.id}" data-value="${c.actif ? 0 : 1}">${c.actif ? "Bloquer" : "Rouvrir"}</button>`}
-      ${c.role !== "coach" ? `<button class="small" data-role="${c.id}" data-value="coach">Passer coach</button>` : c.admin ? "" : `<button class="small" data-demote="${c.id}">Repasser élève</button>`}
+      ${c.efface_le ? "" : c.role !== "coach" ? `<button class="small" data-role="${c.id}" data-value="coach">Passer coach</button>` : c.admin ? "" : `<button class="small" data-demote="${c.id}">Repasser élève</button>`}
       <button class="small" data-tester="${c.id}" data-value="${c.testeur ? 0 : 1}">${c.testeur ? "Repasser en stable" : "Passer en bêta"}</button>
       <button class="small" data-password="${c.id}">Nouveau mot de passe</button>
       <button class="small danger" data-delete="${c.id}" data-name="${esc(c.nom)}">Supprimer</button>`}</div></td></tr>`).join("");
@@ -221,7 +221,7 @@ function paintOrg(list) {
     if (c.role === "eleve" && kids.has(c.coach?.identifiant)) kids.get(c.coach.identifiant).push(c);
     else if (c.role !== "coach") alone.push(c);
   });
-  const status = (c) => c.actif ? ["on", "actif"] : (c.a_valider || c.parent_en_attente) ? ["wait", c.a_valider ? "à valider" : "accord parental attendu"] : ["off", "bloqué"];
+  const status = (c) => c.actif ? ["on", "actif"] : c.efface_le ? ["wait", `s'efface le ${dateOnly(c.efface_le)}`] : (c.a_valider || c.parent_en_attente) ? ["wait", c.a_valider ? "à valider" : "accord parental attendu"] : ["off", "bloqué"];
   const node = (c, kind) => {
     const [cls, label] = status(c);
     const tags = [c.admin ? '<span class="chip warn">admin</span>' : "", c.testeur || c.admin ? '<span class="chip good">bêta</span>' : "",
@@ -312,7 +312,8 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.drop) { await call("DELETE", `/api/en-ligne/admin/codes/${b.dataset.drop}`); say("Code annulé.", true); }
     else if (b.dataset.validate) { const r = await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.validate}`, { valider: true }); say(r.ouvert ? "Compte validé et ouvert." : "Compte validé : il s'ouvrira avec l'accord de son parent.", true); }
     else if (b.dataset.active) {
-      const who = state.comptes.find((c) => String(c.id) === b.dataset.active)?.nom || "ce compte";
+      const found = state.comptes.find((c) => String(c.id) === b.dataset.active), who = found?.nom || "ce compte";
+      if (found?.efface_le && !confirm(`Garder le compte de ${who} ? Il l'a supprimé lui-même : ne le rouvre que s'il te le demande.`)) return;
       if (b.dataset.value === "0" && !confirm(`Bloquer ${who} ? Ses sessions se ferment et il ne peut plus entrer. Ses données restent ; « Rouvrir » le remet comme avant.`)) return;
       await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.active}`, { actif: b.dataset.value === "1" }); say(b.dataset.value === "1" ? "Compte rouvert." : "Compte bloqué.", true);
     }
