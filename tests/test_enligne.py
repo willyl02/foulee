@@ -118,6 +118,14 @@ def test_three_addresses_on_one_relay(server):
         assert "style=" not in page.text
     # la règle de sécurité du site refuse tout style écrit dans la page : une couleur posée là ne se verrait jamais
     assert "style=" not in home.text and "style-src 'self'" in home.headers["content-security-policy"]
+    assert home.text.count("Windows") == 1 and home.text.index("à l'essai") < home.text.index("Windows")   # une ligne, tout en bas
+    # les images de la page existent, chacune décrite pour qui ne la voit pas
+    shown = re.findall(r'<img src="(/images/[^"]+)"[^>]*? alt="([^"]*)"', home.text)
+    assert len(shown) == 3 and all(len(text) > 40 for _, text in shown)
+    for path, _ in shown:
+        picture = browser(server, "www.foulee.test").get(path)
+        assert picture.status_code == 200 and picture.headers["content-type"] == "image/webp" and picture.content[8:12] == b"WEBP"
+    assert browser(server, "foulee.test").get("/images/../index.html").status_code == 404
     lost = browser(server, "www.foulee.test").get("/nulle-part")
     assert lost.status_code == 404 and "Page introuvable" in lost.text and "/site.css" in lost.text and "{{" not in lost.text
     assert browser(server, "foulee.test").get("/polices/barlow-latin-600-normal.woff2").status_code == 200

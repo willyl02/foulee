@@ -39,7 +39,7 @@ des versions. Lis la partie du README qui touche à ce que tu modifies.
 | `foulee/calendrier.py`, `foulee/esquisse.py`, `foulee/appariement.py` | Le calendrier relié ; une séance lue dans son texte (ses blocs, et sa durée seulement si elle est écrite) ; le prévu face au fait |
 | `foulee/mcp_server.py`, `foulee/claude_en_ligne.py` | Le connecteur Claude (outils MCP) |
 | `foulee/static/js/` | L'interface : `app.js` (coquille, menu, bandeaux, panne de réseau), `settings-*.js`, `coach-*.js`, `tiles-*.js`, `admin-serveur.js` (schéma, supervision, sauvegardes de `/admin`) ; et partout : `fenetres.js` (poser une question), `garde.js` (quitter sans enregistrer), `focus.js` (garder le champ en cours), `barre.js` (au téléphone : les quatre boutons du bas, le nom de la page en haut), `avertir.js` (les notifications, côté navigateur), `typographie.js` (les espaces insécables, posées toutes seules), `format.js` (dates, durées, `F.de` / `F.count`) |
-| `foulee/site/` | Le site vitrine (www.) et les PDF publiés |
+| `foulee/site/` | Le site vitrine (www.), ses images (`scripts/notice/captures_site.py` les refait) et les PDF publiés |
 | `docs/notice/`, `docs/presentation-acct/` | La notice et la présentation (HTML → PDF avec `scripts/notice/pdf.py`) |
 | `scripts/` | Installation et mise à jour du serveur (`installer-relais.sh`, `mettre-a-jour-serveur.sh`, `maj_serveur.py`), captures (`scripts/notice/`) |
 | `tests/` | pytest : un faux Garmin et un faux Withings, jamais les vrais services |
