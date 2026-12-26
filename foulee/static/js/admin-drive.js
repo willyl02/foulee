@@ -1,6 +1,7 @@
 // Page d'administration, rubrique « Sauvegardes », carte « Copie sur ton Google Drive » : la mise en place en quatre étapes, puis où en est
 // la copie de chaque nuit. La clé de secours se crée et se contrôle dans ce navigateur (cle-secours.js) : elle ne part jamais au
 // serveur, qui n'en reçoit que la moitié qui ferme. API : /api/en-ligne/admin/drive (enligne_drive.py).
+import { bytes, moment } from "./admin-etat.js";
 import { createKey, findKey, keyFile, publicHalf } from "./cle-secours.js";
 
 const API = "/api/en-ligne/admin/drive";
@@ -10,8 +11,6 @@ const badge = document.querySelector('[data-count-of="sauvegardes"]');
 const $ = (s, root = box) => root.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const say = (text, ok) => window.say(text, ok);
-const number = (n) => n.toLocaleString("fr-FR", { maximumFractionDigits: n < 10 ? 1 : 0 });
-const size = (n) => n >= 1e9 ? `${number(n / 1e9)} Go` : n >= 1e6 ? `${number(n / 1e6)} Mo` : `${number(n / 1e3)} ko`;
 const count = (n, one, many = `${one}s`) => `${n} ${n >= 2 ? many : one}`;
 
 let state = null;    // ce que sait le serveur
@@ -28,13 +27,6 @@ async function call(method, url, body) {
   return data;
 }
 
-/** « cette nuit à 4 h 31 », « hier à 18 h 05 », « le 23 décembre à 4 h 31 ». */
-function moment(iso) {
-  const at = new Date(iso.replace(" ", "T")), midnight = new Date().setHours(0, 0, 0, 0);
-  const days = Math.round((midnight - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
-  const day = days === 0 ? (at.getHours() < 6 ? "cette nuit" : "aujourd'hui") : days === 1 ? "hier" : `le ${at.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`;
-  return `${day} à ${at.getHours()} h ${String(at.getMinutes()).padStart(2, "0")}`;
-}
 const link = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
 const command = (text) => `<div class="dr-copy"><code>${esc(text)}</code><button type="button" class="small" data-copy="${esc(text)}">Copier</button></div>`;
 const busy = () => state.travail?.etat === "en_cours";
@@ -94,9 +86,9 @@ function running() {
   const level = failed || late ? (state.nuits_ratees > 1 ? "bad" : "warn") : last ? "ok" : "unknown";
   const nights = there?.nuits || [];
   const old = nights.filter((n) => !n.cle_actuelle).length;
-  return `<p class="dr-last"><span class="pill ${level}"><i></i></span><b>${last ? `Dernière copie : ${esc(moment(last.le))}` : "Pas encore de copie"}</b>${last ? ` (${size(last.taille)})` : ""}</p>
-    <p class="hint">${state.compte ? `Sur le Drive du compte ${esc(state.compte)}. ` : ""}${there ? (nights.length ? `${count(nights.length, "copie gardée", "copies gardées")}${nights.length > 1 ? `, ${size(nights.reduce((n, x) => n + x.taille, 0))} en tout` : ""}. ` : "")
-      + (there.place?.libre != null ? `Il reste ${size(there.place.libre)} de libre.` : "") : "Je demande à Google où ça en est…"}</p>
+  return `<p class="dr-last"><span class="pill ${level}"><i></i></span><b>${last ? `Dernière copie : ${esc(moment(last.le))}` : "Pas encore de copie"}</b>${last ? ` (${bytes(last.taille)})` : ""}</p>
+    <p class="hint">${state.compte ? `Sur le Drive du compte ${esc(state.compte)}. ` : ""}${there ? (nights.length ? `${count(nights.length, "copie gardée", "copies gardées")}${nights.length > 1 ? `, ${bytes(nights.reduce((n, x) => n + x.taille, 0))} en tout` : ""}. ` : "")
+      + (there.place?.libre != null ? `Il reste ${bytes(there.place.libre)} de libre.` : "") : "Je demande à Google où ça en est…"}</p>
     ${state.prevenu ? '<p class="hint">Deux nuits manquées de suite, et tu reçois un e-mail.</p>'
       : `<p>Si les copies s'arrêtaient, personne ne serait prévenu : <a href="/#/reglages?section=notifications">confirme ton adresse e-mail</a>.</p>`}
     ${failed && !sending() ? trouble(failed.message, failed.lien, `Dernier essai ${moment(failed.le)}. ${state.nuits_ratees ? "Le serveur réessaie tout seul." : "La prochaine part cette nuit."}`) : ""}
@@ -108,7 +100,7 @@ function running() {
       <button type="button" data-do="verifier">Vérifier ma clé</button>
       ${there?.dossier ? `<a class="btn" href="${esc(there.dossier)}" target="_blank" rel="noopener">Ouvrir le dossier</a>` : ""}
       <button type="button" class="danger" data-do="delier">Ne plus envoyer</button></div>
-    ${nights.length ? `<details><summary>Les copies gardées</summary><ul class="dr-nights">${nights.map((n) => `<li><span>${esc(moment(n.le))}</span><span>${size(n.taille)}</span>
+    ${nights.length ? `<details><summary>Les copies gardées</summary><ul class="dr-nights">${nights.map((n) => `<li><span>${esc(moment(n.le))}</span><span>${bytes(n.taille)}</span>
       ${n.cle_actuelle ? "" : '<span class="chip warn">s\'ouvre avec ta clé d\'avant</span>'}</li>`).join("")}</ul>
       <p class="hint">Une par jour, sur les ${state.garde} derniers jours. ${old ? "Garde ton ancienne clé tant que ses copies sont là." : ""}</p></details>` : ""}
     <details><summary>Le jour où il faut s'en servir</summary>

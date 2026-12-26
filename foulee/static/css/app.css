@@ -238,7 +238,6 @@ select:hover, input:hover, textarea:hover { border-color: var(--base); }
 .tile-src[hidden] { display: none; }
 .tile-src-corner { position: absolute; top: 12px; right: 14px; max-width: 55%; margin: 0; }
 .tile--withings > .tile-src-corner { display: none; }  /* la tuile s'appelle Withings, et sa roue dentée est à cette place */
-.tile--kpi:has(> .tile-src-corner) .kpi-label { padding-right: 62px; }
 .tile-head-tools .tile-src { margin-right: 0; }
 .tile-head:has(.tile-src:not([hidden])) .tile-title { flex: 0 1 auto; min-width: 0; }
 .src-tag { display: inline-block; padding: 0 6px; border: 1px solid var(--hair); border-radius: 999px; font-size: 11px;
@@ -263,17 +262,28 @@ select:hover, input:hover, textarea:hover { border-color: var(--base); }
 .key-line { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
 .key-band { width: 14px; height: 10px; border-radius: 2px; background: var(--band); box-shadow: inset 0 0 0 1px var(--hair); display: inline-block; }
 
-/* Chiffres clés : des champs de données, comme sur l'écran de la montre */
-.tile--kpi { background: transparent; border: 0; border-top: 2px solid var(--ink); border-radius: 0; padding: 10px 2px 4px; }
-.kpi-label { font-size: 14px; color: var(--ink-2); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kpi-value { margin-top: 2px; display: flex; align-items: baseline; gap: 6px; font: 600 38px/1.05 var(--font-figures); letter-spacing: 0.005em; }
+/* Chiffre clé : la même carte et le même titre que les autres tuiles. Le chiffre à gauche, sa petite courbe à droite ; elle passe
+   dessous dans une tuile haute, et sur un téléphone. */
+.tile--kpi { container-type: inline-size; }
+.tile--kpi .tile-sub { flex: none; }  /* « au 24 déc. » : la date d'une mesure se lit en entier */
+.kpi { height: 100%; display: flex; flex-direction: column; gap: 6px; }
+/* la courbe demande 64 px : sans cette place, elle passe à la ligne, et la ligne ne se voit pas (les marges laissent dépasser son point) */
+.kpi-top { flex: none; display: flex; flex-wrap: wrap; gap: 12px 22px; height: 48px; margin: -4px -5px -4px 0; padding: 4px 5px 4px 0; overflow: hidden; }
+.kpi-value { display: flex; align-items: baseline; gap: 6px; font: 600 38px/1.05 var(--font-figures); letter-spacing: 0.005em; white-space: nowrap; }
 .kpi-unit { font: 500 16px var(--font); color: var(--muted); }
-.kpi-delta { margin-top: 4px; display: flex; align-items: center; gap: 5px; font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
-.kpi-delta svg { width: 15px; height: 15px; flex: none; }
+.kpi-delta { display: flex; align-items: flex-start; gap: 5px; font-size: 13.5px; line-height: 1.3; color: var(--muted); }
+.kpi-delta svg { width: 15px; height: 15px; flex: none; margin-top: 1px; }
 .kpi-delta.good { color: var(--good); }
 .kpi-delta.bad { color: var(--bad); }
-.kpi-spark { position: absolute; right: 2px; top: 34px; width: 38%; height: 30px; }
-.kpi-date { color: var(--muted); }
+.kpi-spark { flex: 1 1 64px; min-width: 0; max-width: 180px; height: 40px; margin-left: auto; overflow: visible; }
+.kpi-spark path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.ks-line { stroke: var(--s1); stroke-width: 2px; }
+.ks-dot { stroke: var(--s1); stroke-width: 7px; }
+.ks-ref { stroke: var(--base); stroke-width: 1px; stroke-dasharray: 3 4; }
+.kpi--tall .kpi-top { display: contents; }
+.kpi--tall .kpi-delta { order: 1; }
+.kpi--tall .kpi-spark { order: 2; flex: 1 1 0; min-height: 0; max-width: none; width: calc(100% - 4px); margin: 8px 0 4px; }
+@container (max-width: 240px) { .tile--kpi .tile-src { display: none; } }  /* le titre d'abord */
 
 /* Tableaux */
 .table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -833,11 +843,13 @@ details.token .key-row { margin-top: 6px; }
   .table .sport-tag { display: none; }
   .tile-head { flex-wrap: wrap; row-gap: 2px; }
   .tile-title { white-space: normal; }
-  .kpi-delta { white-space: normal; align-items: flex-start; line-height: 1.3; }
-  .kpi-delta svg { margin-top: 1px; }
-  .kpi-spark { width: 34%; }
-  .tile--kpi > .tile-src-corner { display: none; }  /* pas la place : la source est dite sous le titre de la vue */
-  .tile--kpi:has(> .tile-src-corner) .kpi-label { padding-right: 0; white-space: normal; line-height: 1.25; }
+  /* ici un chiffre clé prend la hauteur de son contenu : deux côte à côte, la courbe passe dessous, tout en bas */
+  .kpi--tall .kpi-spark { flex: none; height: 44px; }
+  @container (max-width: 240px) {
+    .kpi-top { display: contents; }
+    .kpi-delta { order: 1; }
+    .kpi-spark, .kpi--tall .kpi-spark { order: 2; flex: none; max-width: none; width: calc(100% - 4px); height: 30px; margin: auto 0 2px; }
+  }
   /* La colonne du graphique disparaît : il reste 4 colonnes (métrique, matin, soir, écart) */
   .shift-row { grid-template-columns: minmax(0, 1fr) repeat(var(--n, 2), 58px) 88px; gap: 8px; }
   .shift-row .bar-cell { display: none; }

@@ -795,9 +795,10 @@ def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> Non
     install_sync_rules()
     reseau.PUBLIC_ONLY = True  # calendriers et serveurs ntfy des membres : jamais une adresse interne
     app.state.synchro_auto.begin()
-    from .relais import sauvegarde
+    from .relais import sauvegarde, supervision
 
     sauvegarde.start_ticker()  # chaque nuit à 4 h 30
+    supervision.start_sampler()  # le processeur, la mémoire et le réseau des dernières 24 heures
     enligne_recap.start_ticker()  # le dimanche soir
     enligne_retours.start_ticker()  # les captures des messages réglés depuis un mois
     departs.start_ticker()  # les comptes supprimés depuis sept jours

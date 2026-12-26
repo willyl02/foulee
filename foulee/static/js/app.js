@@ -875,7 +875,7 @@ function renderTile(view, tile, index, ctx) {
     const text = sourceText(sources);
     if (!text || renderer.ownSource) return;
     let src = el.querySelector(".tile-src");
-    if (!src) {  // tuile qui dessine son propre en-tête (chiffre clé…) : la source en haut à droite
+    if (!src) {  // tuile qui dessine son propre en-tête (les allures, la journée en détail…) : la source en haut à droite
       src = document.createElement("span");
       src.className = "tile-src tile-src-corner";
       el.appendChild(src);

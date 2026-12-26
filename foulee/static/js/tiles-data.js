@@ -24,14 +24,12 @@ const LECTURE = {
 
 // ------------------------------------------------------------- chiffre clé
 export const kpi = {
-  ownHead: true,
   title: (p, ctx) => ctx.meta(p.metrique)?.label || "Chiffre clé",
   async render(body, p, ctx, tile) {
     const meta = ctx.meta(p.metrique);
     const d = await ctx.get("/api/kpi", {
       metric: p.metrique, baseline: p.reference_jours, window: p.fenetre === "auto" ? "" : p.fenetre,
     });
-    const label = tile.titre || meta.label;
     const value = F.value(meta, d.value, { unit: false });
     const unit = ["duration", "clock"].includes(meta.fmt) ? "" : meta.fmt === "pace" ? "/km" : meta.fmt === "km" ? "km" : (meta.unit === "/100" ? "/100" : meta.unit);
     const span = d.window === "semaine" ? "les 4 semaines d'avant" : d.window === "mois" ? "les mois d'avant" : `ta moyenne ${d.baseline_days} j`;
@@ -51,40 +49,31 @@ export const kpi = {
     } else if (!F.isNum(d.value)) {
       deltaHtml = `<div class="kpi-delta">Pas de valeur récente</div>`;
     }
-    const today = F.isoDate(new Date());
-    const stale = d.date && d.window === "jour" && d.date !== today ? `<span class="kpi-date">, au ${F.dateShort(d.date)}</span>` : "";
-    body.innerHTML = `
-      <div class="kpi-label" title="${F.escape(meta.description || meta.label)}">${F.escape(label)}${stale}</div>
-      <div class="kpi-value">${F.escape(value)}${unit ? `<span class="kpi-unit">${F.escape(unit)}</span>` : ""}</div>
-      ${deltaHtml}
-      ${sparkline(d.spark, ctx.palette)}`;
+    if (d.date && d.window === "jour" && d.date !== F.isoDate(new Date())) ctx.sub(`au ${F.dateShort(d.date)}`);
+    // une tuile haute a la place d'une vraie courbe, sous le chiffre
+    body.innerHTML = `<div class="kpi${tile.h >= 1.6 ? " kpi--tall" : ""}">
+      <div class="kpi-top"><div class="kpi-value" title="${F.escape(meta.description || meta.label)}">${F.escape(value)}${unit ? `<span class="kpi-unit">${F.escape(unit)}</span>` : ""}</div>
+        ${sparkline(d.spark, d.baseline)}</div>
+      ${deltaHtml}</div>`;
   },
 };
 
-function sparkline(points, p) {
-  const vals = (points || []).map((pt) => pt[1]);
-  const nums = vals.filter(F.isNum);
-  if (nums.length < 3) return "";
+/** La petite courbe d'un chiffre clé : ses dernières valeurs (d'une pesée à l'autre, on relie), leur moyenne en pointillé, et un
+ *  point sur la dernière. */
+function sparkline(points, baseline) {
+  const known = (points || []).map((pt, i) => [i, pt[1]]).filter(([, v]) => F.isNum(v));
+  if (known.length < 3) return "";
+  const nums = known.map(([, v]) => v).concat(F.isNum(baseline) ? [baseline] : []);
   const min = Math.min(...nums);
   const max = Math.max(...nums);
-  const range = max - min || 1;
   const w = 120;
   const h = 30;
-  const step = w / Math.max(vals.length - 1, 1);
-  let path = "";
-  let pen = false;
-  let last = null;
-  vals.forEach((v, i) => {
-    if (!F.isNum(v)) { pen = false; return; }
-    const x = i * step;
-    const y = h - 4 - ((v - min) / range) * (h - 8);
-    path += `${pen ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
-    pen = true;
-    last = [x, y];
-  });
-  return `<svg class="kpi-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
-    <path d="${path}" fill="none" stroke="${p.base}" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-  </svg>`;
+  const x = (i) => ((i * w) / (points.length - 1)).toFixed(1);
+  const y = (v) => (max > min ? h - 3 - ((v - min) / (max - min)) * (h - 6) : h / 2).toFixed(1);
+  const line = known.map(([i, v]) => `${x(i)},${y(v)}`);
+  // étirée à la place qu'elle a : les traits gardent leur épaisseur, et un trait sans longueur, à bout rond, fait un point rond
+  const stroke = (cls, d) => `<path class="${cls}" d="${d}" vector-effect="non-scaling-stroke"/>`;
+  return `<svg class="kpi-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${F.isNum(baseline) ? stroke("ks-ref", `M0,${y(baseline)}H${w}`) : ""}${stroke("ks-line", `M${line.join("L")}`)}${stroke("ks-dot", `M${line.at(-1)}h0`)}</svg>`;
 }
 
 // ------------------------------------------------------------- série

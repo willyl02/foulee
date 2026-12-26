@@ -15,30 +15,10 @@ from .francais import spaces
 from .relais import service, store
 
 
-def _folder_size(path) -> int:
-    total = 0
-    stack = [path]
-    while stack:
-        try:
-            with os.scandir(stack.pop()) as entries:
-                for entry in entries:
-                    if entry.is_dir(follow_symlinks=False):
-                        stack.append(entry.path)
-                    elif entry.is_file(follow_symlinks=False):
-                        total += entry.stat(follow_symlinks=False).st_size
-        except OSError:
-            continue
-    return total
-
-
 def server_state() -> dict:
-    """État du serveur, pour la page d'administration : comptes, montres, réception Garmin, disque."""
-    import shutil
+    """Les comptes, les montres et la version, pour la page d'administration (la machine : relais/supervision.py)."""
     from datetime import timedelta
 
-    from .relais import garmin_recus
-
-    base = store.db_path().parent
     with store.session() as conn:
         def count(sql: str, *args) -> int:
             return conn.execute(sql, args).fetchone()[0]
@@ -54,14 +34,9 @@ def server_state() -> dict:
         }
         watches = {"reliees": count("SELECT COUNT(*) FROM garmin_liens"),
                    "donnees": count("SELECT COUNT(*) FROM garmin_liens WHERE donnees = 1")}
-        last = garmin_recus.last_push(conn)
         settings = service.get(conn)
-    disk = shutil.disk_usage(base)
     channel, source = service.server_channel(settings)
-    return {"version": __version__, "canal": channel, "canal_choisi": source == "administration", "comptes": accounts,
-            "montres": watches, "dernier_envoi_garmin": last,
-            "disque": {"libre": disk.free, "total": disk.total, "espaces": _folder_size(base / "comptes"),
-                       "relais": (base / "relais.db").stat().st_size if (base / "relais.db").exists() else None}}
+    return {"version": __version__, "canal": channel, "canal_choisi": source == "administration", "comptes": accounts, "montres": watches}
 
 
 ADMIN_SCRIPT = """<script>
@@ -136,7 +111,6 @@ function askDemote(c) {
     document.body.append(d); explain(); d.showModal();
   });
 }
-const bytes = (n) => n == null ? "—" : n >= 1e9 ? `${(n / 1e9).toFixed(1)} Go` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.round(n / 1e3)} ko`;
 const days = (n) => `${n} jour${n > 1 ? "s" : ""}`;
 const dateOnly = (iso) => new Date(iso.slice(0, 10) + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 const day = (iso) => iso ? new Date(iso.replace(" ", "T")).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "jamais";
@@ -155,21 +129,20 @@ function paintService(sv) {
   }
   $("#an-etat").innerHTML = a ? `<span class="chip good">publiée</span> ${a.jusqu_au ? `jusqu'au ${esc(dateOnly(a.jusqu_au))}` : "sans date de fin"}` : '<span class="chip">aucune annonce</span>';
   $("#an-retirer").hidden = !a;
-  $("#mt-etat").innerHTML = sv.maintenance ? '<span class="chip bad">maintenance en cours : seul l\\'administrateur entre</span>' : "";
+  $("#mt-etat").innerHTML = sv.maintenance ? '<span class="chip bad">fermé : seul l\\'administrateur entre</span>' : '<span class="chip good">ouvert à tous</span>';
   $("#days").textContent = days(sv.codes_jours);
 }
 function paintState(e) {
-  const c = e.comptes, w = e.montres, d = e.disque;
-  const used = d.total ? Math.round(100 * (1 - d.libre / d.total)) : 0;
+  const c = e.comptes, w = e.montres, waiting = c.a_valider + c.parents, many = (n) => (n > 1 ? "s" : "");
   $("#etat").innerHTML = [
-    ["Comptes", `${c.actifs} actif${c.actifs > 1 ? "s" : ""} sur ${c.total}`, `${c.coachs} coach${c.coachs > 1 ? "s" : ""} · ${c.eleves} élève${c.eleves > 1 ? "s" : ""}`],
-    ["En attente", `${c.a_valider + c.parents}`, `${c.a_valider} à valider · ${c.parents} accord${c.parents > 1 ? "s" : ""} parental${c.parents > 1 ? "aux" : ""}`],
-    ["Montres Garmin", `${w.reliees} reliée${w.reliees > 1 ? "s" : ""}`, `${w.donnees} avec l'accord pour les données`],
-    ["Dernier envoi Garmin", e.dernier_envoi_garmin ? day(e.dernier_envoi_garmin.le || e.dernier_envoi_garmin.date || e.dernier_envoi_garmin.quand) : "jamais", "réception des données des montres"],
-    ["Disque", `${bytes(d.libre)} libres`, `${used} % occupé · espaces ${bytes(d.espaces)} · relais ${bytes(d.relais)}`],
-    ["Sans connexion depuis 6 mois", `${c.endormis}`, c.endormis ? "à relancer, ou à supprimer (RGPD : ne garder que l'utile)" : "tout le monde est passé récemment"],
-    ["Version", esc(e.version), `canal ${e.canal === "beta" ? "bêta" : "stable"}${e.canal_choisi ? " (choisi ici)" : ""}`],
-  ].map(([t, v, h]) => `<div class="stat"><small>${t}</small><b>${v}</b><span>${h}</span></div>`).join("");
+    ["Comptes", `${c.actifs} actif${many(c.actifs)} sur ${c.total}`, `${c.coachs} coach${many(c.coachs)}, ${c.eleves} élève${many(c.eleves)}`],
+    ["En attente", waiting || "personne", waiting ? [c.a_valider && `${c.a_valider} à valider`, c.parents && `${c.parents} accord${many(c.parents)} parental${c.parents > 1 ? "aux" : ""}`].filter(Boolean).join(", ") : "aucun compte à valider, aucun accord parental", waiting],
+    ["Montres Garmin", `${w.reliees} reliée${many(w.reliees)}`, `${w.donnees} avec l'accord pour les données`],
+    ["Sans connexion depuis 6 mois", c.endormis || "personne", c.endormis ? "à relancer, ou à supprimer (RGPD : ne garder que l'utile)" : "tout le monde est passé récemment"],
+  ].map(([t, v, h, todo]) => `<div class="stat${todo ? " todo" : ""}"><small>${t}</small><b>${v}</b><span>${h}</span></div>`).join("");
+  const badge = $('[data-count-of="comptes"]');
+  badge.textContent = waiting; badge.hidden = !waiting;
+  $("#version").innerHTML = `Foulée ${esc(e.version)} <span class="chip">${e.canal === "beta" ? "bêta" : "stable"}</span>`;
 }
 // Le code général : son lien, son QR code, où il en est. Un seul à la fois.
 function paintGeneral(g) {
@@ -333,6 +306,19 @@ document.addEventListener("click", async (e) => {
 });
 $("#kind").addEventListener("change", () => { $("#coach-field").hidden = $("#kind").value !== "eleve"; });
 $("#cmd-compte")?.addEventListener("change", paintCommands);
+// Chercher une commande : ce qu'elle fait, ou ce qu'elle contient. Vide, chaque groupe redevient comme avant.
+const plain = (t) => t.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "");
+$("#cmd-chercher").addEventListener("input", (e) => {
+  const words = plain(e.target.value).split(/\\s+/).filter(Boolean), groups = $$(".term details");
+  if (words.length && !groups[0].dataset.was) groups.forEach((g) => { g.dataset.was = g.open ? "1" : "0"; });
+  groups.forEach((g) => {
+    const cmds = [...g.querySelectorAll(".cmd")];
+    cmds.forEach((c) => { const text = plain([...c.querySelectorAll("code, p")].map((x) => x.textContent).join(" ")); c.hidden = !words.every((w) => text.includes(w)); });
+    g.hidden = cmds.every((c) => c.hidden);
+    if (words.length) g.open = !g.hidden; else if (g.dataset.was) { g.open = g.dataset.was === "1"; delete g.dataset.was; }
+  });
+  $("#cmd-rien").hidden = groups.some((g) => !g.hidden);
+});
 try { showTab(localStorage.getItem("foulee-admin-comptes") === "org" ? "org" : "liste"); } catch (e) { showTab("liste"); }
 load().catch((err) => say(err.message));
 // « Revenir en haut » : le même bouton rond que dans l'appli, dès qu'on a bien descendu
@@ -352,17 +338,17 @@ load().catch((err) => say(err.message));
 </script>"""
 
 ADMIN_STYLE = """<style>
-.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
-.stat { background: var(--surface-2); border: 1px solid var(--hair); border-radius: 12px; padding: 12px 14px; display: grid; gap: 2px; }
-.stat small { color: var(--muted); font-size: 13px; } .stat b { font-size: 20px; } .stat span { color: var(--ink-2); font-size: 13px; }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; align-items: start; }
-.grid2 > .card { margin-bottom: 0; }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+@media (min-width: 1240px) { .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.stat { display: grid; gap: 2px; align-content: start; padding: 14px 16px; border: 1px solid var(--hair); border-radius: 12px; background: var(--surface); }
+.stat small { color: var(--muted); font-size: 13.5px; } .stat b { font-size: 20px; font-weight: 600; } .stat span { color: var(--ink-2); font-size: 13.5px; }
+.stat.todo { border-color: color-mix(in srgb, var(--warn) 60%, var(--hair)); }
 .sw { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--hair); margin: 0; color: var(--ink); }
 .sw:first-of-type { border-top: 0; }
 .sw input[type=checkbox] { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--good); flex: none; }
 .sw b { display: block; font-weight: 600; } .sw span { color: var(--muted); font-size: 13.5px; }
 .sw select { width: auto; margin: 0 0 0 auto; padding: 6px 10px; flex: none; }
-.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 18px; margin-top: 6px; }
+.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 0 28px; margin-top: 6px; }
 textarea { width: 100%; margin-top: 6px; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--hair);
   background: var(--surface-2); color: var(--ink); font: inherit; resize: vertical; min-height: 70px; }
 input[type=date], input[type=url], input[type=number] { width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--hair);
@@ -427,7 +413,7 @@ tr.flash td { animation: flash 1.6s ease-out; }
 }
 /* les retours des membres */
 .adm-count { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--red); color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
-.adm-count[hidden] { display: none; }
+.adm-count[hidden] { display: none; } .adm-count[data-level="bad"] { background: var(--bad); } .adm-count[data-level="warn"] { background: var(--warn); color: #15201b; }
 .rt-item header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .rt-item h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
 .rt-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rt-shots { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; } .rt-shots img { display: block; height: 130px; max-width: 240px; object-fit: cover; border-radius: 10px; border: 1px solid var(--hair); }
@@ -440,15 +426,24 @@ dialog.once::backdrop { background: rgba(0, 0, 0, .55); }
 dialog.once h2 { margin: 0 0 6px; } dialog.once code { display: block; padding: 12px; border-radius: 10px; background: var(--surface-2); font-size: 20px; text-align: center; overflow-wrap: anywhere; }
 dialog.ask select { width: 100%; margin-top: 6px; } dialog.ask label { display: block; margin-top: 14px; } dialog.ask .actions { margin-top: 18px; }
 dialog.once .actions { justify-content: flex-end; } dialog.once .actions button { width: auto; margin: 0; }
-@media (max-width: 760px) {  /* au téléphone : un compte (ou un code) l'un sous l'autre, ses boutons dessous */
-  #carte-comptes table, #carte-comptes tbody, #carte-codes table, #carte-codes tbody { display: block; }
-  #carte-comptes thead, #carte-codes thead { display: none; }
-  #carte-comptes tr, #carte-codes tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 14px 0; border-top: 1px solid var(--hair); }
-  #carte-comptes td, #carte-codes td { padding: 0; border: 0; }
-  #carte-comptes td:first-child, #carte-comptes td:last-child, #carte-codes td:last-child { flex: 1 1 100%; }
+/* sans la place d'un tableau : un compte (ou un code) l'un sous l'autre, ses boutons dessous */
+@media (max-width: 1240px) {
+  #carte-comptes table, #carte-comptes tbody { display: block; }
+  #carte-comptes thead { display: none; }
+  #carte-comptes tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 14px 0; border-top: 1px solid var(--hair); }
+  #carte-comptes td { padding: 0; border: 0; }
+  #carte-comptes td:first-child { flex: 1 1 240px; } #carte-comptes td:last-child { flex: 1 1 100%; }
   #carte-comptes td.none { display: none; }
   #carte-comptes td br { display: none; } #carte-comptes td:first-child br { display: inline; }
-  td[data-l]::before { content: attr(data-l) " : "; color: var(--muted); }
+  #carte-comptes td[data-l]::before { content: attr(data-l) " : "; color: var(--muted); }
+}
+@media (max-width: 760px) {
+  #carte-codes table, #carte-codes tbody { display: block; }
+  #carte-codes thead { display: none; }
+  #carte-codes tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 14px 0; border-top: 1px solid var(--hair); }
+  #carte-codes td { padding: 0; border: 0; }
+  #carte-comptes td:first-child, #carte-codes td:last-child { flex: 1 1 100%; }
+  #carte-codes td[data-l]::before { content: attr(data-l) " : "; color: var(--muted); }
 }
 /* commandes du serveur */
 .term { background: #0b0f0e; border: 1px solid var(--hair); border-radius: 12px; padding: 4px 0; margin-top: 10px;
@@ -456,13 +451,14 @@ dialog.once .actions { justify-content: flex-end; } dialog.once .actions button 
 .term details { border-top: 1px solid #1c2422; } .term details:first-child { border-top: 0; }
 .term summary { cursor: pointer; padding: 10px 14px; color: var(--ink); font-family: inherit; font-weight: 600; font-size: 14px; }
 .term summary span { color: var(--muted); font-weight: 400; margin-left: 8px; font-size: 12.5px; }
-.cmd { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 14px 10px; border-top: 1px dashed #1c2422; }
+.cmds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 0 24px; }
+.cmd { display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 5px 10px; padding: 10px 14px 12px; border-top: 1px dashed #1c2422; }
 .cmd code { color: #7fe3b4; font-size: 13.5px; overflow-wrap: anywhere; } .cmd code::before { content: "$ "; color: var(--muted); }
-.cmd button { width: auto; margin: 0; padding: 4px 10px; font-size: 12.5px; align-self: start; grid-row: span 2; }
-.cmd p { margin: 0; color: var(--ink-2); font-family: system-ui, sans-serif; font-size: 13px; }
+.cmd button { width: auto; margin: 0; padding: 4px 10px; font-size: 12.5px; }
+.cmd p { flex: 1 1 100%; max-width: none; margin: 0; color: var(--ink-2); font-family: system-ui, sans-serif; font-size: 13px; }
 .cmd p b { color: var(--ink); font-weight: 600; }
 .cmd-for { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.cmd-for select { width: auto; margin: 0; }
+.cmd-for select { width: auto; margin: 0; } .cmd-for input { flex: 1 1 260px; max-width: 460px; margin: 0; }
 .to-top { position: fixed; right: 22px; bottom: 22px; z-index: 40; display: grid; place-items: center; width: 44px; height: 44px;
   margin: 0; padding: 0; border-radius: 50%; border: 0; background: #e8efec; color: #111615; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); cursor: pointer; }
 .to-top svg { width: 20px; height: 20px; }
@@ -487,14 +483,15 @@ def _commands_card() -> str:
     from .relais import commandes
 
     groups = "".join(f"""<details{' open' if i == 0 else ''}><summary>{esc(g['titre'])}<span>{esc(g['aide'])}</span></summary>
-{''.join(f'<div class="cmd"><code data-cmd="{esc(c["commande"])}">{esc(c["commande"])}</code><button type="button" data-copy-cmd>Copier</button><p><b>{esc(c["titre"])}.</b>{(" " + esc(c["aide"])) if c["aide"] else ""}</p></div>' for c in g['commandes'])}</details>"""
+<div class="cmds">{''.join(f'<div class="cmd"><code data-cmd="{esc(c["commande"])}">{esc(c["commande"])}</code><button type="button" data-copy-cmd>Copier</button><p><b>{esc(c["titre"])}.</b>{(" " + esc(c["aide"])) if c["aide"] else ""}</p></div>' for c in g['commandes'])}</div></details>"""
                      for i, g in enumerate(commandes.groups()))
     return f"""<div class="card" id="carte-commandes"><h2>Commandes du serveur</h2>
 <p class="hint">Les commandes usuelles de la VM du relais, à taper dans une session SSH (ou la console de la VM chez
 Oracle Cloud). La page ne les exécute pas : un terminal dans le navigateur donnerait la main sur le serveur à quiconque
 volerait ta session. « Copier », puis colle dans ta session (clic droit, ou Ctrl+Maj+V).</p>
-<div class="cmd-for"><label for="cmd-compte" class="hint" style="margin:0">Pour le compte :</label><select id="cmd-compte"></select></div>
-<div class="term">{groups}</div></div>"""
+<div class="cmd-for"><input type="text" id="cmd-chercher" autocomplete="off" placeholder="Chercher : sauvegarde, journal, mot de passe…" aria-label="Chercher une commande">
+<label for="cmd-compte" class="hint" style="margin:0">Pour le compte :</label><select id="cmd-compte"></select></div>
+<div class="term">{groups}</div><p class="hint" id="cmd-rien" hidden>Aucune commande ne dit ça.</p></div>"""
 
 
 # Les rubriques de l'administration, dans l'ordre de la colonne : (clé, titre, icône). Une seule rubrique à la fois,
@@ -519,10 +516,10 @@ def _icon(path: str) -> str:
             f'stroke-linejoin="round" aria-hidden="true">{path}</svg>')
 
 
-def _section(key: str, title: str, desc: str) -> str:
-    """Ouvre une rubrique (fermée par </section>) ; le script n'en montre qu'une à la fois."""
+def _section(key: str, title: str, desc: str, aside: str = "") -> str:
+    """Ouvre une rubrique (fermée par </section>) ; le script n'en montre qu'une à la fois. ``aside`` se place à droite du titre."""
     return (f'<section class="adm-sec" id="sec-{key}" data-sec="{key}" aria-labelledby="titre-{key}">'
-            f'<header class="adm-head"><h1 id="titre-{key}">{esc(title)}</h1><p class="hint">{esc(desc)}</p></header>')
+            f'<header class="adm-head"><div><h1 id="titre-{key}">{esc(title)}</h1><p class="hint">{esc(desc)}</p></div>{aside}</header>')
 
 
 # Passe d'une rubrique à l'autre : l'adresse garde la rubrique (#/comptes), les anciens liens (#sauvegardes,
@@ -573,7 +570,7 @@ ADMIN_THEME_SCRIPT = """<script>
     const dark = choice === "light" ? false : choice === "dark" ? true : matchMedia("(prefers-color-scheme: dark)").matches;
     root.dataset.theme = dark ? "dark" : "light";
     const set = cache && cache[dark ? "dark" : "light"];
-    for (const k of ["--page", "--surface", "--surface-2", "--ink", "--ink-2", "--muted", "--hair", "--red"]) root.style.removeProperty(k);
+    for (const k of ["--page", "--surface", "--surface-2", "--ink", "--ink-2", "--muted", "--hair", "--base", "--red"]) root.style.removeProperty(k);
     if (set) { for (const k in set) root.style.setProperty(k, set[k]); if (set["--gr-red"]) root.style.setProperty("--red", set["--gr-red"]); }
   };
   paint();
@@ -581,6 +578,11 @@ ADMIN_THEME_SCRIPT = """<script>
   addEventListener("storage", paint);
 })();
 </script>"""
+
+
+# À droite du titre « Serveur » : l'heure de la dernière lecture, et de quoi s'arrêter pour lire
+LIVE = ('<p class="sv-live"><span class="live" aria-hidden="true"></span><span class="hint" data-v="read">lecture…</span>'
+        '<button type="button" class="small" id="sv-pause">Pause</button></p>')
 
 
 def admin_shell(account: dict, body: str, *, script: str = "") -> HTMLResponse:
@@ -633,22 +635,22 @@ def admin_page(account: dict) -> HTMLResponse:
     sync_choices = [(30, "30 minutes"), (60, "1 heure"), (120, "2 heures"), (180, "3 heures"), (360, "6 heures"),
                     (720, "12 heures")]
     return admin_shell(account, f"""{ADMIN_STYLE}
-{_section("serveur", "Serveur", "L'état du serveur, qui parle à qui, et la machine en direct.")}
-<div class="card" id="serveur"><h2>État du serveur</h2><div class="stats" id="etat"></div>
-<div class="sv-head"><h3>Le schéma</h3><span class="hint">Qui parle à qui : les membres, Cloudflare, la VM du relais et
-ses voisins. Les pastilles sont relues en direct.</span></div>
+{_section("serveur", "Serveur", "Ce qui va, ce qui ne va pas, la machine en direct, et qui parle à qui.", LIVE)}
+<div id="serveur">
+<div class="card sh" id="sante"><h2 class="sr">État du serveur</h2><p class="hint">Lecture du serveur…</p></div>
+<h2 class="adm-h2">La machine</h2>
+<div class="sv" id="supervision"></div>
+<div class="card sc-card"><h2>Qui parle à qui</h2>
 <div class="sc-wrap" id="schema"></div>
 <p class="sc-legend"><span><i class="ok"></i>en marche</span><span><i class="warn"></i>à surveiller</span>
-<span><i class="bad"></i>en panne ou injoignable</span><span><i class="unknown"></i>pas d'information</span>
-<span>Pointillés estompés : la version installée, en fin de vie.</span></p>
-<div class="sv-head"><h3><span class="live" aria-hidden="true"></span>Supervision de la VM</h3>
-<span class="hint" id="sv-heure">lecture…</span><button type="button" class="small" id="sv-pause">Pause</button></div>
-<div class="sv" id="supervision"></div></div>
+<span><i class="bad"></i>en panne ou injoignable</span><span><i class="unknown"></i>pas d'information</span></p></div>
+</div>
 </section>
 {_section("retours", "Retours", "Ce que les membres écrivent dans « Un bug, une idée ? ». Ta réponse leur arrive dans Foulée.")}
 <div id="retours-liste"><p class="hint">Chargement…</p></div>
 </section>
 {_section("inscriptions", "Inscriptions", "Les codes d'inscription, et qui peut s'inscrire.")}
+<div class="adm-cols main"><div>
 <div class="card" id="carte-general"><h2>Le code général du club</h2>
 <p class="hint">Un seul lien pour inviter beaucoup de monde : à envoyer dans le groupe du club, ou à afficher avec son QR
 code. Chacun choisit son coach à la première connexion, et le coach accepte ou non. Pour un élève précis, son coach crée
@@ -667,14 +669,17 @@ plutôt un code dans « Mes élèves » : l'élève arrive directement dans son 
 d'inscription (le lien copié l'y emmène, code rempli).</p>
 <div class="scroll"><table><thead><tr><th>Code</th><th>Pour</th><th>Jusqu'au</th><th></th></tr></thead>
 <tbody id="codes"></tbody></table></div></div>
-<div class="card"><h2>Inscriptions</h2>
+</div>
+<div class="card"><h2>Qui peut s'inscrire</h2>
 {_switch("inscriptions", "Inscriptions ouvertes", "Avec un code, sur la page d'inscription. Fermées : plus aucun nouveau compte, même avec un code.")}
 {_switch("validation", "Valider chaque nouveau compte", "Le compte reste fermé jusqu'à ce que tu cliques « Valider » dans la liste des comptes (en plus de l'accord parental avant 15 ans).")}
 {_switch("coachs_invitent", "Les coachs créent les codes de leurs élèves", "Sinon, seul l'administrateur crée les codes (ici).")}
 {_select("codes_jours", "Durée d'un code", "Les codes déjà créés gardent leur date.", [(1, "1 jour"), (3, "3 jours"), (7, "7 jours"), (14, "14 jours"), (30, "30 jours")])}
 </div>
+</div>
 </section>
 {_section("club", "Club", "Les réglages du club pour tous, et l'annonce en haut de l'Accueil.")}
+<div class="adm-cols main">
 <div class="card" id="carte-club"><h2>Réglages du club pour tous</h2>
 <p class="hint">Ce que tu as réglé dans ton propre Foulée en ligne (Réglages → Club et coach). Ce qui est coché ici
 (et les sites et logos choisis dessous) arrive de lui-même dans chaque nouveau compte, ajouté à ce qu'il a ; pour les
@@ -689,15 +694,18 @@ Chacun peut le fermer ; une nouvelle annonce réapparaît.</p>
 <label>Jusqu'au (facultatif)<input type="date" id="an-fin"></label></div>
 <div class="inline"><button class="primary" style="width:auto" id="an-publier" type="button">Publier l'annonce</button>
 <button id="an-retirer" type="button" hidden>Retirer l'annonce</button></div></div>
+</div>
 </section>
 {_section("fonctions", "Fonctions", "Ce que Foulée en ligne propose à chacun, et la synchro automatique.")}
-<div class="grid2">
+<div class="adm-cols main">
 <div class="card"><h2>Fonctions proposées en ligne</h2>
+<div class="sws">
 {_switch("cle_garmin", "Clé API Garmin personnelle", "Pour importer tout son historique et compléter la synchro. Retirée : les clés enregistrées sont effacées des espaces.")}
 {_switch("withings", "Withings", "Balance, tensiomètre, Sleep Analyzer : chacun relie son compte Withings.")}
 {_switch("calendrier", "Calendrier d'entraînement", "Le calendrier Garmin Connect (ou un agenda) de chacun, relu à chaque synchro.")}
 {_switch("claude", "Le connecteur Claude", "Claude (claude.ai, l'appli de bureau, le téléphone) lit les données Foulée de ceux qui l'autorisent, compte par compte. Retiré : plus aucune connexion de Claude ne passe.")}
 {_switch("parcours", "Parcours", "Des boucles faites pour la séance de chacun, dans sa zone, à garder et à courir. Son moteur s'installe sur le serveur (rubrique « Commandes »). Retiré : la page disparaît, ce que chacun a gardé reste.")}
+</div>
 <p class="hint">Une fonction retirée disparaît des Réglages et de la mise en route de tous ; les montres continuent
 d'envoyer leurs données.</p></div>
 <div class="card"><h2>Synchro automatique</h2>
@@ -707,25 +715,32 @@ d'envoyer leurs données.</p></div>
 </div>
 </section>
 {_section("beta", "Bêta et version", "La version du serveur, et les nouveautés en test.")}
-<div class="card"><h2>Bêta</h2>
+<div class="adm-cols">
+<div class="card"><h2 id="version">Foulée</h2>
 {_select("canal", "Version du serveur", "Pour tous les comptes.", channels)}
 <p class="hint">Prise en compte à la mise à jour automatique (chaque nuit vers 4 h 45, après la sauvegarde), ou tout de suite avec
 « Mettre à jour tout de suite » (section Commandes). Foulée ne revient jamais en arrière : de bêta à
-stable, le serveur garde sa version jusqu'à la version stable suivante.</p>
+stable, le serveur garde sa version jusqu'à la version stable suivante.</p></div>
+<div class="card"><h2>Nouveautés en test</h2>
+{previews}
 <p class="hint">Chaque compte choisit s'il reçoit les nouveautés en test (Réglages → Application → Version bêta) : son
 choix est dans la colonne « Version » de la liste des comptes, où tu peux le changer. Une nouveauté réservée aux
 testeurs n'apparaît que pour eux et pour toi ; ouverte à tous quand tu l'as validée, elle rejoint les fonctions
-proposées en ligne.</p>
-{previews}
+proposées en ligne.</p></div>
 </div>
 </section>
 {_section("maintenance", "Maintenance", "Fermer Foulée en ligne le temps d'une intervention.")}
-<div class="card"><h2>Maintenance <span class="hint" id="mt-etat"></span></h2>
+<div class="adm-cols">
+<div class="card"><h2>Foulée en ligne <span id="mt-etat"></span></h2>
 {_switch("maintenance", "Fermer Foulée en ligne pour maintenance", "Seul l'administrateur entre ; les autres voient ton message. La réception des données Garmin continue.")}
-<label>Message affiché<textarea id="mt-texte" data-svc="message_maintenance" data-manual="1" maxlength="300" placeholder="Foulée en ligne est en maintenance : reviens dans un moment."></textarea></label>
+</div>
+<div class="card"><h2>Le message affiché</h2>
+<label>Ce que lisent les membres<textarea id="mt-texte" data-svc="message_maintenance" data-manual="1" maxlength="300" placeholder="Foulée en ligne est en maintenance : reviens dans un moment."></textarea></label>
 <div class="inline"><button id="mt-message" type="button">Enregistrer le message</button></div></div>
+</div>
 </section>
 {_section("sauvegardes", "Sauvegardes", "Ce qui reste si quelque chose casse, et comment le remettre.")}
+<div class="adm-cols late">
 <div class="card" id="drive"><h2>Copie sur ton Google Drive</h2><p class="hint">Chargement…</p></div>
 <div class="card" id="sauvegardes"><h2>Sur le serveur</h2>
 <p class="hint">Une sauvegarde complète, ou une partie seulement : la base du relais (comptes, coachs, codes,
@@ -734,11 +749,13 @@ la restauration remet tout ou partie d'une sauvegarde, après en avoir fait une 
 <p class="hint"><b>Chaque nuit à 4 h 30</b>, une sauvegarde automatique : tout, sauf les secrets. Seule la dernière est
 gardée ; celles que tu fais à la main ne sont jamais effacées.</p>
 <div id="bk"><p class="hint">Chargement…</p></div></div>
+</div>
 </section>
 {_section("securite", "Sécurité", "Qui entre dans cette page : un code par e-mail sur chaque nouvel appareil.")}
-<div id="acces"><p class="hint">Chargement…</p></div>
+<div class="adm-cols" id="acces"><p class="hint">Chargement…</p></div>
 </section>
 {_section("comptes", "Comptes", "Coachs et élèves, en liste ou en organigramme.")}
+<div class="stats" id="etat"></div>
 <div class="card" id="carte-comptes"><div class="tabs-head"><h2>Comptes</h2>
 <div class="seg" role="group" aria-label="Affichage des comptes"><button type="button" data-tab="liste" aria-pressed="true">Liste</button>
 <button type="button" data-tab="org" aria-pressed="false">Organigramme</button></div></div>

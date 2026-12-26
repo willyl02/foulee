@@ -169,5 +169,5 @@ def test_the_page_and_its_scripts(admin):
         assert path in script
     # au serveur, la page ne donne que la moitié qui ferme
     assert re.findall(r'call\("PUT", `\$\{API\}/cle`, (.+?)\)', script) == ["{ verrou: made.publique }"]
-    schema = (JS / "admin-serveur.js").read_text(encoding="utf-8")
+    schema = (JS / "admin-schema.js").read_text(encoding="utf-8")
     assert "Google Drive" in schema and "Proxmox" not in schema

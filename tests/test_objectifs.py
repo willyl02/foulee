@@ -17,6 +17,13 @@ def _in(days: int) -> str:
     return (TODAY + timedelta(days=days)).isoformat()
 
 
+@pytest.fixture(autouse=True)
+def same_day():
+    """La suite dure plusieurs minutes : commencée avant minuit, elle compterait encore depuis la veille."""
+    global TODAY
+    TODAY = date.today()
+
+
 @pytest.fixture
 def web():
     from foulee.web import create_app
