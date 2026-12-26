@@ -51,7 +51,7 @@ def test_activity_extras_and_measures(filled):
         row = conn.execute("SELECT * FROM activities ORDER BY date DESC LIMIT 1").fetchone()
         extra = json.loads(row["extra"])
         assert extra["gct"] == 241.1 and extra["vr"] == 6.86 and extra["best_1000"] == 270.0
-        assert extra["te_label"] == "LACTATE_THRESHOLD" and extra["lieu"] == "Nogentel"
+        assert extra["te_label"] == "LACTATE_THRESHOLD" and extra["lieu"] == "Saint-Aubin"
         detail = analysis.activity_detail(conn, row["id"], db.get_settings(conn))
         shown = {m["cle"]: m["affiche"] for m in detail["mesures"]}
         assert shown["gct"] == "241 ms" and shown["stride"] == "1,08 m" and shown["te_label"] == "Seuil (aérobie élevée)"

@@ -112,6 +112,9 @@ def _clean_session(raw: dict, oldest: str) -> dict | None:
                 item["allure"] = _txt(lap.get("allure"), 16)
             if lap.get("intensite"):
                 item["intensite"] = _txt(lap.get("intensite"), 20)
+            aim = [_num(v, 0.5, 15, 3) for v in lap["vise"][:2]] if isinstance(lap.get("vise"), list) else []
+            if len(aim) == 2 and all(aim) and aim[0] <= aim[1]:     # la fourchette d'allure visée, en m/s
+                item["vise"] = aim
             laps.append(item)
     if laps:
         out["tours"] = laps

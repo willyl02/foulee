@@ -113,15 +113,16 @@ def go(page, url, wait=2600):
     page.wait_for_timeout(max(0, wait - 250))
 
 
-def busy_day(page):
-    """Le dernier jour où Camille a couru ce qui était prévu : la démo n'a pas une séance tous les jours."""
-    return page.evaluate("""async () => {
+def busy_day(page, watched=False):
+    """Le dernier jour où Camille a couru ce qui était prévu : la démo n'a pas une séance tous les jours. ``watched`` : celui de
+    la séance que sa montre a suivie étape par étape (demo_en_ligne.py, « Variation d'allures »)."""
+    return page.evaluate("""async (watched) => {
       for (let back = 0; back < 21; back += 1) {
         const at = new Date(); at.setDate(at.getDate() - back);
         const iso = at.toLocaleDateString("sv");
-        if ((await (await fetch(`/api/jour?day=${iso}`)).json()).faites.some((a) => a.prevue)) return iso;
+        if ((await (await fetch(`/api/jour?day=${iso}`)).json()).faites.some((a) => a.prevue && (a.etapes?.source === "montre") === watched)) return iso;
       }
-      return null; }""")
+      return null; }""", watched)
 
 
 # « Ma séance du jour », dans ses trois moments : la réponse du serveur, celle du dernier jour de séance (la démo n'en a pas
@@ -154,7 +155,7 @@ def home_on(page, moment, hour=8):
     """L'Accueil, avec « Ma séance du jour » un « matin » de séance, un jour de « repos », ou le « soir »."""
     page.goto("about:blank")                        # la page d'avant répondait peut-être à la place du serveur
     go(page, APP + "/#/vue/objectifs", 2000)
-    session = busy_day(page)
+    session = busy_day(page, watched=moment == "soir")
     page.goto("about:blank")
     page.clock.set_fixed_time(datetime.now().replace(hour=hour, minute=5))  # noqa: DTZ005 (l'heure du navigateur)
     go(page, APP + "/#/vue/objectifs", 2500)

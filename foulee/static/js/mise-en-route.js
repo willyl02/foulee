@@ -161,7 +161,7 @@ const BODIES = {
 
   historique(body, { boot, toast }) {
     body.innerHTML = `<p class="mer-lead">Garmin n'envoie que ce qui arrive après la liaison de ta montre. Pour nourrir Foulée dès le début, importe ton historique avec ta clé de l'API personnelle de Garmin.</p>
-      <p class="hint">Foulée récupère ton historique et la photo de ton compte Garmin. Garde ta clé pour lancer une synchro manuelle complète (bouton « Synchroniser »), ou fais-la effacer du serveur juste après l'import : la suite arrive de toute façon par la liaison de ta montre.</p>
+      <p class="hint">Foulée récupère ton historique et la photo de ton compte Garmin. Garde ta clé si tes séances sont créées dans une autre appli (Campus, Nolio…) : Garmin n'en transmet pas les allures visées, elle les ramène. Sinon, tu peux la faire effacer du serveur juste après l'import : la suite arrive par la liaison de ta montre.</p>
       <div data-key></div><div data-import></div>`;
     const importBox = body.querySelector("[data-import]");
     const guide = true;  // le pas-à-pas en images, déplié

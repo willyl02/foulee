@@ -45,6 +45,9 @@ def test_every_link_of_the_notice_has_a_target():
     assert len(ids) == len(set(ids)), "deux titres portent le même identifiant"
     lost = [(name, link) for name, text in TEXT.items() for link in re.findall(r'href="#([^"]+)"', text) if link not in ids]
     assert not lost
+    # « (« Clé Garmin », p. 105) » : un renvoi prend le titre qu'il vise ; ailleurs que sur un titre, il resterait vide
+    titled = {i for text in TEXT.values() for i in re.findall(r'<(?:h[1-3]|section)\b[^>]*\bid="([^"]+)"', text)}
+    assert not [(name, link) for name, text in TEXT.items() for link in re.findall(r'href="#([^"]+)" data-r></a>', text) if link not in titled]
 
 
 def test_the_tables_taken_from_the_code_are_all_there():

@@ -10,6 +10,9 @@ const GENRE_PCT = { echauffement: 65, calme: 60, corps: 70, libre: 70, transitio
 // des efforts qui se courent sans allure visée : dessinés à la hauteur de ce qu'ils demandent
 const NAMED_PCT = [[/c[ôo]tes?\b/i, 95], [/fartlek/i, 86]];
 
+/** La couleur d'une allure, en % de VMA ; sans allure : une récup. */
+export const tint = (pct) => (pct ? COLORS.find(([max]) => pct <= max)[1] : "var(--vb-recup)");
+
 /** Les étapes d'une séance : [{minutes, pct, rest}]. Les blocs à la distance prennent leur durée à l'allure
  * visée (VMA de l'élève, ou 15 km/h) ; un bloc « libre » (touche Lap) compte 1 min 30. */
 export function steps(blocs, vma) {
@@ -42,7 +45,7 @@ export function sketchSVG(blocs, { vma = null, height = 18, approx = false, labe
     const w = (s.minutes / total) * W;
     const level = s.rest ? 0.18 : Math.max(0.22, Math.min(1, (s.pct - 45) / 60));
     const h = Math.max(1.5, level * height);
-    const color = s.rest ? "var(--vb-recup)" : COLORS.find(([max]) => s.pct <= max)[1];
+    const color = tint(s.rest ? null : s.pct);
     const rect = `<rect x="${x.toFixed(2)}" y="${(height - h).toFixed(2)}" width="${Math.max(0.6, w - (list.length > 1 ? 3 : 0)).toFixed(2)}" height="${h.toFixed(2)}" fill="${color}"/>`;
     x += w;
     return rect;

@@ -22,7 +22,7 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 os.environ["FOULEE_DATA"] = tempfile.mkdtemp(prefix="foulee-notice-")
 os.environ["FOULEE_SECRETS"] = tempfile.mkdtemp(prefix="foulee-notice-secrets-")
@@ -32,6 +32,7 @@ if os.environ.get("FOULEE_PARCOURS"):
 
 import requests
 import uvicorn
+from fit_demo import loop, step, workout_file
 
 from foulee import db, demo, enligne_accueil, enligne_admin_code, jour, logotheque, objectifs
 from foulee.enligne import create_online_app, start_server
@@ -323,8 +324,35 @@ def seed_routes(account_id: int) -> None:
             prets.preparer(conn, actuel(), today + timedelta(days=ahead), random.Random(5))
 
 
+def followed_session(account_id: int) -> None:
+    """Une séance que la montre a suivie étape par étape, avec ses allures visées : « prévu, fait », et l'analyse en couleurs.
+    Elle prend le dernier jour où Camille n'avait rien fait ni rien de prévu, sans déranger les autres."""
+    from foulee import calendrier
+    from foulee.garmin import officiel
+
+    name, easy = "Variation d'allures", ("6:10", "5:40")
+    steps = [step("warmup", 900, *easy), step("active", 90, "4:08", "3:44", "VMA"), step("active", 180, "4:41", "4:17", "Seuil"),
+             step("active", 240, "5:01", "4:37", "Tempo"), step("rest", 180, *easy), loop(1, 4), step("cooldown", 600, *easy)]
+    runs = [(0, 900, "5:52", 128)]
+    for vma, seuil, tempo in (("3:52", "4:26", "4:46"), ("3:48", "4:33", "4:41"), ("3:57", "4:45", "4:52"), ("4:12", "4:36", "4:58")):
+        runs += [(1, 90, vma, 172), (2, 180, seuil, 169), (3, 240, tempo, 160), (4, 180, "5:58", 124)]
+    with espaces.using(account_id), db.session() as conn:
+        taken = {row[0] for row in conn.execute("SELECT date FROM activities UNION SELECT date FROM calendar_events")}
+        day = next(d for d in ((today - timedelta(days=back)).isoformat() for back in range(1, 21)) if d not in taken)
+        start = datetime.fromisoformat(f"{day}T18:12:00").astimezone(timezone.utc)
+        content, total = workout_file(start, name, steps, [*runs, (6, 600, "5:55", 130)])
+        conn.execute("INSERT INTO activities(id, source, source_id, start_local, date, sport, name, distance_m, duration_s, moving_s, avg_speed, avg_hr, "
+                     "max_hr, avg_cadence, te_aerobic, te_anaerobic, garmin_load) VALUES ('garmin:variation', 'garmin', 'variation', ?, ?, 'course', "
+                     "?, ?, ?, ?, ?, ?, 174, 172, 3.6, 2.4, 141)", (f"{day} 18:12:00", day, name, total["distance_m"], total["duree_s"],
+                                                                     total["duree_s"], total["distance_m"] / total["duree_s"], total["fc"]))
+        conn.execute(calendrier.INSERT, (day, None, None, 1, name, None, None, "seance", "course", "demo-variation@demo", db.now_iso()))
+        officiel.store_fit(conn, "variation", content)
+
+
 if os.environ.get("FOULEE_PARCOURS"):
     seed_routes(runners["camille"]["id"])
+followed_session(runners["camille"]["id"])
+call("camille", "POST", "/api/coach/echange")              # sa coach la voit aussi
 with open(os.path.join(OUT, "comptes.json"), "w", encoding="utf-8") as handle:
     json.dump({"port": PORT, "jetons": tokens, "appareil_admin": admin_device, "ids": {k: v["id"] for k, v in runners.items()},
                "code": signup_code}, handle)

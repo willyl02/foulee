@@ -231,7 +231,7 @@ console.log([...html.matchAll(/data-section="([a-z-]+)"/g)].map((m) => m[1]).joi
         "withings | off | Relier | Pas relié. Balance, tensiomètre, sommeil : tes mesures rejoignent les autres.",
         "withings | ok | Gérer | Relié, dernière synchro il y a 5 min.",
         "withings | warn | Gérer | Withings n'accepte plus l'accès de Foulée : reconnecte ton compte.",
-        "cle | off | Ajouter | Facultative : elle récupère tes anciennes séances. Ta montre suffit pour la suite.",
+        "cle | off | Ajouter | Facultative : elle récupère tes anciennes séances, et les allures visées de celles créées dans une autre appli.",
         "cle | ok | Gérer | Enregistrée.",
         "cle | warn | Gérer | Garmin refuse ta clé : remplace-la.",
         "en-ligne,montre,calendrier,cle 3 true",

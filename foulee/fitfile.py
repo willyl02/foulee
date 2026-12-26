@@ -188,6 +188,9 @@ def decode(data: bytes) -> dict:
         "streams": streams,
         "laps": laps,
         "sets": renfo_series.read(messages),
+        # la séance que la montre a suivie, et l'étape de chaque tour : garmin/seances.py en tire le prévu
+        "suivie": {"workout_mesgs": messages.get("workout_mesgs") or [], "workout_step_mesgs": messages.get("workout_step_mesgs") or [],
+                   "lap_mesgs": [{"wkt_step_index": lap.get("wkt_step_index")} for lap in laps_raw]},
         "session": {
             "distance_m": _num(session.get("total_distance")),
             "timer_s": _num(session.get("total_timer_time")),

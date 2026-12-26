@@ -205,11 +205,15 @@ def process(data: dict) -> dict:
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps(last),))
         limit = (store.local_now() - timedelta(days=KEEP_DAYS)).isoformat(sep=" ")
         conn.execute("DELETE FROM garmin_recus WHERE recu_le < ?", (limit,))
+    ran = {account_id for account_id, kinds in batches.items() if any("ctivities" in kind for kind in kinds)}
     for account_id, kinds in batches.items():
         import_into_space(account_id, kinds)
     for account_id, record in files:
         if fetch_file(account_id, record):
             counts["fichiers"] += 1
+            ran.add(account_id)
+    for account_id in ran - asleep:                    # le résumé et le fichier arrivent dans un ordre ou dans l'autre
+        _full_file(account_id)
     if counts:
         log.info("Garmin : %s", ", ".join(f"{n} {what}" for what, n in sorted(counts.items())))
     return dict(counts)
@@ -267,6 +271,25 @@ def _fit_into_space(account_id: int, key: str, content: bytes, record: dict | No
             officiel.finish(conn, {"fit": 1})
     except Exception:  # noqa: BLE001
         log.exception("Fichier FIT non rangé dans l'espace du compte %s", account_id)
+
+
+def _full_file(account_id: int) -> None:
+    """Garmin retire du fichier les étapes d'une séance créée par une autre appli (Campus, Nolio…). Qui a aussi donné sa clé API
+    le reprend en entier tout de suite : les allures visées sont là en rentrant, pas trois heures plus tard."""
+    from .. import db, sync
+    from ..garmin import seances
+    from ..garmin.client import GarminError
+
+    try:
+        with espaces.using(account_id):
+            with db.session() as conn:
+                ready = sync.key_ready(conn)
+            if ready and (found := seances.complete()):
+                log.info("Garmin : %s fichier(s) complet(s) repris pour le compte %s", found, account_id)
+    except GarminError as exc:                         # Garmin ou la clé ne répond pas : la prochaine synchro s'en charge
+        log.info("Fichier complet non repris pour le compte %s : %s", account_id, exc)
+    except Exception:  # noqa: BLE001
+        log.exception("Fichier complet non repris pour le compte %s", account_id)
 
 
 # ------------------------------------------------------------- fichiers FIT

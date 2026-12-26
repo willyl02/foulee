@@ -100,7 +100,7 @@ class FakeGarmin:
                 "avgStrideLength": 108.4, "avgGroundContactBalance": 50.38, "avgRespirationRate": 38.2,
                 "waterEstimated": 851.0, "differenceBodyBattery": -15, "steps": 9198, "minTemperature": 14.0,
                 "maxTemperature": 25.0, "avgPower": 323.0, "normPower": 353.0, "maxPower": 483.0,
-                "powerTimeInZone_1": 907.9, "trainingEffectLabel": "LACTATE_THRESHOLD", "locationName": "Nogentel",
+                "powerTimeInZone_1": 907.9, "trainingEffectLabel": "LACTATE_THRESHOLD", "locationName": "Saint-Aubin",
                 "fastestSplit_1000": 270.0 - i, "fastestSplit_1609": 440.0 - i,
                 "ownerFullName": "Alex Coureur",
                 "ownerProfileImageUrlLarge": "https://exemple.s3.amazonaws.com/profil.jpg",

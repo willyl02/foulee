@@ -349,3 +349,51 @@ def test_replay_and_account_deletion(relay, fake):
     assert space_values(lucas_id)[0]["steps"] == 11873
     relay.post("/api/v1/moi/quitter", headers=lucas, json={"mot_de_passe": PASSWORD})
     assert not espaces.exists(lucas_id)
+
+
+def test_the_full_file_comes_back_at_once_for_who_gave_an_api_key(relay, fake, monkeypatch):
+    """Garmin retire les étapes d'une séance créée par une autre appli (Campus) du fichier qu'il envoie à celle du club : avec sa
+    clé API, le membre retrouve ses allures visées en rentrant, sans attendre sa prochaine synchro."""
+    import test_etapes as run
+
+    from foulee import db, sync, vault
+    from foulee.garmin import client, seances
+    from foulee.relais import espaces
+
+    asked = []
+
+    class Session:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def download_activity(self, ident):
+            asked.append(ident)
+            return run.activity_fit()
+
+    monkeypatch.setattr(client, "GarminSession", Session)
+    monkeypatch.setattr(garmin_recus, "file_transport", lambda url, headers: (200, run.activity_fit(steps=None)))
+    _, lucas_id = linked(relay, fake)
+    start = int(run.START.timestamp())
+    summary = {**run_summary(), "startTimeInSeconds": start}
+    announce = {**fit_announce(), "startTimeInSeconds": start}
+
+    def source():
+        with espaces.using(lucas_id), db.session() as conn:
+            return seances.followed(conn, ["garmin:5001"])["garmin:5001"]["_source"]
+
+    relay.post("/garmin/push/activities", json={"activities": [summary]})
+    relay.post("/garmin/push/activity-files", json={"activityFiles": [announce]})
+    assert asked == [] and source() == "tours"             # sans clé, la durée de chaque étape, sans l'allure visée
+    with espaces.using(lucas_id):
+        vault.set_key("GCDC_cle-inventee")
+    monkeypatch.setattr(sync, "disabled_sources", lambda: {"garmin"})
+    relay.post("/garmin/push/activities", json={"activities": [summary]})
+    assert asked == []                                     # l'administrateur a retiré la clé API
+    monkeypatch.setattr(sync, "disabled_sources", None)
+    relay.post("/garmin/push/activities", json={"activities": [summary]})
+    assert asked == ["5001"] and source() == "fit"
+    relay.post("/garmin/push/activities", json={"activities": [summary]})
+    assert asked == ["5001"]

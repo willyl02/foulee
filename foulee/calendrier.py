@@ -988,8 +988,10 @@ def _from_garmin(workout: dict, vma: float | None, running: bool = True) -> esqu
     from .garmin import seances as garmin_seances
 
     blocks, seconds = garmin_seances.blocks_of(workout, vma), garmin_seances.seconds_of(workout)
-    return esquisse.Sketch(blocks, minutes=round(seconds / 60) if seconds else esquisse.duration(blocks, vma, running)) \
-        if blocks else None
+    minutes = round(seconds / 60) if seconds else esquisse.duration(blocks, vma, running)
+    if workout.get("_source") == "intervalles" or workout.get("_source") == "tours" and not (workout.get("_mesuree") and seconds):
+        minutes = None                               # relevée après coup : ce qui a été fait n'est pas ce qui était prévu
+    return esquisse.Sketch(blocks, minutes=minutes) if blocks else None
 
 
 def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = None,
@@ -1081,12 +1083,14 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
     # une séance faite : la séance suivie, lue dans son activité (étapes du FIT ou intervalles), plutôt que le
     # profil deviné du nom (Garmin ne donne pas le contenu des séances à venir)
     followed = garmin_seances.followed(conn, [a["id"] for a in matched.values()])
+    reread: set[int] = set()
     for row in events:
         act = matched.get(row["id"])
         sketch = sketches.get(row["id"], nothing)
         if act is not None and act["id"] in followed and (sketch.guessed or not sketch.blocks) and row["kind"] == "seance" \
-                and row["sport"] not in ("renfo", "souplesse"):
-            sketches[row["id"]] = _from_garmin(followed[act["id"]], vma) or sketch
+                and row["sport"] not in ("renfo", "souplesse") and (found := _from_garmin(followed[act["id"]], vma)):
+            sketches[row["id"]] = found
+            reread.add(row["id"])
     out = []
     routes = _routes(conn, start, end)
     from_garmin = bool(feed_info(conn).get("garmin"))
@@ -1121,6 +1125,8 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
         if sketch.blocks:
             item["blocs"] = sketch.blocks
             item["esquisse_approchee"] = sketch.guessed
+            if row["id"] in reread:
+                item["suivie"] = True                # relue dans la séance faite, et non écrite d'avance (etapes.py)
     return out
 
 

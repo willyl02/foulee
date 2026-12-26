@@ -283,11 +283,16 @@ def session(page):
     go(page, APP + "/#/vue/seance", 4500)
     pick = """(re) => { const o = [...document.querySelectorAll('#picker option')].find((x) => new RegExp(re).test(x.textContent));
       return o ? o.value : null; }"""
+    value = page.evaluate(pick, "Variation")        # celle que la montre a suivie étape par étape, avec ses allures visées
+    if value and want("seance-resume"):
+        page.select_option("#picker select", value)
+        page.wait_for_timeout(5000)
+        tile(page, "seance-resume", "seance_resume")
     value = page.evaluate(pick, "Seuil|VMA|Fraction")
     if value:
         page.select_option("#picker select", value)
         page.wait_for_timeout(5000)
-    for name, kind in (("seance-resume", "seance_resume"), ("seance-effet", "seance_effet"), ("seance-zones", "seance_zones"),
+    for name, kind in (("seance-effet", "seance_effet"), ("seance-zones", "seance_zones"),
                        ("seance-carte", "seance_carte"), ("seance-courbes", "seance_courbes"),
                        ("seance-mesures", "seance_mesures"), ("seance-tours", "seance_tours")):
         tile(page, name, kind)
@@ -358,7 +363,7 @@ def coach(browser):
     go(page, APP + "/#/coach", 3000)
     page.locator('a[href^="#/coach/eleve/"]').first.click()
     page.wait_for_timeout(3500)
-    link = page.locator('a[href*="/seance/"]', has_text="km").first    # une course : le renfo n'a pas de fractions
+    link = page.locator('a[href*="/seance/"]', has_text="Variation").first    # celle qui a ses fractions et ses allures visées
     if link.count():
         link.click()
         page.wait_for_timeout(3500)

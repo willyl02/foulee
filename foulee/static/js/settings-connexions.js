@@ -44,7 +44,7 @@ const SERVICES = [
   { id: "cle", nom: "Clé Garmin", icone: "key", fonction: "cle_garmin", mots: "clé API personnelle historique anciennes séances GCDC",
     etat(boot) {
       if (boot.cle && boot.cle_refusee) return ["warn", "Garmin refuse ta clé : remplace-la."];
-      return boot.cle ? ["ok", "Enregistrée."] : ["off", "Facultative : elle récupère tes anciennes séances. Ta montre suffit pour la suite.", "Ajouter"];
+      return boot.cle ? ["ok", "Enregistrée."] : ["off", "Facultative : elle récupère tes anciennes séances, et les allures visées de celles créées dans une autre appli.", "Ajouter"];
     },
     ouvrir: (box, boot, ctx) => ctx.keyPanel(box, boot, { toast: ctx.toast, onSaved: ctx.onChange, guide: !boot.cle }) },
 ];

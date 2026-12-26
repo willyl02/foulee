@@ -1272,6 +1272,11 @@ def activity_detail(conn: sqlite3.Connection, activity_id: str, settings: dict) 
     data["zones_allure_noms"] = hrp["allure"]["bornes"]
     data["temps_zones"] = zone_tables(hrp, row)  # temps par zone FC et d'allure, avec noms et bornes
     data["analyse"] = lap_analysis(data["tours"], streams, hrp["floors"]) if len(data["tours"]) > 1 else []
+    from . import etapes                             # ici : ce module lit le calendrier, qui lit les séances
+
+    data["etapes"] = etapes.of_activity(conn, row, vma_of(settings))      # le prévu face au fait, étape par étape (ou None)
+    for lap, target in zip(data["analyse"], (data["etapes"] or {}).pop("visees", [])):
+        lap["vise"] = target
     data["mesures"] = activity_measures(row, data["extra"])
     data["effet"] = training_effect(conn, row, data["extra"])  # effet aérobie et anaérobie de Garmin (ou None)
     data["renfo"] = renfo.session(conn, activity_id, settings)  # exercices de renfo, muscles (ou None)
