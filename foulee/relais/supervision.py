@@ -1,14 +1,19 @@
 """La supervision du serveur du relais, pour la page d'administration : la machine (processeur, mémoire, disque,
 réseau, température), le relais lui-même, le tunnel Cloudflare et ce que le relais sait de ses voisins (GitHub,
-Garmin, e-mails). Tout se lit dans /proc et /sys (Linux) : ailleurs, les valeurs manquent simplement (None).
+Garmin, e-mails, le moteur des parcours). Tout se lit dans /proc et /sys (Linux) : ailleurs, les valeurs manquent
+simplement (None).
 
 Les taux (processeur, réseau) se calculent entre deux lectures : la première attend un quart de seconde. La
 vérification « de l'extérieur » (Internet → Cloudflare → tunnel → relais) et la taille des espaces, plus lentes, sont
 gardées une minute.
+
+Une mesure toutes les cinq minutes reste vingt-quatre heures (mesures.json, à côté de la base) : les courbes de la page
+sont pleines dès qu'on l'ouvre, même juste après une mise à jour.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import platform
 import shutil
@@ -20,7 +25,13 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from .. import __version__
 from . import copies, courriel, garmin_recus, hotes, store
+
+log = logging.getLogger("foulee.relais")
+
+STEP = 300                    # une mesure toutes les cinq minutes…
+DAY = 24 * 3600               # …gardée une journée
 
 _LOCK = threading.Lock()
 _PREVIOUS: dict = {"cpu": None, "net": None, "at": None}
@@ -199,6 +210,62 @@ def machine() -> dict:
             "processus": _process(), "donnees": _data()}
 
 
+# ------------------------------------------------------------------ les dernières 24 heures
+def _measures_path() -> Path:
+    return store.db_path().parent / "mesures.json"
+
+
+def _measures() -> dict:
+    try:
+        data = json.loads(_measures_path().read_text(encoding="utf-8"))
+        return {"points": list(data["points"]), "compteurs": {k: data["compteurs"][k] for k in ("le", "cpu", "net")}}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"points": [], "compteurs": None}
+
+
+def sample(now: int | None = None) -> None:
+    """Une mesure de plus : [heure, processeur %, mémoire %, reçu o/s, envoyé o/s]. Processeur et réseau se comptent depuis le
+    démarrage de la machine : l'écart avec la mesure d'avant donne la moyenne de ces cinq minutes, même si Foulée a redémarré
+    entre les deux."""
+    now = int(now or time.time())
+    kept = _measures()
+    before = kept["compteurs"]
+    elapsed = now - before["le"] if before else None
+    if elapsed is not None and 0 <= elapsed < 60:
+        return
+    cpu, net, memory = _cpu_times(), _net_bytes(), _meminfo()
+    busy = received = sent = None
+    if before and 0 < elapsed <= 3 * STEP:                # après un long arrêt, une moyenne ne dirait plus rien
+        old_cpu, old_net = before["cpu"], before["net"]
+        if cpu and old_cpu and cpu[0] > old_cpu[0]:       # plus bas : la machine a redémarré, ses compteurs aussi
+            busy = round(100 * (1 - (cpu[1] - old_cpu[1]) / (cpu[0] - old_cpu[0])), 1)
+            if net and old_net and net[0] >= old_net[0] and net[1] >= old_net[1]:
+                received, sent = (round((net[i] - old_net[i]) / elapsed) for i in (0, 1))
+    share = round(100 * memory["utilisee"] / memory["total"], 1) if memory.get("total") else None
+    points = [p for p in kept["points"] if now - DAY < p[0] < now] + [[now, busy, share, received, sent]]
+    path = _measures_path()
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps({"points": points, "compteurs": {"le": now, "cpu": cpu, "net": net}}), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def history() -> dict:
+    return {"pas_s": STEP, "points": _measures()["points"]}
+
+
+def start_sampler() -> None:
+    """Les mesures, en tâche de fond, pendant que le serveur tourne."""
+    def loop() -> None:
+        while True:
+            try:
+                sample()
+            except Exception:  # le serveur continue quoi qu'il arrive
+                log.exception("Mesures du serveur")
+            time.sleep(STEP - time.time() % STEP)
+
+    threading.Thread(target=loop, name="mesures", daemon=True).start()
+
+
 # ------------------------------------------------------------------ Cloudflare
 def _service_state(name: str) -> str | None:
     """« active », « inactive », « failed »… ; None si systemctl manque. Sans réponse : le processus est-il là ?"""
@@ -265,6 +332,14 @@ def cloudflare() -> dict:
 
 
 # ------------------------------------------------------------------ les voisins
+def _routes_engine() -> bool | None:
+    """BRouter, le programme à part qui calcule les parcours : répond-il ? None : pas installé."""
+    from ..parcours import moteur
+
+    engine = moteur.actuel()
+    return engine.repond() if engine else None
+
+
 def neighbours() -> dict:
     update = None
     raw = _read(str(Path(os.environ.get("FOULEE_MAJ") or "/var/lib/foulee/maj") / "etat.json"))
@@ -277,12 +352,13 @@ def neighbours() -> dict:
         last_push = garmin_recus.last_push(conn)
     sent = copies.ready()
     return {"relais": _service_state("foulee-relais"), "mise_a_jour": update, "garmin_dernier_envoi": last_push,
-            "courriel": courriel.ready(), "drive": {"pret": sent, "dernier": (copies.state().get("dernier") or {}).get("le"),
+            "courriel": courriel.ready(), "parcours": _slow("parcours", _routes_engine), "drive": {"pret": sent, "dernier": (copies.state().get("dernier") or {}).get("le"),
                                                     "nuits_ratees": copies.missed() if sent else 0}}
 
 
 def snapshot() -> dict:
-    return {"machine": machine(), "cloudflare": cloudflare(), "voisins": neighbours(), "heure": store.now()}
+    return {"machine": machine(), "cloudflare": cloudflare(), "voisins": neighbours(), "heure": store.now(),
+            "version": __version__}
 
 
 def forget() -> None:

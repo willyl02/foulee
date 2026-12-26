@@ -125,6 +125,13 @@ def install(app: FastAPI) -> None:
         _admin(request)
         return supervision.snapshot()
 
+    @app.get("/api/en-ligne/admin/supervision/historique")
+    def admin_supervision_history(request: Request) -> dict:
+        from .relais import supervision
+
+        _admin(request)
+        return supervision.history()
+
     def backups_state() -> dict:
         from .relais import sauvegarde
 

@@ -173,10 +173,11 @@ def test_admin_page_has_the_server_map_and_the_backups(server, admin):  # noqa: 
     script = admin.get("/static/js/admin-serveur.js")
     assert script.status_code == 200 and "javascript" in script.headers["content-type"]
     source = script.text
-    # les deux dispositions du schéma, la version installée en fin de vie, la copie sur le Drive
-    assert "function wideSchema" in source and "function tallSchema" in source
-    assert "fin de vie prochaine" in source and "Google Drive" in source and "Proxmox" not in source
-    for route in ("/api/en-ligne/admin/supervision", "/api/en-ligne/admin/sauvegardes"):
+    # les trois dispositions du schéma (très grand écran, ordinateur, téléphone), la copie sur le Drive
+    schema = admin.get("/static/js/admin-schema.js").text
+    assert all(f"function {shape}Schema" in schema for shape in ("pano", "wide", "tall"))
+    assert "Google Drive" in schema and "Version installée" not in schema and "Proxmox" not in schema
+    for route in ("/api/en-ligne/admin/supervision", "/api/en-ligne/admin/supervision/historique", "/api/en-ligne/admin/sauvegardes"):
         assert route in source
     assert admin.get("/static/css/admin-serveur.css").status_code == 200
     # les grosses archives passent par SSH : la carte des commandes l'explique

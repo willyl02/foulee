@@ -1,26 +1,15 @@
-// Page d'administration de Foulée en ligne : « Le serveur » (le schéma de tout ce qui s'enchaîne, la supervision en
-// direct de la VM et de Cloudflare) et « Sauvegardes » (manuelles, téléchargeables ; restauration complète ou
-// partielle). Données : /api/en-ligne/admin/supervision et /api/en-ligne/admin/sauvegardes (enligne_admin_api.py).
+// Page d'administration de Foulée en ligne : « Serveur » (l'état d'ensemble, la machine en direct avec ses dernières 24 heures,
+// le schéma) et « Sauvegardes » (manuelles, téléchargeables ; restauration complète ou partielle). Les textes et les calculs
+// sont dans admin-etat.js, le schéma dans admin-schema.js. Données : /api/en-ligne/admin/supervision, son historique, et
+// /api/en-ligne/admin/sauvegardes (enligne_admin_api.py).
+import { count, int, isNum } from "./format.js";
+import { bytes, ceiling, checks, duration, hours, mean, merge, moment, nearest, peak, percent, rate, trace, verdict, windowOf } from "./admin-etat.js";
+import { paintSchema, startSchema } from "./admin-schema.js";
 import { watchTypography } from "./typographie.js";
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const bytes = (n) => n == null ? "—" : n >= 1e12 ? `${(n / 1e12).toFixed(1)} To` : n >= 1e9 ? `${(n / 1e9).toFixed(1)} Go`
-  : n >= 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : n >= 1e3 ? `${Math.round(n / 1e3)} ko` : `${n} o`;
-const rate = (n) => n == null ? "—" : `${bytes(n)}/s`;
-const pct = (a, b) => (a == null || !b ? null : Math.round((100 * a) / b));
-const fr = (n, d = 0) => n == null ? "—" : Number(n).toLocaleString("fr-FR", { maximumFractionDigits: d, minimumFractionDigits: d });
-const duration = (s) => {
-  if (s == null) return "—";
-  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-  return d ? `${d} j ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
-};
-const ago = (iso) => {
-  if (!iso) return null;
-  const t = typeof iso === "number" ? iso * 1000 : Date.parse(String(iso).replace(" ", "T"));
-  return Number.isFinite(t) ? Math.max(0, (Date.now() - t) / 1000) : null;
-};
 const when = (iso) => iso ? new Date(typeof iso === "number" ? iso * 1000 : String(iso).replace(" ", "T"))
   .toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "jamais";
 
@@ -34,267 +23,223 @@ async function call(method, url, body, raw) {
   if (!res.ok) throw new Error(data.detail || res.statusText);
   return data;
 }
-const count = (n, one, many = `${one}s`) => `${n} ${n >= 2 ? many : one}`;
 function say(text, ok) {      // le même message flottant que le reste de la page (enligne_admin.py, ADMIN_SCRIPT)
   if (typeof window.say === "function") { window.say(text, ok); return; }
   const m = $("#msg"); if (!m) return;
   m.textContent = text; m.className = ok ? "msg toast ok" : "msg toast"; m.hidden = !text;
 }
 
-// ------------------------------------------------------------------ le schéma
-// Deux dispositions : en largeur (ordinateur) et en hauteur (téléphone), avec les mêmes identifiants : une seule
-// est dans la page à la fois.
-const C = { membre: "#3b82f6", claude: "#d97757", cf: "#f48120", vm: "#d3263a", gh: "#9aa4ad", px: "#1fae7b",
-  garmin: "#1aa0dc", mail: "#0b996e", ntfy: "#3fae9a", wi: "#a3adb8", old: "#6b7480" };
-
-function node(id, x, y, w, h, color, title, lines = [], opts = {}) {
-  const dash = opts.dashed ? ' stroke-dasharray="6 5"' : "";
-  const r = 14;
-  const badgeW = opts.badge ? opts.badge.length * 6 + 14 : 0;
-  return `<g class="sc-node${opts.faded ? " faded" : ""}" id="nd-${id}">
-    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" class="sc-box" style="--c:${color}"${dash}/>
-    <path d="M${x} ${y + r} A${r} ${r} 0 0 1 ${x + r} ${y} H${x + w - r} A${r} ${r} 0 0 1 ${x + w} ${y + r}" fill="none"
-      stroke="${color}" stroke-width="3"${dash}/>
-    <text x="${x + 16}" y="${y + 30}" class="sc-title">${esc(title)}</text>
-    ${opts.status === false ? "" : `<circle cx="${x + w - 18}" cy="${y + 25}" r="6" class="st unknown" id="st-${id}"><title>état inconnu</title></circle>`}
-    ${lines.map((l, i) => `<text x="${x + 16}" y="${y + 51 + i * 17}" class="sc-line"${l.id ? ` id="${l.id}"` : ""}>${esc(l.t ?? l)}</text>`).join("")}
-    ${opts.badge ? `<g transform="translate(${x + w - 12 - badgeW},${y + h - 30})"><rect width="${badgeW}" height="19" rx="9.5" class="sc-badge"/>
-      <text x="${badgeW / 2}" y="13.5" text-anchor="middle" class="sc-badge-t">${esc(opts.badge)}</text></g>` : ""}
-  </g>`;
+// ------------------------------------------------------------------ l'état d'ensemble
+// La page est dessinée une fois ; les relectures (toutes les 5 secondes) ne changent que ce qui a changé. Une sélection, une
+// info-bulle ou un lien visé ne s'en vont plus au milieu du geste.
+const said = new Map();
+function put(key, html) {
+  if (said.get(key) === html) return;
+  said.set(key, html);
+  $$(`[data-v="${key}"]`).forEach((el) => { el.innerHTML = html; });
 }
-function flow(d, cls = "", label = "", lx = 0, ly = 0, anchor = "middle") {
-  return `<path d="${d}" class="sc-flow ${cls}"/>${label ? `<text x="${lx}" y="${ly}" text-anchor="${anchor}" class="sc-label">${label}</text>` : ""}`;
-}
-const MARKER = `<defs><marker id="ar" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7"
-  orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" class="sc-arrow"/></marker></defs>`;
+const glyph = (path) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+// un dessin par état, pas seulement une couleur
+const MARKS = { ok: glyph('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), warn: glyph('<path d="M12 5v9M12 18.5h.01"/>'), bad: glyph('<path d="M7 7l10 10M17 7L7 17"/>'),
+  unknown: glyph('<path d="M7 12h10"/>') };
+const SPOKEN = { ok: "en ordre", warn: "à surveiller", bad: "en panne", unknown: "pas d'information" };
 
-// Les boîtes, communes aux deux dispositions (position et taille à part)
-const NODES = {
-  web: [C.membre, "Foulée en ligne", ["navigateur, téléphone", "app.foulee-coach.com"], { status: false }],
-  claude: [C.claude, "Claude", ["claude.ai, appli, téléphone", "connecteur Foulée (/mcp)"], { status: false }],
-  local: [C.old, "Version installée", ["PC Windows, Mac"], { status: false, dashed: true, faded: true, badge: "fin de vie prochaine" }],
-  montre: [C.garmin, "Montre Garmin", ["séances, sommeil, santé", "→ Garmin Connect"], { status: false }],
-  cloudflare: [C.cf, "Cloudflare", [{ t: "www · app · relais .foulee-coach.com", id: "cf-l1" },
-    { t: "HTTPS, protection contre les attaques", id: "cf-l2" }, { t: "le tunnel arrive ici : aucun port ouvert", id: "cf-l3" }]],
-  vm: [C.vm, "Oracle Cloud · serveur du relais", [{ t: "Machine « Always Free »", id: "vm-l1" },
-    "Relais Foulée : comptes, coachs, séances, messages", "Appli en ligne : l'espace de chaque membre", "Site vitrine, sauvegardes",
-    { t: "…", id: "vm-live" }, { t: "", id: "vm-up" }]],
-  github: [C.gh, "GitHub", ["les versions de Foulée", { t: "mise à jour chaque nuit", id: "gh-l2" }]],
-  drive: [C.px, "Google Drive", ["copie chiffrée, chaque nuit", { t: "…", id: "drive-l2" }]],
-  brevo: [C.mail, "Brevo · e-mails", [{ t: "inscriptions, notifications", id: "mail-l1" }]],
-  ntfy: [C.ntfy, "Notifications", ["Google, Apple, Mozilla… ou ntfy"], { status: false }],
-  withings: [C.wi, "Withings", ["balance, tension, sommeil"], { status: false }],
-  garmin: [C.garmin, "Garmin", ["Garmin Connect, API santé", "les données arrivent (push)", "séances → montres (Training)"]],
+function frameHealth(list) {
+  $("#sante").innerHTML = `<h2 class="sr">État du serveur</h2>
+    <div class="sh-head"><span class="sh-mark" data-v="mark"></span><div role="status"><p class="sh-title" data-v="verdict"></p><p class="hint" data-v="detail"></p></div></div>
+    <ul class="sh-list">${list.map((c) => { const tag = c.go ? "a" : "div";
+      return `<li><${tag}${c.go ? ` href="#/${c.go}"` : ""} data-check="${c.id}"><span class="sh-mark" data-v="mark-${c.id}"></span><b>${esc(c.name)}</b><span data-v="text-${c.id}"></span></${tag}></li>`; }).join("")}</ul>`;
+}
+function paintHealth(list, lost = "") {
+  const box = $("#sante"), v = lost ? { level: "bad", title: "Le serveur ne répond pas", text: lost.replace(/\.$/, "") } : verdict(list);
+  box.dataset.level = v.level;
+  box.classList.toggle("stale", Boolean(lost));
+  put("mark", MARKS[v.level]);
+  put("verdict", esc(v.title));
+  put("detail", esc(v.text ? `${v.text}.` : v.level === "ok" ? `${count(list.filter((c) => c.level === "ok").length, "vérification")}, à l'instant.` : "Les vérifications se rempliront à mesure que tout se relie."));
+  const alerts = list.filter((c) => c.level === "bad" || c.level === "warn").length + (lost ? 1 : 0);
+  const badge = $('[data-count-of="serveur"]');
+  if (badge) { badge.textContent = alerts; badge.hidden = !alerts; badge.dataset.level = v.level; }
+  for (const c of list) {
+    const el = $(`[data-check="${c.id}"]`);
+    el.dataset.level = c.level;
+    el.title = [SPOKEN[c.level], c.more].filter(Boolean).join(" : ");
+    put(`mark-${c.id}`, MARKS[c.level]);
+    put(`text-${c.id}`, esc(c.text));
+  }
+}
+
+// ------------------------------------------------------------------ la machine
+const row = (label, key, help = "") => `<dt${help ? ` title="${esc(help)}"` : ""}>${label}</dt><dd data-v="${key}">—</dd>`;
+const tile = (id, title, body, cls = "") => `<section class="sv-tile ${cls}" data-tile="${id}"><header><h3>${title}</h3><span data-v="${id}-of"></span></header>${body}</section>`;
+const figure = (id) => `<p class="sv-big"><b data-v="${id}">—</b><span data-v="${id}-more"></span></p>`;
+const chart = (id) => `<figure class="ch" data-chart="${id}"><div class="ch-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${CHARTS[id].cols.map(([, tone]) =>
+  `<path class="ch-area ${tone}"/><path class="ch-line ${tone}"/>`).join("")}</svg><span class="ch-top" data-v="${id}-top"></span><i class="ch-cross" hidden></i><div class="ch-tip" hidden></div></div>
+  <div class="ch-hours" data-v="${id}-hours"></div></figure>`;
+const key = (tone, label, id) => `<p><i class="key ${tone}"></i>${label} <b data-v="${id}">—</b></p>`;
+
+// Une mesure : [heure, processeur %, mémoire %, reçu o/s, envoyé o/s]
+const share = (v) => (isNum(v) ? `${int(v)} %` : "—");
+const CHARTS = {
+  cpu: { cols: [[1, "s1"]], top: () => 100, label: share, name: "Processeur" },
+  mem: { cols: [[2, "s1"]], top: () => 100, label: share, name: "Mémoire" },
+  net: { cols: [[3, "s1", "reçu"], [4, "s2", "envoyé"]], label: rate, name: "Réseau",
+    top: (points, from) => ceiling(Math.max(peak(points, 3, from)?.[1] ?? 0, peak(points, 4, from)?.[1] ?? 0)) },
 };
-const box = (id, x, y, w, h) => { const [c, t, l, o] = NODES[id]; return node(id, x, y, w, h, c, t, l, o); };
+const STATES = { active: "en marche", inactive: "arrêté", failed: "en panne", activating: "démarre", deactivating: "s'arrête" };
+const pill = (level, text) => `<span class="pill ${level}"><i></i>${text}</span>`;
+const service = (state) => pill(state === "active" ? "ok" : state ? "bad" : "unknown", esc(STATES[state] || state || "inconnu"));
 
-function wideSchema() {
-  return `<svg viewBox="0 0 1120 640" class="sc" role="img" aria-label="Schéma : les membres, Cloudflare, le serveur du relais et ses voisins">
-  ${MARKER}
-  <text x="135" y="18" text-anchor="middle" class="sc-zone">LES MEMBRES</text>
-  <text x="550" y="18" text-anchor="middle" class="sc-zone">INTERNET</text>
-  <text x="975" y="18" text-anchor="middle" class="sc-zone">LES SERVICES</text>
-  <rect x="300" y="28" width="500" height="600" rx="18" class="sc-cloud"/>
-  ${box("web", 20, 40, 230, 112)}${box("claude", 20, 176, 230, 86)}${box("local", 20, 286, 230, 112)}
-  ${box("montre", 20, 532, 230, 84)}
-  ${box("cloudflare", 330, 40, 440, 118)}${box("vm", 330, 214, 440, 180)}
-  ${box("github", 330, 476, 205, 86)}${box("drive", 565, 476, 205, 86)}
-  ${box("brevo", 850, 40, 250, 72)}${box("ntfy", 850, 130, 250, 72)}${box("withings", 850, 220, 250, 72)}
-  ${box("garmin", 850, 400, 250, 120)}
-  <g class="sc-flows">
-    ${flow("M250 96 H330", "both", "HTTPS", 290, 88)}
-    ${flow("M250 219 C292 219 292 130 330 130", "", "MCP", 284, 182)}
-    ${flow("M250 342 C300 342 300 145 330 145", "faded")}
-    ${flow("M550 158 V214", "tunnel both", "tunnel sortant, chiffré", 560, 190, "start")}
-    ${flow("M432 476 V394", "", "mise à jour", 440, 440, "start")}
-    ${flow("M668 394 V476", "", "sauvegardes", 676, 440, "start")}
-    ${flow("M770 262 C812 262 812 76 850 76", "", "e-mails", 818, 160)}
-    ${flow("M770 282 C820 282 820 166 850 166")}
-    ${flow("M770 302 C826 302 826 256 850 256", "both")}
-    ${flow("M850 440 C808 440 808 350 770 350", "", "données", 806, 336, "middle")}
-    ${flow("M770 372 C820 372 820 492 850 492", "", "séances", 806, 512, "middle")}
-    ${flow("M250 586 H975 V520", "", "synchro de la montre (Bluetooth, téléphone)", 640, 608)}
-  </g>
-</svg>`;
-}
-
-function tallSchema() {
-  return `<svg viewBox="0 0 440 1030" class="sc tall" role="img" aria-label="Schéma : les membres, Cloudflare, le serveur du relais et ses voisins">
-  ${MARKER}
-  <text x="220" y="16" text-anchor="middle" class="sc-zone">LES MEMBRES</text>
-  ${box("web", 10, 26, 205, 92)}${box("claude", 225, 26, 205, 92)}
-  <rect x="4" y="140" width="424" height="508" rx="16" class="sc-cloud"/>
-  <text x="220" y="160" text-anchor="middle" class="sc-zone">INTERNET</text>
-  ${box("cloudflare", 16, 174, 400, 104)}${box("vm", 16, 320, 400, 184)}
-  ${box("github", 16, 548, 190, 86)}${box("drive", 226, 548, 190, 86)}
-  <text x="220" y="676" text-anchor="middle" class="sc-zone">LES SERVICES</text>
-  ${box("brevo", 10, 688, 205, 72)}${box("ntfy", 225, 688, 205, 72)}
-  ${box("withings", 10, 770, 205, 72)}${box("garmin", 225, 770, 205, 106)}
-  <text x="220" y="904" text-anchor="middle" class="sc-zone">LES APPAREILS</text>
-  ${box("montre", 10, 916, 205, 92)}${box("local", 225, 916, 205, 104)}
-  <g class="sc-flows">
-    ${flow("M112 118 V174", "both", "HTTPS", 120, 152, "start")}
-    ${flow("M327 118 V174", "", "MCP", 335, 152, "start")}
-    ${flow("M216 278 V320", "tunnel both", "tunnel sortant, chiffré", 234, 303, "start")}
-    ${flow("M111 548 V504", "", "mise à jour", 119, 530, "start")}
-    ${flow("M321 504 V548", "", "sauvegardes", 329, 530, "start")}
-    ${flow("M416 420 H433 V688", "both", "e-mails, notifications, Withings, Garmin", 426, 666, "end")}
-    ${flow("M112 916 V890 H327 V876", "", "synchro de la montre", 220, 884)}
-    ${flow("M430 968 H437 V226 H416", "faded")}
-  </g>
-</svg>`;
-}
-
-const narrow = window.matchMedia("(max-width: 640px)");
-let lastData = null;
-function drawSchema() {
-  $("#schema").innerHTML = narrow.matches ? tallSchema() : wideSchema();
-  if (lastData) paintSchema(lastData);
-}
-narrow.addEventListener?.("change", drawSchema);
-
-function setStatus(id, level, title) {
-  const dot = document.getElementById(`st-${id}`);
-  if (!dot) return;
-  dot.setAttribute("class", `st ${level}`);
-  dot.querySelector("title").textContent = title;
-}
-function setText(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
-const UPDATE = { verifie: "vérifiée", termine: "faite", en_cours: "en cours", erreur: "en erreur" };
-
-/** La copie de chaque nuit : sa pastille, et ce qu'on en dit. */
-function driveState(d) {
-  if (!d?.pret) return ["unknown", "pas encore en place"];
-  if (d.nuits_ratees) return [d.nuits_ratees > 1 ? "bad" : "warn", d.dernier ? `dernière : ${when(d.dernier)}` : "la première n'est pas partie"];
-  return ["ok", `partie ${when(d.dernier)}`];
-}
-
-function paintSchema(d) {
-  const m = d.machine, cf = d.cloudflare, v = d.voisins;
-  const out = cf.exterieur || [];
-  const reachable = out.length ? out.every((c) => c.joignable) : null;
-  const cfLevel = cf.service && cf.service !== "active" ? "bad" : reachable === false ? "bad"
-    : cf.tunnel && !cf.tunnel.pret ? "warn" : reachable || cf.service === "active" ? "ok" : "unknown";
-  setStatus("cloudflare", cfLevel, cfLevel === "ok" ? "tunnel actif, joignable de l'extérieur" : cfLevel === "bad" ? "injoignable ou arrêté" : "à vérifier");
-  if (cf.tunnel) setText("cf-l3", `tunnel : ${count(cf.tunnel.connexions ?? "?", "connexion")} à Cloudflare · aucun port ouvert`);
-  if (out.length) setText("cf-l2", out.map((c) => `${c.adresse.split(".")[0]} ${c.joignable ? `✓ ${c.delai_ms} ms` : "✗"}`).join(" · "));
-  const mem = pct(m.memoire.utilisee, m.memoire.total);
-  const disk = m.disques[0] ? pct(m.disques[0].utilise, m.disques[0].utilise + m.disques[0].libre) : null;
-  const vmLevel = v.relais && v.relais !== "active" ? "bad" : (m.cpu_pct > 90 || mem > 92 || disk > 92) ? "warn" : "ok";
-  setStatus("vm", vmLevel, vmLevel === "ok" ? "le relais tourne" : "à surveiller");
-  setText("vm-l1", `${m.systeme || "Linux"} · ${m.architecture || ""} · ${m.coeurs || "?"} cœurs`);
-  setText("vm-live", `processeur ${fr(m.cpu_pct)} % · mémoire ${mem ?? "—"} % · disque ${disk ?? "—"} %`);
-  setText("vm-up", `allumée depuis ${duration(m.depuis_s)} · relais relancé il y a ${duration(m.processus.depuis_s)}`);
-  const up = v.mise_a_jour;
-  const ghLevel = !up ? "unknown" : up.statut === "erreur" ? "bad" : up.statut === "en_cours" ? "warn" : "ok";
-  setStatus("github", ghLevel, up ? up.message : "pas encore de mise à jour notée");
-  if (up) setText("gh-l2", `${UPDATE[up.statut] || up.statut} ${when(up.horodatage)}`);
-  const lastPush = v.garmin_dernier_envoi?.le || null, since = ago(lastPush);
-  setStatus("garmin", since == null ? "unknown" : since < 6 * 3600 ? "ok" : since < 48 * 3600 ? "warn" : "bad",
-    since == null ? "aucune donnée reçue" : `dernières données reçues : ${when(lastPush)}`);
-  setStatus("brevo", v.courriel ? "ok" : "unknown", v.courriel ? "service d'envoi configuré" : "pas de service d'envoi");
-  setText("mail-l1", v.courriel ? "inscriptions, notifications" : "pas encore configuré");
-  const [driveLevel, driveText] = driveState(v.drive);
-  setStatus("drive", driveLevel, driveText);
-  setText("drive-l2", driveText);
-}
-
-// ------------------------------------------------------------------ la supervision
-const HISTORY = 72;      // 6 minutes à une lecture toutes les 5 s
-const hist = { cpu: [], mem: [], rx: [], tx: [] };
-const push = (list, v) => { list.push(v ?? null); if (list.length > HISTORY) list.shift(); };
-
-function ring(value, color) {
-  const p = Math.max(0, Math.min(100, value ?? 0)), r = 30, c = 2 * Math.PI * r;
-  return `<svg viewBox="0 0 76 76" class="ring" aria-hidden="true"><circle cx="38" cy="38" r="${r}" class="ring-bg"/>
-    <circle cx="38" cy="38" r="${r}" class="ring-fg" style="stroke:${color}" stroke-dasharray="${(c * p) / 100} ${c}" transform="rotate(-90 38 38)"/>
-    <text x="38" y="43" text-anchor="middle" class="ring-t">${value == null ? "—" : `${Math.round(value)}%`}</text></svg>`;
-}
-// Une courbe des dernières minutes, calée à droite (la lecture la plus récente au bord droit)
-function spark(list, color, max) {
-  const step = 120 / (HISTORY - 1), offset = 120 - (list.length - 1) * step;
-  const pts = list.map((v, i) => (v == null ? null : [offset + i * step, v])).filter(Boolean);
-  const base = '<line x1="0" y1="29.5" x2="120" y2="29.5" class="spark-base"/>';
-  if (pts.length < 2) return `<svg class="spark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true">${base}</svg>`;
-  const top = max ?? Math.max(1, ...pts.map((p) => p[1])) * 1.15;
-  const xy = pts.map(([x, v]) => `${x.toFixed(1)},${(29 - (v / top) * 27).toFixed(1)}`);
-  return `<svg class="spark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true">${base}
-    <polygon points="${pts[0][0].toFixed(1)},30 ${xy.join(" ")} ${pts.at(-1)[0].toFixed(1)},30" style="fill:${color}" class="spark-area"/>
-    <polyline points="${xy.join(" ")}" style="stroke:${color}"/></svg>`;
-}
-const level = (v, warn, bad) => (v == null ? "" : v >= bad ? "bad" : v >= warn ? "warn" : "ok");
-const tile = (title, body, cls = "") => `<section class="sv-tile ${cls}"><h4>${title}</h4>${body}</section>`;
-const kv = (rows) => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
-const dot = (lvl, text) => `<span class="pill ${lvl}"><i></i>${text}</span>`;
-
-function paintSupervision(d) {
-  const m = d.machine, cf = d.cloudflare, v = d.voisins;
-  const mem = m.memoire, memPct = pct(mem.utilisee, mem.total);
-  push(hist.cpu, m.cpu_pct); push(hist.mem, memPct); push(hist.rx, m.rx_bps); push(hist.tx, m.tx_bps);
-  const disks = m.disques.map((dk) => {
-    const p = pct(dk.utilise, dk.utilise + dk.libre);
-    return `<div class="bar-row"><span><b>${esc(dk.chemin)}</b> · ${p ?? "—"} % occupé</span><div class="bar ${level(p, 80, 92)}"><i style="width:${p ?? 0}%"></i></div>
-      <span>${bytes(dk.utilise)} sur ${bytes(dk.total)} · ${bytes(dk.libre)} libres</span></div>`;
-  }).join("");
-  const out = cf.exterieur || [];
-  const tunnel = cf.tunnel;
-  const up = v.mise_a_jour;
-  const data = m.donnees;
-  const lastPush = v.garmin_dernier_envoi;
+function frameMachine() {
   $("#supervision").innerHTML = [
-    tile("Processeur", `<div class="gauge">${ring(m.cpu_pct, "var(--good)")}${kv([
-      ["Charge", m.charge ? m.charge.map((x) => fr(x, 2)).join(" · ") : "—"], ["Cœurs", m.coeurs ?? "—"],
-      ["Volé (hyperviseur)", m.steal_pct == null ? "—" : `${fr(m.steal_pct, 1)} %`]])}</div>${spark(hist.cpu, "var(--good)", 100)}`, level(m.cpu_pct, 70, 90)),
-    tile("Mémoire", `<div class="gauge">${ring(memPct, "#3b82f6")}${kv([
-      ["Utilisée", `${bytes(mem.utilisee)} / ${bytes(mem.total)}`], ["Disponible", bytes(mem.disponible)],
-      ["Échange (swap)", mem.swap_total ? `${bytes(mem.swap_utilisee)} / ${bytes(mem.swap_total)}` : "aucun"]])}</div>${spark(hist.mem, "#3b82f6", 100)}`, level(memPct, 80, 92)),
-    tile("Réseau", `${kv([["Reçu", rate(m.rx_bps)], ["Envoyé", rate(m.tx_bps)]])}
-      <div class="sparks"><span>reçu</span>${spark(hist.rx, "#1aa0dc")}<span>envoyé</span>${spark(hist.tx, "#f48120")}</div>`),
-    tile("Disque", `${disks || "—"}${kv([["Base du relais", bytes(data.base_relais)],
-      ["Espaces des membres", `${data.espaces} · ${bytes(data.espaces_taille)} · ${fr(data.espaces_fichiers)} fichiers`],
-      ["Sauvegardes", bytes(data.sauvegardes_taille)]])}`, `wide ${level(pct(m.disques[0]?.utilise, m.disques[0]?.total), 80, 92)}`),
-    tile("Relais Foulée", kv([["Service", dot(v.relais === "active" ? "ok" : v.relais ? "bad" : "unknown", esc(v.relais || "inconnu"))],
-      ["Mémoire", bytes(m.processus.memoire)], ["Fils · fichiers", `${m.processus.fils ?? "—"} · ${m.processus.fichiers_ouverts ?? "—"}`],
-      ["Relancé il y a", duration(m.processus.depuis_s)]]), v.relais && v.relais !== "active" ? "bad" : ""),
-    tile("Cloudflare", `<p>${dot(cf.service === "active" ? "ok" : cf.service ? "bad" : "unknown", `service cloudflared : ${esc(cf.service || "inconnu")}`)}</p>
-      <p>${tunnel ? dot(tunnel.pret ? "ok" : "bad", `tunnel : ${count(tunnel.connexions ?? 0, "connexion")} au réseau de Cloudflare`) : dot("unknown", "tunnel : cloudflared ne publie pas ses métriques sur la VM")}</p>
-      ${out.length ? `<ul class="checks">${out.map((c) => `<li>${dot(c.joignable ? "ok" : "bad", esc(c.adresse))}<span>${c.joignable ? `${c.code} · ${c.delai_ms} ms` : esc(c.erreur || `code ${c.code}`)}</span></li>`).join("")}</ul>
-        <p class="hint">Vu de l'extérieur (Internet → Cloudflare → tunnel → relais), il y a ${fr(cf.verifie_il_y_a_s)} s ; refait chaque minute.</p>`
-        : '<p class="hint">Domaine pas encore connu : la vérification de l\'extérieur attend l\'appli Garmin du club.</p>'}`,
-      `wide ${out.some((c) => !c.joignable) || (cf.service && cf.service !== "active") ? "bad" : ""}`),
-    tile("Machine", kv([["Nom", esc(m.nom)], ["Système", esc(m.systeme)], ["Noyau", esc(m.noyau)],
-      ["Architecture", esc(m.architecture)], ["Allumée depuis", duration(m.depuis_s)],
-      ["Température", m.temperature == null ? "non mesurée (VM)" : `${fr(m.temperature, 1)} °C`]])),
-    tile("Voisins", `<div class="nb">
-      <div><b>Mise à jour (GitHub)</b>${up ? `${dot(up.statut === "erreur" ? "bad" : up.statut === "en_cours" ? "warn" : "ok", `${esc(UPDATE[up.statut] || up.statut)} · ${when(up.horodatage)}`)}<span class="hint">${esc(up.message)}</span>` : dot("unknown", "pas encore notée")}</div>
-      <div><b>Garmin : dernières données</b>${lastPush?.le ? `${dot("ok", when(lastPush.le))}<span class="hint">${esc((lastPush.types || []).join(", "))}</span>` : dot("unknown", "aucune pour l'instant")}</div>
-      <div><b>E-mails (Brevo)</b>${v.courriel ? dot("ok", "configurés") : dot("unknown", "pas configurés")}</div>
-      <div><b>Copie sur Google Drive</b>${dot(...driveState(v.drive))}</div></div>`, "full"),
+    tile("cpu", "Processeur", `${figure("cpu")}${chart("cpu")}<dl class="kv">${row("Au plus haut", "cpu-peak", "La plus forte moyenne sur cinq minutes")}
+      ${row("Charge (1, 5, 15 min)", "load", "Combien de tâches attendent le processeur : au-dessus du nombre de cœurs, il ne suit plus")}
+      ${row("Pris par d'autres", "steal", "« Volé par l'hyperviseur » : le temps de processeur qu'Oracle donne à d'autres machines que la tienne")}</dl>`),
+    tile("mem", "Mémoire", `${figure("mem")}${chart("mem")}<dl class="kv">${row("Disponible", "mem-free")}${row("Au plus haut", "mem-peak")}
+      ${row("Secours (swap)", "swap", "Le bout de disque qui sert de mémoire quand elle est pleine")}</dl>`),
+    tile("disk", "Disque", `${figure("disk")}<div data-v="disks"></div><dl class="kv">${row("Libre", "disk-free")}${row("Sauvegardes", "backups")}
+      ${row("Espaces des membres", "spaces")}${row("Base du relais", "base")}</dl>`),
+    tile("net", "Réseau", `<div class="sv-nets">${key("s1", "reçu", "rx")}${key("s2", "envoyé", "tx")}</div>${chart("net")}<dl class="kv">${row("Reçu, au plus haut", "rx-peak")}${row("Envoyé, au plus haut", "tx-peak")}</dl>`),
+    tile("relay", "Relais Foulée", `<dl class="kv">${row("Service", "relay")}${row("Démarré", "relay-age")}${row("Mémoire", "relay-mem")}
+      ${row("Tâches", "relay-threads", "Les fils d'exécution du programme")}${row("Fichiers ouverts", "relay-files")}</dl>`),
+    tile("cloudflare", "Cloudflare", `<div class="sv-two"><dl class="kv">${row("Service", "cf-service", "Le programme cloudflared, sur le serveur")}${row("Tunnel", "cf-tunnel")}</dl><ul class="checks" data-v="cf-hosts"></ul></div>
+      <p class="hint" data-v="cf-hint"></p>`, "wide"),
+    tile("host", "Machine", `<dl class="kv">${row("Nom", "host")}${row("Système", "os")}${row("Noyau", "kernel")}${row("Architecture", "arch")}${row("Allumée depuis", "uptime")}</dl>`),
   ].join("");
-  setText("sv-heure", `mis à jour à ${new Date().toLocaleTimeString("fr-FR")}`);
+  wireCharts();
 }
 
-let paused = false, visible = true, busy = false;
+const live = [];           // les lectures depuis que la page est ouverte : dix minutes, à la suite de l'historique
+let kept = [];             // l'historique du serveur : une mesure toutes les cinq minutes, sur 24 heures
+const at = (p, text) => (p ? `${text(p[1])}, ${moment(p[0])}` : "—");
+
+function paintMachine(d) {
+  const m = d.machine, cf = d.cloudflare, v = d.voisins, mem = m.memoire, data = m.donnees;
+  const memory = percent(mem.utilisee, mem.total), now = Date.now() / 1000;
+  live.push([now, m.cpu_pct, memory, m.rx_bps, m.tx_bps]);
+  while (live.length && live[0][0] < now - 600) live.shift();
+  const points = merge(kept, live);
+  put("cpu", share(m.cpu_pct));
+  put("cpu-of", m.coeurs ? count(m.coeurs, "cœur") : "");
+  put("cpu-more", kept.length > 12 ? `${share(mean(kept, 1))} en moyenne` : "");
+  put("cpu-peak", at(peak(points, 1), share));
+  put("load", m.charge ? m.charge.map((x) => x.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })).join(" · ") : "—");
+  put("steal", isNum(m.steal_pct) ? `${m.steal_pct.toLocaleString("fr-FR")} %` : "—");
+  put("mem", share(memory));
+  put("mem-more", mem.total ? `${bytes(mem.utilisee)} sur ${bytes(mem.total)}` : "");
+  put("mem-free", bytes(mem.disponible));
+  put("mem-peak", at(peak(points, 2), share));
+  put("swap", mem.swap_total ? `${bytes(mem.swap_utilisee)} sur ${bytes(mem.swap_total)}` : "aucun");
+  // plusieurs disques : le plus plein en grand, et chacun sa ligne
+  const disks = m.disques.map((k) => ({ ...k, full: percent(k.utilise, k.utilise + k.libre) })), worstDisk = disks.reduce((a, b) => (b.full > (a?.full ?? -1) ? b : a), null);
+  const tone = (p) => (p >= 95 ? "bad" : p >= 85 ? "warn" : "ok");
+  put("disk", share(worstDisk?.full));
+  put("disk-more", worstDisk ? `${bytes(worstDisk.utilise)} sur ${bytes(worstDisk.total)}` : "");
+  put("disks", disks.map((k) => `${disks.length > 1 ? `<p class="meter-name"><b>${esc(k.chemin)}</b> ${share(k.full)}, ${bytes(k.libre)} libres</p>` : ""}<div class="meter ${tone(k.full)}"><i style="width:${Math.max(1, k.full || 0).toFixed(1)}%"></i></div>`).join(""));
+  put("disk-free", bytes(worstDisk?.libre));
+  put("backups", bytes(data.sauvegardes_taille));
+  put("spaces", `${bytes(data.espaces_taille)}, ${count(data.espaces, "espace")}`);
+  put("base", bytes(data.base_relais));
+  put("rx", rate(m.rx_bps));
+  put("tx", rate(m.tx_bps));
+  put("rx-peak", at(peak(points, 3), rate));
+  put("tx-peak", at(peak(points, 4), rate));
+  put("relay", service(v.relais));
+  put("relay-age", isNum(m.processus.depuis_s) ? `il y a ${duration(m.processus.depuis_s)}` : "—");
+  put("relay-mem", bytes(m.processus.memoire));
+  put("relay-threads", int(m.processus.fils));
+  put("relay-files", int(m.processus.fichiers_ouverts));
+  put("cf-service", service(cf.service));
+  put("cf-tunnel", cf.tunnel ? pill(cf.tunnel.pret ? "ok" : "bad", count(cf.tunnel.connexions ?? 0, "connexion")) : pill("unknown", "pas de mesure"));
+  const seen = cf.exterieur || [];
+  put("cf-hosts", seen.map((c) => `<li>${pill(c.joignable ? "ok" : "bad", esc(c.adresse))}<span>${c.joignable ? `${int(c.delai_ms)} ms${c.code === 200 ? "" : `, code ${c.code}`}` : esc(c.erreur || `code ${c.code}`)}</span></li>`).join(""));
+  put("cf-hint", seen.length ? `Vu d'Internet, comme un membre : il y a ${int(cf.verifie_il_y_a_s)} s, puis chaque minute.` : "Les adresses se vérifient quand le domaine du club est connu.");
+  put("host", esc(m.nom)); put("os", esc(m.systeme)); put("kernel", esc(m.noyau)); put("arch", esc(m.architecture));
+  put("uptime", `${duration(m.depuis_s)}${isNum(m.temperature) ? `, ${int(m.temperature)} °C` : ""}`);
+  drawCharts(points, now);
+}
+
+// ------------------------------------------------------------------ les courbes
+let shown = { points: [], from: 0, to: 1 };
+function drawCharts(points, now) {
+  const [from, to] = windowOf(points, Math.max(now, points.at(-1)?.[0] ?? 0));
+  shown = { points, from, to };
+  const marks = hours(from, to), left = to - from < 5400 ? `il y a ${duration(to - from)}` : "";
+  const axis = `${left ? `<span class="first">${left}</span>` : ""}${marks.map((h) => `<span style="left:${h.at.toFixed(1)}%">${h.text}</span>`).join("")}<span class="last">maintenant</span>`;
+  for (const [id, c] of Object.entries(CHARTS)) {
+    const box = $(`[data-chart="${id}"]`), top = c.top(points, from);
+    c.cols.forEach(([col], i) => {
+      const { line, area } = trace(points, col, { from, to, top });
+      $$(".ch-area", box)[i].setAttribute("d", area);
+      $$(".ch-line", box)[i].setAttribute("d", line);
+    });
+    put(`${id}-top`, c.label(top));
+    put(`${id}-hours`, axis);
+    const best = c.cols.map(([col, , name]) => `${name ? `${name} ` : ""}${at(peak(points, col, from), c.label)}`).join(" ; ");
+    box.setAttribute("aria-label", `${c.name}, ${to - from > 80000 ? "24 dernières heures" : `${duration(to - from)} de mesures`}. Au plus haut : ${best}.`);
+  }
+}
+/** Survoler (ou toucher) une courbe dit l'heure et la valeur. */
+function wireCharts() {
+  for (const box of $$("[data-chart]")) {
+    const c = CHARTS[box.dataset.chart], plot = $(".ch-plot", box), cross = $(".ch-cross", box), tip = $(".ch-tip", box);
+    const hide = () => { cross.hidden = tip.hidden = true; };
+    const look = (e) => {
+      const area = plot.getBoundingClientRect(), { points, from, to } = shown;
+      const usable = points.filter((p) => p[0] >= from && c.cols.some(([col]) => isNum(p[col])));
+      const p = nearest(usable, from + ((e.clientX - area.left) / area.width) * (to - from), Math.max(600, (to - from) / 40));
+      if (!p) { hide(); return; }
+      const x = (p[0] - from) / (to - from);
+      cross.style.left = `${x * 100}%`;
+      tip.innerHTML = `${c.cols.map(([col, tone, name]) => `<span>${name ? `<i class="key ${tone}"></i>` : ""}<b>${c.label(p[col])}</b>${name ? ` ${name}` : ""}</span>`).join("")}<small>${moment(p[0])}</small>`;
+      cross.hidden = tip.hidden = false;
+      tip.style.left = `${Math.min(Math.max(x * area.width, tip.offsetWidth / 2), area.width - tip.offsetWidth / 2)}px`;
+    };
+    plot.addEventListener("pointermove", look);
+    plot.addEventListener("pointerdown", look);
+    plot.addEventListener("pointerleave", hide);
+  }
+}
+
+// ------------------------------------------------------------------ relire
+let paused = false, visible = true, busy = false, readAt = 0, historyAt = 0, list = null;
 async function refresh() {
-  if (paused || busy || document.hidden || !visible) return;
+  if (busy) return;
   busy = true;
+  readAt = Date.now();
   try {
-    lastData = await call("GET", "/api/en-ligne/admin/supervision");
-    paintSchema(lastData); paintSupervision(lastData);
-  } catch (err) { setText("sv-heure", err.message); }
+    if (readAt - historyAt > 3e5) { kept = (await call("GET", "/api/en-ligne/admin/supervision/historique")).points; historyAt = readAt; }
+    const data = await call("GET", "/api/en-ligne/admin/supervision");
+    const first = !list;
+    list = checks(data);
+    if (first) { frameHealth(list); frameMachine(); }
+    paintHealth(list); paintMachine(data); paintSchema(data, list);
+    put("read", `mis à jour à ${new Date().toLocaleTimeString("fr-FR")}`);
+  } catch (err) {
+    // « Failed to fetch » : le navigateur n'a pas eu de réponse du tout
+    const why = err instanceof TypeError ? "Il redémarre peut-être, c'est l'affaire de quelques secondes" : err.message;
+    if (list) paintHealth(list, why); else $("#sante").innerHTML = `<p class="hint">${esc(why)}</p>`;
+  }
   busy = false;
 }
-function startSupervision() {
-  drawSchema();
+/** Toutes les 5 secondes sous les yeux ; toutes les minutes depuis une autre rubrique, pour la pastille de la colonne. */
+function tick() {
+  if (paused || document.hidden || (!visible && Date.now() - readAt < 60000)) return;
   refresh();
-  setInterval(refresh, 5000);
-  const card = $("#serveur");
-  if (card && "IntersectionObserver" in window) {
-    new IntersectionObserver((entries) => { visible = entries.some((e) => e.isIntersecting); if (visible) refresh(); }).observe(card);
+}
+function startSupervision() {
+  startSchema();
+  refresh();
+  setInterval(tick, 5000);
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver((entries) => { visible = entries.some((e) => e.isIntersecting); if (visible) tick(); }).observe($("#serveur"));
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-  $("#sv-pause")?.addEventListener("click", (e) => {
-    paused = !paused; e.target.textContent = paused ? "Reprendre" : "Pause"; if (!paused) refresh();
+  document.addEventListener("visibilitychange", tick);
+  $("#sv-pause").addEventListener("click", (e) => {
+    paused = !paused;
+    e.target.textContent = paused ? "Reprendre" : "Pause";
+    $("#serveur").classList.toggle("paused", paused);
+    if (!paused) refresh();
   });
 }
 

@@ -55,7 +55,7 @@ def test_admin_page_shows_settings_and_server_state(server):
     assert login(server, "simon").put("/api/en-ligne/admin/service", json={"withings": False}).status_code == 403
     data = login(server, ADMIN).get("/api/en-ligne/admin").json()
     assert data["service"]["diffusion"] == list(service.SHARED) and data["etat"]["comptes"]["total"] == 2
-    assert data["etat"]["disque"]["libre"] > 0 and data["etat"]["montres"] == {"reliees": 0, "donnees": 0}
+    assert data["etat"]["montres"] == {"reliees": 0, "donnees": 0} and data["etat"]["version"]
     page = login(server, ADMIN).get("/admin").text
     for word in ("État du serveur", "Annonce du club", "Inscriptions", "Fonctions proposées en ligne",
                  "Synchro automatique", "Maintenance", 'data-part="logos"'):

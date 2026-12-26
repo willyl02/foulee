@@ -52,7 +52,7 @@ function paint() {
   box.innerHTML = `<div class="tabs-head"><div class="seg" role="group" aria-label="Quels messages">
       <button type="button" data-show="attente" aria-pressed="${shown === "attente"}">À traiter (${waiting.length})</button>
       <button type="button" data-show="tous" aria-pressed="${shown === "tous"}">Tous (${items.length})</button></div></div>
-    ${list.length ? list.map(card).join("") : `<div class="card"><p class="hint">${items.length ? "Tout est traité." : "Aucun message pour l'instant. Les membres t'écrivent avec la bulle rouge, en bas de leur menu."}</p></div>`}`;
+    ${list.length ? `<div class="rt-list">${list.map(card).join("")}</div>` : `<div class="card"><p class="hint">${items.length ? "Tout est traité." : "Aucun message pour l'instant. Les membres t'écrivent avec la bulle rouge, en bas de leur menu."}</p></div>`}`;
 }
 
 /** Ce qu'on a commencé à écrire ailleurs dans la liste ne se perd pas quand elle se redessine. */

@@ -216,13 +216,17 @@ sauvegarde, `departs.reapply()` les referme. Le seul administrateur ne peut pas 
 
 ### Le serveur et les sauvegardes
 
-Dans `/admin` (`static/js/admin-serveur.js`, `static/css/admin-serveur.css`) : un
-schéma animé de qui parle à qui (membres, Cloudflare, VM du relais, GitHub, Brevo, les notifications, Withings, Garmin, la version
-installée en fin de vie, Google Drive), en largeur ou en hauteur au téléphone, avec des pastilles d'état relues
-toutes les 5 secondes ; dessous, la supervision de la VM (`foulee/relais/supervision.py`,
-`GET /api/en-ligne/admin/supervision`) : processeur (et temps volé par l'hyperviseur), mémoire, disques, réseau, le
-processus du relais, la taille des données, le service `cloudflared`, ses connexions (`/ready` de ses métriques, sur
-127.0.0.1) et l'adresse publique vue de l'extérieur (relais, app, www : code et délai, gardés une minute). Les
+Dans `/admin`, la rubrique « Serveur » (`static/js/admin-serveur.js`, `static/css/admin-serveur.css`) répond d'abord à une question :
+est-ce que tout fonctionne ? Une phrase, puis huit vérifications (`static/js/admin-etat.js` : les textes et les seuils) : le relais,
+Cloudflare, la machine, les données Garmin, la copie sur le Drive, la mise à jour, le moteur des parcours, les e-mails. Une panne
+se compte aussi dans la colonne de gauche, d'où qu'on regarde. Dessous, la machine (`foulee/relais/supervision.py`,
+`GET /api/en-ligne/admin/supervision`, relue toutes les 5 secondes) : processeur (et temps volé par l'hyperviseur), mémoire,
+disques, réseau, le processus du relais, la taille des données, le service `cloudflared`, ses connexions (`/ready` de ses
+métriques, sur 127.0.0.1) et l'adresse publique vue de l'extérieur (relais, app, www : code et délai, gardés une minute). Le
+processeur, la mémoire et le réseau ont leur courbe des dernières 24 heures : une mesure toutes les 5 minutes, gardée dans
+`mesures.json` à côté de la base (`…/supervision/historique`), donc retrouvée après un redémarrage ; là où le serveur était arrêté,
+un trou. Enfin, le schéma animé de qui parle à qui (`static/js/admin-schema.js`), en panorama, en largeur ou en hauteur selon la
+place, avec les mêmes états. Les
 **sauvegardes** (`foulee/relais/sauvegarde.py`, dossier `sauvegardes` des données, 0700) : complètes ou partielles —
 base du relais, réglages du service, espaces des membres, secrets (chiffrés AES-GCM par un mot de passe de
 l'administrateur, clé Scrypt) — en `.zip` à télécharger ; les bases SQLite sont copiées par l'API de sauvegarde, sans
