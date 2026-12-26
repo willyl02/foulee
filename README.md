@@ -16,12 +16,14 @@ les coureurs d'un club et leurs coachs.
 | Changer le code | plus bas : [Faire évoluer Foulée](#faire-évoluer-foulée), et `CLAUDE.md` |
 | La version à installer (Windows, Mac, serveur à la maison) | [tout en bas](#la-version-installée-plus-suivie) : elle n'est plus suivie depuis la 0.8.6 |
 
-## Les nouveautés de la 0.9.0 (décembre 2026)
+## Les nouveautés de la 1.0.0 (décembre 2026)
 
-L'essentiel ; le reste est dans l'[historique des versions](CHANGELOG.md).
+L'essentiel, avec celles de la 0.9.0 sortie deux jours plus tôt ; le reste est dans l'[historique des versions](CHANGELOG.md).
 
 - **Ma séance du jour**, sur l'Accueil : ce que ton coach a prévu, tes allures, ta forme, et le bon créneau selon la météo et
-  tes horaires.
+  tes horaires. Le soir, l'allure visée face à celle de chaque répétition.
+- **L'Atelier course** : 28 séances toutes faites, une boîte à outils, un nom qui s'écrit tout seul, « Annuler » et
+  « Rétablir ». La séance arrive dans le calendrier Garmin avec tout son déroulé.
 - **Au téléphone, quatre boutons sous le pouce**, et une seule ligne en haut : la page garde presque tout l'écran.
 - **« M'avertir sur ce téléphone »** : une séance ou un message de ton coach arrive en notification, sans autre appli.
 - **Des plans d'entraînement** jusqu'à ta course, du 5 km au marathon, que ton coach ou toi réglez au curseur.
@@ -343,7 +345,9 @@ notée dans chaque tour), sinon des blocs du coach, de l'Atelier ou du texte du 
 leur genre, sans l'allure visée : la source « tours »). Garmin retire les étapes du fichier qu'il envoie à une appli quand c'est une
 autre appli qui a créé la séance (Campus, Nolio…) ; celui de Garmin Connect les a toujours. Pour qui a donné sa clé API, Foulée
 reprend donc ce fichier-là (`seances.fetch_originals`) : dès l'arrivée de la séance, puis à chaque synchro pour les cinq dernières
-semaines, douze au plus à la fois. Un fichier repris qui n'a pas d'étapes non plus n'est pas redemandé.
+semaines, douze au plus à la fois. Un fichier repris qui n'a pas d'étapes non plus n'est pas redemandé. Quand une version sait en
+lire plus (`seances.FOLLOWED_VERSION`), le serveur relit de lui-même le mois de chacun, peu après son démarrage
+(`enligne.reread_sessions`).
 
 **Les adresses données par les membres** (lien de calendrier, serveur ntfy) : en ligne, le serveur n'appelle que des
 adresses publiques d'Internet, jamais son propre réseau. Pour en permettre une chez toi (un ntfy sur la même machine),

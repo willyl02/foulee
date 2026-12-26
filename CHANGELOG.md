@@ -4,6 +4,38 @@ Les versions « bêta » (par exemple 0.4.0b1) sont des avant-premières : elles
 sur le canal bêta (Réglages → Application → Mises à jour → « Recevoir les versions bêta »), puis sortent en
 version stable une fois éprouvées.
 
+## 1.0.0 — 27 décembre 2026
+
+Deux jours après la 0.9.0, deux grosses nouveautés de plus : ta séance se lit étape par étape, et l'Atelier course est refait.
+Avec tout ce qui a changé en décembre, Foulée passe en 1.0.
+
+Ta séance, une fois courue :
+
+- **L'allure visée face à chaque répétition**, sur l'Accueil et sur la page de la séance : en vert, tu étais dedans. C'est vrai
+  pour la séance de ton coach, de l'Atelier ou d'un plan, et pour celle d'une autre appli (Campus, Nolio…) si tu as donné ta clé
+  Garmin : Garmin ne transmet pas ces allures, Foulée va les chercher.
+- **L'analyse fraction par fraction** prend les couleurs de tes zones, comme dans Garmin Connect, et une bande montre l'allure
+  visée. C'est la même sur l'Accueil, sur la page de la séance et chez ton coach.
+- **Le temps par zone** : les barres ont toutes la même échelle, elles se comparent d'un coup d'œil.
+
+L'Atelier, et « Proposer une séance » pour les coachs :
+
+- **28 séances toutes faites**, du footing à l'allure marathon, avec leur dessin, leur durée et un conseil.
+- **Une boîte à outils** : échauffement, gammes, lignes droites, 30/30, seuil, côtes… se posent d'un clic, à la bonne place et à
+  la bonne dose. Chaque outil s'explique.
+- **« Annuler » et « Rétablir »**, aussi au clavier et dans l'Atelier renfo.
+- **Des transitions** pour le stade : au temps, ou jusqu'à la touche Lap.
+- **Un nom qui s'écrit tout seul**, classique (« Seuil 3 × 10 min ») ou technique.
+- **Dans ton calendrier Garmin, la séance dit tout** : sa durée, chaque bloc avec son allure et sa récup, et la consigne.
+
+Et aussi :
+
+- **Parcours** : une croix ferme les parcours proposés, et tu retrouves la carte seule.
+- **Le jour d'une course**, l'Accueil la montre même si elle n'est notée que dans tes objectifs.
+- **Les chiffres clés** ont la même carte que les autres tuiles.
+- **Serveur** : une page dit d'abord si tout fonctionne, avec ses courbes des dernières 24 heures. Et avant de se mettre à jour,
+  Foulée regarde si quelqu'un s'en sert, pour ne couper personne en plein geste.
+
 ## 0.9.0 — 25 décembre 2026
 
 Un gros mois de décembre pour Foulée en ligne. Tout ce qui était à l'essai est ouvert à tout le monde.

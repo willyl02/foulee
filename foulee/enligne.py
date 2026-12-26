@@ -803,6 +803,7 @@ def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> Non
     enligne_retours.start_ticker()  # les captures des messages réglés depuis un mois
     departs.start_ticker()  # les comptes supprimés depuis sept jours
     threading.Thread(target=_routes_loop, name="parcours-prets", daemon=True).start()
+    threading.Thread(target=_reread_once, name="seances-du-mois", daemon=True).start()
 
 
 def _with_routes() -> list[int]:
@@ -850,6 +851,49 @@ def find_runs() -> int:
         except Exception:
             log.exception("Passages introuvables pour le compte %s", ident)
     return done
+
+
+def reread_sessions(pause: float = 1.0) -> int:
+    """Après une mise à jour : les séances du mois, relues comme la nouvelle version sait le faire. La synchro le ferait aussi, mais
+    seulement chez qui a donné sa clé Garmin, et des heures plus tard. Un fichier à la fois, avec une pause : l'interface passe
+    avant. Rend le nombre de comptes servis."""
+    from . import sync
+    from .garmin import seances
+    from .garmin.client import GarminError
+
+    with store.session() as conn:
+        accounts = [row["id"] for row in conn.execute("SELECT id FROM comptes WHERE actif = 1 ORDER BY id")]
+    done = 0
+    for ident in accounts:
+        if not espaces.exists(ident):
+            continue
+        try:                                         # un espace en défaut ne prive pas les autres de leurs séances
+            with espaces.using(ident):
+                with db.session() as conn:
+                    todo = seances.unread(conn)
+                for act in todo:
+                    with db.session() as conn:
+                        seances.read_file(conn, act)
+                    time.sleep(pause)
+                with db.session() as conn:           # Garmin n'est appelé que si l'administrateur laisse la synchro automatique
+                    ready = service_settings()["synchro_auto"] and sync.key_ready(conn)
+                fetched = seances.complete(limit=3 * seances.ORIGINALS) if ready else 0
+            done += bool(todo or fetched)
+        except GarminError as exc:                   # la clé ou Garmin ne répond pas : la prochaine synchro reprendra
+            log.info("Fichiers complets non repris pour le compte %s : %s", ident, exc)
+        except Exception:
+            log.exception("Séances du mois non relues pour le compte %s", ident)
+    if done:
+        log.info("Séances du mois relues pour %s compte(s)", done)
+    return done
+
+
+def _reread_once(start: int = 45) -> None:
+    time.sleep(start)
+    try:
+        reread_sessions()
+    except Exception:
+        log.exception("Séances du mois")
 
 
 def _routes_loop(every: int = 600, start: int = 20) -> None:

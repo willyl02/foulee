@@ -599,33 +599,40 @@ def _recent(conn: sqlite3.Connection, today: date | None) -> list[sqlite3.Row]:
                         (((today or date.today()) - timedelta(days=PAST_DAYS)).isoformat(),)).fetchall()
 
 
-def followed_sync(conn: sqlite3.Connection, today: date | None = None, limit: int = 40) -> int:
-    """Lit la séance suivie des activités Garmin du mois qui ne l'ont pas encore été (fichier déjà sur le disque)."""
-    from .. import fitfile
+def _has_file(act: Any) -> bool:
+    return bool(act["fit_path"]) and Path(act["fit_path"]).exists()
 
+
+def unread(conn: sqlite3.Connection, today: date | None = None) -> list[sqlite3.Row]:
+    """Les activités du mois dont la séance suivie n'a pas été lue, ou l'a été par une version de Foulée qui en tirait moins."""
     ensure_table(conn)
     acts = _recent(conn, today)
     known = _notes(conn, [a["id"] for a in acts])
-    found = done = 0
-    for act in acts:
-        note = known.get(act["id"])
-        has_fit = bool(act["fit_path"]) and Path(act["fit_path"]).exists()
-        if note is not None and note.get("_v") == FOLLOWED_VERSION and (note.get("_fit") or not has_fit):
-            continue
-        if done >= limit:
-            break
-        done += 1
-        messages = None
-        if has_fit:
-            try:
-                messages = fitfile.messages_of(Path(act["fit_path"]).read_bytes())
-            except Exception as exc:  # noqa: BLE001
-                LOG.info("Séance suivie illisible dans le FIT de %s (%s)", act["id"], type(exc).__name__)
-                messages = {}                          # lu, sans rien y trouver : inutile d'y revenir à chaque synchro
-        found += follow(conn, act["id"], messages) is not None
-    if done:
+    return [a for a in acts if (note := known.get(a["id"])) is None or note.get("_v") != FOLLOWED_VERSION
+            or not note.get("_fit") and _has_file(a)]
+
+
+def read_file(conn: sqlite3.Connection, act: Any) -> dict | None:
+    """La séance suivie d'une activité, d'après son fichier déjà sur le disque (à défaut : ses tours, ou le résumé de Garmin)."""
+    from .. import fitfile
+
+    messages = None
+    if _has_file(act):
+        try:
+            messages = fitfile.messages_of(Path(act["fit_path"]).read_bytes())
+        except Exception as exc:  # noqa: BLE001
+            LOG.info("Séance suivie illisible dans le FIT de %s (%s)", act["id"], type(exc).__name__)
+            messages = {}                              # lu, sans rien y trouver : inutile d'y revenir à chaque synchro
+    return follow(conn, act["id"], messages)
+
+
+def followed_sync(conn: sqlite3.Connection, today: date | None = None, limit: int = 40) -> int:
+    """Lit la séance suivie des activités Garmin du mois qui ne l'ont pas encore été (fichier déjà sur le disque)."""
+    todo = unread(conn, today)[:limit]
+    found = sum(read_file(conn, act) is not None for act in todo)
+    if todo:
         conn.commit()
-        LOG.info("Séances suivies : %s lue(s) dans %s activité(s) Garmin", found, done)
+        LOG.info("Séances suivies : %s lue(s) dans %s activité(s) Garmin", found, len(todo))
     return found
 
 
