@@ -143,11 +143,13 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-fin { margin-left: auto; display: flex; gap: 6px; }
 
 /* ------------------------------------------------------- le parcours choisi */
-.pc-fiche { position: absolute; z-index: 4; left: 14px; top: 14px; width: 312px; padding: 14px 16px; border-radius: 13px; background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 10px; }
+.pc-fiche { position: absolute; z-index: 4; left: 14px; top: 14px; width: 312px; padding: 14px 16px; border-radius: 13px; background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 10px; max-height: calc(100% - 28px); overflow-y: auto; }
 .pc-fiche p { margin: 0; }
-.pc-pages { display: none; }
-.pc-fiche > .retour { margin: -6px 0 -4px -9px; justify-self: start; }
-.pc-nom b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-entete { justify-content: flex-start; gap: 4px; margin: -5px -7px -5px 0; }
+.pc-entete b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-entete .retour { margin: 0 0 0 -9px; }
+.pc-entete .icon-btn { flex: none; }
+.pc-croix { margin-left: auto; }
 .pc-etoile { color: var(--muted); }
 .pc-etoile[aria-pressed="true"] { color: var(--s4); }
 .pc-etoile[aria-pressed="true"] svg { fill: currentColor; }
@@ -168,10 +170,17 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-lu { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .pc-legende { white-space: nowrap; }
 .pc-legende i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 4px 0 9px; }
-@media (min-width: 901px) {  /* trois sols ne tiennent pas à côté de l'altitude */
+@media (min-width: 901px) {
+  .pc-tourne { display: none; }  /* les cartes du bas suffisent */
+  /* trois sols ne tiennent pas à côté de l'altitude */
   .pc-lu:has(.pc-legende :is(.sol-g, .sol-s)) { flex-wrap: wrap; }
   .pc-legende:has(.sol-g, .sol-s) { flex-basis: 100%; }
   .pc-legende:has(.sol-g, .sol-s) i:first-child { margin-left: 0; }
+}
+@media (min-width: 901px) and (max-height: 760px) {  /* un petit portable : la fiche tient au-dessus des propositions */
+  .pc-fiche { gap: 5px; padding: 8px 14px 9px; }
+  .pc-fiche .pc-alt { height: 36px; }
+  .pc-actions .btn { padding: 4px 6px; }
 }
 .pc-sols { font-size: 13px; color: var(--ink-2); }
 .pc-tenus { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -268,13 +277,16 @@ button.pc-champ:hover { border-color: var(--base); }
   .pc-resume i { font-style: normal; font-weight: 400; color: var(--muted); }
   .pc-vers-mes { right: auto; justify-content: flex-start; gap: 5px; padding: 10px 16px 10px 9px; color: inherit; text-decoration: none; }
   .pc-vers-mes svg { width: 20px; height: 20px; }
-  .pc-fiche { position: relative; left: 0; top: 0; width: 100%; margin-top: -14px; border-radius: 16px 16px 0 0; padding: 10px 16px 12px; gap: 8px; box-shadow: 0 -4px 18px rgba(21, 32, 27, .14); }
-  .pc-pages { display: flex; }
+  .pc-fiche { position: relative; left: 0; top: 0; width: 100%; margin-top: -14px; border-radius: 16px 16px 0 0; padding: 10px 16px 12px; gap: 8px; box-shadow: 0 -4px 18px rgba(21, 32, 27, .14); max-height: none; overflow: visible; }
+  .pc-entete { margin: 0 -5px 0 -9px; }
+  .pc-entete > b:first-child { margin-left: 9px; }
+  .pc-entete .icon-btn { width: 38px; height: 38px; }
   .pc-sols { display: none; }
   .pc-alt { height: 44px; }
   .pc-bas { padding: 0 16px 12px; background: var(--surface); }
   .pc-bas .pc-cartes, .pc-tete b { display: none; }
-  .pc-tete { margin: 0; justify-content: stretch; }
+  .pc-tete, .pc-tete .pc-ligne { flex: 1; margin: 0; justify-content: stretch; }
+  .pc-scene:has(> .pc-fiche:not([hidden])) + .pc-bas [data-fermer] { display: none; }  /* la croix de la fiche suffit */
   .pc-tete .btn { flex: 1; min-height: 40px; }
   .pc-constat { margin: 0 0 8px; }
   .pc-barre { left: 8px; right: 8px; top: 8px; padding: 9px 10px; }
@@ -306,4 +318,3 @@ button.pc-champ:hover { border-color: var(--base); }
 .wday.future > .wday-act.wday-route { opacity: 1; }
 .aitem.is-route { margin-left: 9px; border-color: transparent; color: var(--ink-2); }
 .aplan-coach.is-route { color: var(--ink-2); }
-.toast a { margin-left: 6px; color: inherit; font-weight: 600; text-underline-offset: 3px; }

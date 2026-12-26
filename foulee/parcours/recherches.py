@@ -47,7 +47,16 @@ def oublier() -> None:
 def etat(key: str) -> dict:
     with _LOCK:
         job = _JOBS.get(key)
-        return dict(job["etat"]) if job else _blank()
+        return dict(job["etat"]) if job and not job["ferme"] else _blank()
+
+
+def fermer(key: str, ferme: bool = True) -> None:
+    """Des propositions fermées ne reviennent pas quand la page se rouvre. Mises de côté, pas effacées : un clic par erreur se
+    rattrape. Une recherche en cours n'a encore rien montré : elle va au bout."""
+    with _LOCK:
+        job = _JOBS.get(key)
+        if job and not job["etat"]["en_cours"]:
+            job["ferme"] = ferme
 
 
 def montrer(trace: Trace, **more: Any) -> dict:
@@ -69,7 +78,7 @@ def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False, mont
         if job and job["etat"]["en_cours"]:
             raise DejaEnCours()
         shown = [*(job["montres"] if job and encore else ()), *montres]
-        job = _JOBS[key] = {"le": now, "montres": shown, "etat": {**_blank(), "en_cours": True}}
+        job = _JOBS[key] = {"le": now, "montres": shown, "ferme": False, "etat": {**_blank(), "en_cours": True}}
 
     def tell(**values: Any) -> None:
         with _LOCK:

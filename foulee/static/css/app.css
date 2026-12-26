@@ -805,6 +805,8 @@ details.token .key-row { margin-top: 6px; }
 @media (max-width: 640px) { .to-top { right: 14px; bottom: 14px; width: 40px; height: 40px; } }
 .toast { max-width: 380px; padding: 10px 14px; border-radius: 10px; background: var(--btn-ink); color: var(--btn-text); font-size: 14.5px; box-shadow: var(--shadow); }
 .toast.error { background: var(--bad); color: #fff; }
+.toast :is(a, button) { margin-left: 6px; color: inherit; font-weight: 600; text-underline-offset: 3px; }
+.toast button { padding: 7px 4px; margin: -7px -4px -7px 2px; border: 0; background: none; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 
 /* Carte */
 .map { position: absolute; inset: 0; border-radius: 8px; overflow: hidden; background: var(--surface-2); }

@@ -110,6 +110,30 @@ def test_search_then_again(admin):
     assert admin.get("/api/parcours/recherche").json()["propositions"] == more["propositions"]
 
 
+def test_closed_proposals_do_not_come_back(admin, engine, monkeypatch):
+    """« Fermer » laisse la carte seule, et la page qui se rouvre aussi ; « Les remettre » les rend, comme avant."""
+    def close(value):
+        res = admin.put("/api/parcours/recherche", json={"ferme": value})
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    assert close(True)["propositions"] == []                # rien à fermer : rien ne casse
+    found = search(admin)["propositions"]
+    assert close(True)["propositions"] == [] and admin.get("/api/parcours/recherche").json()["propositions"] == []
+    assert admin.get("/api/parcours").json()["derniere"]["distance_m"] == 8000       # les réglages, eux, restent
+    assert close(False)["propositions"] == found and admin.get("/api/parcours/recherche").json()["propositions"] == found
+    more = search(admin, encore=True)["propositions"]       # et « Encore » se rappelle ce qu'il a montré
+    assert more and not {str(p["points"]) for p in found} & {str(p["points"]) for p in more}
+    # fermées, puis une autre recherche : la nouvelle s'affiche, même demandée pendant qu'une autre page ferme
+    close(True)
+    answer, go = engine.relier, threading.Event()
+    monkeypatch.setattr(engine, "relier", lambda *a, **k: (go.wait(30), answer(*a, **k))[1])
+    assert admin.post("/api/parcours/recherche", json=WANTED).status_code == 200
+    assert close(True)["en_cours"] is True
+    go.set()
+    assert wait(admin)["propositions"]
+
+
 def test_one_search_at_a_time_and_each_his_own(server, admin, engine, monkeypatch):  # noqa: F811
     answer, go = engine.relier, threading.Event()     # le moteur ne répond qu'au feu vert : la 1re recherche est bien en cours
     monkeypatch.setattr(engine, "relier", lambda *a, **k: (go.wait(30), answer(*a, **k))[1])

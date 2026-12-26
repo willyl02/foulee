@@ -107,6 +107,12 @@ def install(ctx: Contexte) -> None:
     def parcours_search_state() -> dict:
         return recherches.etat(owner())
 
+    @app.put("/api/parcours/recherche")
+    def parcours_search_close(payload: dict = Body(...)) -> dict:
+        """« Fermer » les propositions, ou « Les remettre »."""
+        recherches.fermer(owner(), payload.get("ferme") is True)
+        return recherches.etat(owner())
+
     @app.get("/api/parcours/adresse")
     def parcours_address(q: str = "", lat: float | None = None, lon: float | None = None) -> list[dict]:
         try:
