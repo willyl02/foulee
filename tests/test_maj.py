@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -353,3 +354,99 @@ def test_a_failed_step_puts_the_previous_version_back(night):
     watcher.tests(head(origin), "success")
     done = run_updater(install, state, "installer")
     assert done["statut"] == "erreur" and "a échoué" in done["message"] and head(install) == start
+
+
+# ------------------------------------------------- quelqu'un se sert de Foulée
+@pytest.fixture
+def busy(night, tmp_path, monkeypatch):
+    """Le relais dit qui s'en sert : ``here(depuis)`` pose le dernier geste de Camille, en secondes."""
+    from foulee.relais import store
+
+    origin, install, state, watcher = night
+    monkeypatch.setenv("FOULEE_DATA", str(tmp_path / "relais"))
+    monkeypatch.setenv("FOULEE_MAJ_REGARD", "0.2")
+    with store.session() as conn:
+        camille = store.create_account(conn, ident="camille", name="Camille Roux", password="un-mot-de-passe", role="solo")["id"]
+    watcher.tests(head(origin), "success")
+
+    def here(since, ident=camille):
+        (tmp_path / "relais" / "presence.json").write_text(json.dumps({"vus": {str(ident): time.time() - since}}))
+
+    def update(*args):
+        env = {**os.environ, "FOULEE_MAJ": str(state), "FOULEE_UV": "true", "FOULEE_SYSTEMCTL": "true", "GIT_TERMINAL_PROMPT": "0"}
+        return subprocess.run([sys.executable, str(install / "scripts" / "maj_serveur.py"), "installer", "--console", *args], env=env,
+                              capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+
+    return origin, install, state, here, update
+
+
+def test_an_update_never_cuts_someone_off(busy):
+    """« Regarder avant si quelqu'un est connecté à son compte, et m'avertir que la mise à jour ne peut pas se faire »."""
+    origin, install, state, here, update = busy
+    start, before = head(install), sorted(p.name for p in (Path(os.environ["FOULEE_DATA"])).iterdir())
+    here(130)
+    told = update()
+    assert told.returncode == 3 and head(install) == start and not (state / "etat.json").exists()
+    assert "une personne se sert de Foulée" in told.stdout and "Camille Roux, il y a 2 min" in told.stdout and "--attendre" in told.stdout
+    assert sorted(p.name for p in (Path(os.environ["FOULEE_DATA"])).iterdir()) == sorted({*before, "presence.json"})   # root n'a rien laissé
+    # partie depuis plus de cinq minutes : on y va, sans rien demander
+    here(301)
+    assert update().returncode == 0 and head(install) == head(origin)
+
+
+def test_passing_over_and_an_unreadable_presence(busy):
+    origin, install, state, here, update = busy
+    here(3)
+    assert update("--maintenant").returncode == 0 and head(install) == head(origin)
+    write_version(origin, "0.2.1", "La suivante")
+    (Path(os.environ["FOULEE_DATA"]) / "presence.json").write_text("pas du JSON")
+    assert update("--force").returncode == 0 and head(install) == head(origin)
+
+
+def test_waiting_until_they_are_done(busy):
+    origin, install, state, here, update = busy
+    here(297)                                              # son dernier geste aura cinq minutes dans trois secondes
+    told = update("--attendre")
+    assert told.returncode == 0 and head(install) == head(origin)
+    assert "J'attends que ce soit fini pour : Camille Roux." in told.stdout and "Plus personne : je mets à jour." in told.stdout
+
+
+def _updater(monkeypatch, tmp_path, **options):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("maj_serveur", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setenv("FOULEE_DATA", str(tmp_path))
+    return module, module.Updater(tmp_path, tmp_path / "etat", console=True, **options)
+
+
+def test_the_choice_at_the_keyboard(monkeypatch, tmp_path, capsys):
+    module, it = _updater(monkeypatch, tmp_path)
+    (tmp_path / "presence.json").write_text(json.dumps({"vus": {"4": time.time() - 5, "9": time.time() - 200}}))
+    monkeypatch.setattr(module.sys.stdin, "isatty", lambda: True, raising=False)
+    answers = iter(["", "a", "M"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    waited = []
+    monkeypatch.setattr(it, "wait_for_people", waited.append)
+    with pytest.raises(module.Later):                      # Entrée : on arrête là
+        it.make_room()
+    said = capsys.readouterr().out
+    assert "2 personnes se servent de Foulée" in said and "Un membre du club, à l'instant" in said and "il y a 3 min" in said
+    it.make_room()
+    assert waited == [module.HAND_WAIT] and it.patient
+    it.patient = False
+    it.make_room()
+    assert it.now and it.make_room() is None               # « m » : plus rien n'est redemandé
+
+
+def test_the_night_waits_a_little_then_leaves_it_for_tomorrow(monkeypatch, tmp_path):
+    module, it = _updater(monkeypatch, tmp_path, auto=True)
+    (tmp_path / "presence.json").write_text(json.dumps({"vus": {"4": time.time() + 60}}))
+    monkeypatch.setenv("FOULEE_MAJ_REGARD", "0.05")
+    monkeypatch.setattr(module, "NIGHT_WAIT", 0.2)
+    monkeypatch.setattr(it, "install", it.make_room)
+    assert it.do("installer") == 0
+    done = json.loads((tmp_path / "etat" / "etat.json").read_text(encoding="utf-8"))
+    assert done["statut"] == "reportee" and "nuit prochaine" in done["message"]
+    assert module.NIGHT_WAIT < 20 * 60 and "TimeoutStartSec=20min" in (SCRIPT.parent / "configurer-relais.sh").read_text(encoding="utf-8")

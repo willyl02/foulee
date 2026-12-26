@@ -84,6 +84,20 @@ console.log(worst("ok", "unknown"), worst("ok", "warn", "bad"), worst("unknown")
         "ok bad unknown"]
 
 
+def test_who_is_using_foulee_right_now(tmp_path):
+    """Avant de mettre à jour, l'administrateur voit s'il y a du monde ; une mise à jour remise au lendemain n'est pas une panne."""
+    out = _module(tmp_path, HEALTHY + """
+const { whoLines } = await import("./js/admin-etat.js");
+console.log([undefined, [], [{ nom: "Camille Roux", depuis_s: 4 }, { nom: "Alex Moreau", depuis_s: 200 }]].map((l) => whoLines(l).join(" / ")).join(" | "));
+const d = good(); d.voisins.mise_a_jour = { statut: "reportee", horodatage: new Date("2026-12-26T04:57:00").getTime() / 1000, message: "Quelqu'un se servait encore de Foulée." };
+console.log(say(d).filter((c) => c.id === "maj").map((c) => `${c.level} ${c.text} (${c.more})`).join());
+""").splitlines()
+    assert out == [
+        "personne d'autre que toi | personne d'autre que toi | Camille Roux, à l'instant / Alex Moreau, il y a 3 min",
+        "ok | Tout fonctionne | ",
+        "ok 1.2.3, reportée à la nuit prochaine (Quelqu'un se servait encore de Foulée.)"]
+
+
 def test_sizes_and_durations_read_in_french(tmp_path):
     """« 40.2 Go », « 831.0 Mo » : des points à la place des virgules, et des zéros qui ne disent rien."""
     out = _module(tmp_path, HEALTHY + """

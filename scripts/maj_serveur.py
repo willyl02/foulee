@@ -6,6 +6,8 @@
     maj_serveur.py installer --auto          la mise à jour de la nuit : seulement une version dont les tests ont
                                              réussi sur GitHub, et rien si elle est déjà installée
     maj_serveur.py installer --force         installe même si les tests de GitHub ont échoué
+    maj_serveur.py installer --attendre      quelqu'un se sert de Foulée : attend que ce soit fini, puis installe
+    maj_serveur.py installer --maintenant    installe sans regarder si quelqu'un s'en sert
     maj_serveur.py --depuis-interface        traite la demande déposée par l'interface
                                              (c'est ce que fait le service foulee-maj)
 
@@ -15,6 +17,10 @@ la rattrape.
 
 Le filet : si une étape échoue, ou si le relais ne répond pas après son redémarrage, la version d'avant est remise ;
 celle qui a échoué est notée (fichier « refusee ») et la mise à jour de la nuit ne la reprend pas.
+
+La mise à jour coupe Foulée une quinzaine de secondes. Avant de commencer, le script regarde donc qui s'en sert (le relais
+l'écrit dans DONNEES/presence.json, sans l'administrateur : foulee/relais/presence.py). À la main, il prévient, et on choisit
+d'attendre ou de passer outre ; la nuit, il patiente un peu, puis remet à la nuit suivante.
 
 Où il en est s'écrit dans etat.json (dossier FOULEE_MAJ), que les Réglages affichent.
 Le script n'utilise que la bibliothèque standard de Python : il continue de tourner
@@ -41,6 +47,10 @@ _PRE_RANK = {"a": 0, "alpha": 0, "b": 1, "beta": 1, "rc": 2}
 
 TESTS_WAIT = 360      # à la main : on attend la fin des tests en cours, 6 minutes au plus
 HEALTH_WAIT = 60      # après le redémarrage : le relais répond en général en 10 s
+ACTIVE = 5 * 60       # sans un geste depuis cinq minutes, plus personne n'est devant la page (le même dans relais/presence.py)
+LOOK_EVERY = 15       # en attendant que ce soit fini
+NIGHT_WAIT = 12 * 60  # la nuit, tient dans les 20 minutes du service (configurer-relais.sh), installation comprise
+HAND_WAIT = 60 * 60   # à la main : au-delà d'une heure, autant réessayer plus tard
 
 
 def version_key(text: str) -> tuple:
@@ -58,10 +68,15 @@ class Failure(Exception):
     """Étape ratée, expliquée en français."""
 
 
+class Later(Exception):
+    """Quelqu'un se sert de Foulée : rien n'est installé, et ce n'est pas une panne."""
+
+
 class Updater:
     def __init__(self, root: Path, state_dir: Path, *, console: bool = False, channel: str = "stable",
-                 auto: bool = False, force: bool = False) -> None:
+                 auto: bool = False, force: bool = False, patient: bool = False, now: bool = False) -> None:
         self.auto, self.force = auto, force
+        self.patient, self.now = patient or auto, now
         self.steps: dict = {}  # installée et disponible, rappelées à chaque étape
         self.root = root
         self.state_dir = state_dir
@@ -160,6 +175,72 @@ class Updater:
             raise Failure(f"Les tests de cette version {why} sur GitHub : elle n'est pas installée, Foulée reste comme il est. "
                           "(Pour l'installer quand même : ajoute --force.)")
 
+    # -------------------------------------------------------- qui s'en sert en ce moment
+    def present(self) -> list[tuple[str, int]]:
+        """[(nom, secondes depuis son dernier geste)], sans l'administrateur ; vide si le relais n'en dit rien."""
+        import sqlite3
+
+        data = Path(os.environ.get("FOULEE_DATA") or "/var/lib/foulee")
+        try:
+            seen = json.loads((data / "presence.json").read_text(encoding="utf-8"))["vus"]
+            active = {int(k): max(0, int(time.time() - at)) for k, at in seen.items() if time.time() - at < ACTIVE}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return []
+        names: dict[int, str] = {}
+        try:  # immutable=1 : root ne laisse aucun fichier à lui à côté de la base (voir configured_channel)
+            with sqlite3.connect(f"file:{data / 'relais.db'}?mode=ro&immutable=1", uri=True) as conn:
+                names = dict(conn.execute(f"SELECT id, nom FROM comptes WHERE id IN ({','.join('?' * len(active))})", list(active)))
+        except sqlite3.Error:
+            pass
+        return sorted(((names.get(k) or "Un membre du club", s) for k, s in active.items()), key=lambda who: who[1])
+
+    @staticmethod
+    def tell(people: list[tuple[str, int]]) -> str:
+        return "\n".join(f"  {name}, " + ("à l'instant" if s < 60 else f"il y a {round(s / 60)} min") for name, s in people)
+
+    def make_room(self) -> None:
+        """Personne ne se sert de Foulée, ou on a choisi de passer outre ; sinon, on attend, ou rien ne se fait (Later)."""
+        people = [] if self.now else self.present()
+        if not people:
+            return
+        if not self.patient:
+            count = "une personne se sert" if len(people) == 1 else f"{len(people)} personnes se servent"
+            print(f"La mise à jour ne peut pas se faire tout de suite : {count} de Foulée.\n{self.tell(people)}\n"
+                  "Elle couperait Foulée une quinzaine de secondes : ce qu'on enregistre à ce moment-là serait perdu.\n", flush=True)
+            if not (self.console and sys.stdin.isatty()):
+                raise Later("Rien n'est installé. Ajoute --attendre pour patienter, ou --maintenant pour passer outre.")
+            print("  a       attendre la fin, puis mettre à jour (laisse cette fenêtre ouverte)\n"
+                  "  m       mettre à jour maintenant quand même\n"
+                  "  Entrée  arrêter là\n", flush=True)
+            try:
+                choice = input("Ton choix : ").strip().lower()[:1]
+            except (EOFError, KeyboardInterrupt):
+                choice = ""
+            if choice == "m":
+                self.now = True
+                return
+            if choice != "a":
+                raise Later("D'accord, rien n'est installé.")
+            self.patient = True
+        self.wait_for_people(NIGHT_WAIT if self.auto else HAND_WAIT)
+
+    def wait_for_people(self, limit: float) -> None:
+        end, said = time.monotonic() + limit, None
+        while people := self.present():
+            if time.monotonic() >= end:
+                raise Later("Quelqu'un se servait encore de Foulée : la mise à jour est remise à la nuit prochaine." if self.auto else
+                            "Toujours quelqu'un après une heure : rien n'est installé, réessaie plus tard.")
+            names = ", ".join(name for name, _ in people)
+            if self.console and names != said:
+                print(f"J'attends que ce soit fini pour : {names}. (Ctrl+C pour arrêter.)", flush=True)
+            said = names
+            try:
+                time.sleep(float(os.environ.get("FOULEE_MAJ_REGARD") or LOOK_EVERY))
+            except KeyboardInterrupt:
+                raise Later("Arrêté : rien n'est installé.") from None
+        if said and self.console:
+            print("Plus personne : je mets à jour.", flush=True)
+
     # ------------------------------------------------------- le contrôle et le retour
     def answers(self, version: str) -> bool:
         """Le service redémarré répond, avec la bonne version, et tient quelques secondes."""
@@ -247,6 +328,8 @@ class Updater:
         self.state("verifie", message, **info)
 
     def install(self) -> None:
+        if not self.auto:
+            self.make_room()  # d'entrée : inutile d'attendre les tests de GitHub pour l'apprendre
         self.state("en_cours", "Récupération de la nouvelle version…")
         before, previous = self.version_at("HEAD"), self.git("rev-parse", "HEAD").strip()
         remote = self.fetch()
@@ -266,6 +349,7 @@ class Updater:
                 return
         elif not self.force:
             self.wait_for_tests(target)
+        self.make_room()      # et juste avant de toucher au code : les tests ont pu durer, quelqu'un a pu revenir
         after = self.version_at(target)
         self.steps = {"installee": before, "disponible": after}
         done = {"installee": after, "precedente": before}
@@ -297,11 +381,27 @@ class Updater:
             return 1
         self.channel = channel or "stable"
         self.branch = BRANCHES[self.channel]
+        self.now = True  # demandée d'un clic, dans l'interface même
         return self.do(action)
 
     def do(self, action: str) -> int:
         try:
+            before = (self.state_dir / "etat.json").read_text(encoding="utf-8")
+        except OSError:
+            before = None
+        try:
             self.verify() if action == "verifier" else self.install()
+        except Later as exc:
+            if self.auto:
+                self.state("reportee", str(exc))
+                return 0
+            print(str(exc), flush=True)
+            # l'administration retrouve le compte rendu d'avant, pas « en cours » pour toujours
+            if before is not None:
+                (self.state_dir / "etat.json").write_text(before, encoding="utf-8")
+            else:
+                (self.state_dir / "etat.json").unlink(missing_ok=True)
+            return 3
         except Failure as exc:
             self.state("erreur", str(exc))
             return 1
@@ -361,7 +461,7 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     return Updater(root, state_dir, console="--console" in argv, channel=channel, auto="--auto" in argv,
-                   force="--force" in argv).do(actions[0])
+                   force="--force" in argv, patient="--attendre" in argv, now="--maintenant" in argv).do(actions[0])
 
 
 if __name__ == "__main__":

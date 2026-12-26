@@ -719,7 +719,8 @@ d'envoyer leurs données.</p></div>
 <div class="card"><h2 id="version">Foulée</h2>
 {_select("canal", "Version du serveur", "Pour tous les comptes.", channels)}
 <p class="hint">Prise en compte à la mise à jour automatique (chaque nuit vers 4 h 45, après la sauvegarde), ou tout de suite avec
-« Mettre à jour tout de suite » (section Commandes). Foulée ne revient jamais en arrière : de bêta à
+« Mettre à jour tout de suite » (section Commandes) : si un membre se sert de Foulée à ce moment-là, elle te prévient
+avant de commencer, et celle de la nuit attend que ce soit fini. Foulée ne revient jamais en arrière : de bêta à
 stable, le serveur garde sa version jusqu'à la version stable suivante.</p></div>
 <div class="card"><h2>Nouveautés en test</h2>
 {previews}

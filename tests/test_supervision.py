@@ -6,7 +6,7 @@ from test_enligne import ADMIN, login
 from test_enligne_admin import server  # noqa: F401 — la fixture
 
 from foulee.parcours import moteur
-from foulee.relais import store, supervision
+from foulee.relais import presence, store, supervision
 
 T0 = 1_800_000_000
 
@@ -83,4 +83,16 @@ def test_the_route_engine_is_watched_too(server, monkeypatch):  # noqa: F811
         seen.append(data["voisins"]["parcours"])
         assert seen[-1] is wanted
     assert data["version"]
+    supervision.forget()
+
+
+def test_the_admin_sees_who_is_there(server, monkeypatch):  # noqa: F811
+    """« Qui s'en sert ? » se lit aussi dans la page, pas seulement au moment de mettre à jour."""
+    monkeypatch.setattr(supervision, "_outside", lambda host, path: {"adresse": host, "joignable": True, "code": 200, "delai_ms": 1})
+    presence.forget()
+    admin = login(server, ADMIN)
+    assert admin.get("/api/en-ligne/admin/supervision").json()["presents"] == []        # lui-même ne compte pas
+    login(server, "simon").get("/api/bootstrap", headers={"X-Foulee-Geste": "70"})
+    assert [who["nom"] for who in admin.get("/api/en-ligne/admin/supervision").json()["presents"]] == ["Simon C."]
+    presence.forget()
     supervision.forget()

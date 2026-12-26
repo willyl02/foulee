@@ -90,9 +90,14 @@ function update({ voisins: v, version }, now) {
   if (!u) return ["unknown", version ? `version ${version}` : "pas encore notée"];
   if (u.statut === "erreur") return ["bad", `elle a échoué ${moment(u.horodatage, now)}`];
   if (u.statut === "en_cours") return ["unknown", "en cours…"];
+  if (u.statut === "reportee") return ["ok", `${name}reportée à la nuit prochaine`];     // quelqu'un s'en servait
   if (u.retard) return ["ok", `la version ${u.disponible} est sortie`];
   return ["ok", `${name}${u.precedente ? "installée" : "vérifiée"} ${moment(u.horodatage, now)}`];   // chaque nuit, même sans rien de neuf
 }
+
+/** Qui se sert de Foulée en ce moment, une ligne par personne : « Camille Roux, à l'instant » (relais/presence.py). */
+export const whoLines = (list) => (!list?.length ? ["personne d'autre que toi"]
+  : list.map((p) => `${p.nom}, ${p.depuis_s < 60 ? "à l'instant" : `il y a ${Math.round(p.depuis_s / 60)} min`}`));
 
 const CHECKS = [
   ["relais", "Relais Foulée", relay], ["exterieur", "Cloudflare", outside], ["machine", "Machine", machine],

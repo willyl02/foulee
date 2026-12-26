@@ -6,6 +6,9 @@
 #   mettre-a-jour-serveur.sh                 canal choisi dans les Réglages (stable par défaut)
 #   mettre-a-jour-serveur.sh --canal beta    dernière bêta (branche beta du dépôt)
 #   mettre-a-jour-serveur.sh --force         même si les tests de GitHub ont échoué
+#   mettre-a-jour-serveur.sh --attendre      quelqu'un se sert de Foulée : attend que ce soit fini
+#   mettre-a-jour-serveur.sh --maintenant    sans regarder si quelqu'un s'en sert
+# Avant de commencer, il regarde qui se sert de Foulée (sauf toi) : si quelqu'un est là, il te prévient et te laisse choisir.
 # Si la nouvelle version ne démarre pas, celle d'avant est remise toute seule.
 set -euo pipefail
 
