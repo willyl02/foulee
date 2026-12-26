@@ -113,8 +113,8 @@ objectif, sa VMA ; et, s'il le veut, son ressenti, le tracé, le sommeil, la VFC
   en parler ;
 - **proposer une séance** à un ou plusieurs élèves, ou à tout un groupe de niveau d'un clic : un déroulé en
   blocs (durée ou distance, ou **« libre (Lap) »** : jusqu'à la touche Lap, sur piste de ligne à ligne ;
-  répétitions, % de VMA ou zone de FC, récupération), des exemples et ses séances types ; chacun la reçoit avec
-  **ses** allures ;
+  répétitions, % de VMA ou zone de FC, récupération), une boîte à outils pour les poser d'un clic, un titre qui s'écrit
+  tout seul (classique ou technique), des séances toutes faites et ses séances types ; chacun la reçoit avec **ses** allures ;
 - **en prépa spécifique** : l'étoile d'une carte (ou de la fiche) range l'élève dans une section épinglée en haut de
   « Mes élèves », la course la plus proche d'abord, avec les séances prévues faites et la charge sur 4 semaines. Il passe
   « à voir d'abord » dès 3 jours sans séance. L'élève le lit dans « Mon coach » ; les autres,
@@ -337,6 +337,22 @@ adresses publiques d'Internet, jamais son propre réseau. Pour en permettre une 
 son nom dans `FOULEE_HOTES_INTERNES` de `/etc/default/foulee`, séparés par des virgules.
 
 ### L'Atelier et le renfo
+
+**L'éditeur d'une séance de course** (Atelier et « Proposer une séance ») tient dans des modules partagés de `static/js/` :
+- `bloc-editor.js` : un bloc (durée ou distance, répétitions, intensité, récup), son formulaire et sa lecture ;
+- `seance-outils.js` : la **boîte à outils**. `BRIQUES` donne la dose de chaque bloc tout fait, `add(blocs, clé)` le pose à sa
+  place (échauffement, gammes, lignes droites et retour au calme sont des bascules ; 3 min de récup entre deux efforts) ;
+- `seance-titre.js` : le nom d'après les blocs, `classique(blocs)` (« Seuil 3 × 10 min ») ou `technique(blocs)` (« 20' + gammes +
+  3 LD / 3 × 10' seuil r2' / 10' », comme dans les plans) ; `seance-nom.js` : le champ, qui le suit tant qu'on n'écrit pas le sien ;
+- `seances-types.js` : les 28 séances **toutes faites**, en deux familles comme dans un entraînement polarisé (endurance, qualité).
+  Une séance ajoutée ou renommée a sa ligne dans la notice (`tests/test_notice.py` le vérifie).
+
+**Le commentaire de la séance chez Garmin** (`foulee/deroule.py`) : son calendrier ne montre que le nom. Le relais écrit donc le
+déroulé dans `description` (1 024 caractères au plus) : la durée, une ligne par bloc avec l'allure, le % de VMA et la récup, puis
+la consigne. C'est vrai pour l'Atelier, les séances du coach, les plans et le renfo ; `POST /api/atelier/apercu` rend le même
+texte à la carte « Dans ton calendrier Garmin ». Si Garmin refuse la séance (400), elle repart plus simple : sans zones de FC ni
+exercices, puis avec un nom de 50 caractères et la consigne seule (`relais/garmin._create`). Au retour par le calendrier, Foulée
+reconnaît la séance à son nom, même coupé, et garde ses vrais blocs (`calendrier.remember_sent`).
 
 **Ses propres séances de renfo** : dans la vue Renfo, la tuile « exercices pour rééquilibrer » en fait une
 séance (« En faire une séance pour ma montre ») ; l'élève la règle, la garde dans « Mes séances de renfo » et

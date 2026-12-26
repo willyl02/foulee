@@ -1,6 +1,6 @@
 // Le déroulé d'une séance en blocs (échauffement, corps de séance répété avec sa récup, retour au calme), en % de
-// VMA ou en zone de FC : le formulaire d'un bloc et sa lecture, et des séances d'exemple. Partagé par « Proposer une
-// séance » (coach) et l'Atelier (mes séances à moi).
+// VMA ou en zone de FC : le formulaire d'un bloc et sa lecture. Partagé par « Proposer une séance » (coach) et l'Atelier (mes
+// séances à moi) ; les séances toutes faites sont dans seances-types.js, la boîte à outils dans seance-outils.js.
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { GENRES } from "./coach-ui.js";
@@ -9,25 +9,6 @@ export const SPORTS = [["course", "Course à pied"], ["trail", "Trail"], ["velo"
   ["cardio", "Cardio / HIIT"], ["souplesse", "Souplesse / yoga"], ["marche", "Marche"], ["autre", "Autre"]];
 
 export const B = (genre, nom, extra) => ({ genre, nom, repetitions: 1, ...extra });
-export const EXAMPLES = [
-  { titre: "Footing en endurance fondamentale", sport: "course", consigne: "Aisance respiratoire : tu dois pouvoir parler en courant.",
-    blocs: [B("corps", "Footing", { duree_min: 45, pct_vma: 65 })] },
-  { titre: "Seuil 3 × 10 min", sport: "course", consigne: "Blocs réguliers plutôt que rapides : le 3e ne doit pas être plus lent que le 1er.",
-    blocs: [B("echauffement", "Échauffement", { duree_min: 20, pct_vma: 65 }), B("corps", "Seuil", { repetitions: 3, duree_min: 10, pct_vma: 88, recup_min: 2, recup_texte: "trot" }),
-      B("calme", "Retour au calme", { duree_min: 10, pct_vma: 60 })] },
-  { titre: "VMA courte 10 × 400 m", sport: "course", consigne: "Départs maîtrisés, la dernière doit ressembler à la première.",
-    blocs: [B("echauffement", "Échauffement", { duree_min: 20, pct_vma: 65, note: "avec 3 accélérations" }),
-      B("corps", "400 m", { repetitions: 10, distance_m: 400, pct_vma: 100, recup_min: 1.5, recup_texte: "trot" }), B("calme", "Retour au calme", { duree_min: 10, pct_vma: 60 })] },
-  { titre: "Fractionné 30/30", sport: "course", consigne: "",
-    blocs: [B("echauffement", "Échauffement", { duree_min: 20, pct_vma: 65 }), B("corps", "30 s vite", { repetitions: 12, duree_min: 0.5, pct_vma: 100, recup_min: 0.5, recup_texte: "trot" }),
-      B("calme", "Retour au calme", { duree_min: 10, pct_vma: 60 })] },
-  { titre: "Sortie longue progressive", sport: "course", consigne: "Hydrate-toi, et garde de la marge sur la première heure.",
-    blocs: [B("corps", "Endurance", { duree_min: 70, pct_vma: 65 }), B("corps", "Allure semi", { duree_min: 20, pct_vma: 82 }), B("calme", "Retour au calme", { duree_min: 10, pct_vma: 60 })] },
-  { titre: "Renfo coureur 30 min", sport: "renfo", consigne: "Qualité d'exécution avant le nombre de répétitions.",
-    blocs: [B("echauffement", "Mobilité", { duree_min: 5 }), B("corps", "Circuit", { repetitions: 3, duree_min: 7, recup_min: 1, note: "gainage, squats, fentes, pont fessier, mollets" }),
-      B("calme", "Étirements doux", { duree_min: 4 })] },
-];
-
 export const clone = (x) => JSON.parse(JSON.stringify(x));
 // « libre » : la montre passe à l'étape suivante à la touche Lap (sur piste, de ligne à ligne)
 const UNITS = [["min", "min"], ["s", "s"], ["m", "m"], ["km", "km"], ["lap", "libre (Lap)"]];

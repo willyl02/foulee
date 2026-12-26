@@ -64,7 +64,7 @@ OPEN = {
     "GET /api/coach/seances/{proposal_id}.fit", "GET /api/coach/eleves/{student_id}/seances/{proposal_id}.fit",
     "GET /api/coach/garmin", "POST /api/coach/garmin/relier", "PUT /api/coach/garmin", "DELETE /api/coach/garmin",
     "POST /api/coach/seances/{proposal_id}/montre", "POST /api/coach/montres", "GET /api/notifications/qr.svg",
-    "POST /api/atelier/seance/montre", "POST /api/renfo/seance/montre", "GET /api/plans/moi",
+    "POST /api/atelier/seance/montre", "POST /api/atelier/apercu", "POST /api/renfo/seance/montre", "GET /api/plans/moi",
     "POST /api/plans/{plan_id}/semaines/{num}/envoi", "POST /api/jour/ressenti/{activity_id}/coach",
 }
 

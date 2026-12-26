@@ -7,6 +7,8 @@ const COLORS = [  // [jusqu'à ce % de VMA, couleur] : celles du tableau des all
 ];
 const ZONE_PCT = { 1: 62, 2: 70, 3: 82, 4: 90, 5: 100 };
 const GENRE_PCT = { echauffement: 65, calme: 60, corps: 70, libre: 70 };
+// des efforts qui se courent sans allure visée : dessinés à la hauteur de ce qu'ils demandent
+const NAMED_PCT = [[/c[ôo]tes?\b/i, 95], [/fartlek/i, 86]];
 
 /** Les étapes d'une séance : [{minutes, pct, rest}]. Les blocs à la distance prennent leur durée à l'allure
  * visée (VMA de l'élève, ou 15 km/h) ; un bloc « libre » (touche Lap) compte 1 min 30. */
@@ -14,7 +16,7 @@ export function steps(blocs, vma) {
   const out = [];
   const speedFor = (pct) => ((vma || 15) * (pct || 70)) / 100;  // km/h
   for (const b of blocs || []) {
-    const pct = b.pct_vma || (b.zone_fc ? ZONE_PCT[b.zone_fc] : GENRE_PCT[b.genre] || 70);
+    const pct = b.pct_vma || (b.zone_fc ? ZONE_PCT[b.zone_fc] : NAMED_PCT.find(([name]) => name.test(b.nom || ""))?.[1] || GENRE_PCT[b.genre] || 70);
     let minutes = b.duree_min || 0;
     if (!minutes && b.distance_m) minutes = (b.distance_m / 1000 / speedFor(pct)) * 60;
     if (!minutes) minutes = b.libre ? 1.5 : 0;

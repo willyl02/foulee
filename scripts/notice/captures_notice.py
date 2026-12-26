@@ -49,14 +49,26 @@ def tile(page, name, kind, *, height=None):
 
 def atelier_course(page):
     go(page, APP + "/#/atelier", 4000)
-    page.click('[data-lib] [data-example="2"]')           # VMA courte 10 × 400 m
-    page.wait_for_timeout(700)
+    page.click('[data-lib] [data-famille="qualite"]')
+    page.click('[data-lib] [data-example="qualite:0:3"]')  # VMA courte 10 × 400 m
+    page.wait_for_timeout(1500)                            # le texte de Garmin attend qu'on ait fini de composer
     page.mouse.move(5, 5)
     quiet(page)
     part(page, "atelier-course", ".at", height=1000)
-    part(page, "atelier-course-bloc", ".co-bforms")
     part(page, "atelier-course-apercu", ".at-preview")
     part(page, "atelier-envoi", ".at-actions")
+    part(page, "atelier-garmin", ".at-garmin")
+    page.click('[data-lib] [data-example="qualite:3:0"]')  # Seuil 3 × 10 min : trois blocs, un de chaque couleur
+    page.wait_for_timeout(700)
+    page.mouse.move(5, 5)
+    part(page, "atelier-course-bloc", ".co-bforms")
+    page.click('[data-outil="gammes"]')
+    page.click('[data-outil="ld"]')
+    page.click('[data-noms="technique"]')
+    page.wait_for_timeout(1500)                            # l'éclat du nom qui vient de changer est passé
+    page.mouse.move(5, 5)
+    part(page, "atelier-boite", "[data-boite]", height=600, pad=7)
+    part(page, "atelier-nom", ".sn", height=300, pad=7)
 
 
 def atelier_renfo(page):

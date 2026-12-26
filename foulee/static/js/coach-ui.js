@@ -143,6 +143,10 @@ export function watchSummary(res) {
 }
 
 /** Allure pour un % de VMA : « 4:01 /km ». */
+/** La VMA qui donne des allures à cette séance. Une allure au kilomètre n'a de sens qu'à pied : à vélo ou à la nage, la montre
+ *  n'en affiche pas (workout_fit.PACE_SPORTS), Foulée non plus. */
+const ON_FOOT = ["course", "trail", "marche"];
+export const vmaFor = (sport, vma) => (ON_FOOT.includes(sport || "course") ? vma : null);
 export function paceFor(vma, pct) {
   if (!vma || !pct) return "";
   const secs = Math.round(3600 / (vma * pct / 100));
@@ -156,10 +160,15 @@ export const GENRES = {
   libre: { label: "Libre", color: "#a7b1ac" },
 };
 
+/** 45 s · 1 min 30 · 10 min : « 1,5 min » ne se lit pas sur une montre. */
+function amount(minutes) {
+  const s = Math.round(minutes * 60);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${String(s % 60).padStart(2, "0")}` : ""}`;
+}
 /** Un bloc, lisible : « 3 × 10 min · 88 % VMA · récup 2 min ». */
 export function blockSize(b) {
   const size = [];
-  if (b.duree_min) size.push(b.duree_min >= 1 ? `${String(b.duree_min).replace(".", ",")} min` : `${Math.round(b.duree_min * 60)} s`);
+  if (b.duree_min) size.push(amount(b.duree_min));
   if (b.distance_m) size.push(b.distance_m >= 1000 ? `${String(b.distance_m / 1000).replace(".", ",")} km` : `${b.distance_m} m`);
   if (b.libre && !size.length) size.push("libre (touche Lap)");
   return `${(b.repetitions || 1) > 1 ? `${b.repetitions} × ` : ""}${size.join(" / ")}`;
@@ -173,7 +182,7 @@ export function blockIntensity(b) {
 
 export function blockRest(b) {
   if ((b.repetitions || 1) < 2 || !(b.recup_min || b.recup_texte || b.recup_libre)) return "";
-  const rest = b.recup_min ? (b.recup_min >= 1 ? `${String(b.recup_min).replace(".", ",")} min` : `${Math.round(b.recup_min * 60)} s`) : b.recup_libre ? "libre (Lap)" : "";
+  const rest = b.recup_min ? amount(b.recup_min) : b.recup_libre ? "libre (Lap)" : "";
   return `récup ${[rest, b.recup_texte].filter(Boolean).join(" ")}`;
 }
 

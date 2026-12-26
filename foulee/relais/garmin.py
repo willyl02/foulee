@@ -561,14 +561,12 @@ def send(conn: sqlite3.Connection, row: sqlite3.Row, vma: float | None, *, by: s
     if link_row(conn, student_id) is None:
         raise NeedLink(authorize_url(conn, student_id, row["id"], vma))
     vma = vma or _shared_vma(conn, student_id)
-    workout = garmin_training.build(_item(row), vma)
+    item = _item(row)
+    garmin_training.build(item, vma)                         # illisible pour Garmin : on le sait avant de retirer l'ancienne
     previous = conn.execute("SELECT * FROM garmin_envois WHERE proposition_id = ?", (row["id"],)).fetchone()
     if previous is not None:
         _remove_remote(conn, previous)
-    status, data = _with_retry(conn, student_id, "POST", "/workoutportal/workout/v2", workout)
-    if status == 400 and garmin_training.has_zones(workout):  # zones de FC refusées : la zone reste écrite
-        workout = garmin_training.build(_item(row), vma, zones=False)
-        status, data = _with_retry(conn, student_id, "POST", "/workoutportal/workout/v2", workout)
+    status, data = _create(conn, student_id, item, vma)
     workout_id = data.get("workoutId") if isinstance(data, dict) else None
     if status >= 400 or not workout_id:
         log.warning("Séance refusée par Garmin (HTTP %s) : %s", status, str(data)[:300])
@@ -589,6 +587,24 @@ def send(conn: sqlite3.Connection, row: sqlite3.Row, vma: float | None, *, by: s
                  (row["id"], student_id, int(workout_id), schedule_id, day, stamp, by, row["modifie_le"], vma))
     log.info("Séance %s envoyée sur le compte Garmin de %s (%s)", row["id"], student_id, by)
     return {"date": day, "envoye_le": stamp, "par": by}
+
+
+def _create(conn: sqlite3.Connection, account_id: int, item: dict, vma: float | None) -> tuple[int, Any]:
+    """Crée la séance chez Garmin. Refusée (HTTP 400), elle repart plus simple, et ce qu'on enlève reste écrit dans ses
+    étapes : sans les cibles en zone de FC, sans les exercices de la base de Garmin, enfin avec un nom court et sans le
+    déroulé en commentaire. Mieux vaut une séance sobre sur la montre que pas de séance."""
+    workout = garmin_training.build(item, vma)
+    without = {**({"zones": False} if garmin_training.has_zones(workout) else {}),
+               **({"exercises": False} if garmin_training.has_exercises(workout) else {})}
+    tries = [workout, *([garmin_training.build(item, vma, **without)] if without else []),
+             garmin_training.build(item, vma, **without, sobre=True)]
+    status, data = 0, None
+    for step, body in enumerate(tries):
+        status, data = _with_retry(conn, account_id, "POST", "/workoutportal/workout/v2", body)
+        if status != 400:
+            break
+        log.info("Séance refusée par Garmin (essai %s sur %s, HTTP 400) : %s", step + 1, len(tries), str(data)[:200])
+    return status, data
 
 
 def withdraw(conn: sqlite3.Connection, proposal_id: int) -> None:
@@ -727,16 +743,9 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
     except (TypeError, ValueError):
         vma = 0.0
     try:
-        workout = garmin_training.build(item, vma if 8 <= vma <= 30 else None)
+        status, data = _create(conn, account["id"], item, vma if 8 <= vma <= 30 else None)
     except WorkoutError as exc:
         raise GarminError(str(exc)) from None
-    try:
-        status, data = _with_retry(conn, account["id"], "POST", "/workoutportal/workout/v2", workout)
-        if status == 400 and garmin_training.has_exercises(workout):
-            # exercices de la base de Garmin refusés : la séance repart sans eux (ils restent écrits dans les étapes)
-            log.info("Exercices Garmin refusés (HTTP 400) : séance renvoyée sans eux")
-            workout = garmin_training.build(item, vma if 8 <= vma <= 30 else None, exercises=False)
-            status, data = _with_retry(conn, account["id"], "POST", "/workoutportal/workout/v2", workout)
     except NeedLink as need:
         return {"a_relier": True, "adresse": need.url, "raison": need.reason or None}
     workout_id = data.get("workoutId") if isinstance(data, dict) else None
@@ -751,7 +760,7 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
     log.info("Séance perso envoyée sur le compte Garmin de %s : séance %s, planification %s (HTTP %s)", account["id"],
              workout_id, schedule_id if schedule_id is not None else f"sans numéro ({str(data)[:120]})", status)
     replaced = _replace_personal(conn, account["id"], _personal_key(payload), title, day, int(workout_id), schedule_id)
-    _remember_sent(account["id"], title, item["sport"], day)
+    _remember_sent(account["id"], title, item, day)
     return {"envoi": {"date": day, "envoye_le": store.now(), "par": "eleve", "remplace": replaced,
                       "confirme": _confirmed(conn, account["id"], schedule_id, day)}}
 
@@ -783,14 +792,14 @@ def _replace_personal(conn: sqlite3.Connection, account_id: int, key: str | None
     return replaced
 
 
-def _remember_sent(account_id: int, title: str, sport: str, day: str) -> None:
-    """Dans l'espace du compte : le sport de la séance envoyée, que le calendrier de Garmin ne rendra pas."""
+def _remember_sent(account_id: int, title: str, item: dict, day: str) -> None:
+    """Dans l'espace du compte : le sport et les blocs de la séance envoyée, que le calendrier de Garmin ne rendra pas."""
     from .. import calendrier, db
     from . import espaces
 
     try:
         with espaces.using(account_id), db.session() as conn:
-            calendrier.remember_sent(conn, title, sport, day)
+            calendrier.remember_sent(conn, title, item["sport"], day, item["blocs"])
             conn.commit()
     except Exception:  # la séance est partie : ne pas la retenir ne doit pas faire croire à un échec
         log.exception("Séance envoyée non retenue dans l'espace %s", account_id)

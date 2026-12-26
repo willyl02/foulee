@@ -11,10 +11,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import deroule
 from .workout_fit import GENRE_NAMES, PACE_SPORTS, TOLERANCE, WorkoutError, branded, rest_intensity, sides
 
 PROVIDER = "Foulée"   # workoutProvider et workoutSourceId : 20 caractères au plus
 MAX_STEPS = 100       # Garmin : 100 étapes au plus par séance
+NAME_MAX = 80         # le nom d'une séance : sa documentation ne donne pas de limite, les autres applis s'arrêtent là
+SHORT_NAME = 50       # … et si Garmin refuse, un nom qui est toujours passé
 SPORTS = {  # famille Foulée → sport de la Training API
     "course": "RUNNING", "trail": "RUNNING", "velo": "CYCLING", "natation": "LAP_SWIMMING",
     "renfo": "STRENGTH_TRAINING", "cardio": "CARDIO_TRAINING", "souplesse": "YOGA",
@@ -84,11 +87,22 @@ def has_exercises(workout: dict) -> bool:
     return any(walk(seg.get("steps") or []) for seg in workout.get("segments") or [])
 
 
-def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool = True) -> dict[str, Any]:
+def named(item: dict, vma: float | None, *, sobre: bool = False) -> dict[str, str | None]:
+    """Le nom et le commentaire de la séance dans Garmin Connect : ce que montre son calendrier, et ce qu'on y lit en
+    l'ouvrant. ``sobre`` : un nom court et la consigne seule, si Garmin a refusé mieux."""
+    whole = branded(item.get("titre"), 200)
+    name = branded(item.get("titre"), SHORT_NAME if sobre else NAME_MAX)
+    comment = (item.get("consigne") or None) and str(item["consigne"])[:deroule.LIMIT] if sobre else \
+        deroule.commentaire(item, vma, avant=whole if len(name) < len(whole) else None)
+    return {"workoutName": name, "description": comment}
+
+
+def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool = True, sobre: bool = False) -> dict[str, Any]:
     """La séance (``item`` : titre, sport, blocs, consigne, circuit) au format de la Training API.
 
     ``zones`` : cibles en zone de FC (sinon la zone n'est rappelée que dans la description de l'étape) ;
-    ``exercises`` : les exercices de renfo de la base de Garmin (sinon seulement leur nom en description).
+    ``exercises`` : les exercices de renfo de la base de Garmin (sinon seulement leur nom en description) ;
+    ``sobre`` : voir ``named``.
     """
     family = item.get("sport") or "course"
     sport = SPORTS.get(family, "GENERIC")
@@ -150,8 +164,7 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
         raise WorkoutError("Cette séance n'a aucun bloc.")
     if order > MAX_STEPS:
         raise WorkoutError(f"Cette séance compte {order} étapes : Garmin en accepte {MAX_STEPS} au plus.")
-    workout = {"workoutName": branded(item.get("titre"), 50),
-               "description": (item.get("consigne") or None) and item["consigne"][:1024],
+    workout = {**named(item, vma, sobre=sobre),
                "sport": sport, "workoutProvider": PROVIDER, "workoutSourceId": PROVIDER,
                "isSessionTransitionEnabled": False,
                "segments": [{"segmentOrder": 1, "sport": sport, "steps": steps}]}

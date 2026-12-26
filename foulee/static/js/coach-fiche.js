@@ -8,7 +8,7 @@ import { pickPlan } from "./coach-groupe.js";
 import { icon, retour } from "./icons.js";
 import {
   avatar, blocksHtml, card, feeling, renfoHtml, dayLabel, dur, km, loading, mountThread, oneColumn, rdel, rget, sessionFigures, splitProposals,
-  sportIcon, statusChip, traceSvg, watchLine, watchSummary, zoneProfilesHTML, myCoachHome, prepButton, rput,
+  sportIcon, statusChip, traceSvg, vmaFor, watchLine, watchSummary, zoneProfilesHTML, myCoachHome, prepButton, rput,
 } from "./coach-ui.js";
 import { beam, headline, pairs } from "./tiles-renfo.js";
 import { ask } from "./fenetres.js";
@@ -286,7 +286,7 @@ export async function renderSession(ctx, sid, key) {
         <section class="coach-card"><div class="co-stats">${stats.map(([k, v]) => `<div><small>${k}</small><b>${F.escape(v)}</b></div>`).join("")}</div>
           ${feeling(s) ? `<p class="co-said">${icon(s.effort >= 8 ? "flame" : "heart")}<span><small>${coachSide ? "Son ressenti" : "Ton ressenti"}</small>${F.escape(feeling(s))}</span></p>` : ""}
           ${s.description ? `<blockquote class="co-quote">${F.escape(s.description)}</blockquote>` : ""}</section>
-        ${prop ? `<section class="coach-card"><h2>${icon("layers")}Ce qui était proposé : ${F.escape(prop.titre)}</h2>${prop.renfo ? renfoHtml(prop.renfo) : blocksHtml(prop.blocs, data.vma_kmh)}
+        ${prop ? `<section class="coach-card"><h2>${icon("layers")}Ce qui était proposé : ${F.escape(prop.titre)}</h2>${prop.renfo ? renfoHtml(prop.renfo) : blocksHtml(prop.blocs, vmaFor(prop.sport, data.vma_kmh))}
           ${prop.consigne ? `<p class="co-consigne">« ${F.escape(prop.consigne)} »</p>` : ""}</section>` : ""}
         ${s.tours?.length ? `<section class="coach-card"><h2>${icon("list")}Tours <span class="co-count">${s.tours.length}</span></h2>${lapsTable(s.tours, running)}</section>` : ""}
         ${s.renfo?.length ? `<section class="coach-card"><h2>${icon("dumbbell")}Renforcement</h2><div class="co-table-wrap"><table class="co-tbl"><thead><tr><th>Exercice</th><th>Séries</th><th>Répétitions</th><th>Charge</th><th>Chaîne</th></tr></thead><tbody>

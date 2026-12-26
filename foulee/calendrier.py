@@ -636,16 +636,29 @@ def sport_of(title: str) -> str | None:
 SENT_KEY = "seances_envoyees"   # les séances que Foulée a envoyées sur la montre : [{titre, sport, date}]
 
 
-def remember_sent(conn: sqlite3.Connection, title: str, sport: str, day: str) -> None:
-    """Une séance envoyée sur la montre par Foulée : le calendrier de Garmin ne la rendra que par son nom (« Ma
-    routine #1 »), on retient son vrai sport."""
+def _sent(conn: sqlite3.Connection) -> list[dict]:
     try:
-        sent = [x for x in json.loads(db.get_meta(conn, SENT_KEY) or "[]") if isinstance(x, dict)]
+        return [x for x in json.loads(db.get_meta(conn, SENT_KEY) or "[]") if isinstance(x, dict) and x.get("titre")]
     except (TypeError, ValueError):
-        sent = []
-    sent = [x for x in sent if not (x.get("titre") == title and x.get("date") == day)]
-    sent.append({"titre": title, "sport": sport, "date": day})
+        return []
+
+
+def remember_sent(conn: sqlite3.Connection, title: str, sport: str, day: str, blocks: list[dict] | None = None) -> None:
+    """Une séance envoyée sur la montre par Foulée : le calendrier de Garmin ne la rendra que par son nom (« Ma
+    routine #1 »), on retient son vrai sport, et ses blocs : lus dans un nom, « 5 × 1000 r2' » devenait 5 × 2 min."""
+    sent = [x for x in _sent(conn) if not (x["titre"] == title and x.get("date") == day)]
+    sent.append({"titre": title, "sport": sport, "date": day, **({"blocs": blocks} if blocks and sport != "renfo" else {})})
     db.set_meta(conn, SENT_KEY, json.dumps(sent[-300:], ensure_ascii=False))
+
+
+def _sent_blocks(sent: list[dict], title: str, day: str) -> list[dict] | None:
+    """Les blocs d'une séance envoyée par Foulée pour ce jour-là, reconnue à son nom, même coupé par Garmin."""
+    name = appariement.norm(title)
+    for item in reversed(sent):
+        full = appariement.norm(item["titre"])
+        if item.get("blocs") and item.get("date") == day and name and (full == name or (len(name) >= 15 and full.startswith(name))):
+            return item["blocs"]
+    return None
 
 
 def known_sports(conn: sqlite3.Connection) -> dict[str, str]:
@@ -662,12 +675,9 @@ def known_sports(conn: sqlite3.Connection) -> dict[str, str]:
             out[appariement.norm(item.get("titre"))] = "renfo"
     except Exception:  # une séance illisible ne casse pas le calendrier
         LOG.exception("Séances de l'Atelier illisibles pour le calendrier")
-    try:
-        for item in json.loads(db.get_meta(conn, SENT_KEY) or "[]"):
-            if isinstance(item, dict) and item.get("titre") and item.get("sport"):
-                out[appariement.norm(item["titre"])] = item["sport"]
-    except (TypeError, ValueError):
-        pass
+    for item in _sent(conn):
+        if item.get("sport"):
+            out[appariement.norm(item["titre"])] = item["sport"]
     from .garmin import seances as garmin_seances
     try:
         rows = conn.execute("SELECT json FROM garmin_workouts WHERE id LIKE 'activite:%' AND status = 200").fetchall()
@@ -1013,7 +1023,7 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
     vma = (db.get_settings(conn).get("vma_kmh") or None)
     garmin = garmin_seances.stored(conn, [w for r in events if (w := garmin_seances.workout_id(r["uid"]))])
     sport_fix = {}
-    known = known_sports(conn)
+    known, sent = known_sports(conn), _sent(conn)
     for row in events:
         workout = garmin.get(garmin_seances.workout_id(row["uid"]) or "")
         if workout and (sport := garmin_seances.sport_of(workout)) and sport != row["sport"]:
@@ -1032,7 +1042,7 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
             continue
         uid = row["uid"] or ""
         coach_item = proposals.get(int(uid[6:])) if uid.startswith("coach:") and uid[6:].isdigit() else None
-        blocks = coach_item.get("blocs") or [] if coach_item else None
+        blocks = coach_item.get("blocs") or [] if coach_item else _sent_blocks(sent, row["title"], row["date"])
         sketches[row["id"]] = esquisse.read(row["title"], row["description"], vma, running) if blocks is None else \
             esquisse.Sketch(blocks, minutes=esquisse.duration(blocks, vma, running))
 
