@@ -62,19 +62,35 @@
     <li>Écris une <b>consigne</b> si tu veux (1 500 caractères) : elle part avec la séance.</li>
     <li>Vérifie à droite la durée et les allures, puis garde-la et envoie-la.</li>
   </ol>
+  <h3 id="annuler" data-ix="annuler, rétablir (séance);Ctrl+Z (séance)">Un geste de travers ? Annule-le</h3>
+  <p>Les deux flèches <b>« Annuler »</b> et <b>« Rétablir »</b>, en haut du cadre (à côté de la boîte à outils sur un téléphone), reviennent en arrière geste par geste : un outil, un bloc
+    déplacé ou supprimé, un nombre corrigé, et même une autre séance ouverte par erreur. Au clavier : <kbd>Ctrl</kbd>+<kbd>Z</kbd> et <kbd>Ctrl</kbd>+<kbd>Y</kbd>. Elles sont aussi dans l'Atelier renfo
+    et sur la page du coach.</p>
   <h3 id="boite-a-outils" data-ix="boîte à outils (séance de course);gammes (ajouter);lignes droites (ajouter)">La boîte à outils</h3>
   {{FIG:atelier-boite|Un clic pose le bloc à sa place. Coché : il est déjà dans la séance.|150}}
+  <p>Un mot que tu ne connais pas ? Arrête la souris sur l'outil : une <b>info-bulle</b> dit ce que c'est, à quoi ça sert, et ce que le clic ajoute. Sur un téléphone, appuie longtemps
+    dessus. Le <b>« ? »</b>, à côté du titre, les explique tous d'un coup.</p>
+  {{FIG:atelier-bulle|« PPG », ça veut dire quoi ? L'info-bulle répond.|105}}
   <table class="ref wrap">
     <tr><td>Échauffement, Gammes, Lignes droites, Retour au calme</td><td>Un clic les met à leur place, un second les enlève. Dans un simple footing, les gammes et les
       lignes droites (6, plus vives) vont à la fin.</td></tr>
     <tr><td>Footing, 30/30, 1 min / 1 min, 200 m, 400 m, 3 min, 1000 m, Côtes, Fartlek, Seuil, Allure 10 km, Allure semi, Allure marathon</td><td>Un bloc tout prêt, à la
       dose courante. Il y a déjà un effort ? Foulée glisse 3 min de récup entre les deux.</td></tr>
+    <tr><td>Transition : Temps</td><td>3 min entre deux blocs, pour souffler, boire ou marcher. La montre repart toute seule.</td></tr>
+    <tr><td>Transition : Appui sur Lap</td><td>La montre attend que tu appuies sur <b>Lap</b>. Pour le stade, surtout (ci-dessous).</td></tr>
     <tr><td>Une série de plus</td><td>Refait le dernier effort après 3 min de récup : « 8 × 30/30 » devient « 2 × (8 × 30/30) ».</td></tr>
-    <tr><td>Récup 3 min</td><td>Une pause en trottinant ou en marchant.</td></tr>
-    <tr><td>PPG</td><td>10 min de gainage, squats et fentes, après le retour au calme.</td></tr>
+    <tr><td>PPG</td><td>Préparation physique générale : 10 min de gainage, squats et fentes, après le retour au calme.</td></tr>
     <tr><td>Bloc vide</td><td>À remplir toi-même. « Ajouter un bloc », sous la séance, fait la même chose.</td></tr>
   </table>
-  <p>Sur ordinateur, laisse la souris sur un bouton : sa dose s'affiche.</p>
+  <h3 id="transition" data-ix="transition (séance);stade (séance);piste (séance au stade)">Au stade : les transitions</h3>
+  <p>Entre l'échauffement et la première fraction, il faut le temps de rejoindre la piste, de boire, de changer de chaussures, de se placer au départ. Une <b>transition</b> lui fait une place
+    dans la séance.</p>
+  <ul>
+    <li><b>Où se pose-t-elle ?</b> Juste après le bloc où tu es (il est entouré d'un trait fin). Sinon, au premier clic avant le corps de séance, au deuxième avant le retour au calme. Les flèches
+      du bloc la déplacent.</li>
+    <li><b>Sur la montre</b>, c'est une récupération, sans allure à tenir : elle ne vibre pas si tu marches.</li>
+    <li><b>Dans la durée de la séance</b>, une transition à la touche Lap compte 1 min 30. Elle n'ajoute pas de kilomètres, et n'entre dans le nom technique qu'entre deux efforts (« R Lap »).</li>
+  </ul>
   <h3 id="nom-seance" data-ix="nom d'une séance (classique, technique);titre technique;abréviations des séances;r2', R3' (récup)">Le nom : classique ou technique</h3>
   {{FIG:atelier-nom|« Technique » : le nom s'écrit pendant que tu composes.|150}}
   <table class="ref wrap">
@@ -94,7 +110,7 @@
   {{FIG:atelier-course-bloc|Trois blocs : échauffement (bleu), corps de séance (orange), retour au calme (vert).|105}}
   <table class="ref wrap">
     <tr><th>Case</th><th>Ce que tu y mets</th></tr>
-    <tr><td>Type</td><td>Échauffement, corps de séance, retour au calme, ou libre (la récup entre deux séries, la PPG). Il donne la couleur, et le bon mot sur la montre.</td></tr>
+    <tr><td>Type</td><td>Échauffement, corps de séance, retour au calme, transition (une pause entre deux blocs) ou libre (la PPG). Il donne la couleur, et le bon mot sur la montre.</td></tr>
     <tr><td>Nom</td><td>Ce que tu veux lire : « 400 m », « Côtes », « Allure semi » (60 caractères).</td></tr>
     <tr><td>Répétitions</td><td>De 1 à 50. À partir de 2, la <b>récup</b> apparaît.</td></tr>
     <tr><td>Durée ou distance</td><td>En minutes, secondes, mètres ou kilomètres, virgule acceptée (« 1,5 »). Ou <b>« libre (Lap) »</b>.</td></tr>
@@ -107,10 +123,11 @@
     au moins une précision, sinon Foulée le signale.</p>
   <h3 id="lap" data-ix="Lap (touche);étape libre">« Libre (Lap) » : c'est toi qui décides</h3>
   <p>L'étape dure jusqu'à ce que tu appuies sur la touche <b>Lap</b> de ta montre. Pratique sur piste, de ligne à ligne, pour des gammes, ou pour une récup
-    « quand je suis prêt ». Dans les estimations, Foulée la compte 1 min 30.</p>
+    « quand je suis prêt ». N'importe quel bloc peut finir ainsi : choisis « libre (Lap) » à la place des minutes. Dans les estimations, Foulée la compte 1 min 30.</p>
   <h3>Écrire une séance plus riche</h3>
   <table class="ref wrap">
     <tr><th>Ce que tu veux faire</th><th>Comment l'écrire</th></tr>
+    <tr><td>10 × 400 m au stade</td><td>« Gammes », « Lignes droites », « Appui sur Lap », « 400 m », et encore « Appui sur Lap » : la montre t'attend au départ, puis avant le retour au calme.</td></tr>
     <tr><td>Une pyramide 1-2-3-2-1 min</td><td>Pars de la pyramide toute faite. Ou bien : cinq blocs « corps de séance », chacun répété 1 fois ; entre eux, un bloc court de trot.</td></tr>
     <tr><td>2 séries de 6 × 300 m</td><td>« 200 m » dans la boîte à outils, corrigé en 6 × 300 m, puis « Une série de plus ».</td></tr>
     <tr><td>Un footing avec lignes droites</td><td>« Footing », puis « Lignes droites » : elles se mettent à la fin.</td></tr>

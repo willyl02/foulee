@@ -6,7 +6,7 @@
 // Pour un coach (« Proposer une séance » → Renfo), la même page compose une séance de renfo pour ses élèves : « Pour
 // qui » en tête, « Ce que l'élève verra » à droite, la même bibliothèque que pour soi, et « Envoyer à … ».
 import * as api from "./api.js";
-import { B, blockForm, clone, readBlock, showRest, SPORTS } from "./bloc-editor.js";
+import { blockForm, clone, readBlock, showRest, SPORTS } from "./bloc-editor.js";
 import { avatar, blocksHtml, dayStillAhead, renfoHtml, rpost, rput, totalMinutes, vmaFor, watchSummary } from "./coach-ui.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
@@ -22,6 +22,7 @@ import { beam, headline, targetLabel } from "./tiles-renfo.js";
 import { ask, askText } from "./fenetres.js";
 import { keepFocus } from "./focus.js";
 import { guard, release } from "./garde.js";
+import { fleches, historique } from "./seance-historique.js";
 import { chooser, naming } from "./seance-nom.js";
 import { boite, BRIQUES, ecouter } from "./seance-outils.js";
 import { FAMILLES, ligne, liste, trouver } from "./seances-types.js";
@@ -224,18 +225,18 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     if (course) {
       const s = S.course;
       box.innerHTML = `<div class="at-edit-h"><h2>${icon("edit")}${data.seances.some((x) => x.id === s.id) ? "Ma séance" : "Nouvelle séance"}</h2>
-          <select data-f="sport" aria-label="Sport" title="Sport">${RUN_SPORTS.map(([k, l]) => `<option value="${k}" ${k === s.sport ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          ${fleches()}<select data-f="sport" aria-label="Sport" title="Sport">${RUN_SPORTS.map(([k, l]) => `<option value="${k}" ${k === s.sport ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         ${chooser()}
-        <p class="co-lbl">Boîte à outils</p><div data-boite></div>
+        <div data-boite></div>
         <p class="co-lbl">Déroulé</p><div class="co-bforms" data-blocks></div>
-        <div class="inline-actions" style="margin:10px 0 4px"><button type="button" class="btn btn-ghost" data-add-block>${icon("plus")}Ajouter un bloc</button><span class="muted" data-total></span></div>
+        <div class="inline-actions" style="margin:10px 0 4px"><button type="button" class="btn btn-ghost" data-ajouter>${icon("plus")}Ajouter un bloc</button><span class="muted" data-total></span></div>
         <label class="field"><span>Consigne (facultatif)</span><textarea data-f="consigne" rows="2" maxlength="1500" placeholder="Ce qui compte dans cette séance, en une ou deux phrases.">${F.escape(s.consigne || "")}</textarea></label>
         ${actionsHTML(true)}`;
       nom.attach(box, () => { readRun(); drawSide(); });
       drawBlocks();
     } else {
       const s = S.renfo;
-      box.innerHTML = `<h2>${icon("dumbbell")}${s.id && data.renfo.some((x) => x.id === s.id) ? "Ma séance de renfo" : "Nouvelle séance de renfo"}</h2>
+      box.innerHTML = `<div class="at-edit-h"><h2>${icon("dumbbell")}${data.renfo.some((x) => x.id === s.id) ? "Ma séance de renfo" : "Nouvelle séance de renfo"}</h2>${fleches()}</div>
         <label class="field"><span>Nom</span><input type="text" data-f="titre" maxlength="80" value="${F.escape(s.titre)}" placeholder="ex. Renfo arrière"></label>
         <div class="rs-list" data-list></div>
         <div class="rs-add">${CAT ? `<button type="button" class="btn" data-xp-toggle aria-expanded="${S.xp.open}">${icon("plus")}Ajouter un exercice</button>
@@ -597,7 +598,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       S.link = null;
       drawLib();
       drawEdit();
-      mark();
+      settled();
       toast(`${r.exercices.length} exercices proposés : ajuste-les, puis garde la séance si elle te plaît.`);
       if (window.innerWidth < 900) $("[data-edit]").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
@@ -610,10 +611,10 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   /** Le nom et le commentaire que Garmin Connect montrera, demandés au serveur : c'est lui qui les écrit en envoyant. */
   const garmin = { shown: null, timer: null, asked: 0 };
   function drawGarmin() {
-    const box = $("[data-garmin]");
+    const box = $("[data-chez-garmin]");
     if (!box) return;
     const show = () => {
-      const seen = $("[data-garmin]");
+      const seen = $("[data-chez-garmin]");
       if (!seen || !garmin.shown) return;
       const { nom: name, commentaire } = garmin.shown;
       seen.innerHTML = name ? `<div class="co-prevcard at-comment"><b>${F.escape(name)}</b><p>${F.escape(commentaire)}</p></div>
@@ -629,8 +630,19 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       } catch { /* sans réseau : le dernier aperçu reste */ }
     }, garmin.shown ? 300 : 0);
   }
+  // « Annuler » et « Rétablir » : la course a son passé, le renfo le sien
+  const past = historique({
+    fil: () => S.tab,
+    lire: () => (S.tab === "course" ? { seance: S.course, type: S.type } : { seance: S.renfo }),
+    poser: ({ seance, type }) => {
+      if (S.tab === "course") { Object.assign(S, { course: seance, type }); nom.adopt(); } else S.renfo = seance;
+      drawLib();
+      keepFocus($("[data-edit]"), drawEdit);
+    },
+  });
   let balanceTimer = null;
   function drawSide() {
+    past.noter();
     const side = $("[data-side]");
     if (S.tab === "course") {
       const s = S.course;
@@ -642,7 +654,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
           <div class="at-sketch">${sketchSVG(s.blocs, { vma: data.vma, height: 34 })}</div>
           ${blocksHtml(s.blocs, vma)}${s.consigne ? `<p class="co-consigne">« ${F.escape(s.consigne)} »</p>` : ""}</div>
         <p class="hint">${!vmaFor(s.sport, true) ? "Pas d'allure au kilomètre pour ce sport : ta montre rappelle le pourcentage, ou surveille ta zone de FC." : vma ? `Allures calculées sur ta VMA de ${F.dec1(data.vma)} km/h (Réglages → Moi) : sur la montre, une fourchette de ± 3 %.` : "Donne ta VMA dans Réglages → Moi pour voir les allures."}</p></section>
-        ${data.montre ? `<section class="coach-card at-garmin"><h2>${icon("calendar")}Dans ton calendrier Garmin</h2><div data-garmin></div></section>` : ""}`;
+        ${data.montre ? `<section class="coach-card at-garmin"><h2>${icon("calendar")}Dans ton calendrier Garmin</h2><div data-chez-garmin></div></section>` : ""}`;
       drawGarmin();
       $("[data-total]") && ($("[data-total]").textContent = t.minutes ? `Durée totale : ${F.duration(t.minutes * 60, { short: true })}${t.km ? ` · environ ${F.dec1(t.km)} km` : ""}` : "");
       return;
@@ -820,7 +832,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
 
   // Chaque séance telle qu'elle s'est ouverte, a été gardée ou envoyée : au-delà, il y a du travail à perdre
   const opened = {};
-  const mark = () => { read(); opened[S.tab] = JSON.stringify(current()); };
+  const settled = () => { read(); opened[S.tab] = JSON.stringify(current()); };
   const changed = (tab) => tab in opened && JSON.stringify(tab === "course" ? S.course : S.renfo) !== opened[tab];
   guard(() => {
     if (!$("[data-edit]")?.isConnected) return null;
@@ -870,7 +882,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       toast(`« ${kept.titre} » est dans tes séances.`);
       drawLib();
       drawEdit();
-      mark();
+      settled();
     } catch (err) { toast(err.message, { error: true }); }
   }
   async function drop(id = current().id) {
@@ -894,7 +906,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     try {
       const res = await api.post(S.tab === "course" ? "/api/atelier/seance/montre" : "/api/renfo/seance/montre", { seance: s, date: day });
       if (res.envoi) {
-        mark();
+        settled();
         S.link = null;
         const when = F.dateLong(res.envoi.date, { weekday: true });
         // « confirme » : Foulée a relu la planification chez Garmin (true), ne l'y a pas trouvée (false), ne sait pas
@@ -915,7 +927,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     if (!valid()) return;
     try {
       download(await api.postForFile(S.tab === "course" ? "/api/atelier/seance.fit" : "/api/renfo/seance.fit", { seance: current() }));
-      mark();
+      settled();
       toast("Fichier .fit téléchargé : montre branchée en USB, copie-le dans le dossier GARMIN\\NewFiles.");
     } catch (err) { toast(err.message, { error: true }); }
   }
@@ -933,11 +945,6 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     if (S.tab === "course") {
       ecouter(box, { blocs: () => { readRun(); return S.course.blocs; }, poser: (blocs) => { S.course.blocs = blocs; drawBlocks(); } });
       box.querySelector('[data-f="sport"]').addEventListener("change", () => { readRun(); drawSide(); });
-      box.querySelector("[data-add-block]").addEventListener("click", () => {
-        readRun();
-        S.course.blocs.push(B("corps", "", { duree_min: 10, pct_vma: 75 }));
-        drawBlocks();
-      });
       return;
     }
     const list = box.querySelector("[data-list]");
@@ -1087,7 +1094,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     S.link = null;
     drawLib();
     drawEdit();
-    mark();
+    settled();
     if (note) toast(note);
     if (window.innerWidth < 900) $("[data-edit]").scrollIntoView({ behavior: "smooth", block: "start" });
   });
@@ -1101,12 +1108,13 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     history.replaceState(null, "", `#/atelier${S.tab === "renfo" ? "?onglet=renfo" : ""}`);
     drawLib();
     drawEdit();
-    if (!(S.tab in opened)) mark();
+    if (!(S.tab in opened)) settled();
   }));
 
+  past.attacher($("[data-edit]"));
   drawLib();
   drawEdit();
-  mark();
+  settled();
   drawWho();
 }
 

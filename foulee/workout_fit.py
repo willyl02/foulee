@@ -28,7 +28,8 @@ SPORTS = {   # famille Foulée → (sport, sous-sport) FIT
     "marche": ("walking", "generic"), "autre": ("generic", "generic"),
 }
 INTENSITY = {"echauffement": "warmup", "calme": "cooldown", "corps": "active", "libre": "active"}
-GENRE_NAMES = {"echauffement": "Échauffement", "calme": "Retour au calme", "corps": "Effort", "libre": "Libre"}
+GENRE_NAMES = {"echauffement": "Échauffement", "calme": "Retour au calme", "corps": "Effort", "transition": "Transition",
+               "libre": "Libre"}
 
 
 # Un exercice « par côté » : une étape par côté, dans l'ordre où on les fait
@@ -89,6 +90,12 @@ def rest_intensity(sport: str | None) -> str:
     return "rest" if sport == "renfo" else "recovery"
 
 
+def intensity(genre: str, sport: str | None) -> str:
+    """Ce que la montre fait d'une étape. Une transition (rejoindre la piste, souffler entre deux séries) est une récup : elle ne
+    compte pas comme un effort."""
+    return rest_intensity(sport) if genre == "transition" else INTENSITY.get(genre, "active")
+
+
 def _rest_step(minutes: float, sport: str, text: str | None = None, name: str = "Récup") -> dict:
     return {"wkt_step_name": name, "intensity": rest_intensity(sport), "target_type": "open",
             "duration_type": "time" if minutes else "open",
@@ -103,7 +110,7 @@ def _effort_step(block: dict, sport: str, vma: float | None, side: str = "") -> 
     notes = " · ".join(x for x in (side, said, block.get("note")) if x)
     step = {"wkt_step_name": (block.get("nom") or GENRE_NAMES.get(genre, "Étape"))[:32],
             "duration_type": kind, "duration_value": value, **target,
-            "intensity": INTENSITY.get(genre, "active"), **({"notes": notes[:80]} if notes else {})}
+            "intensity": intensity(genre, sport), **({"notes": notes[:80]} if notes else {})}
     # Renfo : l'exercice de la base de Garmin (la montre l'affiche avec son animation), les répétitions qu'elle
     # compte quand le nombre est simple, et la charge
     ids = renfo_catalogue.fit_ids(block.get("garmin")) if block.get("garmin") else None

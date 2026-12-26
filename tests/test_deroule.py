@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 from test_atelier import ADDRESS, HEADERS, PASSWORD, RUN
 from test_relais_garmin import accept, fake, propose, relay, token  # noqa: F401 — les branchements du faux Garmin
 
-from foulee import calendrier, coach, db, deroule, garmin_training, reglages, renfo_seances
-from foulee.relais import store
+from foulee import calendrier, coach, db, deroule, esquisse, garmin_training, reglages, renfo_seances, workout_fit
+from foulee.relais import club, store
 from foulee.web import create_app
 
 WARM = [{"genre": "echauffement", "nom": "Échauffement", "duree_min": 20, "pct_vma": 65},
@@ -47,6 +47,25 @@ def test_every_way_to_write_a_block():
     assert line(nom="Endurance", duree_min=95) == "Endurance : 1 h 35"
     assert line(nom="Ligne à ligne", repetitions=10, libre=True, recup_libre=True) == "Ligne à ligne : 10 fois, à la touche Lap, récup à la touche Lap"
     assert line(nom="", duree_min=12, note="au feeling") == "Effort : 12 min. au feeling"
+
+
+def test_a_transition_is_a_break_not_an_effort():
+    """Au stade : le temps de rejoindre la piste, puis de souffler. La montre la compte comme une récup, attend la touche Lap s'il
+    le faut, et ne demande aucune allure ; la durée de la séance reste écrite."""
+    lap, timed = {"genre": "transition", "nom": "", "libre": True}, {"genre": "transition", "nom": "Transition", "duree_min": 3}
+    fast = {"genre": "corps", "nom": "400 m", "repetitions": 10, "distance_m": 400, "pct_vma": 100, "recup_min": 1.5}
+    blocks = club.clean_blocks([WARM[0], lap, fast, timed, CALM])
+    assert [b["nom"] for b in blocks if b["genre"] == "transition"] == ["Transition", "Transition"]
+    text = deroule.commentaire({"sport": "course", "blocs": blocks}, 15).splitlines()
+    assert text[0] == "Environ 1 h 04" and esquisse.duration(blocks, 15) == 64    # 20 + 1,5 + 29,5 + 3 + 10
+    assert text[2] == "• Transition : jusqu'à la touche Lap" and text[4] == "• Transition : 3 min"
+    steps = garmin_training.build({"sport": "course", "blocs": blocks}, 15)["segments"][0]["steps"]
+    seen = [(s["intensity"], s["durationType"], s["targetType"]) for s in steps if s["type"] == "WorkoutStep"]
+    assert seen[1] == ("RECOVERY", "OPEN", "OPEN") and seen[2] == ("RECOVERY", "TIME", "OPEN")
+    fit = workout_fit.steps_for({"sport": "course", "blocs": blocks}, 15)
+    assert (fit[1]["intensity"], fit[1]["duration_type"], fit[1]["target_type"]) == ("recovery", "open", "open")
+    # un effort à la touche Lap, lui, laisse la durée inconnue
+    assert esquisse.duration([*blocks, {"genre": "corps", "libre": True}], 15) is None
 
 
 def test_strength_sessions_say_their_exercises():

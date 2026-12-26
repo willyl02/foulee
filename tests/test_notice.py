@@ -66,7 +66,7 @@ def test_the_ready_made_sessions_and_the_toolbox_are_those_of_the_atelier():
     assert len(sessions) == 28 and "Vingt-huit séances" in page
     assert not [s for s in sessions if s not in cells]
     box = js["seance-outils"].split("export const BOITE", 1)[1].split("const ONLY_ONE", 1)[0]
-    tools = re.findall(r'\["[\w-]+", "([^"]+)"\]', box)
+    tools = re.findall(r'\["[\w-]+", "([^"]+)", "', box)
     assert len(tools) > 15 and not [t for t in tools if not any(t in c for c in cells)]
 
 

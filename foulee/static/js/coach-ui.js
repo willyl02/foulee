@@ -157,7 +157,8 @@ export const GENRES = {
   echauffement: { label: "Échauffement", color: "#6fa8dc" },
   corps: { label: "Corps de séance", color: "#e69138" },
   calme: { label: "Retour au calme", color: "#93c47d" },
-  libre: { label: "Libre", color: "#a7b1ac" },
+  transition: { label: "Transition", color: "#a7b1ac" },
+  libre: { label: "Libre", color: "#a08bc9" },
 };
 
 /** 45 s · 1 min 30 · 10 min : « 1,5 min » ne se lit pas sur une montre. */
@@ -170,7 +171,7 @@ export function blockSize(b) {
   const size = [];
   if (b.duree_min) size.push(amount(b.duree_min));
   if (b.distance_m) size.push(b.distance_m >= 1000 ? `${String(b.distance_m / 1000).replace(".", ",")} km` : `${b.distance_m} m`);
-  if (b.libre && !size.length) size.push("libre (touche Lap)");
+  if (b.libre && !size.length) return (b.repetitions || 1) > 1 ? `${b.repetitions} fois, à la touche Lap` : "jusqu'à la touche Lap";
   return `${(b.repetitions || 1) > 1 ? `${b.repetitions} × ` : ""}${size.join(" / ")}`;
 }
 
@@ -182,7 +183,7 @@ export function blockIntensity(b) {
 
 export function blockRest(b) {
   if ((b.repetitions || 1) < 2 || !(b.recup_min || b.recup_texte || b.recup_libre)) return "";
-  const rest = b.recup_min ? amount(b.recup_min) : b.recup_libre ? "libre (Lap)" : "";
+  const rest = b.recup_min ? amount(b.recup_min) : b.recup_libre ? "à la touche Lap" : "";
   return `récup ${[rest, b.recup_texte].filter(Boolean).join(" ")}`;
 }
 
@@ -217,7 +218,8 @@ export function renfoHtml(r, { anim = (e) => e.anim, muscles = (e) => e.muscles 
   </div>`;
 }
 
-/** Durée totale estimée d'une séance (minutes) ; les blocs à la distance comptent avec l'allure si elle est connue. */
+/** Durée totale estimée d'une séance (minutes) ; les blocs à la distance comptent avec l'allure si elle est connue. Jusqu'à la
+ *  touche Lap : 1 min 30, comme sur le dessin et dans le calendrier. Une transition ne fait pas de kilomètres. */
 export function totalMinutes(blocs, vma) {
   let total = 0;
   let meters = 0;
@@ -228,10 +230,12 @@ export function totalMinutes(blocs, vma) {
       meters += reps * b.distance_m;
       const speed = vma && b.pct_vma ? vma * b.pct_vma / 100 : vma ? vma * 0.7 : 10;
       one = (b.distance_m / 1000) / speed * 60;
-    } else if (one && vma) {
+    } else if (!one && b.libre) {
+      one = 1.5;
+    } else if (one && vma && b.genre !== "transition") {
       meters += reps * one / 60 * (vma * (b.pct_vma || 65) / 100) * 1000;
     }
-    total += reps * one + (reps > 1 ? (reps - 1) * (b.recup_min || 0) : 0);
+    total += reps * one + (reps - 1) * (b.recup_min || (b.recup_libre || b.recup_texte ? 1.5 : 0));
   }
   return { minutes: Math.round(total), km: meters ? Math.round(meters / 100) / 10 : null };
 }

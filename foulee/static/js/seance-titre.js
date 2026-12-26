@@ -15,6 +15,8 @@ export function kindOf(b) {
   if (/lignes?\s+droites?|\bld\b/.test(name)) return "ld";
   if (/\bppg\b|gainage/.test(name)) return "ppg";
   if (b.genre === "echauffement" || b.genre === "calme") return b.genre;
+  if (b.genre === "transition") return "pause";
+  // les séances gardées avant que la transition ait son genre à elle
   if (/entre les s[ée]ries/.test(name) || (b.genre === "libre" && /^(r[ée]cup|trot|marche|pause)/.test(name))) return "pause";
   return "corps";
 }
@@ -72,7 +74,7 @@ function token(b) {
   if (kind === "gammes") return "gammes";
   if (kind === "ld") return `${n} LD`;
   if (kind === "ppg") return `PPG${b.duree_min ? ` ${short(b.duree_min)}` : ""}`;
-  if (kind === "pause") return `R${size}`;
+  if (kind === "pause") return b.libre ? "R Lap" : `R${size}`;
   if (kind !== "corps") return size;
   const both = pair(b, short);
   const word = effortOf(b)?.[1];
@@ -112,9 +114,11 @@ function ladder(blocs, write) {
   if (!key || steps.some(many) || new Set(steps.map((b) => b[key])).size < 2) return "";
   return write(steps.map((b) => b[key]), key, steps);
 }
-/** L'échauffement, le cœur, le retour au calme. */
+/** L'échauffement, le cœur, le retour au calme. Une transition ne compte qu'entre deux efforts : le temps de rejoindre la piste, de
+ *  se placer au départ, n'entre pas dans le nom. */
 function parts(blocs) {
-  const list = (blocs || []).filter(said);
+  const all = (blocs || []).filter(said);
+  const list = all.filter((b, i) => kindOf(b) !== "pause" || (all.slice(0, i).some(hard) && all.slice(i).some(hard)));
   let from = 0; let to = list.length;
   while (from < to && list[from].genre === "echauffement") from += 1;
   while (to > from && (list[to - 1].genre === "calme" || kindOf(list[to - 1]) === "ppg")) to -= 1;

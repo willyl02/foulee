@@ -37,14 +37,14 @@ export function blockForm(b, i, n) {
       <select data-k="genre" aria-label="Type de bloc">${Object.entries(GENRES).map(([k, g]) => `<option value="${k}" ${k === (b.genre || "corps") ? "selected" : ""}>${g.label}</option>`).join("")}</select>
       <input data-k="nom" type="text" maxlength="60" value="${F.escape(b.nom || "")}" placeholder="Nom du bloc" aria-label="Nom du bloc">
       <span class="co-dose"><span class="co-reps"><input data-k="repetitions" type="number" min="1" max="50" value="${b.repetitions || 1}" aria-label="Répétitions"><span>×</span></span>
-      <span class="co-qty"><input data-k="qty" type="text" inputmode="decimal" value="${F.escape(qtyUnit === "lap" ? "" : show(qty))}" placeholder="${qtyUnit === "lap" ? "touche Lap" : "durée"}" aria-label="Durée ou distance" ${qtyUnit === "lap" ? "disabled" : ""}>
+      <span class="co-qty${qtyUnit === "lap" ? " is-lap" : ""}"><input data-k="qty" type="text" inputmode="decimal" value="${F.escape(qtyUnit === "lap" ? "" : show(qty))}" placeholder="${qtyUnit === "lap" ? "touche Lap" : "durée"}" aria-label="Durée ou distance" ${qtyUnit === "lap" ? "disabled" : ""}>
         <select data-k="unit" aria-label="Unité">${UNITS.map(([u, label]) => `<option value="${u}" ${u === qtyUnit ? "selected" : ""}>${label}</option>`).join("")}</select></span></span>
     </div>
     <div class="co-brow sub">
       <span class="co-effort"><select data-k="effort" aria-label="Intensité"><option value="vma" ${effort === "vma" ? "selected" : ""}>% VMA</option><option value="fc" ${effort === "fc" ? "selected" : ""}>Zone FC</option><option value="aucune" ${effort === "aucune" ? "selected" : ""}>Sans intensité</option></select>
         ${effort === "vma" ? `<input data-k="pct_vma" type="number" min="30" max="140" value="${b.pct_vma ?? ""}" aria-label="Pourcentage de VMA"><span>%</span>`
           : effort === "fc" ? `<input data-k="zone_fc" type="number" min="1" max="5" value="${b.zone_fc ?? ""}" aria-label="Zone de FC">` : ""}</span>
-      <span class="co-rest" ${(b.repetitions || 1) > 1 ? "" : "hidden"}><span>récup</span><input data-k="rest" type="text" inputmode="decimal" value="${F.escape(restUnit === "lap" ? "" : show(rest))}" placeholder="${restUnit === "lap" ? "Lap" : ""}" aria-label="Récupération" ${restUnit === "lap" ? "disabled" : ""}>
+      <span class="co-rest${restUnit === "lap" ? " is-lap" : ""}" ${(b.repetitions || 1) > 1 ? "" : "hidden"}><span>récup</span><input data-k="rest" type="text" inputmode="decimal" value="${F.escape(restUnit === "lap" ? "" : show(rest))}" placeholder="${restUnit === "lap" ? "Lap" : ""}" aria-label="Récupération" ${restUnit === "lap" ? "disabled" : ""}>
         <select data-k="restunit" aria-label="Unité de récupération">${REST_UNITS.map(([u, label]) => `<option value="${u}" ${u === restUnit ? "selected" : ""}>${label}</option>`).join("")}</select>
         <input data-k="recup_texte" type="text" maxlength="40" value="${F.escape(b.recup_texte || "")}" placeholder="trot, marche…" aria-label="Façon de récupérer"></span>
       <input data-k="note" class="co-note" type="text" maxlength="200" value="${F.escape(b.note || "")}" placeholder="Précision (facultatif)" aria-label="Précision">

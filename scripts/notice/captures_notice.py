@@ -42,6 +42,19 @@ def part(page, name, selector, *, height=None, pad=0):
     print("capture", name)
 
 
+def together(page, name, *selectors, pad=7):
+    """Des blocs voisins sur la même image : un bouton et son info-bulle."""
+    if not want(name):
+        return
+    quiet(page)
+    boxes = [page.locator(s).first.bounding_box() for s in selectors]
+    left, top = min(b["x"] for b in boxes), min(b["y"] for b in boxes)
+    right, bottom = max(b["x"] + b["width"] for b in boxes), max(b["y"] + b["height"] for b in boxes)
+    page.screenshot(path=str(OUT / f"{name}.jpg"), type="jpeg", quality=88,
+                    clip={"x": left - pad, "y": top - pad, "width": right - left + 2 * pad, "height": bottom - top + 2 * pad})
+    print("capture", name)
+
+
 def tile(page, name, kind, *, height=None):
     """Une tuile de la vue affichée, par son type."""
     part(page, name, f".tile--{kind}", height=height)
@@ -69,6 +82,10 @@ def atelier_course(page):
     page.mouse.move(5, 5)
     part(page, "atelier-boite", "[data-boite]", height=600, pad=7)
     part(page, "atelier-nom", ".sn", height=300, pad=7)
+    page.hover('[data-outil="ppg"]')
+    page.wait_for_timeout(700)                             # l'info-bulle s'ouvre quand la souris s'arrête
+    together(page, "atelier-bulle", ".so-rang:last-child", ".bulle")
+    page.mouse.move(5, 5)
 
 
 def atelier_renfo(page):

@@ -17,7 +17,7 @@ const qualite = (titre, consigne, ...coeur) => seance(titre, consigne, [echauffe
 const allure = (titre, consigne, ...coeur) => seance(titre, consigne, [echauffement, ...coeur, calme]);
 const foot = (duree_min, pct_vma = 65, nom = "Footing", extra = {}) => B("corps", nom, { duree_min, pct_vma, ...extra });
 const vite = (n) => ({ ...ld, genre: "corps", repetitions: n, pct_vma: 100 });
-const pas = (minutes) => B("libre", "Récup", { duree_min: minutes, pct_vma: 55 });
+const pas = (minutes) => B("transition", "Récup", { duree_min: minutes });
 
 export const FAMILLES = [
   { cle: "endurance", nom: "Endurance", mot: "En polarisé, environ 8 séances sur 10. Tu dois pouvoir parler en courant.", groupes: [

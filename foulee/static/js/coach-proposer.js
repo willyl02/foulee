@@ -8,7 +8,8 @@ import { renderAtelier } from "./atelier.js";
 import { levelRange } from "./coach-reglages.js";
 import * as F from "./format.js";
 import { icon, retour } from "./icons.js";
-import { B, blockForm, clone, readBlock, showRest, SPORTS } from "./bloc-editor.js";
+import { blockForm, clone, readBlock, showRest, SPORTS } from "./bloc-editor.js";
+import { fleches, historique } from "./seance-historique.js";
 import { chooser, naming, rename } from "./seance-nom.js";
 import { boite, BRIQUES, ecouter } from "./seance-outils.js";
 import { FAMILLES, liste, trouver } from "./seances-types.js";
@@ -97,6 +98,12 @@ export async function renderEditor(ctx) {
   if (startTpl) Object.assign(state, { titre: startTpl.titre, sport: startTpl.sport || "course", blocs: clone(startTpl.blocs), consigne: startTpl.consigne || "" });
   // le nom suit la séance (seance-nom.js) ; les groupes d'un même envoi s'écrivent de la même façon
   const nom = naming(() => state, { onMode: (mode) => { tabs.forEach((t) => { if (t !== state) rename(t, mode); }); if (multi) drawTabs(); } });
+  // « Annuler » et « Rétablir » : la séance, pas les élèves ni la date ; chaque groupe a son passé
+  const past = historique({
+    fil: () => state,
+    lire: () => ({ titre: state.titre, titres: state.titres, mien: state.mien, sport: state.sport, consigne: state.consigne, blocs: state.blocs }),
+    poser: (seance) => { Object.assign(state, { titres: undefined, mien: undefined }, seance); fill(); if (multi) drawTabs(); },
+  });
 
   let editSent = false; // déjà sur sa montre : le relais la renvoie tout seul, modifiée
   const watchers = students.filter((s) => s.montre?.relie && s.montre.coach_peut_envoyer);
@@ -144,15 +151,15 @@ export async function renderEditor(ctx) {
           ${watchers.length && !editSent ? `<label class="co-check"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi sur leur montre Garmin (élèves qui l'ont reliée : ${F.escape(watchers.map((w) => w.nom.split(" ")[0]).join(", "))})</span></label>` : ""}
           ${editSent ? `<p class="hint" style="margin:8px 0 0">${icon("watch")} Déjà sur sa montre : elle y sera remplacée par la version modifiée.</p>` : ""}
         </section>`}
-        <section class="coach-card"><h2>${icon("edit")}La séance</h2>
+        <section class="coach-card" data-seance><div class="at-edit-h"><h2>${icon("edit")}La séance</h2>${fleches()}</div>
           <div class="co-form3${tplMode ? " no-date" : ""}">
             <label class="field"${tplMode ? " hidden" : ""}><span>Date</span><input type="date" data-f="date" value="${state.date}"></label>
             <label class="field"><span>Sport</span><select data-f="sport">${SPORTS.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
           </div>
           ${chooser("Titre")}
-          <p class="co-lbl">Boîte à outils</p><div data-boite></div>
+          <div data-boite></div>
           <p class="co-lbl">Déroulé</p><div class="co-bforms" data-blocks></div>
-          <div class="inline-actions" style="margin:10px 0 4px"><button type="button" class="btn btn-ghost" data-add>${icon("plus")}Ajouter un bloc</button><span class="muted" data-total></span></div>
+          <div class="inline-actions" style="margin:10px 0 4px"><button type="button" class="btn btn-ghost" data-ajouter>${icon("plus")}Ajouter un bloc</button><span class="muted" data-total></span></div>
           <label class="field"><span>Consigne (facultatif)</span><textarea data-f="consigne" rows="3" maxlength="1500" placeholder="Ce qui compte dans cette séance, en une ou deux phrases."></textarea></label>
         </section>
         <div class="inline-actions co-sendbar">${sendButton}</div>
@@ -220,6 +227,7 @@ export async function renderEditor(ctx) {
   };
 
   const drawSide = () => {
+    past.noter();
     const list = chosen();
     page.querySelectorAll("[data-level-pick]").forEach((btn) => {
       const members = students.filter((s) => s.niveau?.id === Number(btn.dataset.levelPick));
@@ -332,6 +340,7 @@ export async function renderEditor(ctx) {
   if (multi) state = tabs[cur];
   nom.adopt();
   nom.attach(page, () => { collect(); drawSide(); if (multi) drawTabs(); });
+  past.attacher($("[data-seance]"));
   ecouter(page, { blocs: () => { collect(); return state.blocs; }, poser: (blocs) => { state.blocs = blocs; drawBlocks(); if (multi) drawTabs(); } });
   page.querySelectorAll("[data-tab]").forEach((btn) => btn.addEventListener("click", () => showTab(Number(btn.dataset.tab))));
   $("[data-copy-from]")?.addEventListener("change", (e) => {
@@ -342,11 +351,6 @@ export async function renderEditor(ctx) {
     fill();
     drawTabs();
     toast(`Séance de « ${from.level.nom} » reprise : ajuste-la pour « ${state.level.nom} ».`);
-  });
-  $("[data-add]").addEventListener("click", () => {
-    collect();
-    state.blocs.push(B("corps", "", { duree_min: 10, pct_vma: 75 }));
-    drawBlocks();
   });
 
   page.querySelectorAll("[data-save-model]").forEach((btn) => btn.addEventListener("click", async () => {

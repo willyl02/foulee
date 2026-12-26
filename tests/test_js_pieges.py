@@ -40,10 +40,31 @@ def test_no_listener_on_the_page_itself():
     assert not found, "écouteur posé sur la page, qui reste : " + ", ".join(found)
 
 
+def test_an_imported_name_is_not_declared_again():
+    """Le même nom deux fois, et l'un cache l'autre sans un mot. Dans l'Atelier, « mark » (souligner un muscle) était devenu
+    « tout est enregistré » : passer la souris sur un exercice ôtait la question « Quitter sans garder ta séance ? »."""
+    found = []
+    for path in sorted(JS.glob("*.js")):
+        source = path.read_text(encoding="utf-8")
+        clauses = re.findall(r"^import\s+(.*?)\s+from\s", source, re.S | re.M)
+        names = {part.split(" as ")[-1].strip() for clause in clauses for inside in re.findall(r"\{(.*?)\}", clause, re.S) for part in inside.split(",")}
+        names |= {name for clause in clauses for name in re.findall(r"\*\s+as\s+(\w+)", clause)}
+        body = re.sub(r"^import\s+.*?\sfrom\s+[^\n]*", "", source, flags=re.S | re.M)
+        found += [f"{path.name} : {name}" for name in sorted(names - {""}) if re.search(rf"\b(?:const|let|function|class)\s+{re.escape(name)}\b", body)]
+    assert not found, "importé puis redéclaré : " + ", ".join(found)
+
+
 def test_students_for_the_watch_are_compared_by_id():
     """Les élèves choisis sont des copies (avec leur VMA) : comparés tels quels, aucun n'avait de montre reliée, et la
     séance du coach n'arrivait jamais sur la montre, sans que rien le dise."""
     assert "watchers.includes(" not in (JS / "coach-proposer.js").read_text(encoding="utf-8")
+
+
+def test_the_garmin_card_does_not_write_in_the_exercises():
+    """« data-garmin » porte l'exercice de Garmin sur chaque ligne de renfo. La carte « Dans ton calendrier Garmin » se cherchait sous
+    le même nom : en passant vite de la course au renfo, elle s'écrivait dans le premier exercice."""
+    source = (JS / "atelier.js").read_text(encoding="utf-8")
+    assert 'data-garmin="${' in source and '$("[data-garmin]")' not in source
 
 
 def test_foulee_asks_with_its_own_windows():

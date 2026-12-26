@@ -382,7 +382,8 @@ def shared(conn: sqlite3.Connection, student_id: int) -> tuple[dict, str | None]
 
 
 # --------------------------------------------------------------- propositions
-GENRE_NAMES = {"echauffement": "Échauffement", "corps": "Bloc", "calme": "Retour au calme", "libre": "Libre"}
+GENRE_NAMES = {"echauffement": "Échauffement", "corps": "Bloc", "calme": "Retour au calme", "transition": "Transition",
+               "libre": "Libre"}
 
 
 def clean_blocks(raw: Any) -> list[dict]:

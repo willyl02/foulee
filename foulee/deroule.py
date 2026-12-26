@@ -100,8 +100,8 @@ def commentaire(item: dict[str, Any], vma: float | None, *, avant: str | None = 
     if not blocks:
         return item.get("consigne") or None
     lines = [avant] if avant else []
-    # la durée se calcule sans deviner : pas de bloc « jusqu'à la touche Lap », ni de distance hors de la course à pied
-    known = all(b.get("duree_min") or (b.get("distance_m") and sport in PACE_SPORTS) for b in blocks)
+    # la durée se calcule sans deviner : pas d'effort « jusqu'à la touche Lap », ni de distance hors de la course à pied
+    known = all(b.get("duree_min") or b.get("genre") == "transition" or (b.get("distance_m") and sport in PACE_SPORTS) for b in blocks)
     if known and not item.get("circuit") and (minutes := round(appariement.estimated_minutes(blocks, vma))):
         lines.append(f"Environ {temps(minutes)}")
     lines += [f"• {line}" for line in lignes(item, vma)]

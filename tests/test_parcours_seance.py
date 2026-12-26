@@ -143,6 +143,16 @@ def test_the_session_in_metres():
     assert s.texte == "3 × 10 min"
 
 
+def test_a_transition_is_walked_not_run():
+    """Rejoindre la piste avant les efforts, souffler entre deux : le parcours les compte comme une récup, pas comme un effort."""
+    lap, rest = {"genre": "transition", "libre": True}, {"genre": "transition", "duree_min": 3}
+    once = {"genre": "corps", "duree_min": 10, "pct_vma": 85}
+    s = calage.seance("Seuil", [WARM, lap, once, rest, once, CALM], vma=15.0)
+    assert s.avant == pytest.approx((20 * .65 + 1.5 * .55) * 250) and s.apres == pytest.approx(10 * 250 * .60) and s.complete
+    assert [round(b - a) for a, b in s.efforts] == [2125, 2125] and s.efforts[1][0] == pytest.approx(2125 + 412.5, abs=1)
+    assert s.texte == "10 min + 10 min"
+
+
 def test_a_session_without_its_warm_up_says_so():
     s = calage.seance("VMA 10 x 300 m", [{"genre": "corps", "repetitions": 10, "distance_m": 300, "pct_vma": 100, "recup_min": 1}], vma=15.0)
     assert not s.complete and s.avant == pytest.approx(calage.WARM_MIN * 250 * .68) and s.texte == "10 × 300 m"

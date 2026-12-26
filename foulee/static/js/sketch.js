@@ -6,7 +6,7 @@ const COLORS = [  // [jusqu'à ce % de VMA, couleur] : celles du tableau des all
   [70, "var(--vb-ef)"], [80, "var(--vb-es)"], [88, "var(--vb-seuil)"], [95, "var(--vb-pa)"], [Infinity, "var(--vb-vma)"],
 ];
 const ZONE_PCT = { 1: 62, 2: 70, 3: 82, 4: 90, 5: 100 };
-const GENRE_PCT = { echauffement: 65, calme: 60, corps: 70, libre: 70 };
+const GENRE_PCT = { echauffement: 65, calme: 60, corps: 70, libre: 70, transition: 55 };
 // des efforts qui se courent sans allure visée : dessinés à la hauteur de ce qu'ils demandent
 const NAMED_PCT = [[/c[ôo]tes?\b/i, 95], [/fartlek/i, 86]];
 
@@ -24,7 +24,7 @@ export function steps(blocs, vma) {
     const reps = Math.max(1, Math.min(50, b.repetitions || 1));
     const rest = b.recup_min || (reps > 1 && (b.recup_libre || b.recup_texte) ? 1.5 : 0);
     for (let i = 0; i < reps; i += 1) {
-      out.push({ minutes, pct, rest: false });
+      out.push({ minutes, pct, rest: b.genre === "transition" });
       if (rest && i < reps - 1) out.push({ minutes: rest, pct: 55, rest: true });
     }
   }

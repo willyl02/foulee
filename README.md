@@ -340,12 +340,20 @@ son nom dans `FOULEE_HOTES_INTERNES` de `/etc/default/foulee`, séparés par des
 
 **L'éditeur d'une séance de course** (Atelier et « Proposer une séance ») tient dans des modules partagés de `static/js/` :
 - `bloc-editor.js` : un bloc (durée ou distance, répétitions, intensité, récup), son formulaire et sa lecture ;
-- `seance-outils.js` : la **boîte à outils**. `BRIQUES` donne la dose de chaque bloc tout fait, `add(blocs, clé)` le pose à sa
-  place (échauffement, gammes, lignes droites et retour au calme sont des bascules ; 3 min de récup entre deux efforts) ;
+- `seance-outils.js` : la **boîte à outils**. `BRIQUES` donne la dose de chaque bloc tout fait, `add(blocs, clé, ici)` le pose à sa
+  place (échauffement, gammes, lignes droites et retour au calme sont des bascules ; 3 min de récup entre deux efforts ; une
+  transition, au temps ou à la touche Lap, va après le bloc où l'on est, sinon à la place la plus utile : `seams`). Chaque outil
+  s'explique (`BOITE`, `explique`) dans une info-bulle (`bulles.js`, tout élément `data-bulle`) et derrière le « ? » ;
+- `seance-historique.js` : « Annuler » et « Rétablir ». `noter()`, appelé à chaque redessin de l'aperçu, garde une copie de la séance
+  si elle a changé (une frappe d'une traite ne compte qu'une fois) ; un passé par éditeur (course, renfo, chaque groupe) ;
 - `seance-titre.js` : le nom d'après les blocs, `classique(blocs)` (« Seuil 3 × 10 min ») ou `technique(blocs)` (« 20' + gammes +
   3 LD / 3 × 10' seuil r2' / 10' », comme dans les plans) ; `seance-nom.js` : le champ, qui le suit tant qu'on n'écrit pas le sien ;
 - `seances-types.js` : les 28 séances **toutes faites**, en deux familles comme dans un entraînement polarisé (endurance, qualité).
   Une séance ajoutée ou renommée a sa ligne dans la notice (`tests/test_notice.py` le vérifie).
+
+**Une transition** (`genre: "transition"`) est une pause entre deux blocs : la montre la reçoit comme une récupération, sans cible
+d'allure (`workout_fit.intensity`), et « libre » attend la touche Lap. Elle compte dans la durée (1 min 30 à la touche Lap), pas
+dans les kilomètres ni dans le nom, sauf entre deux efforts.
 
 **Le commentaire de la séance chez Garmin** (`foulee/deroule.py`) : son calendrier ne montre que le nom. Le relais écrit donc le
 déroulé dans `description` (1 024 caractères au plus) : la durée, une ligne par bloc avec l'allure, le % de VMA et la récup, puis

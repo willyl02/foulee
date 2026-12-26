@@ -7,6 +7,7 @@ import pytest
 from test_js_pieges import _module
 
 from foulee import atelier, garmin_training, workout_fit
+from foulee.relais import club
 
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="Node.js absent")
 
@@ -55,6 +56,53 @@ console.log(ready(compose("footing"), "series"), ready(full, "series"), ready([]
 const { blocs, at } = add(compose("echauffement", "calme"), "seuil");
 console.log(blocs[at].nom);
 """).splitlines() == ["true,true,true,true", "20' / 3 × 10' seuil r2' / 10'", "1", "false true false", "Seuil"]
+
+
+def test_a_transition_finds_its_place(tmp_path):
+    """Au stade, il faut le temps de rejoindre la piste, de boire, de se placer. D'abord avant le corps de séance, puis avant le
+    retour au calme, puis dans l'échauffement ; ou juste après le bloc où l'on est."""
+    assert _module(tmp_path, TOOLS + """
+const line = (blocs) => console.log(blocs.map((b) => (b.genre !== "transition" ? b.nom : b.libre ? "Lap" : `${b.duree_min}'`)).join(" · "));
+let s = compose("echauffement", "gammes", "ld", "vma-400", "calme");
+for (let i = 0; i < 4; i += 1) { s = add(s, "lap").blocs; line(s); }
+console.log(ready(s, "lap"), ready(s, "temps"), add(s, "lap").at);          // plus une place où elle servirait
+line(compose("echauffement", "calme", "lap", "vma-200", "temps", "vma-400"));   // composée dans l'ordre
+line(add(compose("echauffement", "gammes", "seuil", "calme"), "lap", 0).blocs);  // on est dans l'échauffement
+line(add(compose("echauffement", "seuil", "calme"), "temps", 2).blocs);          // jamais après le retour au calme
+line(compose("footing", "lap", "ld"));
+line(compose("echauffement", "seuil", "calme", "lap", "lap", "series"));         // elle sépare les deux séries
+""").splitlines() == [
+        "Échauffement · Gammes · Lignes droites · Lap · 400 m · Retour au calme",
+        "Échauffement · Gammes · Lignes droites · Lap · 400 m · Lap · Retour au calme",
+        "Échauffement · Lap · Gammes · Lignes droites · Lap · 400 m · Lap · Retour au calme",
+        "Échauffement · Lap · Gammes · Lap · Lignes droites · Lap · 400 m · Lap · Retour au calme",
+        "false false -1",
+        "Échauffement · Lap · 200 m · 3' · 400 m · Retour au calme",
+        "Échauffement · Lap · Gammes · Seuil · Retour au calme",
+        "Échauffement · 3' · Seuil · Retour au calme",
+        "Footing · Lap · Lignes droites",
+        "Échauffement · Lap · Seuil · Lap · Seuil · Retour au calme"]
+
+
+def test_a_recovery_between_series_asks_no_pace_on_the_watch(tmp_path):
+    """Trois minutes « en trottinant ou en marchant » avec une allure à tenir : la montre vibrait dès qu'on marchait."""
+    blocks = json.loads(_module(tmp_path, TOOLS + """
+console.log(JSON.stringify(compose("echauffement", "vma-30", "calme", "series", "lap")));"""))
+    steps = garmin_training.build({"titre": "x", "sport": "course", "blocs": club.clean_blocks(blocks)}, 15)["segments"][0]["steps"]
+    breaks = [s for s in steps if s.get("intensity") == "RECOVERY"]
+    assert [(s["durationType"], s["targetType"]) for s in breaks] == [("OPEN", "OPEN"), ("TIME", "OPEN")]
+
+
+def test_every_tool_explains_itself(tmp_path):
+    """« PPG, ça veut dire quoi ? » : chaque outil le dit, en une ou deux phrases, avec ce que le clic ajoute."""
+    tools = json.loads(_module(tmp_path, """
+const { BOITE, explique } = await import("./js/seance-outils.js");
+console.log(JSON.stringify(BOITE.flatMap((g) => g.outils.map((o) => ({ nom: o.nom, ...explique(o.cle, []) })))));"""))
+    for tool in tools:
+        assert tool["titre"] and 40 < len(tool["texte"]) < 230 and tool["texte"][-1] in ".»" and tool["note"], tool["nom"]
+    said = {t["nom"]: t for t in tools}
+    assert "préparation physique générale" in said["PPG"]["titre"]
+    assert said["Appui sur Lap"]["note"] and "Lap" in said["Appui sur Lap"]["texte"]
 
 
 def test_the_box_only_holds_known_tools(tmp_path):

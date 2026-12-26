@@ -52,7 +52,7 @@ def texte(blocs: Sequence[dict] | None) -> str:
     out = []
     for b in blocs or []:
         pct, reps = b.get("pct_vma") or ZONES.get(b.get("zone_fc"), EASY), int(b.get("repetitions") or 1)
-        if b.get("genre") in ("echauffement", "calme") or (reps == 1 and pct < FAST):
+        if b.get("genre") in ("echauffement", "calme", "transition") or (reps == 1 and pct < FAST):
             continue
         minutes = b.get("duree_min")
         size = f"{round(b['distance_m'])} m" if b.get("distance_m") else "libre" if not minutes else \
@@ -72,6 +72,10 @@ def seance(titre: str, blocs: Sequence[dict] | None, vma: float | None = None, p
     for b in blocs or []:
         pct = b.get("pct_vma") or ZONES.get(b.get("zone_fc"), EASY)
         reps = max(1, min(50, int(b.get("repetitions") or 1)))
+        if b.get("genre") == "transition":           # on souffle, ou on va se placer au départ : comme une récup
+            jog = (b.get("duree_min") or 1.5) * full * JOG / 100
+            at, warm = (at + jog, warm) if efforts else (at, warm + jog)
+            continue
         if b.get("genre") in given:
             given[b["genre"]] = True
             if b["genre"] == "echauffement" and not efforts:

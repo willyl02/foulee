@@ -349,7 +349,7 @@ export async function claudePanel(box, { toast, compact = false, onChange = null
     box.innerHTML = `<p class="computed">Claude Desktop se relie depuis le PC où il est installé.</p>`;
     return;
   }
-  const tutorial = (open) => `
+  const howto = (open) => `
     <details class="howto" ${open ? "open" : ""}>
       <summary>Comment ça marche ?</summary>
       <ol class="steps">
@@ -362,7 +362,7 @@ export async function claudePanel(box, { toast, compact = false, onChange = null
     </details>`;
   if (!info.installe) {
     box.innerHTML = `<p class="computed">Claude Desktop ne semble pas installé sur ce PC. ${link(CLAUDE_DOWNLOAD, "Télécharge-le")}, ouvre-le une première fois, puis reviens ici.</p>
-      <div class="inline-actions"><button class="btn" type="button" data-again>${icon("reset")}Vérifier à nouveau</button></div>${compact ? "" : tutorial(false)}`;
+      <div class="inline-actions"><button class="btn" type="button" data-again>${icon("reset")}Vérifier à nouveau</button></div>${compact ? "" : howto(false)}`;
     box.querySelector("[data-again]").addEventListener("click", () => claudePanel(box, { toast, compact, onChange }));
     onChange?.(info);
     return info;
@@ -382,7 +382,7 @@ export async function claudePanel(box, { toast, compact = false, onChange = null
       ${info.connecte && !compact ? `<button class="btn btn-ghost btn-danger" type="button" data-claude="retirer">Retirer Foulée de Claude</button>` : ""}
       <span class="hint" data-claude-status aria-live="polite"></span>
     </div>
-    ${tutorial(!info.connecte && !compact)}`;
+    ${howto(!info.connecte && !compact)}`;
   const status2 = box.querySelector("[data-claude-status]");
   box.querySelectorAll("[data-claude]").forEach((button) => button.addEventListener("click", async () => {
     const action = button.dataset.claude;

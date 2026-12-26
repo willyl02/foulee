@@ -73,8 +73,9 @@ class Sketch:
 
 def duration(blocks: list[dict], vma: float | None = None, running: bool = True) -> int | None:
     """La durée d'une séance écrite d'un bout à l'autre (par le coach, ou lue chez Garmin) ; None si un bloc dure « jusqu'à
-    la touche Lap », ou s'il est en distance dans un sport où la VMA de course ne dit rien."""
-    if any(b.get("libre") or (b.get("distance_m") and not running) for b in blocks):
+    la touche Lap », ou s'il est en distance dans un sport où la VMA de course ne dit rien. Une transition à la touche Lap ne
+    cache pas la durée du reste : elle compte 1 min 30."""
+    if any((b.get("libre") and b.get("genre") != "transition") or (b.get("distance_m") and not running) for b in blocks):
         return None
     return round(appariement.estimated_minutes(blocks, vma)) or None
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import deroule
-from .workout_fit import GENRE_NAMES, PACE_SPORTS, TOLERANCE, WorkoutError, branded, rest_intensity, sides
+from .workout_fit import GENRE_NAMES, PACE_SPORTS, TOLERANCE, WorkoutError, branded, intensity, rest_intensity, sides
 
 PROVIDER = "Foulée"   # workoutProvider et workoutSourceId : 20 caractères au plus
 MAX_STEPS = 100       # Garmin : 100 étapes au plus par séance
@@ -23,7 +23,6 @@ SPORTS = {  # famille Foulée → sport de la Training API
     "renfo": "STRENGTH_TRAINING", "cardio": "CARDIO_TRAINING", "souplesse": "YOGA",
     "marche": "GENERIC", "rando": "GENERIC", "autre": "GENERIC",
 }
-INTENSITY = {"echauffement": "WARMUP", "calme": "COOLDOWN", "corps": "ACTIVE", "libre": "ACTIVE"}
 
 
 def _pace(speed_ms: float) -> str:
@@ -143,14 +142,14 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
         if reps == 1:
             for description in descriptions:
                 order += 1
-                steps.append(_step(order, INTENSITY.get(genre, "ACTIVE"), description, block, target, exercises))
+                steps.append(_step(order, intensity(genre, family).upper(), description, block, target, exercises))
             continue
         order += 1  # la boucle prend son numéro avant ses étapes, comme dans l'exemple de Garmin
         repeat = {"type": "WorkoutRepeatStep", "stepOrder": order, "repeatType": "REPEAT_UNTIL_STEPS_CMPLT",
                   "repeatValue": reps, "steps": []}
         for description in descriptions:
             order += 1
-            repeat["steps"].append(_step(order, "INTERVAL" if genre in ("corps", "libre") else INTENSITY[genre],
+            repeat["steps"].append(_step(order, "INTERVAL" if genre in ("corps", "libre") else intensity(genre, family).upper(),
                                          description, block, target, exercises))
         rest = float(block.get("recup_min") or 0)
         if rest or block.get("recup_texte") or block.get("recup_libre"):

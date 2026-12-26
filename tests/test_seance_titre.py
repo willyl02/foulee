@@ -13,7 +13,8 @@ E = {"genre": "echauffement", "nom": "Échauffement", "duree_min": 20, "pct_vma"
 G = {"genre": "echauffement", "nom": "Gammes", "duree_min": 5}
 LD = {"genre": "echauffement", "nom": "Lignes droites", "repetitions": 3, "duree_min": 0.33, "pct_vma": 90, "recup_min": 1}
 C = {"genre": "calme", "nom": "Retour au calme", "duree_min": 10, "pct_vma": 60}
-R3 = {"genre": "libre", "nom": "Récup entre les séries", "duree_min": 3, "pct_vma": 55}
+R3 = {"genre": "transition", "nom": "Récup entre les séries", "duree_min": 3}
+LAP = {"genre": "transition", "nom": "Transition", "libre": True}
 
 
 def corps(nom="", reps=1, **more):
@@ -66,6 +67,15 @@ CASES = [
     ([E, corps("Tempo", duree_min=25, pct_vma=82), C], "Tempo 25 min", "20' / 25' tempo / 10'"),
     ([E, corps("Seuil", 2, duree_min=10, pct_vma=88, recup_min=2), COURTE, C], "Seuil 2 × 10 min + 8 × 30/30", "20' / 2 × 10' seuil r2' + 8 × 30/30 (100 %) / 10'"),
     ([E, corps("Effort", 6, duree_min=3, zone_fc=5, recup_libre=True), C], "6 × 3 min en zone 5", "20' / 6 × 3' Z5 r Lap / 10'"),
+    # une transition ne se dit qu'entre deux efforts : rejoindre la piste ou se placer au départ n'est pas de l'entraînement
+    ([E, LAP, G, LD, LAP, corps("400 m", 10, distance_m=400, pct_vma=100, recup_min=1.5), LAP, C],
+     "VMA courte 10 × 400 m", "20' + gammes + 3 LD / 10 × 400 (100 %) r1'30 / 10'"),
+    ([E, COURTE, LAP, COURTE, C], "VMA courte 2 × (8 × 30/30)", "20' / 2 × (8 × 30/30) 100 % R Lap / 10'"),
+    ([corps("Footing", duree_min=45, pct_vma=65), LAP, {**LD, "genre": "corps", "repetitions": 6}],
+     "Footing 45 min + 6 lignes droites", "45' EF + 6 LD"),
+    ([E, LAP, *ladder([1, 2, 1], duree_min=1, pct_vma=95), LAP, C], "Pyramide 1-2-1 min", "20' / 1'-2'-1' (95 %) / 10'"),
+    ([E, COURTE, {"genre": "libre", "nom": "Récup entre les séries", "duree_min": 3, "pct_vma": 55}, COURTE, C],      # gardée avant
+     "VMA courte 2 × (8 × 30/30)", "20' / 2 × (8 × 30/30) 100 % R3' / 10'"),
     ([E, C], "", "20' / 10'"),                                          # pas encore de cœur : pas encore de nom
     ([corps("Footing vallonné", duree_min=50)], "Footing 50 min", "50' EF vallonné"),
     ([corps("Endurance vallonnée", duree_min=120)], "Sortie longue 2 h", "SL 2h00 EF vallonné"),
