@@ -91,7 +91,7 @@ function store(key, value) {
 }
 
 /** ``lien`` : [adresse, texte], pour aller voir ce qui vient de se faire. */
-export function toast(text, { error = false, lien = null } = {}) {
+export function toast(text, { error = false, lien = null, geste = null } = {}) {
   const box = document.createElement("div");
   box.className = `toast${error ? " error" : ""}`;
   box.textContent = text;
@@ -103,8 +103,16 @@ export function toast(text, { error = false, lien = null } = {}) {
     link.onclick = () => box.remove();
     box.append(" ", link);
   }
+  if (geste) {  // de quoi revenir dessus, le temps du message : « 5 parcours fermés. Les remettre »
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = geste[0];
+    button.onclick = () => { box.remove(); geste[1](); };
+    box.append(" ", button);
+  }
   $("#toasts").appendChild(box);
-  setTimeout(() => box.remove(), error ? 7000 : 4500);
+  setTimeout(() => box.remove(), error || geste ? 7000 : 4500);
+  return box;
 }
 
 // =================================================================== démarrage

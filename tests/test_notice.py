@@ -45,6 +45,9 @@ def test_every_link_of_the_notice_has_a_target():
     assert len(ids) == len(set(ids)), "deux titres portent le même identifiant"
     lost = [(name, link) for name, text in TEXT.items() for link in re.findall(r'href="#([^"]+)"', text) if link not in ids]
     assert not lost
+    # « (« Clé Garmin », p. 105) » : un renvoi prend le titre qu'il vise ; ailleurs que sur un titre, il resterait vide
+    titled = {i for text in TEXT.values() for i in re.findall(r'<(?:h[1-3]|section)\b[^>]*\bid="([^"]+)"', text)}
+    assert not [(name, link) for name, text in TEXT.items() for link in re.findall(r'href="#([^"]+)" data-r></a>', text) if link not in titled]
 
 
 def test_the_tables_taken_from_the_code_are_all_there():
@@ -55,6 +58,19 @@ def test_the_tables_taken_from_the_code_are_all_there():
     assert all(tables[name] for name in asked)
     # un réglage de tuile dont l'éditeur n'a pas de libellé s'afficherait sous son nom de code
     assert "_" not in re.sub(r"<[^>]+>", "", tables["tuiles"])
+
+
+def test_the_ready_made_sessions_and_the_toolbox_are_those_of_the_atelier():
+    """Une séance toute faite ou un outil de plus ? Ajoute sa ligne dans docs/notice/chapitres/12-atelier-course.html."""
+    js = {name: (ROOT / f"foulee/static/js/{name}.js").read_text(encoding="utf-8") for name in ("seances-types", "seance-outils")}
+    page = TEXT["12-atelier-course.html"]
+    cells = [re.sub(r"<[^>]+>|\s+", " ", c).strip() for c in re.findall(r"<td>(.*?)</td>", page, re.S)]
+    sessions = re.findall(r'(?:seance|qualite|allure)\("([^"]+)"', js["seances-types"])
+    assert len(sessions) == 28 and "Vingt-huit séances" in page
+    assert not [s for s in sessions if s not in cells]
+    box = js["seance-outils"].split("export const BOITE", 1)[1].split("const ONLY_ONE", 1)[0]
+    tools = re.findall(r'\["[\w-]+", "([^"]+)", "', box)
+    assert len(tools) > 15 and not [t for t in tools if not any(t in c for c in cells)]
 
 
 # ------------------------------------------------------------------ les tableaux de réglages

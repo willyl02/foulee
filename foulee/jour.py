@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 
 import requests
 
-from . import analysis, calendrier, config, db, metrics, objectifs, schedule
+from . import analysis, calendrier, config, db, etapes, metrics, objectifs, schedule
 
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 CACHE_KEY = "meteo_cache"
@@ -124,6 +124,7 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
     done, routes = [], passages.suivis(conn, day, day)
     for r in rows:
         answers = next((p for p in planned if p.get("seance_id") == r["id"]), None)
+        steps = etapes.of(conn, r, answers, vma)
         done.append({"id": r["id"], "nom": r["name"], "sport": r["sport"], "sport_label": metrics.SPORTS.get(r["sport"], r["sport"]),
                      "heure": (r["start_local"] or "")[11:16] or None,
                      "distance_km": round((r["distance_m"] or 0) / 1000, 2) or None,
@@ -131,7 +132,8 @@ def day_page(conn: sqlite3.Connection, settings: dict, day: date | None = None) 
                      "duree_s": r["moving_s"] or r["duration_s"],
                      "fc_moy": round(r["avg_hr"]) if r["avg_hr"] else None,
                      "allure": metrics.fmt_pace(r["avg_speed"]) if r["avg_speed"] and r["sport"] in FOOT else None,
-                     "prevue": answers["id"] if answers else None, "efforts": efforts(conn, r, answers, vma),
+                     "prevue": answers["id"] if answers else None, "etapes": steps and {k: v for k, v in steps.items() if k != "visees"},
+                     "efforts": None if steps else efforts(conn, r, answers, vma),
                      "zones_fc": analysis.zone_tables(hrp, r).get("fc"),  # temps par zone FC (ou None)
                      "parcours": routes.get(r["id"]), "ressenti": _feel(conn, r["id"])})
     ready = _ready(conn, day)

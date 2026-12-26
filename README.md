@@ -16,12 +16,14 @@ les coureurs d'un club et leurs coachs.
 | Changer le code | plus bas : [Faire évoluer Foulée](#faire-évoluer-foulée), et `CLAUDE.md` |
 | La version à installer (Windows, Mac, serveur à la maison) | [tout en bas](#la-version-installée-plus-suivie) : elle n'est plus suivie depuis la 0.8.6 |
 
-## Les nouveautés de la 0.9.0 (décembre 2026)
+## Les nouveautés de la 1.0.0 (décembre 2026)
 
-L'essentiel ; le reste est dans l'[historique des versions](CHANGELOG.md).
+L'essentiel, avec celles de la 0.9.0 sortie deux jours plus tôt ; le reste est dans l'[historique des versions](CHANGELOG.md).
 
 - **Ma séance du jour**, sur l'Accueil : ce que ton coach a prévu, tes allures, ta forme, et le bon créneau selon la météo et
-  tes horaires.
+  tes horaires. Le soir, l'allure visée face à celle de chaque répétition.
+- **L'Atelier course** : 28 séances toutes faites, une boîte à outils, un nom qui s'écrit tout seul, « Annuler » et
+  « Rétablir ». La séance arrive dans le calendrier Garmin avec tout son déroulé.
 - **Au téléphone, quatre boutons sous le pouce**, et une seule ligne en haut : la page garde presque tout l'écran.
 - **« M'avertir sur ce téléphone »** : une séance ou un message de ton coach arrive en notification, sans autre appli.
 - **Des plans d'entraînement** jusqu'à ta course, du 5 km au marathon, que ton coach ou toi réglez au curseur.
@@ -64,7 +66,11 @@ ton adresse, par exemple `https://relais.mon-club.com`.
 
 **Le filet de la mise à jour** (`scripts/maj_serveur.py`) : la nuit, seule une version dont les tests ont réussi sur
 GitHub s'installe. À la main (`sudo bash /opt/foulee/scripts/mettre-a-jour-serveur.sh`), la commande attend la fin des
-tests en cours et refuse une version qui les a ratés ; `--force` passe outre. Si une étape échoue, ou si le relais ne
+tests en cours et refuse une version qui les a ratés ; `--force` passe outre. Elle regarde aussi **qui se sert de
+Foulée** (un geste ces cinq dernières minutes, l'administrateur à part : `foulee/relais/presence.py`), car le redémarrage
+coupe tout une quinzaine de secondes : s'il y a quelqu'un, elle le dit et te laisse choisir d'attendre, de passer outre ou
+d'en rester là (`--attendre` et `--maintenant` répondent d'avance). Celle de la nuit patiente douze minutes, puis remet à la
+nuit suivante. Si une étape échoue, ou si le relais ne
 répond pas dans la minute qui suit son redémarrage, la version d'avant revient toute seule, et celle qui a échoué est
 notée dans `DONNEES/maj/refusee` pour que la nuit suivante ne la reprenne pas.
 
@@ -108,13 +114,13 @@ objectif, sa VMA ; et, s'il le veut, son ressenti, le tracé, le sommeil, la VFC
   période à l'autre : son plan et tes séances avec leur esquisse, ses séances faites (un clic les ouvre ; elles ne
   sont partagées que sur quatre semaines), ses courses visées ;
 - chaque **séance** en détail : l'**analyse fraction par fraction** (façon intervals.icu : pour chaque tour, son
-  temps, son allure, sa FC moyenne, sa zone et la part du tour dans cette zone, au-dessus des courbes d'allure et
-  de FC), chiffres, tours, renfo, tracé simplifié (sans fond de carte), ce qui était proposé, et un **fil** pour
-  en parler ;
+  temps, son allure, sa FC moyenne, sa zone et la part du tour dans cette zone, à la couleur de cette zone, au-dessus des
+  courbes d'allure et de FC), chiffres, tours, renfo, tracé simplifié (sans fond de carte), ce qui était proposé, et un
+  **fil** pour en parler ;
 - **proposer une séance** à un ou plusieurs élèves, ou à tout un groupe de niveau d'un clic : un déroulé en
   blocs (durée ou distance, ou **« libre (Lap) »** : jusqu'à la touche Lap, sur piste de ligne à ligne ;
-  répétitions, % de VMA ou zone de FC, récupération), des exemples et ses séances types ; chacun la reçoit avec
-  **ses** allures ;
+  répétitions, % de VMA ou zone de FC, récupération), une boîte à outils pour les poser d'un clic, un titre qui s'écrit
+  tout seul (classique ou technique), des séances toutes faites et ses séances types ; chacun la reçoit avec **ses** allures ;
 - **en prépa spécifique** : l'étoile d'une carte (ou de la fiche) range l'élève dans une section épinglée en haut de
   « Mes élèves », la course la plus proche d'abord, avec les séances prévues faites et la charge sur 4 semaines. Il passe
   « à voir d'abord » dès 3 jours sans séance. L'élève le lit dans « Mon coach » ; les autres,
@@ -225,7 +231,8 @@ disques, réseau, le processus du relais, la taille des données, le service `cl
 métriques, sur 127.0.0.1) et l'adresse publique vue de l'extérieur (relais, app, www : code et délai, gardés une minute). Le
 processeur, la mémoire et le réseau ont leur courbe des dernières 24 heures : une mesure toutes les 5 minutes, gardée dans
 `mesures.json` à côté de la base (`…/supervision/historique`), donc retrouvée après un redémarrage ; là où le serveur était arrêté,
-un trou. Enfin, le schéma animé de qui parle à qui (`static/js/admin-schema.js`), en panorama, en largeur ou en hauteur selon la
+un trou. La tuile du relais dit aussi **qui s'en sert** (un geste ces cinq dernières minutes, l'administrateur à part) : c'est ce que la mise à
+jour regarde avant de couper (`foulee/relais/presence.py`). Enfin, le schéma animé de qui parle à qui (`static/js/admin-schema.js`), en panorama, en largeur ou en hauteur selon la
 place, avec les mêmes états. Les
 **sauvegardes** (`foulee/relais/sauvegarde.py`, dossier `sauvegardes` des données, 0700) : complètes ou partielles —
 base du relais, réglages du service, espaces des membres, secrets (chiffrés AES-GCM par un mot de passe de
@@ -332,11 +339,45 @@ relais, `sudo foulee relais garmin recus` compte ce qui est arrivé (jamais le c
 écrire sur ces adresses : une règle de pare-feu Cloudflare les réserve à ses plages d'adresses
 (`FOULEE_GARMIN_PUSH_IPS` ajoute le même filtre dans le relais).
 
+**Une séance faite, étape par étape** (`foulee/etapes.py`, `static/js/etapes.js`) : l'allure visée à chaque étape, et celle qui a été
+courue à chaque répétition. Les étapes viennent du fichier de la montre (`garmin/seances.py` : messages `workout_step`, et l'étape
+notée dans chaque tour), sinon des blocs du coach, de l'Atelier ou du texte du calendrier, sinon des tours eux-mêmes (leur durée et
+leur genre, sans l'allure visée : la source « tours »). Garmin retire les étapes du fichier qu'il envoie à une appli quand c'est une
+autre appli qui a créé la séance (Campus, Nolio…) ; celui de Garmin Connect les a toujours. Pour qui a donné sa clé API, Foulée
+reprend donc ce fichier-là (`seances.fetch_originals`) : dès l'arrivée de la séance, puis à chaque synchro pour les cinq dernières
+semaines, douze au plus à la fois. Un fichier repris qui n'a pas d'étapes non plus n'est pas redemandé. Quand une version sait en
+lire plus (`seances.FOLLOWED_VERSION`), le serveur relit de lui-même le mois de chacun, peu après son démarrage
+(`enligne.reread_sessions`).
+
 **Les adresses données par les membres** (lien de calendrier, serveur ntfy) : en ligne, le serveur n'appelle que des
 adresses publiques d'Internet, jamais son propre réseau. Pour en permettre une chez toi (un ntfy sur la même machine),
 son nom dans `FOULEE_HOTES_INTERNES` de `/etc/default/foulee`, séparés par des virgules.
 
 ### L'Atelier et le renfo
+
+**L'éditeur d'une séance de course** (Atelier et « Proposer une séance ») tient dans des modules partagés de `static/js/` :
+- `bloc-editor.js` : un bloc (durée ou distance, répétitions, intensité, récup), son formulaire et sa lecture ;
+- `seance-outils.js` : la **boîte à outils**. `BRIQUES` donne la dose de chaque bloc tout fait, `add(blocs, clé, ici)` le pose à sa
+  place (échauffement, gammes, lignes droites et retour au calme sont des bascules ; 3 min de récup entre deux efforts ; une
+  transition, au temps ou à la touche Lap, va après le bloc où l'on est, sinon à la place la plus utile : `seams`). Chaque outil
+  s'explique (`BOITE`, `explique`) dans une info-bulle (`bulles.js`, tout élément `data-bulle`) et derrière le « ? » ;
+- `seance-historique.js` : « Annuler » et « Rétablir ». `noter()`, appelé à chaque redessin de l'aperçu, garde une copie de la séance
+  si elle a changé (une frappe d'une traite ne compte qu'une fois) ; un passé par éditeur (course, renfo, chaque groupe) ;
+- `seance-titre.js` : le nom d'après les blocs, `classique(blocs)` (« Seuil 3 × 10 min ») ou `technique(blocs)` (« 20' + gammes +
+  3 LD / 3 × 10' seuil r2' / 10' », comme dans les plans) ; `seance-nom.js` : le champ, qui le suit tant qu'on n'écrit pas le sien ;
+- `seances-types.js` : les 28 séances **toutes faites**, en deux familles comme dans un entraînement polarisé (endurance, qualité).
+  Une séance ajoutée ou renommée a sa ligne dans la notice (`tests/test_notice.py` le vérifie).
+
+**Une transition** (`genre: "transition"`) est une pause entre deux blocs : la montre la reçoit comme une récupération, sans cible
+d'allure (`workout_fit.intensity`), et « libre » attend la touche Lap. Elle compte dans la durée (1 min 30 à la touche Lap), pas
+dans les kilomètres ni dans le nom, sauf entre deux efforts.
+
+**Le commentaire de la séance chez Garmin** (`foulee/deroule.py`) : son calendrier ne montre que le nom. Le relais écrit donc le
+déroulé dans `description` (1 024 caractères au plus) : la durée, une ligne par bloc avec l'allure, le % de VMA et la récup, puis
+la consigne. C'est vrai pour l'Atelier, les séances du coach, les plans et le renfo ; `POST /api/atelier/apercu` rend le même
+texte à la carte « Dans ton calendrier Garmin ». Si Garmin refuse la séance (400), elle repart plus simple : sans zones de FC ni
+exercices, puis avec un nom de 50 caractères et la consigne seule (`relais/garmin._create`). Au retour par le calendrier, Foulée
+reconnaît la séance à son nom, même coupé, et garde ses vrais blocs (`calendrier.remember_sent`).
 
 **Ses propres séances de renfo** : dans la vue Renfo, la tuile « exercices pour rééquilibrer » en fait une
 séance (« En faire une séance pour ma montre ») ; l'élève la règle, la garde dans « Mes séances de renfo » et
@@ -999,11 +1040,11 @@ Garmin Connect (une nouvelle publication donne un nouveau lien).
 
 | Vue | Contenu |
 |---|---|
-| Accueil | Bonjour (photo, poste du jour, objectif) ; **ma séance du jour** (rien de prévu : une ligne et la prochaine ; avant : le conseil de la nuit en une phrase, la séance avec son esquisse, ses allures et l'envoi sur la montre, la météo heure par heure et le meilleur créneau selon ton poste ; après : le prévu face au fait, le temps par zone, les fractions, et ton ressenti à envoyer à ton coach) ; objectifs (le principal, et dessous les secondaires à venir), forme du jour face à tes habitudes (chaque signal avec sa petite courbe : FC de repos face à ta moyenne 30 jours, VFC dans ta zone habituelle, sommeil face à ton besoin…), ta semaine (avec les séances prévues si ton calendrier est relié), tes allures selon ta VMA (tableau du club, piste, test VAMEVAL), Body Battery de la journée, records |
+| Accueil | Bonjour (photo, poste du jour, objectif) ; **ma séance du jour** (rien de prévu : une ligne et la prochaine ; avant : le conseil de la nuit en une phrase, la séance avec son esquisse, ses allures et l'envoi sur la montre, la météo heure par heure et le meilleur créneau selon ton poste ; après : le prévu face au fait, étape par étape (l'allure visée, celle de chaque répétition), le temps par zone, la même analyse que sur la page de la séance, et ton ressenti à envoyer à ton coach) ; objectifs (le principal, et dessous les secondaires à venir), forme du jour face à tes habitudes (chaque signal avec sa petite courbe : FC de repos face à ta moyenne 30 jours, VFC dans ta zone habituelle, sommeil face à ton besoin…), ta semaine (avec les séances prévues si ton calendrier est relié), tes allures selon ta VMA (tableau du club, piste, test VAMEVAL), Body Battery de la journée, records |
 | Calendrier | Si tu as relié ton calendrier d'entraînement : ta prochaine course (compte à rebours) et tes prochaines séances, puis le mois jour par jour, séances prévues face aux séances faites |
 | Entraînement | Km par semaine, forme et fatigue (charge chronique, aiguë, fraîcheur, ratio), zones FC et d'allure, liste des séances |
 | Renfo | Dès ta première séance de renfo détaillée : muscles travaillés (carte du corps face et dos, séries par muscle), régularité face à ton objectif, équilibre avant / arrière (rapport 1:x, paire par paire, semaine après semaine), exercices pour rééquilibrer (combien de séries ajouter pour viser 1:1,5, et lesquels), chaque exercice et sa progression, temps, séries et tonnage par semaine, séances |
-| Séance | (En renfo, cardio et souplesse, les tuiles sans rien à montrer, tracé, tours, analyse…, s'effacent.) Résumé, exercices de renfo (avec la carte du corps et l'équilibre avant / arrière de la séance), effet d'entraînement (jauges aérobie et anaérobie de Garmin), effort et récup d'une séance de renfo (temps en série et de récup, FC en fin de série et sa baisse, force estimée, Body Battery, calories…), analyse fraction par fraction (façon intervals.icu : temps, allure, FC moyenne, zone et % du tour dans la zone, au-dessus des courbes), carte, courbes synchronisées (FC, allure, altitude, cadence…), autres mesures (dynamique de course, puissance, respiration…), tours ou découpage au km |
+| Séance | (En renfo, cardio et souplesse, les tuiles sans rien à montrer, tracé, tours, analyse…, s'effacent.) Résumé (et la séance étape par étape : l'allure visée, celle de chaque répétition), exercices de renfo (avec la carte du corps et l'équilibre avant / arrière de la séance), effet d'entraînement (jauges aérobie et anaérobie de Garmin), effort et récup d'une séance de renfo (temps en série et de récup, FC en fin de série et sa baisse, force estimée, Body Battery, calories…), analyse fraction par fraction (façon intervals.icu : temps, allure, FC moyenne, zone et % du tour dans la zone, à la couleur de la zone et avec l'allure visée, au-dessus des courbes), carte, courbes synchronisées (FC, allure, altitude, cadence…), autres mesures (dynamique de course, puissance, respiration…), tours ou découpage au km |
 | Récup & postes | Comparaison d'un poste de travail à l'autre, sommeil, VFC, FC de repos, nuage sommeil → VFC, calendrier |
 | Objectifs | Le centre de tes objectifs : le principal (compte à rebours, temps visé, allure cible, part de ta VMA) et les secondaires (courses de préparation…), avec l'équivalence de leur temps sur la distance du principal, les courses de ton calendrier à ajouter d'un clic, les objectifs passés et ton temps réalisé ; puis fractions rapides face à l'allure cible, volume, charge, zones, VO2max |
 | Mon club | Si tu l'as coché dans les Réglages : ton club FFA (avec son logo si tu l'as importé), coordonnées, site, carte, ta licence, et son classement sur athle.fr en un clic |

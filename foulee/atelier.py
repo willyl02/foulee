@@ -13,6 +13,7 @@ club), avec les allures calculées sur ma VMA ; sinon en fichier .fit, à copier
 Une séance en blocs, telle que l'interface l'envoie et la garde :
     {"id": "…", "titre": "Seuil 3 × 10 min", "sport": "course", "consigne": "…",
      "blocs": [{"genre": "echauffement", "nom": "Échauffement", "duree_min": 20, "pct_vma": 65}, …]}
+« titres » : « technique » quand son nom s'écrit tout seul d'après ses blocs (static/js/seance-titre.js).
 """
 
 from __future__ import annotations
@@ -58,7 +59,8 @@ def clean(raw: Any) -> dict:
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,24}", ident) or ident.startswith("ex-"):
         ident = secrets.token_urlsafe(8)
     return {"id": ident, "titre": title, "sport": sport, "consigne": _text(raw.get("consigne"), 1500),
-            "blocs": blocks, **({"partage": True} if raw.get("partage") is True else {})}
+            "blocs": blocks, **({"titres": "technique"} if raw.get("titres") == "technique" else {}),
+            **({"partage": True} if raw.get("partage") is True else {})}
 
 
 def to_item(session: Any, day: str | None = None) -> dict:

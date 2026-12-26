@@ -17,6 +17,7 @@ import logging
 import re
 import sqlite3
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from .. import db
@@ -83,19 +84,25 @@ def _amount(step: dict) -> dict:
     return {}
 
 
+def pace_target(step: dict) -> list[float] | None:
+    """La fourchette d'allure visée, en m/s : [la plus lente, la plus rapide]. Rien pour une allure relevée après coup."""
+    if _key(step.get("targetType"), "workoutTargetTypeKey") not in ("pace.zone", "speed.zone"):
+        return None
+    try:
+        speeds = sorted(float(v) for v in (step.get("targetValueOne"), step.get("targetValueTwo")) if v)
+    except (TypeError, ValueError):
+        return None
+    return [speeds[0], speeds[-1]] if speeds and speeds[0] > 0 else None
+
+
 def _intensity(step: dict, vma: float | None) -> dict:
     """La cible : % de VMA (fourchette d'allure ou de vitesse, en m/s) ou zone de FC."""
-    target = _key(step.get("targetType"), "workoutTargetTypeKey")
-    low, high = step.get("targetValueOne"), step.get("targetValueTwo")
-    if target in ("pace.zone", "speed.zone") and vma:
-        try:
-            speeds = [float(v) for v in (low, high) if v]
-        except (TypeError, ValueError):
-            speeds = []
-        if speeds:
-            kmh = sum(speeds) / len(speeds) * 3.6
-            return {"pct_vma": max(40, min(130, round(kmh / vma * 100)))}
-    if target == "heart.rate.zone":
+    speeds = pace_target(step)
+    if speeds and vma:
+        # le milieu de 3:02 et 3:32 est 3:17 : en minutes au kilomètre, comme la montre l'affiche, pas en vitesse
+        kmh = 2 / (1 / speeds[0] + 1 / speeds[1]) * 3.6
+        return {"pct_vma": max(40, min(130, round(kmh / vma * 100)))}
+    if _key(step.get("targetType"), "workoutTargetTypeKey") == "heart.rate.zone":
         zone = step.get("zoneNumber")
         if isinstance(zone, (int, float)) and 1 <= int(zone) <= 5:
             return {"zone_fc": int(zone)}
@@ -256,9 +263,10 @@ def _ask(session: Any, path: str) -> tuple[Any, int]:
 
 
 def sync(conn: sqlite3.Connection, session: Any, today: date | None = None) -> dict:
-    """Les séances suivies (lues dans les activités du mois, sans appel à Garmin), puis les séances prévues."""
+    """Les séances suivies (lues dans les activités du mois, avec leur fichier complet s'il le faut), puis les séances prévues."""
     ensure_table(conn)
     followed = followed_sync(conn, today)
+    fetch_originals(conn, session, today)
     result = planned_sync(conn, session, today)
     if followed:
         result["suivies"] = followed
@@ -334,10 +342,12 @@ def _done(conn: sqlite3.Connection, wid: str | None) -> bool:
 
 
 # ------------------------------------------------------------------ les séances suivies
-# Une séance structurée faite avec la montre laisse sa trace dans l'activité : les étapes de la séance dans le
-# fichier FIT (messages workout_step : durées, allures ou zones visées, boucles), et à défaut le résumé des
-# intervalles que Garmin donne avec l'activité (échauffement, N efforts, N récups, retour au calme). Garmin ne
-# donne pas les séances à venir à une clé API personnelle : celles-là gardent leur profil deviné du nom.
+# Une séance structurée faite avec la montre laisse sa trace dans l'activité. Du plus fidèle au moins fidèle :
+# - les étapes de la séance, dans le fichier FIT (messages workout_step : durées, allures ou zones visées, boucles) ;
+# - ses tours : la durée de chaque étape, et s'il s'agissait d'un effort ou d'une récup, sans l'allure visée ;
+# - le résumé des intervalles que Garmin donne avec l'activité (N efforts, N récups), qui en fait la moyenne.
+# Garmin retire les étapes du fichier qu'il envoie à une appli quand c'est une autre appli qui a créé la séance (Campus,
+# Nolio…). Le fichier de Garmin Connect, lui, les a toujours : qui a donné sa clé API le reprend (``fetch_originals``).
 FIT_INTENSITY = {"warmup": "warmup", "cooldown": "cooldown", "active": "interval", "interval": "interval",
                  "rest": "rest", "recovery": "recovery"}
 FIT_SPORTS = {"running": "running", "trail_running": "trail_running", "cycling": "cycling", "training": "strength_training",
@@ -345,6 +355,7 @@ FIT_SPORTS = {"running": "running", "trail_running": "trail_running", "cycling":
 
 
 def _fit_step(m: dict) -> dict:
+    """Une étape du fichier, au format de Garmin Connect ; ``_nom`` : ce que l'appli qui l'a créée en dit (« Allure Seuil 30 »)."""
     kind = FIT_INTENSITY.get(str(m.get("intensity") or "active"), "interval")
     duration = str(m.get("duration_type") or "")
     if duration == "time" and m.get("duration_time"):
@@ -355,6 +366,9 @@ def _fit_step(m: dict) -> dict:
         cond, value = "lap.button", None
     step = {"type": "ExecutableStepDTO", "stepType": {"stepTypeKey": kind}, "endCondition": {"conditionTypeKey": cond},
             "endConditionValue": value, "targetType": {"workoutTargetTypeKey": "no.target"}}
+    names = [text for key in ("wkt_step_name", "notes") if isinstance(text := m.get(key), str) and text.strip()]
+    if names:
+        step["_nom"] = " · ".join(dict.fromkeys(" ".join(text.split()) for text in names))[:120]
     target = str(m.get("target_type") or "")
     if target == "speed" and m.get("custom_target_speed_low") and m.get("custom_target_speed_high"):
         step.update(targetType={"workoutTargetTypeKey": "pace.zone"}, targetValueOne=m["custom_target_speed_low"],
@@ -383,37 +397,125 @@ def workout_from_fit(messages: dict) -> dict | None:
                                     "numberOfIterations": reps, "workoutSteps": [
                                         dict(step, stepOrder=k) for k, step in enumerate(inner, 1)]}))
             continue
-        out.append((index, dict(_fit_step(m), stepOrder=index + 1)))
+        out.append((index, dict(_fit_step(m), stepOrder=index + 1, _etape=index)))
     head = (messages.get("workout_mesgs") or [{}])[0] or {}
     name = head.get("wkt_name")
     if isinstance(name, list):  # le SDK rend parfois le nom en morceaux : le premier suffit
         name = next((part for part in name if isinstance(part, str) and part.strip()), None)
     return {"workoutName": name, "sportType": {"sportTypeKey": FIT_SPORTS.get(str(head.get("sport")), "running")},
             "workoutSegments": [{"segmentOrder": 1, "workoutSteps": [dict(item, stepOrder=k) for k, (_, item) in enumerate(out, 1)]}],
-            "_source": "fit"}
+            "_source": "fit", "_tours": [lap.get("wkt_step_index") for lap in messages.get("lap_mesgs") or []]}
 
 
-def fill_efforts(workout: dict, activity: dict) -> None:
-    """Des efforts sans allure visée (« Allure rapide » d'un plan, 30 s à fond) : l'allure réellement courue sur
-    les intervalles actifs de l'activité, pour que le dessin les montre rapides et non au niveau d'un footing."""
-    parts = {str(s.get("splitType")): s for s in activity.get("splitSummaries") or [] if isinstance(s, dict)}
-    speed = (parts.get("INTERVAL_ACTIVE") or {}).get("averageSpeed")
-    if not speed:
-        return
+AUTO_LAPS = (1000.0, 1609.34)            # la montre coupe d'elle-même un tour à chaque kilomètre (ou mile)
+LAP_KINDS = {"warmup": "warmup", "cooldown": "cooldown", "rest": "rest", "recovery": "recovery"}
 
+
+def auto_lap(lap: dict) -> bool:
+    """Un tour coupé par la montre au kilomètre : l'étape continue dans le suivant."""
+    return any(abs((lap.get("distance_m") or 0) - size) <= 1.5 for size in AUTO_LAPS)
+
+
+def _asked(parts: list[tuple[str, float, float]]) -> list[tuple[str, tuple[str, int] | None]]:
+    """[(genre, secondes, mètres)] → ce que chaque étape avait demandé : une durée ronde, une distance ronde, ou rien (None) quand
+    on l'a arrêtée à la main. Un 400 m couru par hasard en 1 min 15 pile reste un 400 m, comme les autres de la séance."""
+    timed = [abs(s - 5 * round(s / 5)) <= 0.15 and s >= 5 or (s < 30 and abs(s - round(s)) <= 0.05) for _, s, _ in parts]
+    ranged = [m >= 50 and abs(m - 50 * round(m / 50)) <= 1 for _, _, m in parts]
+    out = []
+    for (kind, seconds, meters), by_time, by_distance in zip(parts, timed, ranged):
+        if by_time and by_distance:
+            same = [i for i, part in enumerate(parts) if part[0] == kind]
+            by_time = sum(timed[i] for i in same) >= sum(ranged[i] for i in same)
+        amount = ("time", round(seconds)) if by_time else ("distance", 50 * round(meters / 50)) if by_distance else None
+        out.append((kind, amount))
+    return out
+
+
+def _fold(steps: list[tuple]) -> list[tuple[int, list[tuple]]]:
+    """[(combien de fois, les étapes)] : « 1 min, 2 min, 4 min, récup » quatre fois de suite devient une boucle."""
+    out, i = [], 0
+    while i < len(steps):
+        turns, size = 1, 1
+        for width in range(1, min(8, (len(steps) - i) // 2) + 1):
+            count = 1
+            while steps[i + count * width:i + (count + 1) * width] == steps[i:i + width]:
+                count += 1
+            if count > 1 and count * width > turns * size:
+                turns, size = count, width
+        out.append((turns, steps[i:i + size]))
+        i += turns * size
+    return out
+
+
+def workout_from_laps(laps: list[dict]) -> dict | None:
+    """La séance retrouvée dans ses tours, sans les étapes du fichier : la durée (ou la distance) de chaque étape, et sa place.
+    Les allures sont celles qui ont été courues (``_reelle``) : celles qui étaient visées, les tours ne les disent pas. None pour
+    une sortie libre (ni échauffement, ni récup : rien que des tours au kilomètre)."""
+    used = [i for i, lap in enumerate(laps) if (lap.get("duration_s") or 0) > 0]
+    if not any(laps[i].get("intensity") in LAP_KINDS for i in used):
+        return None
+    parts: list[list[int]] = []                       # les tours de chaque étape : un échauffement de 20 min en compte quatre
+    for before, i in zip([None, *used], used):
+        if before is not None and laps[i].get("intensity") == laps[before].get("intensity") and auto_lap(laps[before]):
+            parts[-1].append(i)
+        else:
+            parts.append([i])
+    total = lambda runs, key: sum(laps[i].get(key) or 0 for i in runs)  # noqa: E731
+    if len(parts) > 1 and total(parts[-1], "duration_s") < 5:
+        parts.pop()                                   # les deux secondes entre la fin de la séance et l'arrêt de la montre
+    asked = _asked([(LAP_KINDS.get(laps[runs[0]].get("intensity"), "interval"), total(runs, "duration_s"), total(runs, "distance_m"))
+                    for runs in parts])
+    steps, tours, done = [], [None] * len(laps), 0
+    for turns, inner in _fold(asked):
+        built = []
+        for k, (kind, amount) in enumerate(inner):
+            runs = [i for turn in range(turns) for i in parts[done + turn * len(inner) + k]]
+            seconds, meters = total(runs, "duration_s"), total(runs, "distance_m")
+            cond, value = amount or ("time", round(seconds / turns))
+            step = {"type": "ExecutableStepDTO", "stepType": {"stepTypeKey": kind}, "stepOrder": k + 1, "_etape": done + k,
+                    "endCondition": {"conditionTypeKey": cond}, "endConditionValue": value,
+                    "targetType": {"workoutTargetTypeKey": "no.target"}, **({} if amount else {"_libre": True})}
+            if meters:
+                step.update(targetType={"workoutTargetTypeKey": "pace.zone"}, targetValueOne=round(meters / seconds, 3),
+                            targetValueTwo=round(meters / seconds, 3), _reelle=True)
+            for i in runs:
+                tours[i] = done + k
+            built.append(step)
+        steps += built if turns == 1 else [{"type": "RepeatGroupDTO", "numberOfIterations": turns, "workoutSteps": built}]
+        done += turns * len(inner)
+    return {"workoutSegments": [{"segmentOrder": 1, "workoutSteps": [dict(step, stepOrder=k) for k, step in enumerate(steps, 1)]}],
+            "_source": "tours", "_tours": tours, "_mesuree": all(amount for _, amount in asked)}
+
+
+def _leaves(workout: dict):
+    """Les étapes une à une, boucles ouvertes."""
     def walk(steps):
         for step in steps or []:
-            if not isinstance(step, dict):
-                continue
-            walk(step.get("workoutSteps"))
-            if step.get("type") == "ExecutableStepDTO" and _key(step.get("stepType"), "stepTypeKey") in ("interval", "active") \
-                    and _key(step.get("targetType"), "workoutTargetTypeKey") in ("", "no.target", "open"):
-                step.update(targetType={"workoutTargetTypeKey": "pace.zone"}, targetValueOne=speed, targetValueTwo=speed,
-                            _reelle=True)
-
+            if isinstance(step, dict):
+                if step.get("workoutSteps"):
+                    yield from walk(step["workoutSteps"])
+                else:
+                    yield step
     for segment in workout.get("workoutSegments") or []:
         if isinstance(segment, dict):
-            walk(segment.get("workoutSteps"))
+            yield from walk(segment.get("workoutSteps"))
+
+
+def fill_efforts(workout: dict, activity: dict, laps: list[dict] = ()) -> None:
+    """Des efforts sans allure visée (« Allure rapide » d'un plan, 30 s à fond) : l'allure réellement courue, pour que le dessin
+    les montre rapides et non au niveau d'un footing. Celle de leurs tours ; à défaut, celle de tous les intervalles actifs."""
+    parts = {str(s.get("splitType")): s for s in activity.get("splitSummaries") or [] if isinstance(s, dict)}
+    average = (parts.get("INTERVAL_ACTIVE") or {}).get("averageSpeed")
+    tours = workout.get("_tours") or []
+    for step in _leaves(workout):
+        if _key(step.get("stepType"), "stepTypeKey") not in ("interval", "active") \
+                or _key(step.get("targetType"), "workoutTargetTypeKey") not in ("", "no.target", "open"):
+            continue
+        own = [lap for lap, tour in zip(laps, tours) if tour is not None and tour == step.get("_etape")]
+        meters, seconds = (sum(lap.get(key) or 0 for lap in own) for key in ("distance_m", "duration_s"))
+        speed = round(meters / seconds, 3) if meters and seconds else average
+        if speed:
+            step.update(targetType={"workoutTargetTypeKey": "pace.zone"}, targetValueOne=speed, targetValueTwo=speed, _reelle=True)
 
 
 def workout_from_intervals(activity: dict) -> dict | None:
@@ -448,62 +550,151 @@ def workout_from_intervals(activity: dict) -> dict | None:
             "workoutSegments": [{"segmentOrder": 1, "workoutSteps": steps}], "_source": "intervalles"}
 
 
-FOLLOWED_VERSION = 2  # 0.8.3b11 : efforts sans allure visée remplis avec l'allure courue (relecture une fois)
+FOLLOWED_VERSION = 3  # décembre 2026 : l'étape de chaque tour, et la séance relue dans ses tours quand le fichier n'a pas d'étapes
+ORIGINALS = 12        # fichiers complets repris par synchro : le mois se rattrape en quelques fois, sans peser sur Garmin
 
 
 def followed_key(activity_id: str) -> str:
     return f"activite:{activity_id}"
 
 
-def followed_sync(conn: sqlite3.Connection, today: date | None = None, limit: int = 40) -> int:
-    """Lit la séance suivie des activités Garmin du mois (FIT déjà sur le disque, sinon résumé des intervalles)."""
-    from pathlib import Path
+def follow(conn: sqlite3.Connection, activity_id: str, messages: dict | None, *, original: bool = False) -> dict | None:
+    """Range la séance suivie d'une activité, lue dans son fichier (``messages`` : fitfile.decode()["suivie"]), sinon dans ses
+    tours, sinon dans le résumé de Garmin. ``original`` : ce fichier vient de Garmin Connect, il n'y en a pas de plus complet."""
+    ensure_table(conn)
+    laps = [dict(r) for r in conn.execute("SELECT duration_s, distance_m, intensity FROM laps WHERE activity_id = ? ORDER BY idx",
+                                          (activity_id,))]
+    raw = conn.execute("SELECT r.payload FROM raw r JOIN activities a ON a.source_id = r.key WHERE a.id = ? AND r.source = "
+                       "'garmin' AND r.kind = 'activity'", (activity_id,)).fetchone()
+    try:
+        summary = json.loads(raw["payload"]) if raw else {}
+    except (TypeError, ValueError):
+        summary = {}
+    summary = summary if isinstance(summary, dict) else {}
+    workout = workout_from_fit(messages) if messages else None
+    if workout:
+        fill_efforts(workout, summary, laps)
+    else:
+        workout = workout_from_laps(laps) or workout_from_intervals(summary)
+    # sans rien à lire, la fiche le dit quand même (204) : on n'y revient que si un fichier arrive
+    marks = {"_v": FOLLOWED_VERSION, "_fit": bool(messages), **({"_original": True} if original else {})}
+    _store(conn, followed_key(activity_id), 200 if workout else 204, {**(workout or {}), **marks})
+    return workout
 
-    today = today or date.today()
-    acts = conn.execute("SELECT id, source_id, fit_path FROM activities WHERE source = 'garmin' AND date >= ? "
-                        "ORDER BY date DESC", ((today - timedelta(days=PAST_DAYS)).isoformat(),)).fetchall()
-    if not acts:
-        return 0
-    keys = [followed_key(a["id"]) for a in acts]
-    seen = {r["id"]: r for r in conn.execute(
-        f"SELECT id, status, json FROM garmin_workouts WHERE id IN ({','.join('?' * len(keys))})", keys).fetchall()}
-    found = done = 0
-    for act in acts:
-        key = followed_key(act["id"])
-        old = seen.get(key)
-        has_fit = bool(act["fit_path"]) and Path(act["fit_path"]).exists()
-        current = old is not None and (old["status"] == 204 or f'"_v": {FOLLOWED_VERSION}' in (old["json"] or ""))
-        if current and not (has_fit and '"_source": "intervalles"' in (old["json"] or "")):
-            continue  # déjà lue (ou rien à lire) ; seul un FIT arrivé depuis peut l'améliorer
-        if done >= limit:
-            break
-        done += 1
-        workout = None
-        if has_fit:
-            try:
-                from garmin_fit_sdk import Decoder, Stream
-                messages, _errors = Decoder(Stream.from_byte_array(bytearray(Path(act["fit_path"]).read_bytes()))).read()
-                workout = workout_from_fit(messages)
-            except Exception as exc:  # noqa: BLE001
-                LOG.info("Séance suivie illisible dans le FIT de %s (%s)", act["id"], type(exc).__name__)
-        raw = conn.execute("SELECT payload FROM raw WHERE source = 'garmin' AND kind = 'activity' AND key = ?",
-                           (str(act["source_id"]),)).fetchone()
+
+def _notes(conn: sqlite3.Connection, ids: list[str]) -> dict[str, dict]:
+    """{activité : sa fiche}, avec ce qui n'a rien donné (statut 204)."""
+    out = {}
+    for row in conn.execute(f"SELECT id, json FROM garmin_workouts WHERE id IN ({','.join('?' * len(ids))})",
+                            [followed_key(i) for i in ids]) if ids else ():
         try:
-            summary = json.loads(raw["payload"]) if raw else None
-        except (TypeError, ValueError):
-            summary = None
-        if workout is None:
-            workout = workout_from_intervals(summary) if isinstance(summary, dict) else None
-        elif isinstance(summary, dict):
-            fill_efforts(workout, summary)
-        if workout:
-            workout["_v"] = FOLLOWED_VERSION
-        _store(conn, key, 200 if workout else 204, workout)
-        found += bool(workout)
-    if done:
+            out[row["id"].split(":", 1)[1]] = json.loads(row["json"] or "{}")
+        except ValueError:
+            continue
+    return out
+
+
+def _recent(conn: sqlite3.Connection, today: date | None) -> list[sqlite3.Row]:
+    return conn.execute("SELECT id, source_id, sport, fit_path FROM activities WHERE source = 'garmin' AND date >= ? ORDER BY date DESC",
+                        (((today or date.today()) - timedelta(days=PAST_DAYS)).isoformat(),)).fetchall()
+
+
+def _has_file(act: Any) -> bool:
+    return bool(act["fit_path"]) and Path(act["fit_path"]).exists()
+
+
+def unread(conn: sqlite3.Connection, today: date | None = None) -> list[sqlite3.Row]:
+    """Les activités du mois dont la séance suivie n'a pas été lue, ou l'a été par une version de Foulée qui en tirait moins."""
+    ensure_table(conn)
+    acts = _recent(conn, today)
+    known = _notes(conn, [a["id"] for a in acts])
+    return [a for a in acts if (note := known.get(a["id"])) is None or note.get("_v") != FOLLOWED_VERSION
+            or not note.get("_fit") and _has_file(a)]
+
+
+def read_file(conn: sqlite3.Connection, act: Any) -> dict | None:
+    """La séance suivie d'une activité, d'après son fichier déjà sur le disque (à défaut : ses tours, ou le résumé de Garmin)."""
+    from .. import fitfile
+
+    messages = None
+    if _has_file(act):
+        try:
+            messages = fitfile.messages_of(Path(act["fit_path"]).read_bytes())
+        except Exception as exc:  # noqa: BLE001
+            LOG.info("Séance suivie illisible dans le FIT de %s (%s)", act["id"], type(exc).__name__)
+            messages = {}                              # lu, sans rien y trouver : inutile d'y revenir à chaque synchro
+    return follow(conn, act["id"], messages)
+
+
+def followed_sync(conn: sqlite3.Connection, today: date | None = None, limit: int = 40) -> int:
+    """Lit la séance suivie des activités Garmin du mois qui ne l'ont pas encore été (fichier déjà sur le disque)."""
+    todo = unread(conn, today)[:limit]
+    found = sum(read_file(conn, act) is not None for act in todo)
+    if todo:
         conn.commit()
-        LOG.info("Séances suivies : %s lue(s) dans %s activité(s) Garmin", found, done)
+        LOG.info("Séances suivies : %s lue(s) dans %s activité(s) Garmin", found, len(todo))
     return found
+
+
+# --------------------------------------------- le fichier complet, repris chez Garmin
+def incomplete(conn: sqlite3.Connection, today: date | None = None) -> list[sqlite3.Row]:
+    """Les séances du mois dont le fichier n'a pas les étapes, et qu'on n'a pas encore redemandées à Garmin Connect. Le renfo n'en a
+    pas besoin : ses exercices et ses séries se lisent ailleurs."""
+    ensure_table(conn)
+    acts = [a for a in _recent(conn, today) if a["fit_path"] and a["sport"] not in ("renfo", "souplesse")]
+    known = _notes(conn, [a["id"] for a in acts])
+    return [a for a in acts if (note := known.get(a["id"])) and note.get("_source") != "fit" and not note.get("_original")]
+
+
+def keep_original(conn: sqlite3.Connection, act: Any, content: bytes | None) -> bool:
+    """Le fichier de Garmin Connect prend la place de celui qui avait été reçu, s'il a bien les étapes en plus."""
+    from .. import analysis, fitfile
+
+    fit = fitfile.extract_fit(content or b"")
+    try:
+        decoded = fitfile.decode(fit) if fit else {}
+    except Exception as exc:  # noqa: BLE001 — abîmé : celui qu'on a déjà reste
+        LOG.info("Fichier complet illisible pour %s (%s)", act["id"], type(exc).__name__)
+        decoded = {}
+    if not (decoded.get("suivie") or {}).get("workout_step_mesgs"):
+        note = _notes(conn, [act["id"]]).get(act["id"]) or {"_v": FOLLOWED_VERSION, "_fit": True}
+        _store(conn, followed_key(act["id"]), 200 if note.get("workoutSegments") else 204, {**note, "_original": True})
+        return False
+    Path(act["fit_path"]).write_bytes(fit)
+    settings = db.get_settings(conn)
+    analysis.store_activity_streams(conn, act["id"], decoded, act["fit_path"], settings, analysis.hr_profile(conn, settings))
+    follow(conn, act["id"], decoded["suivie"], original=True)
+    return True
+
+
+def fetch_originals(conn: sqlite3.Connection, session: Any, today: date | None = None, limit: int = ORIGINALS) -> int:
+    """Pendant la synchro, avec la clé API : le fichier complet des séances qui en ont besoin."""
+    found = 0
+    for act in incomplete(conn, today)[:limit]:
+        conn.commit()                                  # la base n'attend pas le téléchargement
+        try:
+            content = session.download_activity(act["source_id"])
+        except GarminError as exc:
+            LOG.info("Fichier complet de %s : %s", act["id"], exc)
+            if exc.key_rejected or exc.status not in (400, 403, 406, 410):
+                break                                  # la clé ou Garmin ne répond pas : à la prochaine synchro
+            content = None
+        found += keep_original(conn, act, content)
+    conn.commit()
+    return found
+
+
+def complete(limit: int = 2) -> int:
+    """À l'arrivée d'un fichier sans étapes, pour qui a donné sa clé API : le fichier complet tout de suite, sans attendre la
+    prochaine synchro (« Ma séance du jour » se regarde en rentrant)."""
+    from .client import GarminSession
+
+    with db.session() as conn:
+        todo = incomplete(conn)[:limit]
+    if not todo:
+        return 0
+    with GarminSession() as session, db.session() as conn:
+        return fetch_originals(conn, session, limit=limit)
 
 
 def followed(conn: sqlite3.Connection, activity_ids: list[str]) -> dict[str, dict]:

@@ -2,8 +2,9 @@
 // (résumé, carte, courbes, tours).
 import * as api from "./api.js";
 import * as C from "./charts.js";
+import { keyState, stepsHTML } from "./etapes.js";
 import * as F from "./format.js";
-import { analysisHTML, wireAnalysis } from "./fractions.js";
+import { sessionHTML, wireAnalysis } from "./fractions.js";
 import { icon } from "./icons.js";
 import { suivi } from "./parcours-outils.js";
 import { sourceText } from "./sources.js";
@@ -198,6 +199,7 @@ export const seance_resume = {
         ${a.strava_message ? `<div class="act-desc">Strava : ${F.escape(a.strava_message)}</div>` : ""}
       </div>
       <div class="figures">${keyFigures(a, { extra: true })}</div>
+      ${stepsHTML(a.etapes, { vma: Number(ctx.settings.vma_kmh) || null, cle: keyState(ctx.boot) })}
     </div>`;
     growToFit(body, body.querySelector(".summary"));
   },
@@ -389,11 +391,8 @@ export const seance_analyse = {
     const a = await ctx.activityDetail();
     if (!a) return message(body, "Choisis une séance en haut de la vue.");
     if (!a.analyse?.length) return nothing(body, ctx, a.sport, a.tours?.length === 1 ? "Un seul tour : rien à découper pour cette séance." : "Pas de tours pour cette séance (fichier FIT absent).");
-    const s = await ctx.activityStreams();
-    const curve = s?.t?.length ? { t: s.t, v: s.spd || [], fc: s.hr || [] } : null;
-    const foot = FOOT_SPORTS.includes(a.sport);
-    ctx.sub(`${a.analyse.length} tours · temps, ${foot ? "allure" : "vitesse"}, FC moyenne, zone et part du tour dans cette zone`);
-    const html = analysisHTML(a.analyse, curve, { running: foot });
+    ctx.sub(`${a.analyse.length} tours · temps, ${FOOT_SPORTS.includes(a.sport) ? "allure" : "vitesse"}, FC moyenne, zone et part du tour dans cette zone`);
+    const html = sessionHTML(a, await ctx.activityStreams());
     if (!html) return nothing(body, ctx, a.sport, "Rien à analyser pour cette séance.");
     body.innerHTML = html;
     wireAnalysis(body);

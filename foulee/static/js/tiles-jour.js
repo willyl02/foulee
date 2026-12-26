@@ -3,8 +3,9 @@
 // fait et le ressenti (pour le coach).
 import * as api from "./api.js";
 import { blocksHtml, blockSize, dayLabel, dur, km as kmText, myCoachHome, paceFor, RPE, sportIcon } from "./coach-ui.js";
+import { alone, keyState, stepsHTML } from "./etapes.js";
 import * as F from "./format.js";
-import { analysisHTML, wireAnalysis } from "./fractions.js";
+import { sessionHTML, wireAnalysis } from "./fractions.js";
 import { icon } from "./icons.js";
 import { km, pct, shape } from "./parcours-outils.js";
 import { sketchSVG } from "./sketch.js";
@@ -26,9 +27,11 @@ export function nextText(n, view) {
   return `${n.type === "course" ? "Prochaine course" : "Prochaine séance"} : ${view ? `<a href="#/vue/${encodeURIComponent(view)}?jour=${encodeURIComponent(n.date)}">${what}</a>` : `<b>${what}</b>`}${said ? "" : ` (≈ ${time})`}.`;
 }
 
-/** Le prévu face au fait : [quoi, prévu, fait], seulement ce qui se compare. */
+/** Le prévu face au fait : [quoi, prévu, fait], seulement ce qui se compare. Les étapes, quand on les connaît, ont leur tableau
+ *  (etapes.js) ; à défaut, toutes les fractions d'un bloc. */
 export function face(a, plan, vma) {
-  if (!plan) return [];
+  const pace = alone(a.etapes);
+  if (!plan) return pace ? [pace] : [];
   const rows = [];
   if (plan.minutes && a.duree_s) rows.push(["Durée", `≈ ${dur(plan.minutes * 60)}`, dur(a.duree_s)]);
   if (plan.distance_m && a.distance_km) rows.push(["Distance", kmText(plan.distance_m), kmText(a.distance_km * 1000)]);
@@ -38,7 +41,7 @@ export function face(a, plan, vma) {
     rows.push([body.some((b) => b.repetitions > 1) || body.length > 1 ? "Fractions" : "Allure",
       `${body.map(blockSize).join(" + ")} à ${paceFor(vma, body[0].pct_vma)}`, `${done} à ${F.pace(a.efforts.vitesse)} /km`]);
   }
-  return rows;
+  return pace ? [...rows, pace] : rows;
 }
 
 /** Le temps d'une heure (codes météo de l'OMS) : une icône et un mot. */
@@ -103,13 +106,19 @@ export const feelText = (feel, linked, shared = false) => [feel.rpe ? `${feel.rp
   !linked ? "" : shared ? "ton coach le voit" : !feel.envoye_le ? "pas encore envoyé à ton coach" : feel.a_renvoyer ? "changé depuis l'envoi à ton coach" : "envoyé à ton coach"]
   .filter(Boolean).join(" · ");
 
-function doneCard(a, d, linked, wide) {
+/** L'analyse fraction par fraction, ouverte une fois, le reste : on ne la redemande pas à chaque séance. */
+const OPEN = "foulee-jour-analyse";
+const wasOpen = () => { try { return localStorage.getItem(OPEN) === "1"; } catch (e) { return false; } };
+const setOpen = (on) => { try { localStorage.setItem(OPEN, on ? "1" : "0"); } catch (e) { /* navigation privée */ } };
+
+function doneCard(a, d, linked, wide, cle) {
   const plans = d.prevues.filter((p) => p.seance_id === a.id);  // reliée à la main, une sortie peut répondre à deux séances
   const feel = a.ressenti || {};
   const given = Boolean(feel.rpe || feel.note);  // déjà donné : une ligne suffit, l'Accueil respire
-  const figures = [a.heure ? `à ${a.heure}` : "", a.distance_km ? `${F.dec1(a.distance_km)} km` : "", a.duree, a.allure, a.fc_moy ? `FC ${a.fc_moy}` : ""].filter(Boolean);
-  const rows = plans.length === 1 ? face(a, plans[0], d.vma) : [];
-  return `<article class="sj-done" data-done="${F.escape(a.id)}">
+  const figures = [a.heure ? `à ${a.heure}` : "", a.distance_km ? `${F.dec1(a.distance_km)} km` : "", a.duree, a.allure, a.fc_moy ? `FC\u00a0${a.fc_moy}` : ""].filter(Boolean);
+  const rows = plans.length > 1 ? [] : face(a, plans[0], d.vma);
+  const steps = stepsHTML(a.etapes, { vma: d.vma, cle });
+  return `<article class="sj-done${steps ? " has-steps" : ""}" data-done="${F.escape(a.id)}">
     <div class="sj-what">
       <header><span class="co-ico">${sportIcon(a.sport)}</span><div><b>${F.escape(a.nom || a.sport_label || "Séance")}</b>
         <span>${F.escape(figures.join(" · "))}</span></div>
@@ -119,6 +128,7 @@ function doneCard(a, d, linked, wide) {
         <tbody>${rows.map((r) => `<tr><th scope="row">${r[0]}</th><td>${F.escape(r[1])}</td><td>${F.escape(r[2])}</td></tr>`).join("")}</tbody></table>` : ""}
       ${a.parcours ? `<p class="sj-vs is-route">${icon("map")}<span>Sur ton parcours <a href="#/parcours?id=${F.escape(a.parcours.id)}">${F.escape(a.parcours.nom)}</a>, ${a.parcours.tours > 1 ? `${a.parcours.tours} tours` : `en ${F.chrono(a.parcours.secondes)}`}</span></p>` : ""}
     </div>
+    ${steps ? `<div class="sj-steps">${steps}</div>` : ""}
     <details class="sj-feel"${given ? "" : " open"}><summary><span class="sj-label">Ton ressenti</span><span data-sum>${F.escape(feelText(feel, linked, d.partage_ressenti))}</span><span class="sj-edit">Modifier</span></summary>
       <div class="sj-rpe" role="radiogroup" aria-label="Ressenti de 1 (très facile) à 10 (maximal)">${[...Array(10)].map((_, i) => `<button type="button" role="radio" aria-checked="${feel.rpe === i + 1}" data-rpe="${i + 1}" title="${RPE[i + 1]}">${i + 1}</button>`).join("")}</div>
       <span class="sj-rpe-word" data-word>${feel.rpe ? RPE[feel.rpe] : "de 1 (très facile) à 10 (maximal)"}</span>
@@ -128,7 +138,7 @@ function doneCard(a, d, linked, wide) {
         <span class="hint" data-saved>${given ? "Enregistré" : ""}</span></div>
     </details>
     ${a.zones_fc ? `<details class="sj-more sj-zones"${wide && !STILL.includes(a.sport) ? " open" : ""}><summary>${icon("heart")}Temps par zone FC</summary>${zoneTableHTML(a.zones_fc, "fc", { title: "Temps par zone FC" })}</details>` : ""}
-    ${STILL.includes(a.sport) ? "" : `<details class="sj-more sj-laps" data-more><summary>${icon("wave")}Analyse fraction par fraction</summary><div class="sj-analysis" data-analysis><p class="hint">Lecture des tours…</p></div></details>`}
+    ${STILL.includes(a.sport) ? "" : `<details class="sj-more sj-laps" data-more${wide && wasOpen() ? " open" : ""}><summary>${icon("wave")}Analyse fraction par fraction</summary><div class="sj-analysis" data-analysis><p class="hint">Lecture des tours…</p></div></details>`}
   </article>`;
 }
 
@@ -207,7 +217,7 @@ export const jour = {
     const weather = p.meteo !== false && moment !== "apres" && new Date().getHours() < LAST_HOUR
       && (!todo.length || todo.some((x) => !STILL.includes(x.sport)));
     const wide = !matchMedia("(max-width: 900px)").matches;
-    const done = d.faites.map((a) => doneCard(a, d, linked, wide)).join("");
+    const done = d.faites.map((a) => doneCard(a, d, linked, wide, keyState(ctx.boot))).join("");
     const seen = new Set(d.faites.map((a) => a.id));
     body.innerHTML = `<div class="sj is-${moment}">${moment === "rien" ? quietHTML(d, ctx, weather)
       : moment === "avant" ? `${beforeHTML(d, ctx, weather)}${done ? `<section class="sj-after"><h3>Déjà fait aujourd'hui</h3>${done}</section>` : ""}`
@@ -255,17 +265,23 @@ export const jour = {
     body.querySelectorAll("[data-done]").forEach((card) => {
       const id = card.dataset.done;
       card.querySelector("[data-open]").addEventListener("click", () => ctx.openActivity(id));
-      // l'analyse fraction par fraction de la séance faite, à la demande (elle prend de la place)
+      // l'analyse fraction par fraction de la séance faite, à la demande (elle prend de la place) : la même que sur sa page
       const more = card.querySelector("[data-more]");
-      more?.addEventListener("toggle", () => {
-        if (!more.open || more.dataset.loaded) return;
+      const analyse = async () => {
         more.dataset.loaded = "1";
         const box = card.querySelector("[data-analysis]");
-        api.get(`/api/activities/${encodeURIComponent(id)}`).then((a) => {
-          const html = a?.analyse?.length > 1 ? analysisHTML(a.analyse, null, { running: ["course", "trail"].includes(a.sport) }) : "";
+        try {
+          const a = await api.get(`/api/activities/${encodeURIComponent(id)}`);
+          const curves = a.has_streams === 1 ? await api.get(`/api/activities/${encodeURIComponent(id)}/streams`, { max_points: 2500 }).catch(() => null) : null;
+          const html = sessionHTML(a, curves);
           box.innerHTML = html || `<p class="hint">Pas de tours à découper pour cette séance.</p>`;
           if (html) wireAnalysis(box);
-        }).catch(() => { box.innerHTML = `<p class="hint">Analyse indisponible.</p>`; });
+        } catch (e) { box.innerHTML = `<p class="hint">Analyse indisponible.</p>`; delete more.dataset.loaded; }
+      };
+      if (more?.open) analyse();
+      more?.addEventListener("toggle", () => {
+        if (wide) setOpen(more.open);
+        if (more.open && !more.dataset.loaded) analyse();
       });
       const saved = card.querySelector("[data-saved]");
       const note = card.querySelector("[data-note]");

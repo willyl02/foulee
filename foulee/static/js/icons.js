@@ -19,6 +19,8 @@ const P = {
   scatter: '<circle cx="7" cy="16" r="1.6"/><circle cx="11" cy="11" r="1.6"/><circle cx="16" cy="13" r="1.6"/><circle cx="18" cy="7" r="1.6"/><path d="M3 3v18h18"/>',
   shift: '<circle cx="8" cy="12" r="4"/><path d="M16 8a4 4 0 1 0 0 8"/><path d="M16 4v2M16 18v2"/>',
   list: '<path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   wave: '<path d="M2 13c2.5 0 2.5-6 5-6s2.5 10 5 10 2.5-8 5-8 2.5 4 5 4"/>',
   table: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 9.5v10"/>',

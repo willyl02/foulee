@@ -329,7 +329,8 @@ INTERVALS = "20 min échauffement\n3 x 2 km à 85% VMA récup 2 min\n10 min reto
 
 
 def test_what_was_planned_beside_what_was_run():
-    """« 3 × 2 km à 4:42 » face à « 6 km à 4:40 » : les tours courus à l'allure prévue, sans l'échauffement ni les récups."""
+    """« 3 × 2 km à 4:42 » face à « 6 km à 4:40 » : les tours courus à l'allure prévue, sans l'échauffement ni les récups. Quand les
+    tours suivent la séance, chaque fraction a sa ligne (etapes.py)."""
     day = date(2026, 12, 24)
     with db.session() as conn:
         db.set_setting(conn, "vma_kmh", 15)
@@ -337,12 +338,15 @@ def test_what_was_planned_beside_what_was_run():
         # tours à la montre, sans étiquette : l'allure fait le tri (échauffement à 6:00, fractions à 4:40, récup à 7:00)
         _run(conn, day, [(3300, 1200), (2000, 560), (280, 120), (2000, 560), (280, 120), (2000, 560), (1600, 600)])
         (done,) = jour.day_page(conn, db.get_settings(conn), day)["faites"]
-        assert done["prevue"] and done["efforts"] == {"distance_m": 6000, "duree_s": 1680, "vitesse": 3.571}
-        # séance suivie sur la montre : ses étiquettes font foi, même pour une fraction ratée
+        assert done["prevue"] and done["efforts"] == {"distance_m": 6000, "duree_s": 1680, "vitesse": 3.571} and done["etapes"] is None
+        # séance suivie sur la montre : ses étiquettes font foi, même pour une fraction ratée, ou pas faite
         conn.execute("DELETE FROM laps"); conn.execute("DELETE FROM activities")
         _run(conn, day, [(3300, 1200, "warmup"), (2000, 560, "active"), (280, 120, "recovery"), (2000, 720, "active"), (1600, 600, "cooldown")])
         (done,) = jour.day_page(conn, db.get_settings(conn), day)["faites"]
-        assert done["efforts"] == {"distance_m": 4000, "duree_s": 1280, "vitesse": 3.125}
+    assert done["efforts"] is None and done["etapes"]["source"] == "seance"
+    _, loop, _ = done["etapes"]["groupes"]
+    assert loop["fois"] == 3 and [f["vitesse"] for f in loop["etapes"][0]["faits"]] == [3.571, 2.778]
+    assert [f["tenu"] for f in loop["etapes"][0]["faits"]] == [True, False] and len(loop["etapes"][1]["faits"]) == 1
 
 
 def test_only_what_compares_is_compared():
@@ -352,24 +356,27 @@ def test_only_what_compares_is_compared():
         db.set_setting(conn, "vma_kmh", 15)
         settings = db.get_settings(conn)
 
-        def efforts(title, text=None, **run):
+        def compared(title, text=None, what="efforts", **run):
             for table in ("laps", "activities", "calendar_events"):
                 conn.execute(f"DELETE FROM {table}")
             _plan(conn, day, title, text, sport=run.get("sport", "course"))
             _run(conn, day, run.pop("laps", laps), **run)
-            return jour.day_page(conn, settings, day)["faites"][0]["efforts"]
+            found = jour.day_page(conn, settings, day)["faites"][0]
+            return found["efforts"] if what == "efforts" else found["etapes"]["groupes"][0]["etapes"][0]
 
-        # en endurance, l'allure n'est pas un but : la durée suffit
-        assert efforts("Footing 17 min à 70% VMA", "17 min à 70% VMA") is None
+        # en endurance, on vise entre deux allures : ce n'est pas une fraction
+        easy = compared("Footing 17 min à 70% VMA", "17 min à 70% VMA", "etapes")
+        assert easy["fourchette"] is True and easy["faits"][0]["duree_s"] == 1020
         # le profil deviné du nom, deux allures différentes, une séance de renfo : rien à comparer
-        assert efforts("Endurance fondamentale") is None
-        assert efforts("Pyramide", "2 x 1 km à 85% VMA récup 1 min\n4 x 400 m à 100% VMA récup 1 min") is None
-        assert efforts("Renfo jambes", sport="renfo") is None
+        for title, text, sport in (("Endurance fondamentale", None, "course"), ("Renfo jambes", None, "renfo"),
+                                   ("Pyramide", "2 x 1 km à 85% VMA récup 1 min\n4 x 400 m à 100% VMA récup 1 min", "course")):
+            assert compared(title, text, sport=sport) is None
+            assert jour.day_page(conn, settings, day)["faites"][0]["etapes"] is None
         # un bloc d'un seul tenant, à une allure choisie : oui
-        assert efforts("Tempo 17 min", "17 min à 80% VMA", laps=[(1000, 305), (1000, 300), (1000, 301)]) == \
-            {"distance_m": 3000, "duree_s": 906, "vitesse": 3.311}
+        tempo = compared("Tempo 17 min", "17 min à 80% VMA", "etapes", laps=[(1000, 305), (1000, 300), (1000, 301)])
+        assert tempo["fourchette"] is False and tempo["faits"] == [{"duree_s": 906, "distance_m": 3000, "vitesse": 3.311, "fc": None, "tenu": True}]
         # aucun tour près de l'allure prévue : on ne fait pas dire à l'échauffement ce qu'il n'est pas
-        assert efforts("Seuil 3 x 2 km", INTERVALS) is None
+        assert compared("Seuil 3 x 2 km", INTERVALS) is None
 
 
 def test_a_feeling_changed_after_it_was_sent(monkeypatch):

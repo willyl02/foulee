@@ -73,6 +73,12 @@ def active_sources() -> list[str]:
     return names
 
 
+def key_ready(conn) -> bool:
+    """La clé API Garmin du profil courant peut-elle servir : donnée, permise par l'administrateur, et pas refusée par Garmin ?"""
+    off = disabled_sources() if disabled_sources else set()
+    return vault.has_key() and "garmin" not in off and not key_refused(conn)
+
+
 def can_sync() -> bool:
     """Le profil courant a-t-il de quoi synchroniser : une clé Garmin, un compte Withings ou Strava connecté, ou le
     lien d'un calendrier d'entraînement ?"""

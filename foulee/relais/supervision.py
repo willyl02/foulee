@@ -26,7 +26,7 @@ import urllib.request
 from pathlib import Path
 
 from .. import __version__
-from . import copies, courriel, garmin_recus, hotes, store
+from . import copies, courriel, garmin_recus, hotes, presence, store
 
 log = logging.getLogger("foulee.relais")
 
@@ -258,6 +258,7 @@ def start_sampler() -> None:
     def loop() -> None:
         while True:
             try:
+                presence.sweep()
                 sample()
             except Exception:  # le serveur continue quoi qu'il arrive
                 log.exception("Mesures du serveur")
@@ -358,7 +359,7 @@ def neighbours() -> dict:
 
 def snapshot() -> dict:
     return {"machine": machine(), "cloudflare": cloudflare(), "voisins": neighbours(), "heure": store.now(),
-            "version": __version__}
+            "version": __version__, "presents": presence.now_here()}
 
 
 def forget() -> None:

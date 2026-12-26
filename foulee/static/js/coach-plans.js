@@ -197,7 +197,7 @@ async function renderPlan(ctx, who) {
     const nRaces = (p.courses || []).length, nCand = raceCandidates().length;
     put("courses", nRaces ? `${nRaces} course${nRaces > 1 ? "s" : ""} intégrée${nRaces > 1 ? "s" : ""} sur ${nCand}` : nCand ? `${nCand} course${nCand > 1 ? "s" : ""} avant le jour J, aucune intégrée` : "aucune course avant le jour J");
     const hill = { non: "sans côtes", foncier: "côtes au foncier", souvent: "côtes tout le plan" }[pressed("cotes") || hills(p.cotes)];
-    put("seances", [hill, (pressed("lieu") || p.lieu) === "piste" ? "piste" : "route", (pressed("titres") || p.titres) === "technique" ? "titres techniques" : "titres explicites"].join(" · "));
+    put("seances", [hill, (pressed("lieu") || p.lieu) === "piste" ? "piste" : "route", (pressed("titres") || p.titres) === "technique" ? "titres techniques" : "titres classiques"].join(" · "));
     const rf = readOnly ? p.renfo || {} : { inclus: fd.get("renfo_inclus") === "on", seances: Number(pressed("renfo_seances") || 1), duree_min: Number(pressed("renfo_duree") || 20) };
     put("renfo", [rf.inclus ? `renfo ${rf.seances} × ${rf.duree_min} min` : "sans renfo", (readOnly ? p.recup_apres : fd.get("recup_apres") === "on") ? "récup après la course" : null].filter(Boolean).join(" · "));
   }
@@ -410,7 +410,7 @@ async function renderPlan(ctx, who) {
       </fieldset>
       <fieldset><legend>${icon("note")}L'écriture des séances</legend>
         <label class="co-check"><input type="checkbox" name="gammes" ${p.gammes !== false ? "checked" : ""}><span>Gammes et lignes droites à l'échauffement</span></label>
-        <label class="field"><span>Les titres des séances</span>${segStr("titres", [["explicite", "Explicites"], ["technique", "Techniques"]], p.titres || "explicite")}</label>
+        <label class="field"><span>Les titres des séances</span>${segStr("titres", [["explicite", "Classiques"], ["technique", "Techniques"]], p.titres || "explicite")}</label>
         <p class="hint" data-title-example></p>
       </fieldset>
       </div>

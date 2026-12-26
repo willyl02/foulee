@@ -19,7 +19,7 @@ ADMIN = "admin.club"
 # Les adresses de l'interface ouvertes en ligne : une nouvelle adresse de foulee/api/ doit être classée (ici, ou fermée
 # dans web.ONLINE_CLOSED)
 OPEN = {
-    "GET /api/parcours", "GET /api/parcours/recherche", "POST /api/parcours/recherche", "GET /api/parcours/adresse",
+    "GET /api/parcours", "GET /api/parcours/recherche", "POST /api/parcours/recherche", "PUT /api/parcours/recherche", "GET /api/parcours/adresse",
     "PUT /api/parcours/zones", "DELETE /api/parcours/zones/{zone_id}", "POST /api/parcours/evites",
     "DELETE /api/parcours/evites/{place_id}", "POST /api/parcours/mes", "GET /api/parcours/mes/{route_id}",
     "PUT /api/parcours/mes/{route_id}", "DELETE /api/parcours/mes/{route_id}", "GET /api/parcours/mes/{route_id}/gpx",
@@ -64,7 +64,7 @@ OPEN = {
     "GET /api/coach/seances/{proposal_id}.fit", "GET /api/coach/eleves/{student_id}/seances/{proposal_id}.fit",
     "GET /api/coach/garmin", "POST /api/coach/garmin/relier", "PUT /api/coach/garmin", "DELETE /api/coach/garmin",
     "POST /api/coach/seances/{proposal_id}/montre", "POST /api/coach/montres", "GET /api/notifications/qr.svg",
-    "POST /api/atelier/seance/montre", "POST /api/renfo/seance/montre", "GET /api/plans/moi",
+    "POST /api/atelier/seance/montre", "POST /api/atelier/apercu", "POST /api/renfo/seance/montre", "GET /api/plans/moi",
     "POST /api/plans/{plan_id}/semaines/{num}/envoi", "POST /api/jour/ressenti/{activity_id}/coach",
 }
 

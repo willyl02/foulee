@@ -38,7 +38,8 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     ("Mises à jour et service", "Le relais se met à jour seul chaque nuit vers 4 h 45, après la sauvegarde automatique.", [
         ("sudo bash {ROOT}/scripts/mettre-a-jour-serveur.sh", "Mettre à jour tout de suite",
          "Récupère la dernière version du canal suivi (beta ou stable) et relance le relais. Les données ne bougent "
-         "pas."),
+         "pas. Quelqu'un se sert de Foulée ? La commande te dit qui, et tu choisis : attendre, passer outre ou arrêter là. "
+         "(Qui s'en sert : aussi dans la rubrique « Serveur » de cette page.)"),
         ("journalctl -u foulee-relais-maj -n 30", "La dernière mise à jour automatique",
          "Pour voir si celle de la nuit est passée, et vers quelle version."),
         ("grep FOULEE_CANAL /etc/default/foulee", "Le canal de la configuration du serveur",

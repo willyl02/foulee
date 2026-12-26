@@ -349,3 +349,83 @@ def test_replay_and_account_deletion(relay, fake):
     assert space_values(lucas_id)[0]["steps"] == 11873
     relay.post("/api/v1/moi/quitter", headers=lucas, json={"mot_de_passe": PASSWORD})
     assert not espaces.exists(lucas_id)
+
+
+@pytest.fixture
+def trimmed(relay, fake, monkeypatch):
+    """Une séance de Campus : le fichier envoyé à l'appli du club n'a plus ses étapes, celui de Garmin Connect les a toujours."""
+    from types import SimpleNamespace
+
+    import test_etapes as run
+
+    from foulee import db, sync, vault
+    from foulee.garmin import client, seances
+    from foulee.relais import espaces
+
+    asked = []
+
+    class Session:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def download_activity(self, ident):
+            asked.append(ident)
+            return run.activity_fit()
+
+    monkeypatch.setattr(client, "GarminSession", Session)
+    monkeypatch.setattr(garmin_recus, "file_transport", lambda url, headers: (200, run.activity_fit(steps=None)))
+    monkeypatch.setattr(sync, "disabled_sources", None)
+    _, account = linked(relay, fake)
+    start = int(run.START.timestamp())
+    summary, announce = {**run_summary(), "startTimeInSeconds": start}, {**fit_announce(), "startTimeInSeconds": start}
+
+    def note(change=None):
+        """La fiche de la séance suivie ; ``change`` : la remplacer (celle d'une version d'avant)."""
+        with espaces.using(account), db.session() as conn:
+            if change:
+                conn.execute("UPDATE garmin_workouts SET json = ? WHERE id = 'activite:garmin:5001'", (json.dumps(change),))
+            return seances.followed(conn, ["garmin:5001"])["garmin:5001"]
+
+    def key():
+        with espaces.using(account):
+            vault.set_key("GCDC_cle-inventee")
+
+    return SimpleNamespace(asked=asked, note=note, key=key, push=lambda: relay.post("/garmin/push/activities", json={"activities": [summary]}),
+                           push_file=lambda: relay.post("/garmin/push/activity-files", json={"activityFiles": [announce]}))
+
+
+def test_the_full_file_comes_back_at_once_for_who_gave_an_api_key(trimmed, monkeypatch):
+    """Avec sa clé API, le membre retrouve ses allures visées en rentrant, sans attendre sa prochaine synchro."""
+    from foulee import sync
+
+    trimmed.push()
+    trimmed.push_file()
+    assert trimmed.asked == [] and trimmed.note()["_source"] == "tours"    # sans clé, la durée de chaque étape, sans l'allure visée
+    trimmed.key()
+    monkeypatch.setattr(sync, "disabled_sources", lambda: {"garmin"})
+    trimmed.push()
+    assert trimmed.asked == []                             # l'administrateur a retiré la clé API
+    monkeypatch.setattr(sync, "disabled_sources", None)
+    trimmed.push()
+    assert trimmed.asked == ["5001"] and trimmed.note()["_source"] == "fit"
+    trimmed.push()
+    assert trimmed.asked == ["5001"]
+
+
+def test_after_an_update_the_month_is_read_again_without_a_sync(trimmed):
+    """La séance du jour gardait son « 12 × 2 min 20 » jusqu'à la prochaine synchro avec la clé, et pour toujours chez qui n'en a pas."""
+    from foulee import enligne
+
+    trimmed.push()
+    trimmed.push_file()
+    before = {"_source": "intervalles", "_v": 2, "workoutSegments": [{"segmentOrder": 1, "workoutSteps": []}]}
+    trimmed.note(before)
+    assert enligne.reread_sessions(pause=0) == 1 and trimmed.asked == []
+    assert trimmed.note()["_source"] == "tours" and enligne.reread_sessions(pause=0) == 0      # relue une fois, pas à chaque démarrage
+    trimmed.note(before)
+    trimmed.key()
+    assert enligne.reread_sessions(pause=0) == 1 and trimmed.asked == ["5001"] and trimmed.note()["_source"] == "fit"
+    assert enligne.reread_sessions(pause=0) == 0 and trimmed.asked == ["5001"]

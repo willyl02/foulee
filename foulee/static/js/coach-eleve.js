@@ -6,7 +6,7 @@ import { calendarCard, wireCalendar } from "./coach-cal.js";
 import { isOnline } from "./en-ligne.js";
 import { icon } from "./icons.js";
 import {
-  avatar, blocksHtml, myCoachHome, renfoHtml, dayLabel, fail, loading, mountThread, statusChip, sportIcon, watchZonesMissing, ZONE_METHODS, zoneProfilesHTML,
+  avatar, blocksHtml, myCoachHome, renfoHtml, dayLabel, fail, loading, mountThread, statusChip, sportIcon, vmaFor, watchZonesMissing, ZONE_METHODS, zoneProfilesHTML,
   zoneSport,
 } from "./coach-ui.js";
 import { clubLogoURL } from "./settings-club.js";
@@ -68,7 +68,7 @@ function proposal(p, vma, watch) {
   const sent = p.montre && p.montre.a_jour;
   return `<article class="co-myprop is-${F.escape(p.statut || "")}" data-proposal="${p.id}">
     <header><span class="co-ico">${sportIcon(p.sport)}</span><div><b>${F.escape(p.titre)}</b><span>${F.escape(dayLabel(p.date))}${p.sport_label ? ` · ${F.escape(p.sport_label)}` : ""}</span></div><span class="co-chips">${watchChip(p.montre)}${statusChip(p.statut)}</span></header>
-    ${p.renfo ? renfoHtml(p.renfo) : blocksHtml(p.blocs, vma)}
+    ${p.renfo ? renfoHtml(p.renfo) : blocksHtml(p.blocs, vmaFor(p.sport, vma))}
     ${p.consigne ? `<p class="co-consigne">« ${F.escape(p.consigne)} »</p>` : ""}
     <div class="inline-actions" style="margin:8px 0 0">
       ${href ? `<a class="btn btn-small" href="${href}">${icon("activity")}Ma séance : ${F.escape(p.seance.nom || "voir")}</a>` : ""}

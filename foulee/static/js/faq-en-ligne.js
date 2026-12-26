@@ -20,8 +20,8 @@ export const EN_LIGNE = {
   "profils-synchro": null,
   "profils-supprimer": { q: "Comment supprimer mon compte ?", r: () => `<p>${lien("en-ligne", "Réglages → Connexions → Mon compte")} → « Supprimer mon compte ». Il se ferme tout de suite, et tout s'efface <b>sept jours plus tard</b>. Tu changes d'avis d'ici là ? Reconnecte-toi, « Le garder », et tu retrouves tout. Tes données de Garmin Connect ne bougent pas.</p>` },
 
-  "cle-trouver": (html) => `<p>Elle est facultative : ta montre reliée envoie déjà tes nouvelles données. La clé sert à récupérer ton historique.</p>${html}`,
-  "cle-securite": { r: () => `<p>Chiffrée, dans ton espace sur le serveur. Ni l'interface, ni ton coach, ni Claude, ni les messages d'erreur ne la montrent jamais. Tu peux la retirer quand tu veux, par exemple une fois ton historique importé.</p>` },
+  "cle-trouver": (html) => `<p>Elle est facultative : ta montre reliée envoie déjà tes nouvelles données. La clé sert à récupérer ton historique, et les allures visées des séances créées dans une autre appli.</p>${html}`,
+  "cle-securite": { r: () => `<p>Chiffrée, dans ton espace sur le serveur. Ni l'interface, ni ton coach, ni Claude, ni les messages d'erreur ne la montrent jamais. Tu peux la retirer quand tu veux, par exemple une fois ton historique importé (les allures visées d'une séance créée dans une autre appli s'arrêtent alors d'arriver).</p>` },
   "cle-deux": null,
   "cle-telephone": null,
 

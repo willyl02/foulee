@@ -36,6 +36,7 @@ class FakeGarmin:
         self.refused_access = set()
         self.reject_zones = False
         self.reject_exercises = False  # « exerciseName » refusé : le relais renvoie la séance sans
+        self.refuse_descriptions = False  # un commentaire de plusieurs lignes refusé : la consigne seule
         self.hides_schedules = False   # planification acceptée, mais introuvable ensuite
         self.registered = True
         self.user = "garmin-user-1"    # le compte Garmin ouvert dans le navigateur
@@ -87,6 +88,8 @@ class FakeGarmin:
                 return 400, {"message": "invalid target"}
             if self.reject_exercises and garmin_training.has_exercises(body):
                 return 400, {"message": "invalid exercise"}
+            if self.refuse_descriptions and "\n" in (body["description"] or ""):
+                return 400, {"message": "invalid description"}
             self.next_id += 1
             self.workouts[self.next_id] = body
             return 200, {"workoutId": self.next_id, **body}
@@ -236,7 +239,7 @@ def test_first_send_links_then_sends_directly(relay, fake):
     assert page.status_code == 200 and "Seuil 3 × 10" in page.text and "calendrier" in page.text
     assert page.headers["content-security-policy"].startswith("default-src 'none'")
     (workout,) = fake.workouts.values()
-    assert workout["workoutName"] == "Foulée Coach - Seuil 3 × 10" and workout["description"] == "Régulier sur les 3 blocs"
+    assert workout["workoutName"] == "Foulée Coach - Seuil 3 × 10" and workout["description"].endswith("\n\nRégulier sur les 3 blocs")
     (schedule,) = fake.schedules.values()
     assert schedule["date"] == (date.today() + timedelta(days=2)).isoformat()
     pace = workout["segments"][0]["steps"][0]

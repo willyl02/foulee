@@ -163,6 +163,7 @@ def fetch_fit(session: GarminSession, conn: sqlite3.Connection, activity_id: str
         conn.execute("UPDATE activities SET has_streams = -1, fit_path = ? WHERE id = ?", (str(path), activity_id))
         return "FIT illisible"
     analysis.store_activity_streams(conn, activity_id, decoded, str(path), settings, hrp)
+    seances.follow(conn, activity_id, decoded.get("suivie"), original=True)
     return "ok"
 
 

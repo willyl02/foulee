@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from .. import analysis, config, db, fitfile, renfo_series
+from . import seances
 from .parse import _battery_events, clock_hours, non_negative, normalize_sport, num, positive
 
 SOURCE = "garmin"
@@ -375,6 +376,7 @@ def store_fit(conn: sqlite3.Connection, activity_id: str, content: bytes) -> str
                  (session.get("te_aerobic"), session.get("te_anaerobic"), session.get("garmin_load"), full_id))
     settings = db.get_settings(conn)
     analysis.store_activity_streams(conn, full_id, decoded, str(path), settings, analysis.hr_profile(conn, settings))
+    seances.follow(conn, full_id, decoded.get("suivie"))
     return "ok"
 
 

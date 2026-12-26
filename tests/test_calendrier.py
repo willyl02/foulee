@@ -163,7 +163,7 @@ def follow(conn, ident: str, when: dt.date, title: str, sport: str = "course", s
     """Une activité faite en suivant l'entraînement ``title`` sur la montre."""
     from foulee.garmin import seances
 
-    add_activity(conn, ident, when, sport, f"Nogentel - {title}")
+    add_activity(conn, ident, when, sport, f"Saint-Aubin - {title}")
     seances.ensure_table(conn)
     workout = {"workoutName": title, "sportType": {"sportTypeKey": "strength_training" if sport == "renfo" else "running"},
                "workoutSegments": [], **({"_source": source} if source else {})}
@@ -219,7 +219,7 @@ def test_a_missed_session_can_be_removed():
         db.set_meta(conn, "calendrier_info", json.dumps({"garmin": True}))
         missed, done, later = put(conn, "S6-8", -3, "a"), put(conn, "S6-9", -2, "b"), put(conn, "S7-1", 2, "c")
         coach = put(conn, "VMA (coach)", -4, "coach:3")
-        add_activity(conn, "garmin:1", day(-2), "course", "Nogentel - S6-9")
+        add_activity(conn, "garmin:1", day(-2), "course", "Saint-Aubin - S6-9")
         conn.commit()
     with TestClient(web.create_app(), base_url="http://127.0.0.1:8765") as http:
         def shown():

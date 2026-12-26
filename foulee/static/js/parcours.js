@@ -8,6 +8,7 @@ import { icon, retour } from "./icons.js";
 import { Carte, circle, inside } from "./parcours-carte.js";
 import { allures, fichier, passages } from "./parcours-course.js";
 import { formOf, kept as keptWishes, request } from "./parcours-demande.js";
+import { fermer } from "./parcours-fermer.js";
 import { garder } from "./parcours-garder.js";
 import { renderMesParcours } from "./parcours-mes.js";
 import { along, dplus, drawProfile, effort, ground, km, leJour, LIEUX, mesurer, minutes, pct, shape } from "./parcours-outils.js";
@@ -80,7 +81,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   const fond = boot.reglages?.carte_fond || "osm";
   const carte = new Carte($(".pc-map"), fond);
   let alive = true;
-  keep?.({ dispose() { alive = false; watchTop.disconnect(); S.tracer?.stop(); carte.dispose(); } });
+  keep?.({ dispose() { alive = false; forget(); watchTop.disconnect(); S.tracer?.stop(); carte.dispose(); } });
   // la page tient dans l'écran, sous ce qui la précède (un bandeau de l'administrateur, la barre du téléphone)
   const measure = () => { const top = root.getBoundingClientRect().top + window.scrollY; root.style.setProperty("--pc-haut", `${Math.round(top)}px`); };
   measure();
@@ -210,6 +211,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   const drawPanel = () => settings.draw();
   const { setPlace } = settings;
   const keeper = garder(ctx);
+  const { close, forget } = fermer({ ...ctx, items, show, ask: confirm });
   $(".pc-resume").addEventListener("click", () => show("reglages"));
 
   function aim(key) {
@@ -240,7 +242,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
   // =============================================================== la zone
   function editZone(zone) {
-    S.cancel?.(); stopTrace();
+    S.cancel?.(); stopTrace(); forget();
     show("carte"); root.classList.add("pc-edite");
     carte.routes([], 0); carte.points({}); carte.zone(null, [], data.evites); drawLayers();
     sheet.hidden = true;
@@ -271,7 +273,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   // =============================================================== la recherche
-  function clear() { S.props = []; S.constat = null; S.sel = 0; S.pret = null; S.mais = null; S.decouvre = false; drawSheet(); drawStrip(); }
+  function clear() { S.props = []; S.constat = null; S.sel = 0; S.pret = null; S.mais = null; S.decouvre = false; forget(); carte.map.closePopup(); drawSheet(); drawStrip(); }
 
   /** Les parcours préparés la veille, avec les réglages qui les ont faits : « Encore » en cherche d'autres du même genre. */
   async function ready({ jour, seance }, n = 0) {
@@ -368,6 +370,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   function receive() {
+    forget();
     if (state.propositions.length || state.constat?.quoi !== "fini") {
       const kin = Boolean(state.propositions[0]?.origine);  // des variantes : le parcours de départ reste en tête
       S.props = kin && S.manuel ? state.propositions.slice(1) : state.propositions;
@@ -401,7 +404,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     if (strip.hidden) { carte.map.invalidateSize(); return; }
     const n = S.props.length;
     strip.innerHTML = `${verdict()}
-      <div class="pc-ligne pc-tete"><b>${n && S.mais ? kin(n - (S.props[0].origine ? 1 : 0)) : n ? `${n} proposition${n > 1 ? "s" : ""} dans ta zone` : list.length ? "Mon tracé" : "Pas de proposition"}</b>${n ? `<button type="button" class="btn btn-small" data-encore ${S.search ? "disabled" : ""}>${icon("sync")}Encore</button>` : ""}</div>
+      <div class="pc-ligne pc-tete"><b>${n && S.mais ? kin(n - (S.props[0].origine ? 1 : 0)) : n ? `${n} proposition${n > 1 ? "s" : ""} dans ta zone` : list.length ? "Mon tracé" : "Pas de proposition"}</b><span class="pc-ligne">${n ? `<button type="button" class="btn btn-small" data-encore ${S.search ? "disabled" : ""}>${icon("sync")}Encore</button>` : ""}<button type="button" class="btn btn-small" data-fermer title="Ne garder que la carte">${icon("close")}Fermer</button></span></div>
       <div class="pc-cartes">${list.map((p, i) => `<button type="button" class="pc-carte" data-i="${i}" aria-pressed="${i === S.sel}">
         <span class="pc-haut"><b>${km(p.mesures.distance_m)}</b>${shape(p.points, 48)}</span>
         <span>${dplus(p.mesures.dplus)} D+</span><span>${pct(p.mesures.chemin)} chemin</span>${keptWishes(f, p.mesures).slice(0, 2).map((x) => `<span class="pc-tenu">${x}</span>`).join("")}
@@ -412,6 +415,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.i) select(Number(b.dataset.i));
     else if ("encore" in b.dataset) { if (S.mais) vary(S.mais.mot, true); else search(true); }
+    else if ("fermer" in b.dataset) close();
     else if ("agrandir" in b.dataset) editZone(S.zone);
     else if ("loin" in b.dataset) { f.rayon_m = null; drawPanel(); drawMap(); search(); }
     else if (b.dataset.levier) {
@@ -455,10 +459,14 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     if (sheet.hidden) return;
     const m = item.mesures; const n = items().length; const k = item.kept;
     const race = k?.infos?.course || item.course;
+    const place = listed && !phone() ? retour("#/parcours/mes", "Mes parcours")
+      : n > 1 ? `<button type="button" class="btn btn-ghost icon-btn pc-tourne" data-avant aria-label="Parcours précédent">${icon("left")}</button><b>Parcours ${S.sel + 1} sur ${n}</b><button type="button" class="btn btn-ghost icon-btn pc-tourne" data-apres aria-label="Parcours suivant">${icon("right")}</button>` : "";
+    const name = k ? `<b>${F.escape(k.nom)}</b><button type="button" class="btn btn-ghost icon-btn pc-etoile" data-etoile aria-pressed="${k.favori}" aria-label="Favori">${icon("star")}</button>` : "";
+    const heads = [place, name].filter(Boolean);
+    if (!heads.length) heads.push(`<b>${item === S.manuel ? F.escape(item.nom || "Mon tracé") : "Une proposition"}</b>`);
+    const leave = n > 1 ? `Fermer les ${n} parcours` : "Fermer ce parcours";  // la croix ferme tout, pas seulement la fiche : elle le dit
     sheet.innerHTML = `
-      ${listed && !phone() ? retour("#/parcours/mes", "Mes parcours") : ""}
-      ${n > 1 ? `<div class="pc-ligne pc-pages"><button type="button" class="btn btn-ghost icon-btn" data-avant aria-label="Parcours précédent">${icon("left")}</button><b>Parcours ${S.sel + 1} sur ${n}</b><button type="button" class="btn btn-ghost icon-btn" data-apres aria-label="Parcours suivant">${icon("right")}</button></div>` : ""}
-      ${k ? `<div class="pc-ligne pc-nom"><b>${F.escape(k.nom)}</b><button type="button" class="btn btn-ghost icon-btn pc-etoile" data-etoile aria-pressed="${k.favori}" aria-label="Favori">${icon("star")}</button></div>` : ""}
+      ${heads.map((x, i) => `<div class="pc-ligne pc-entete">${x}${i ? "" : `<button type="button" class="btn btn-ghost icon-btn pc-croix" data-fermer title="${leave}" aria-label="${leave}">${icon("close")}</button>`}</div>`).join("")}
       <div class="pc-stats">${stat(km(m.distance_m), "distance")}${stat(dplus(m.dplus), "D+")}${stat(pct(m.chemin), "chemin")}${stat(...time(item))}</div>
       <div class="pc-profil"></div>
       ${blocks(item.calage)}
@@ -482,7 +490,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   sheet.addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     const d = b.dataset;
-    if ("avant" in d) select(S.sel - 1); else if ("apres" in d) select(S.sel + 1);
+    if ("avant" in d) select(S.sel - 1); else if ("apres" in d) select(S.sel + 1); else if ("fermer" in d) close();
     else if ("retoucher" in d) trace(current()); else if ("garder" in d) keeper.save(current(), { again: true }); else if ("montre" in d) keeper.watch(current()); else if ("date" in d) keeper.plan(current()); else if ("etoile" in d) keeper.star(current());
     else if ("puces" in d) { S.puces = !S.puces; drawSheet(); } else if (d.mais) vary(d.mais); else if ("allures" in d) allures(ctx, current()); else if ("passages" in d) passages(current());
   });
@@ -506,7 +514,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   function stopTrace() { if (!S.tracer) return; S.tracer.stop(); S.tracer = null; root.classList.remove("pc-edite"); bar.hidden = true; drawLayers(); }
 
   function trace(item = null) {
-    S.cancel?.(); stopTrace();
+    S.cancel?.(); stopTrace(); forget();
     show("carte"); root.classList.add("pc-edite"); sheet.hidden = true;
     carte.routes([], 0); carte.points({});
     const t = S.tracer = new Tracer(carte, { toast, onChange: () => drawBar(), onSelect: () => drawBar() });

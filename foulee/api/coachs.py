@@ -241,6 +241,19 @@ def install(ctx: Contexte) -> None:
         item["cle"] = payload["seance"].get("id")
         return coach_call(lambda conn: coach.garmin_personal(conn, {**item, "vma_kmh": db.get_settings(conn).get("vma_kmh")}))
 
+    @app.post("/api/atelier/apercu")
+    def atelier_preview(payload: dict = Body(...)) -> dict:
+        """Le nom et le commentaire qu'aura la séance dans Garmin Connect, tels qu'ils partiraient."""
+        from .. import garmin_training
+
+        with db.session(readonly=True) as conn:
+            vma = db.get_settings(conn).get("vma_kmh")
+        try:
+            shown = garmin_training.named(atelier.to_item(payload.get("seance")), vma)
+        except atelier.SessionError:                         # pas encore finie : rien à montrer
+            return {"nom": "", "commentaire": ""}
+        return {"nom": shown["workoutName"], "commentaire": shown["description"] or ""}
+
     @app.post("/api/atelier/renfo/bilan")
     def atelier_renfo_balance(payload: dict = Body(...)) -> dict:
         """L'équilibre avant / arrière et les muscles de la séance de renfo en cours de composition ; pour chaque

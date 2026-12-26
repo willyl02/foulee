@@ -3,7 +3,7 @@
 // sont dans admin-etat.js, le schéma dans admin-schema.js. Données : /api/en-ligne/admin/supervision, son historique, et
 // /api/en-ligne/admin/sauvegardes (enligne_admin_api.py).
 import { count, int, isNum } from "./format.js";
-import { bytes, ceiling, checks, duration, hours, mean, merge, moment, nearest, peak, percent, rate, trace, verdict, windowOf } from "./admin-etat.js";
+import { bytes, ceiling, checks, duration, hours, mean, merge, moment, nearest, peak, percent, rate, trace, verdict, whoLines, windowOf } from "./admin-etat.js";
 import { paintSchema, startSchema } from "./admin-schema.js";
 import { watchTypography } from "./typographie.js";
 
@@ -100,7 +100,8 @@ function frameMachine() {
     tile("disk", "Disque", `${figure("disk")}<div data-v="disks"></div><dl class="kv">${row("Libre", "disk-free")}${row("Sauvegardes", "backups")}
       ${row("Espaces des membres", "spaces")}${row("Base du relais", "base")}</dl>`),
     tile("net", "Réseau", `<div class="sv-nets">${key("s1", "reçu", "rx")}${key("s2", "envoyé", "tx")}</div>${chart("net")}<dl class="kv">${row("Reçu, au plus haut", "rx-peak")}${row("Envoyé, au plus haut", "tx-peak")}</dl>`),
-    tile("relay", "Relais Foulée", `<dl class="kv">${row("Service", "relay")}${row("Démarré", "relay-age")}${row("Mémoire", "relay-mem")}
+    tile("relay", "Relais Foulée", `<dl class="kv">${row("Service", "relay")}${row("S'en servent", "relay-who", "Qui a fait un geste dans Foulée ces cinq dernières minutes, toi à part : la mise à jour attend que ce soit fini")}
+      ${row("Démarré", "relay-age")}${row("Mémoire", "relay-mem")}
       ${row("Tâches", "relay-threads", "Les fils d'exécution du programme")}${row("Fichiers ouverts", "relay-files")}</dl>`),
     tile("cloudflare", "Cloudflare", `<div class="sv-two"><dl class="kv">${row("Service", "cf-service", "Le programme cloudflared, sur le serveur")}${row("Tunnel", "cf-tunnel")}</dl><ul class="checks" data-v="cf-hosts"></ul></div>
       <p class="hint" data-v="cf-hint"></p>`, "wide"),
@@ -145,6 +146,7 @@ function paintMachine(d) {
   put("rx-peak", at(peak(points, 3), rate));
   put("tx-peak", at(peak(points, 4), rate));
   put("relay", service(v.relais));
+  put("relay-who", whoLines(d.presents).map(esc).join("<br>"));
   put("relay-age", isNum(m.processus.depuis_s) ? `il y a ${duration(m.processus.depuis_s)}` : "—");
   put("relay-mem", bytes(m.processus.memoire));
   put("relay-threads", int(m.processus.fils));

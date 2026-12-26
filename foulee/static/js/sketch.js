@@ -6,7 +6,12 @@ const COLORS = [  // [jusqu'à ce % de VMA, couleur] : celles du tableau des all
   [70, "var(--vb-ef)"], [80, "var(--vb-es)"], [88, "var(--vb-seuil)"], [95, "var(--vb-pa)"], [Infinity, "var(--vb-vma)"],
 ];
 const ZONE_PCT = { 1: 62, 2: 70, 3: 82, 4: 90, 5: 100 };
-const GENRE_PCT = { echauffement: 65, calme: 60, corps: 70, libre: 70 };
+const GENRE_PCT = { echauffement: 65, calme: 60, corps: 70, libre: 70, transition: 55 };
+// des efforts qui se courent sans allure visée : dessinés à la hauteur de ce qu'ils demandent
+const NAMED_PCT = [[/c[ôo]tes?\b/i, 95], [/fartlek/i, 86]];
+
+/** La couleur d'une allure, en % de VMA ; sans allure : une récup. */
+export const tint = (pct) => (pct ? COLORS.find(([max]) => pct <= max)[1] : "var(--vb-recup)");
 
 /** Les étapes d'une séance : [{minutes, pct, rest}]. Les blocs à la distance prennent leur durée à l'allure
  * visée (VMA de l'élève, ou 15 km/h) ; un bloc « libre » (touche Lap) compte 1 min 30. */
@@ -14,7 +19,7 @@ export function steps(blocs, vma) {
   const out = [];
   const speedFor = (pct) => ((vma || 15) * (pct || 70)) / 100;  // km/h
   for (const b of blocs || []) {
-    const pct = b.pct_vma || (b.zone_fc ? ZONE_PCT[b.zone_fc] : GENRE_PCT[b.genre] || 70);
+    const pct = b.pct_vma || (b.zone_fc ? ZONE_PCT[b.zone_fc] : NAMED_PCT.find(([name]) => name.test(b.nom || ""))?.[1] || GENRE_PCT[b.genre] || 70);
     let minutes = b.duree_min || 0;
     if (!minutes && b.distance_m) minutes = (b.distance_m / 1000 / speedFor(pct)) * 60;
     if (!minutes) minutes = b.libre ? 1.5 : 0;
@@ -22,7 +27,7 @@ export function steps(blocs, vma) {
     const reps = Math.max(1, Math.min(50, b.repetitions || 1));
     const rest = b.recup_min || (reps > 1 && (b.recup_libre || b.recup_texte) ? 1.5 : 0);
     for (let i = 0; i < reps; i += 1) {
-      out.push({ minutes, pct, rest: false });
+      out.push({ minutes, pct, rest: b.genre === "transition" });
       if (rest && i < reps - 1) out.push({ minutes: rest, pct: 55, rest: true });
     }
   }
@@ -40,7 +45,7 @@ export function sketchSVG(blocs, { vma = null, height = 18, approx = false, labe
     const w = (s.minutes / total) * W;
     const level = s.rest ? 0.18 : Math.max(0.22, Math.min(1, (s.pct - 45) / 60));
     const h = Math.max(1.5, level * height);
-    const color = s.rest ? "var(--vb-recup)" : COLORS.find(([max]) => s.pct <= max)[1];
+    const color = tint(s.rest ? null : s.pct);
     const rect = `<rect x="${x.toFixed(2)}" y="${(height - h).toFixed(2)}" width="${Math.max(0.6, w - (list.length > 1 ? 3 : 0)).toFixed(2)}" height="${h.toFixed(2)}" fill="${color}"/>`;
     x += w;
     return rect;

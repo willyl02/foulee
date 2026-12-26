@@ -441,7 +441,9 @@ def light_curve(streams: dict | None) -> dict | None:
     return {"t": t, "v": v, "fc": fc}
 
 
-def _shared_session(conn: sqlite3.Connection, row: sqlite3.Row, accord: dict, floors: list[float]) -> dict:
+def _shared_session(conn: sqlite3.Connection, row: sqlite3.Row, accord: dict, floors: list[float],
+                    aims: list[list[float] | None] | None = None) -> dict:
+    """Une séance telle que le coach la verra ; ``aims`` : la fourchette d'allure visée à chaque tour (etapes.py), s'il y en a une."""
     from . import analysis, metrics, renfo
 
     extra = json.loads(row["extra"]) if row["extra"] else {}
@@ -462,12 +464,13 @@ def _shared_session(conn: sqlite3.Connection, row: sqlite3.Row, accord: dict, fl
     rows = [dict(lap) for lap in conn.execute("SELECT * FROM laps WHERE activity_id = ? ORDER BY idx", (row["id"],))]
     streams = analysis.load_streams(conn, row["id"]) if row["has_streams"] and len(rows) > 1 else None
     analysed = analysis.lap_analysis(rows, streams, floors) if len(rows) > 1 else []
-    for lap, seg in zip(rows, analysed):
+    for lap, seg, aim in zip(rows, analysed, aims or [None] * len(rows)):
         laps.append({"duree_s": lap["duration_s"], "distance_m": lap["distance_m"], "fc_moy": lap["avg_hr"],
                      "vitesse_kmh": round(lap["avg_speed"] * 3.6, 1) if lap["avg_speed"] else None,
                      "allure": metrics.fmt_pace(lap["avg_speed"]) if running and lap["avg_speed"] else None,
                      "denivele_m": lap["elev_gain_m"], "intensite": lap["intensity"],
-                     "debut_s": seg["debut_s"], "fin_s": seg["fin_s"], "zone": seg["zone"], "zone_pct": seg["zone_pct"]})
+                     "debut_s": seg["debut_s"], "fin_s": seg["fin_s"], "zone": seg["zone"], "zone_pct": seg["zone_pct"],
+                     **({"vise": aim} if aim else {})})
     if len(laps) > 1:
         item["tours"] = laps
         curve = light_curve(streams)
@@ -518,7 +521,7 @@ def _coach_links(conn: sqlite3.Connection, planned: list[dict]) -> list[dict]:
 def snapshot(conn: sqlite3.Connection, accord: dict, today: date | None = None) -> dict:
     """L'extrait des 4 dernières semaines, selon l'accord. Jamais les séances venues de Strava (ses règles
     l'interdisent), jamais de clé ni de jeton."""
-    from . import analysis, calendrier, db, objectifs
+    from . import analysis, calendrier, db, etapes, objectifs
 
     today = today or date.today()
     since = (today - timedelta(days=SHARE_DAYS)).isoformat()
@@ -526,9 +529,12 @@ def snapshot(conn: sqlite3.Connection, accord: dict, today: date | None = None) 
     if accord.get("seances"):
         rows = conn.execute("SELECT * FROM activities WHERE date >= ? AND source <> 'strava' AND id NOT LIKE "
                             "'strava:%' ORDER BY start_local DESC", (since,)).fetchall()
-        floors = analysis.hr_profile(conn, db.get_settings(conn))["floors"]
-        out["seances"] = [_shared_session(conn, row, accord, floors) for row in rows]
+        settings = db.get_settings(conn)
+        floors, vma = analysis.hr_profile(conn, settings)["floors"], analysis.vma_of(settings)
         planned = calendrier.plan(conn, today - timedelta(days=SHARE_DAYS), today + timedelta(days=28), today)
+        answers = {p["seance_id"]: p for p in planned if p.get("seance_id")}
+        out["seances"] = [_shared_session(conn, row, accord, floors, (etapes.of(conn, row, answers.get(row["id"]), vma) or {}).get("visees"))
+                          for row in rows]
         out["plan"] = [{"date": p["date"], "heure": p["heure"], "titre": p["titre"], "type": p["type"],
                         "sport": p["sport"], "statut": p["statut"],
                         **({"blocs": p["blocs"], "esquisse_approchee": p.get("esquisse_approchee", False)}

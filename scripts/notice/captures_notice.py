@@ -42,6 +42,19 @@ def part(page, name, selector, *, height=None, pad=0):
     print("capture", name)
 
 
+def together(page, name, *selectors, pad=7):
+    """Des blocs voisins sur la même image : un bouton et son info-bulle."""
+    if not want(name):
+        return
+    quiet(page)
+    boxes = [page.locator(s).first.bounding_box() for s in selectors]
+    left, top = min(b["x"] for b in boxes), min(b["y"] for b in boxes)
+    right, bottom = max(b["x"] + b["width"] for b in boxes), max(b["y"] + b["height"] for b in boxes)
+    page.screenshot(path=str(OUT / f"{name}.jpg"), type="jpeg", quality=88,
+                    clip={"x": left - pad, "y": top - pad, "width": right - left + 2 * pad, "height": bottom - top + 2 * pad})
+    print("capture", name)
+
+
 def tile(page, name, kind, *, height=None):
     """Une tuile de la vue affichée, par son type."""
     part(page, name, f".tile--{kind}", height=height)
@@ -49,14 +62,30 @@ def tile(page, name, kind, *, height=None):
 
 def atelier_course(page):
     go(page, APP + "/#/atelier", 4000)
-    page.click('[data-lib] [data-example="2"]')           # VMA courte 10 × 400 m
-    page.wait_for_timeout(700)
+    page.click('[data-lib] [data-famille="qualite"]')
+    page.click('[data-lib] [data-example="qualite:0:3"]')  # VMA courte 10 × 400 m
+    page.wait_for_timeout(1500)                            # le texte de Garmin attend qu'on ait fini de composer
     page.mouse.move(5, 5)
     quiet(page)
     part(page, "atelier-course", ".at", height=1000)
-    part(page, "atelier-course-bloc", ".co-bforms")
     part(page, "atelier-course-apercu", ".at-preview")
     part(page, "atelier-envoi", ".at-actions")
+    part(page, "atelier-garmin", ".at-garmin")
+    page.click('[data-lib] [data-example="qualite:3:0"]')  # Seuil 3 × 10 min : trois blocs, un de chaque couleur
+    page.wait_for_timeout(700)
+    page.mouse.move(5, 5)
+    part(page, "atelier-course-bloc", ".co-bforms")
+    page.click('[data-outil="gammes"]')
+    page.click('[data-outil="ld"]')
+    page.click('[data-noms="technique"]')
+    page.wait_for_timeout(1500)                            # l'éclat du nom qui vient de changer est passé
+    page.mouse.move(5, 5)
+    part(page, "atelier-boite", "[data-boite]", height=600, pad=7)
+    part(page, "atelier-nom", ".sn", height=300, pad=7)
+    page.hover('[data-outil="ppg"]')
+    page.wait_for_timeout(700)                             # l'info-bulle s'ouvre quand la souris s'arrête
+    together(page, "atelier-bulle", ".so-rang:last-child", ".bulle")
+    page.mouse.move(5, 5)
 
 
 def atelier_renfo(page):
@@ -254,11 +283,16 @@ def session(page):
     go(page, APP + "/#/vue/seance", 4500)
     pick = """(re) => { const o = [...document.querySelectorAll('#picker option')].find((x) => new RegExp(re).test(x.textContent));
       return o ? o.value : null; }"""
+    value = page.evaluate(pick, "Variation")        # celle que la montre a suivie étape par étape, avec ses allures visées
+    if value and want("seance-resume"):
+        page.select_option("#picker select", value)
+        page.wait_for_timeout(5000)
+        tile(page, "seance-resume", "seance_resume")
     value = page.evaluate(pick, "Seuil|VMA|Fraction")
     if value:
         page.select_option("#picker select", value)
         page.wait_for_timeout(5000)
-    for name, kind in (("seance-resume", "seance_resume"), ("seance-effet", "seance_effet"), ("seance-zones", "seance_zones"),
+    for name, kind in (("seance-effet", "seance_effet"), ("seance-zones", "seance_zones"),
                        ("seance-carte", "seance_carte"), ("seance-courbes", "seance_courbes"),
                        ("seance-mesures", "seance_mesures"), ("seance-tours", "seance_tours")):
         tile(page, name, kind)
@@ -329,7 +363,7 @@ def coach(browser):
     go(page, APP + "/#/coach", 3000)
     page.locator('a[href^="#/coach/eleve/"]').first.click()
     page.wait_for_timeout(3500)
-    link = page.locator('a[href*="/seance/"]', has_text="km").first    # une course : le renfo n'a pas de fractions
+    link = page.locator('a[href*="/seance/"]', has_text="Variation").first    # celle qui a ses fractions et ses allures visées
     if link.count():
         link.click()
         page.wait_for_timeout(3500)

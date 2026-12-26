@@ -8,6 +8,15 @@ let profileId = null;  // profil pour lequel la page est ouverte (vérifié par 
 /** Le serveur refuse ensuite toute requête si ce navigateur est passé sur un autre profil (autre onglet). */
 export function setProfile(id) { profileId = id || null; }
 
+// Depuis combien de secondes n'a-t-on plus rien touché ? Avant de se mettre à jour, le serveur regarde qui se sert de Foulée : une
+// page ouverte puis oubliée ne compte pas, quelqu'un qui écrit depuis dix minutes, si (relais/presence.py).
+let touchedAt = Date.now();
+const touched = () => { touchedAt = Date.now(); };
+for (const type of ["pointerdown", "touchstart", "keydown", "wheel"]) globalThis.addEventListener?.(type, touched, { capture: true, passive: true });
+globalThis.document?.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") touched(); });
+const headers = (more = {}) => ({ "X-Foulee-Geste": String(Math.max(0, Math.round((Date.now() - touchedAt) / 1000))),
+  ...(profileId ? { "X-Foulee-Profil": profileId } : {}), ...more });
+
 function url(path, params) {
   const query = new URLSearchParams();
   for (const [key, val] of Object.entries(params || {})) {
@@ -45,8 +54,7 @@ async function failure(response) {
 }
 
 async function request(method, path, body) {
-  const options = { method, headers: { Accept: "application/json" } };
-  if (profileId) options.headers["X-Foulee-Profil"] = profileId;
+  const options = { method, headers: headers({ Accept: "application/json" }) };
   if (method !== "GET") {
     options.headers["X-Foulee"] = "1";
     if (body !== undefined) {
@@ -90,18 +98,15 @@ export const del = (path) => { clearCache(); return request("DELETE", path); };
 /** Envoi d'un fichier tel quel (photo de profil). */
 export async function putBlob(path, blob) {
   clearCache();
-  const headers = { "X-Foulee": "1", "Content-Type": blob.type || "application/octet-stream", Accept: "application/json" };
-  if (profileId) headers["X-Foulee-Profil"] = profileId;
-  const response = await reach(path, { method: "PUT", headers, body: blob });
+  const response = await reach(path, { method: "PUT", body: blob,
+    headers: headers({ "X-Foulee": "1", "Content-Type": blob.type || "application/octet-stream", Accept: "application/json" }) });
   if (!response.ok) throw await failure(response);
   return response.json();
 }
 
 /** Un fichier fabriqué par le serveur à partir d'un envoi JSON (séance de renfo en .fit) : {blob, name}. */
 export async function postForFile(path, body) {
-  const headers = { "X-Foulee": "1", "Content-Type": "application/json" };
-  if (profileId) headers["X-Foulee-Profil"] = profileId;
-  const response = await reach(path, { method: "POST", headers, body: JSON.stringify(body ?? {}) });
+  const response = await reach(path, { method: "POST", headers: headers({ "X-Foulee": "1", "Content-Type": "application/json" }), body: JSON.stringify(body ?? {}) });
   if (!response.ok) throw await failure(response);
   const match = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "");
   return { blob: await response.blob(), name: match ? match[1] : "seance.fit" };

@@ -122,8 +122,8 @@ with sync_playwright() as p:
             shot(page, "vue-seance-course")
             shot(page, "vue-seance-course-complet", full=True)
             value = page.evaluate("""() => { const o = [...document.querySelectorAll('select option')]
-              .find((x) => /Fractionné|VMA/.test(x.textContent)) || [...document.querySelectorAll('select option')]
-              .find((x) => /×/.test(x.textContent)); return o ? o.value : null; }""")
+              .find((x) => /Variation/.test(x.textContent)) || [...document.querySelectorAll('select option')]
+              .find((x) => /×/.test(x.textContent)); return o ? o.value : null; }""")   # celle qui a ses allures visées
             if value:
                 page.select_option(f"select:has(option[value='{value}'])", value)
                 page.wait_for_timeout(3500)
@@ -135,6 +135,7 @@ with sync_playwright() as p:
                 page.wait_for_timeout(800)
                 card.as_element().screenshot(path=str(OUT / "seance-fractions.jpg"), type="jpeg", quality=88)
                 print("capture seance-fractions")
+    page.mouse.move(640, 4)                         # plus rien de survolé dans le menu
     go(page, APP + "/#/coach", 4000)
     shot(page, "mon-coach")
     cal = page.locator("#co-vu .co-cal").first
