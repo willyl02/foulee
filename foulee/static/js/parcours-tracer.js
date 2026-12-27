@@ -1,39 +1,57 @@
 // Tracer ou retoucher un parcours à la main. Le tracé est une suite de points posés et de tronçons entre eux. Tirer un point,
 // ou le tracé lui-même à la souris, ne refait que ce qui entoure la main (foulee/parcours/tracer.py), et le suit en direct :
-// une proposition retouchée garde son tracé partout ailleurs.
+// une proposition retouchée garde son tracé partout ailleurs. Une retouche peut attendre, le temps de regarder un autre parcours :
+// ``stop`` la sort de la carte telle quelle, ``start`` l'y remet.
 import * as api from "./api.js";
-import { join, length, metres, onto, split } from "./parcours-outils.js";
+import { join, length, mesurer, metres, onto, placeAt, split } from "./parcours-outils.js";
 import { dot, grab, handle, mouse, spot } from "./parcours-tirer.js";
 
 const same = (a, b) => Boolean(a && b) && metres(a, b) < 25;
-const turn = (text) => [...text].reverse().join("");
+const backwards = (list) => [...list].reverse();
+const turn = (text) => backwards(text).join("");
 const last = (leg) => leg.points[leg.points.length - 1];
-const legOf = ({ points, sol, traits }, droit = false) => ({ points, sol, traits: traits || "", droit: Boolean(droit) });
+const legOf = ({ points, sol, traits }) => ({ points, sol, traits: traits || "", droit: false });
+/** Tout droit, de ``a`` à ``b`` : ni sol, ni traits, et l'altitude des bouts si on l'a (foulee/parcours/tracer.py). */
+const direct = (a, b) => ({ points: [a, b].map((p) => [p[0], p[1], p[2] ?? null]), sol: "i", traits: "A", droit: true });
+/** Le même tronçon, couru dans l'autre sens. */
+const flip = (leg) => ({ ...leg, points: backwards(leg.points), sol: turn(leg.sol), traits: turn(leg.traits) });
 const PAUSE = 60;  // au moins, entre une réponse et la question d'après pendant qu'on tire, en millisecondes
 const SPREAD = 1500;  // mètres de chaque côté de la main : le serveur choisit là-dedans où l'ancien tracé reprend
+const APART = 25;  // mètres, au moins, entre la main et l'endroit où l'on quitte le tracé en mode manuel
 
 export class Tracer {
-  constructor(carte, { toast, item = null, onChange, onSelect }) {
-    Object.assign(this, { carte, toast, item, onChange, onSelect });  // ``item`` : le parcours qu'on retouche, s'il y en a un
+  /** ``item`` : le parcours qu'on retouche. ``onChange`` : à redessiner autour de la carte ; ``onHand`` : la main reprend le tracé. */
+  constructor(carte, { toast, item = null, onChange, onHand }) {
+    Object.assign(this, { carte, toast, item, onChange, onHand });
     this.stops = []; this.legs = []; this.ferme = false;
-    this.droit = false; this.sel = -1; this.busy = 0;
+    this.droit = false;     // le mode manuel : ce qu'on trace ou qu'on tire va tout droit, sans suivre les chemins
+    this.sel = -1; this.busy = 0;
     this.past = []; this.future = [];
     this.live = null;       // ce que la main est en train de changer : { legs: Map(tronçon → ceux qui le remplacent), layer }
     this.souris = mouse();  // au doigt, on pose un point puis on le tire : tirer le tracé déplacerait la carte
     this.su = false;        // il l'a déjà fait : on ne le lui explique plus
     this.queue = Promise.resolve();
-    this.group = L.layerGroup().addTo(carte.map);
+    this.group = L.layerGroup();
+    this.shown = false;     // sur la carte en ce moment ; sinon, elle attend
     // le clic que le navigateur ajoute au lâcher d'un tracé qu'on tirait n'est pas un point de plus
-    this.click = (action) => { if (Date.now() - (this.pulled || 0) > 400) this.run(action); };
+    this.click = (action) => { if (Date.now() - (this.pulled || 0) > 400) { this.onHand?.(); this.run(action); } };
     this.onMap = (e) => this.click(() => this.add(spot(e)));
-    carte.map.on("click", this.onMap);
-    carte.map.getContainer().classList.add("pc-trace", "pc-pose");
   }
 
+  start() {
+    this.shown = true;
+    this.carte.map.on("click", this.onMap);
+    this.carte.map.getContainer().classList.add("pc-trace");
+    this.group.addTo(this.carte.map);
+    this.draw();
+  }
+
+  /** Hors de la carte, sans rien perdre. Un calcul en route va au bout : on le retrouvera fait. */
   stop() {
+    this.shown = false;
     this.carte.map.off("click", this.onMap);
     this.carte.map.getContainer().classList.remove("pc-trace", "pc-pose", "pc-tire");
-    this.release(); this.group.remove();
+    this.release(); this.group.remove(); this.carte.arrows([]);
   }
 
   // ------------------------------------------------------------ l'état, et revenir en arrière
@@ -60,18 +78,19 @@ export class Tracer {
     return this.queue;
   }
 
-  async ask(list) {
-    const res = await api.post("/api/parcours/troncons", { troncons: list });
-    const wrong = res.troncons.find((t) => t.erreur);
-    if (wrong) throw new Error(wrong.erreur);
-    return res.troncons.map((t, i) => legOf(t, list[i].droit));
+  /** De ``de`` à ``vers`` par les chemins ; ``eviter`` : ceux qu'on a déjà pris. */
+  async way(de, vers, eviter) {
+    const { troncons: [found] } = await api.post("/api/parcours/troncons", { troncons: [{ de, vers, ...(eviter ? { eviter } : {}) }] });
+    if (found.erreur) throw new Error(found.erreur);
+    return legOf(found);
   }
 
   // ------------------------------------------------------------ les gestes
   async add(p) {
     if (this.ferme) { this.toast("La boucle est fermée : touche le tracé pour y ajouter un point, ou annule."); return false; }
     if (this.stops.length) {
-      const [leg] = await this.ask([{ de: this.stops[this.stops.length - 1], vers: p, droit: this.droit }]);
+      const from = this.stops[this.stops.length - 1].slice(0, 2);
+      const leg = this.droit ? direct(from, p) : await this.way(from, p);
       if (this.stops.length === 1) this.stops[0] = leg.points[0].slice(0, 2);
       this.legs.push(leg);
       this.stops.push(leg.points[leg.points.length - 1].slice(0, 2));
@@ -92,56 +111,90 @@ export class Tracer {
     const halves = split(this.legs[k], place);
     return halves ? this.spread({ from: k, to: k, avant: halves[0], apres: halves[1] }) : this.around(place.i || place.t ? k + 1 : k);
   }
-  /** Un point posé d'office n'est qu'un repère : tout près de la main, il ne retient pas le tracé. */
+  /** Un point posé d'office n'est qu'un repère : tout près de la main, il ne retient pas le tracé. Un bout tout droit, lui, va
+   *  d'un point à l'autre. */
   spread(span) {
     const out = { ...span, near: [span.from, span.to] };
-    if (out.avant?.droit || out.apres?.droit) return out;  // tout droit d'un côté : on refait d'un point à l'autre, sans aller plus loin
-    const over = (leg, i, next) => leg && length(leg.points) < SPREAD && this.stops[i].soft && this.legs[next] && !this.legs[next].droit;
+    const over = (leg, i, next) => leg && !leg.droit && length(leg.points) < SPREAD && this.stops[i].soft && this.legs[next] && !this.legs[next].droit;
     while (over(out.avant, out.from, out.from - 1)) { out.from -= 1; out.avant = join([this.legs[out.from], out.avant]); }
     while (over(out.apres, out.to + 1, out.to + 1)) { out.to += 1; out.apres = join([out.apres, this.legs[out.to]]); }
     return out;
   }
 
-  /** Les deux bouts, refaits pour passer par ``p``. */
+  /** Les deux bouts, refaits pour passer par ``p`` : [les tronçons qui arrivent à la main, ceux qui en repartent]. Par les chemins,
+   *  c'est le serveur ; tout droit, on le fait ici. */
   async reroute({ avant, apres }, p) {
-    if (avant?.droit || apres?.droit) {  // tout droit d'un côté : chaque bout se refait en entier
-      const legs = await this.ask([avant && { de: avant.points[0].slice(0, 2), vers: p, droit: avant.droit }, apres && { de: p, vers: last(apres).slice(0, 2), droit: apres.droit }].filter(Boolean));
-      return [avant && legs.shift(), apres && legs.shift()];
+    const [free, back] = [avant, apres].map((leg) => Boolean(leg) && !leg.droit && !this.droit);
+    let hand = p; let res = {};
+    if (free || back) {
+      res = await api.post("/api/parcours/tirer", { ...(free ? { avant: legOf(avant) } : {}), ...(back ? { apres: legOf(apres) } : {}), vers: p });
+      if (res.erreur) throw new Error(res.erreur);
+      hand = res.avant ? last(res.avant) : res.apres.points[0];  // la main tombe sur un chemin : le bout tout droit part de là
     }
-    const res = await api.post("/api/parcours/tirer", { avant: avant && legOf(avant), apres: apres && legOf(apres), vers: p });
-    if (res.erreur) throw new Error(res.erreur);
-    return [res.avant && legOf(res.avant), res.apres && legOf(res.apres)];
+    return [avant ? (free ? [legOf(res.avant)] : this.straight(avant, hand, true)) : [], apres ? (back ? [legOf(res.apres)] : this.straight(apres, hand, false)) : []];
+  }
+
+  /** Tout droit entre le tracé et ``p`` : on le quitte (``arrives``), ou on le reprend, aussi loin de la main que ``p`` l'est de lui.
+   *  Un bout déjà tout droit se refait d'un point à l'autre. */
+  straight(leg, p, arrives) {
+    const all = length(leg.points); const reach = leg.droit ? all : Math.max(APART, metres(arrives ? last(leg) : leg.points[0], p));
+    const cut = all - reach > APART && split(leg, placeAt(leg.points, arrives ? all - reach : reach));
+    if (!cut) return [arrives ? direct(leg.points[0], p) : direct(p, last(leg))];
+    return arrives ? [legOf(cut[0]), direct(last(cut[0]), p)] : [direct(p, cut[1].points[0]), legOf(cut[1])];
   }
 
   /** Le tracé passe maintenant par ``p``, là où la main l'a lâché. */
   async pass(span, p) {
-    let [a, b] = await this.reroute(span, p);
-    const stop = (a ? last(a) : b.points[0]).slice(0, 2);
+    const [left, right] = await this.reroute(span, p);
+    const stop = (left.length ? last(left[left.length - 1]) : right[0].points[0]).slice(0, 2);
     this.sel = -1;
-    this.onSelect?.(-1);
-    if (span.loop) { Object.assign(this.legs, { [span.from]: a, 0: b }); this.stops[0] = this.stops[this.stops.length - 1] = stop; return; }
+    if (span.loop) {
+      this.legs.splice(span.from, 1, ...left); this.legs.splice(0, 1, ...right);
+      const [before, after] = this.bends(left, right, stop);
+      this.stops.splice(-1, 1, ...before, stop); this.stops.splice(0, 1, stop, ...after);
+      return;
+    }
     // un repère où le tracé passe encore reste en place : au-delà, rien n'a bougé
-    let { from, to } = span; const { held, near: [first, end] } = span;
-    const still = (leg, i) => { const place = onto(leg.points, this.stops[i]); return place.d < 1.5 && split(leg, place); };
-    for (let cut; a && from < first && (cut = still(a, from + 1)); from += 1) [, a] = cut;
-    for (let cut; b && to > end && (cut = still(b, to)); to -= 1) [b] = cut;
-    this.put(from, to, a, b, stop, held);
+    let { from, to } = span; const { held, near: [first, end] } = span; const far = right.length - 1;
+    const still = (leg, i, rest) => {
+      const place = onto(leg.points, this.stops[i]); const cut = place.d < 1.5 && split(leg, place);
+      return cut && length(cut[rest].points) > 5 ? cut : null;  // tout contre le nouveau point : c'est lui, maintenant, le repère
+    };
+    for (let cut; left.length && from < first && (cut = still(left[0], from + 1, 1)); from += 1) [, left[0]] = cut;
+    for (let cut; right.length && to > end && (cut = still(right[far], to, 0)); to -= 1) [right[far]] = cut;
+    this.put(from, to, left, right, stop, held);
   }
 
-  /** ``a`` et ``b`` remplacent les tronçons ``from`` à ``to``, de part et d'autre du point ``stop``. Il retient ce qu'il y avait
-   *  avant lui (avant ``held``, si c'est un point qu'on a déplacé) : l'enlever le remettra. */
-  put(from, to, a, b, stop, held) {
-    const start = a ? from + 1 : 0; const count = to - start + (b ? 1 : 2);
-    if (a && b) {
-      const legs = this.legs.slice(from, to + 1); const stops = this.stops.slice(start, start + count); const old = held != null && this.was(held);
-      if (old) { legs.splice(held - 1 - from, 2, ...old.legs); stops.splice(held - start, 1, ...old.stops); }
-      stop.was = { a, b, legs, stops };
-    }
-    this.legs.splice(from, to - from + 1, ...[a, b].filter(Boolean));
-    this.stops.splice(start, count, stop);
+  /** Là où un bout tout droit quitte le tracé, et là où il le reprend : deux points, qui vont avec celui de la main. */
+  bends(left, right, stop) {
+    const bend = (p) => Object.assign(p.slice(0, 2), { avec: stop.avec });
+    return [left.slice(1).map((leg) => bend(leg.points[0])), right.slice(0, -1).map((leg) => bend(last(leg)))];
   }
-  /** Ce que le point ``i`` a remplacé ; rien, si le tracé a encore changé juste à côté. */
-  was(i) { const { was } = this.stops[i]; return was && was.a === this.legs[i - 1] && was.b === this.legs[i] ? was : null; }
+
+  /** ``left`` et ``right`` remplacent les tronçons ``from`` à ``to``, de part et d'autre du point ``stop``. Il retient ce qu'il y
+   *  avait avant lui (avant ``held``, si c'est un point qu'on a déplacé) : l'enlever le remettra. */
+  put(from, to, left, right, stop, held) {
+    const start = left.length ? from + 1 : 0; const count = to - start + (right.length ? 1 : 2);
+    const old = held != null && this.was(held);
+    stop.avec = (old && this.stops[held].avec) || {};
+    if (left.length && right.length) {
+      // de quoi remettre : tout ce qu'il change, et tout ce que changeait le point qu'il remplace
+      const [a, b] = old ? [Math.min(from, old.from), Math.max(to, old.to)] : [from, to];
+      const { legs, stops } = this;
+      stop.was = { at: from - a + left.length, now: [...legs.slice(a, from), ...left, ...right, ...legs.slice(to + 1, b + 1)],
+        legs: old ? [...legs.slice(a, old.from), ...old.legs, ...legs.slice(old.to + 1, b + 1)] : legs.slice(from, to + 1),
+        stops: old ? [...stops.slice(a + 1, old.from + 1), ...old.stops, ...stops.slice(old.to + 1, b + 1)] : stops.slice(from + 1, to + 1) };
+    }
+    const [before, after] = this.bends(left, right, stop);
+    this.legs.splice(from, to - from + 1, ...left, ...right);
+    this.stops.splice(start, count, ...before, stop, ...after);
+  }
+  /** Ce que le point ``i`` a remplacé, et les tronçons ``from`` à ``to`` qu'il a mis à la place ; rien, si le tracé a encore changé
+   *  juste à côté. */
+  was(i) {
+    const { was } = this.stops[i]; const from = i - (was?.at || 0);
+    return was && was.now.every((leg, n) => leg === this.legs[from + n]) ? { ...was, from, to: from + was.now.length - 1 } : null;
+  }
 
   async move(stop, p) {
     const i = this.stops.indexOf(stop);
@@ -161,48 +214,53 @@ export class Tracer {
     const soft = close != null && this.stops[close].soft;          // un repère touché devient un vrai point
     if (soft) this.stops[close] = this.stops[close].slice(0, 2);
     const halves = close == null && split(this.legs[k], place);
-    if (halves) this.put(k, k, ...halves, q.slice(0, 2));
+    if (halves) this.put(k, k, [halves[0]], [halves[1]], q.slice(0, 2));
     this.sel = close ?? k + 1;
     if (this.ferme && this.sel === this.stops.length - 1) this.sel = 0;  // la fin d'une boucle, c'est son départ
-    this.onSelect?.(this.sel);
     return Boolean(halves || soft);
   }
 
   async remove(i) {
-    const n = this.stops.length; const was = this.was(i);
-    if (was) { this.legs.splice(i - 1, 2, ...was.legs); this.stops.splice(i, 1, ...was.stops); } else if (this.ferme && (i === 0 || i === n - 1)) {  // le départ d'une boucle : elle se rouvre
+    const n = this.stops.length; const was = this.was(i); const { avec } = this.stops[i];
+    // là où un détour quitte le tracé, ou le reprend : c'est le détour entier qu'on enlève
+    const main = was || !avec ? -1 : this.stops.findIndex((p, k) => p.avec === avec && p.was && this.was(k));
+    if (main >= 0) { await this.remove(main); return; }
+    if (was) { this.legs.splice(was.from, was.now.length, ...was.legs); this.stops.splice(was.from + 1, was.now.length - 1, ...was.stops); } else if (this.ferme && (i === 0 || i === n - 1)) {  // le départ d'une boucle : elle se rouvre
       this.stops.pop(); this.legs.pop(); this.stops.shift(); this.legs.shift(); this.ferme = false;
     } else if (i === 0) { this.stops.shift(); this.legs.shift(); } else if (i === n - 1) { this.stops.pop(); this.legs.pop(); } else {
-      const [leg] = await this.ask([{ de: this.stops[i - 1], vers: this.stops[i + 1], droit: this.legs[i - 1].droit && this.legs[i].droit }]);
+      const ends = [this.legs[i - 1].points[0], last(this.legs[i])];
+      const leg = this.legs[i - 1].droit && this.legs[i].droit ? direct(...ends) : await this.way(...ends.map((p) => p.slice(0, 2)));
       this.legs.splice(i - 1, 2, leg); this.stops.splice(i, 1);
     }
     if (this.stops.length < 3) this.ferme = false;
     this.sel = -1;
-    this.onSelect?.(-1);
   }
 
   /** Rentrer au départ sans refaire l'aller : les chemins déjà pris sont donnés comme à éviter. */
   async home() {
-    const first = this.stops[0]; const last = this.stops[this.stops.length - 1];
+    const first = this.stops[0]; const here = this.stops[this.stops.length - 1];
     const taken = []; let walked = 0;
     this.trace().points.forEach((p, i, all) => {
       if (i) walked += metres(all[i - 1], p);
-      if (walked >= 150 && metres(p, first) > 250 && metres(p, last) > 250) { taken.push(p.slice(0, 2)); walked = 0; }
+      if (walked >= 150 && metres(p, first) > 250 && metres(p, here) > 250) { taken.push(p.slice(0, 2)); walked = 0; }
     });
-    const [leg] = await this.ask([{ de: last, vers: first, eviter: taken.slice(0, 120) }]);
-    this.legs.push(leg); this.stops.push(first); this.ferme = true;
+    this.legs.push(await this.way(here.slice(0, 2), first.slice(0, 2), taken.slice(0, 120))); this.stops.push(first); this.ferme = true;
   }
 
   back() {
-    const legs = this.legs.map((l) => ({ ...l, points: [...l.points].reverse(), sol: turn(l.sol), traits: turn(l.traits) })).reverse();
-    this.stops = [...this.stops, ...[...this.stops].reverse().slice(1)];
-    this.legs = [...this.legs, ...legs];
+    // au retour, les mêmes points en double : on doit pouvoir en tirer un sans toucher à l'aller
+    this.stops = [...this.stops, ...backwards(this.stops).slice(1).map((p) => Object.assign(p.slice(0, 2), p.soft && { soft: true }))];
+    this.legs = [...this.legs, ...backwards(this.legs).map(flip)];
     this.ferme = true;
   }
 
   reverse() {
-    this.legs = this.legs.map((l) => ({ ...l, points: [...l.points].reverse(), sol: turn(l.sol), traits: turn(l.traits) })).reverse();
-    this.stops = [...this.stops].reverse();
+    const seen = new Map();
+    const leg = (x) => { if (!seen.has(x)) seen.set(x, flip(x)); return seen.get(x); };
+    // ce que chaque point remettrait, si on l'enlève, se retourne avec le reste
+    const stop = (p) => Object.assign([...p], p, p.was && { was: { at: p.was.now.length - p.was.at, now: backwards(p.was.now).map(leg), legs: backwards(p.was.legs).map(leg), stops: backwards(p.was.stops).map(stop) } });
+    this.legs = backwards(this.legs).map(leg); this.stops = backwards(this.stops).map(stop);
+    if (this.sel >= 0) this.sel = (this.stops.length - 1 - this.sel) % (this.ferme ? this.stops.length - 1 : this.stops.length);  // le même point reste choisi
   }
 
   // ------------------------------------------------------------ d'un tracé, et vers un tracé
@@ -226,9 +284,27 @@ export class Tracer {
 
   trace() { return join(this.legs.flatMap((leg, k) => this.live?.legs.get(k) || [leg])); }
 
+  /** Le tracé du moment et ses mesures ; null tant qu'il n'y a rien. Compté une fois par changement : la fiche, le bandeau et la carte
+   *  le demandent. */
+  get now() {
+    if (this.seen === undefined) { const t = this.legs.length ? this.trace() : null; this.seen = t && { ...t, mesures: mesurer(t.points, t.sol, t.traits) }; }
+    return this.seen;
+  }
+
+  /** Pour les flèches du sens : chaque bout, et à combien de mètres du départ il commençait avant que la main y touche. Là où rien
+   *  ne change, elles ne bougent pas. */
+  pieces() {
+    let start = 0;
+    return this.legs.flatMap((leg, k) => {
+      let from = start; start += length(leg.points);
+      return (this.live?.legs.get(k) || [leg]).map(({ points }) => { const piece = { points, from }; from += length(points); return piece; });
+    });
+  }
+
   // ------------------------------------------------------------ le dessin
   draw() {
     this.release();
+    if (!this.shown) { this.onChange?.(); return; }  // elle attend : elle se dessinera en revenant
     this.carte.map.getContainer().classList[this.ferme ? "remove" : "add"]("pc-pose");  // une boucle fermée ne s'allonge plus d'un toucher
     const g = this.group.clearLayers();
     const { points } = this.trace();
@@ -247,55 +323,63 @@ export class Tracer {
       const size = i === 0 || i === this.stops.length - 1 ? 22 : p.soft ? 14 : 18;
       const m = L.marker(p, { draggable: true, zIndexOffset: i ? 400 : 600, title: i ? "Tire ce point, ou touche-le pour l'enlever" : "Départ",
         icon: dot(`${cls}${i === this.sel ? " choisi" : ""}`, size) }).addTo(g);
-      m.on("dragstart", () => { if (this.legs.length) this.follow(this.around(i), p); });
+      m.on("dragstart", () => { this.onHand?.(); if (this.legs.length) this.follow(this.around(i), p); });
       m.on("drag", (e) => this.live?.go(spot(e)));
       m.on("dragend", () => { const x = m.getLatLng(); this.su = true; this.run(() => this.move(p, [x.lat, x.lng])); });
-      m.on("click", (e) => { L.DomEvent.stop(e); this.sel = this.sel === i ? -1 : i; this.onSelect?.(this.sel); this.draw(); });
+      m.on("click", (e) => { L.DomEvent.stop(e); this.sel = this.sel === i ? -1 : i; this.draw(); });
     });
+    this.carte.arrows(this.pieces());
     this.onChange?.();
   }
 
   /** Pendant qu'on tire, le nouveau tracé suit la main. Le moteur répond à une question à la fois, toujours sur le dernier
-   *  endroit ; un fil en pointillé va de l'endroit où elle l'a pris (``from``) à celui où elle est. */
+   *  endroit ; un fil en pointillé va de l'endroit où elle l'a pris (``from``) à celui où elle est. En mode manuel, rien à demander :
+   *  le tracé est déjà sous la main. */
   follow(span, from) {
     this.release();
     const map = this.carte.map; const layer = L.layerGroup().addTo(map); const color = this.carte.trait;
     const thread = L.polyline([], { color, weight: 2, opacity: 0.6, dashArray: "2 7", interactive: false }).addTo(layer);
     const halo = L.polyline([], { color: "#fff", weight: 8, opacity: 0.9, lineCap: "butt", interactive: false }).addTo(layer);  // coupé net : il ne mord pas sur le tracé qui continue
     const shape = L.polyline([], { color, weight: 4, interactive: false }).addTo(layer);
+    const straight = L.polyline([], { color, weight: 4, dashArray: "3 9", interactive: false }).addTo(layer);
     const inside = span.loop ? [span.from, 0] : Array.from({ length: span.to - span.from + 1 }, (_, n) => span.from + n);
     // l'ancien ne pâlit qu'une fois le nouveau dessiné ; là où rien ne passe, c'est lui qui restera
     const fade = (on) => inside.forEach((k) => this.lines?.[k]?.setStyle({ opacity: on ? 0.28 : 1 }));
     map.getContainer().classList.add("pc-tire");
     let wanted = null; let asking = false;
     const live = this.live = { legs: new Map(), layer, go: (p) => {
-      thread.setLatLngs([from, p]);
+      if (!this.droit) thread.setLatLngs([from, p]);
       wanted = p; ask();
     } };
     const ask = async () => {
       if (asking || !wanted || this.live !== live) return;
       const p = wanted; wanted = null; asking = true;
-      let legs = [];
-      try { legs = (await this.reroute(span, p)).filter(Boolean); } catch { /* ici, aucun chemin : le fil le dit, et l'on tire plus loin */ }
+      let sides = [];
+      try { sides = await this.reroute(span, p); } catch { /* ici, aucun chemin : le fil le dit, et l'on tire plus loin */ }
+      const legs = sides.flat();
       if (this.live === live) {
-        live.legs = new Map(legs.length ? inside.map((k, n) => [k, span.loop ? [legs[n]] : n ? [] : legs]) : []);
-        [halo, shape].forEach((l) => l.setLatLngs(legs.map((x) => x.points)));
+        live.legs = new Map(legs.length ? inside.map((k, n) => [k, span.loop ? sides[n] : n ? [] : legs]) : []);
+        this.seen = undefined;
+        halo.setLatLngs(legs.map((x) => x.points));
+        [shape, straight].forEach((l, droit) => l.setLatLngs(legs.filter((x) => Number(x.droit) === droit).map((x) => x.points)));
         fade(legs.length);
+        this.carte.arrows(this.pieces());
         this.onChange?.();
       }
-      setTimeout(() => { asking = false; ask(); }, PAUSE);
+      setTimeout(() => { asking = false; ask(); }, this.droit ? 16 : PAUSE);
     };
   }
 
   /** La main a lâché : plus rien ne suit. */
   release() {
     this.live?.layer.remove();
-    this.live = null;
+    this.live = null; this.seen = undefined;
     this.carte.map.getContainer().classList.remove("pc-tire");
   }
 
   /** Le tracé est pris ici, à la souris : il passera là où elle le lâchera. */
   take(p) {
+    this.onHand?.();
     const ghost = L.marker(p, { interactive: false, keyboard: false, zIndexOffset: 700, icon: dot("pose choisi", 18) }).addTo(this.carte.map);
     this.follow(this.through(this.nearest(p)), p);
     return {

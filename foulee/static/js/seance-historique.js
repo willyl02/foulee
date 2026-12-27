@@ -18,7 +18,18 @@ function typing() {
   return `${el.dataset.k || el.dataset.f || el.dataset.r}|${block}${row}`;
 }
 /** Un champ de texte a son propre Ctrl+Z, lettre par lettre : on le lui laisse. */
-const writes = (el) => Boolean(el?.closest?.('textarea, input:not([type="checkbox"], [type="radio"], [type="date"])'));
+const writes = (el) => Boolean(el?.closest?.('textarea, input:not([type="checkbox"], [type="radio"], [type="date"], [type="range"])'));
+
+/** Ctrl+Z, et Ctrl+Y ou Ctrl+Maj+Z, tant que ``box`` est à l'écran : ``go(-1)`` ou ``go(1)``. ``ready()`` : pas en ce moment. */
+export function clavier(box, go, ready = () => true) {
+  document.addEventListener("keydown", function keys(e) {
+    if (!box.isConnected) { document.removeEventListener("keydown", keys); return; }
+    const key = e.key.toLowerCase();
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || !["z", "y"].includes(key) || writes(e.target) || !ready() || document.querySelector("dialog[open]")) return;
+    e.preventDefault();
+    go(key === "y" || e.shiftKey ? 1 : -1);
+  });
+}
 
 // une séance qu'on garde reçoit un autre numéro : ce n'est pas un geste
 const photo = (state) => ({ whole: JSON.stringify(state), said: JSON.stringify(state, (key, value) => (key === "id" ? undefined : value)) });
@@ -79,13 +90,7 @@ export function historique({ lire, poser, fil = () => "", champ = typing }) {
     box.addEventListener("click", (e) => {
       if (e.target.closest("[data-defaire]")) aller(-1); else if (e.target.closest("[data-refaire]")) aller(1);
     });
-    document.addEventListener("keydown", function keys(e) {
-      if (!box.isConnected) { document.removeEventListener("keydown", keys); return; }
-      const key = e.key.toLowerCase();
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || !["z", "y"].includes(key) || writes(e.target) || document.querySelector("dialog[open]")) return;
-      e.preventDefault();
-      aller(key === "y" || e.shiftKey ? 1 : -1);
-    });
+    clavier(box, aller);
     paint();
   }
 

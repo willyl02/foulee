@@ -569,7 +569,11 @@ zone du coureur. La conception et le plan sont dans `docs/superpowers/`. Propos�
   route qu'on lui montre, et suit la main en direct. Seul ce qui l'entoure est refait : 400 m de chaque côté, puis trois fois plus
   loin tant que le tracé ferait un aller-retour ; l'ancien reprend dès que le nouveau le retrouve. Refait d'un point posé à l'autre,
   il changeait une fois sur cinq là où l'on n'avait rien touché. La fiche (`parcours-fiche.js`) est la même qu'on regarde un parcours
-  ou qu'on le trace : ses chiffres et son profil suivent la main.
+  ou qu'on le trace : ses chiffres et son profil suivent la main. « Mode manuel » (`parcours-barre.js`) ne demande rien au serveur : le
+  tracé quitte les chemins aussi loin de la main qu'on l'a tiré, et les reprend d'autant.
+- *Une retouche attend* : chaque parcours montré porte la sienne (`retouche`, un `Tracer`) tant qu'on n'a pas touché « Terminer » ou
+  « Abandonner ». Regarder une autre proposition la sort de la carte (`tune`, dans `parcours.js`), avec son historique ; le bandeau
+  (`parcours-bandeau.js`) la marque, et « Encore », « Fermer » ou quitter la page ne l'emportent pas sans un mot.
 - *Les alentours* (`alentours.py`, `explorer.py`) : l'eau, les points de vue, les chemins et les vignes, demandés à un serveur
   Overpass par carreaux de 0,05°, gardés 90 jours dans `/var/lib/foulee/alentours` et communs à tous les comptes. D'abord
   Private.coffee, puis dresel.systems : overpass-api.de est réservé à la communauté OpenStreetMap. Une autre adresse se met dans

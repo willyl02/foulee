@@ -165,12 +165,13 @@
     {{FIG:parcours-fiche|La fiche du parcours choisi.}}
     <table class="ref">
       <tr><td>En haut</td><td>La distance, le dénivelé positif (D+), la part de chemin, et le temps qu'il te faudra, côtes comprises (<a href="#parcours-temps" data-r></a>).</td></tr>
-      <tr><td>La courbe</td><td>L'altitude, du départ à l'arrivée. Passe dessus la souris ou le doigt : tu lis la distance, l'altitude et le sol, et un point te suit sur la carte.</td></tr>
+      <tr><td>La courbe</td><td>L'altitude, du départ à l'arrivée. Passe dessus : tu lis la distance, l'altitude et le sol, et un point te suit sur la carte.</td></tr>
       <tr><td>La barre</td><td>Le sol : chemin en brun, route en gris. Un grand axe a sa couleur ; un vide, c'est un sol que la carte ne dit pas.</td></tr>
       <tr><td>Fraîcheur</td><td>La part du parcours que tu n'as pas prise depuis 3 mois. 100 % : tout est nouveau. 0 % : c'est ton tour habituel.</td></tr>
-      <tr><td>Sous la barre</td><td>Les efforts de ta séance, le sol en détail, la pente la plus raide, ce qu'on croise en chemin, et ce que le parcours tient de tes envies.</td></tr>
+      <tr><td>Sous la barre</td><td>Les efforts de ta séance, le sol en détail, la pente la plus raide, ce qu'on croise, et les envies qu'il tient.</td></tr>
       <tr><td>Les flèches</td><td>Sur la carte, le sens de la boucle. Il s'inverse avec « Retoucher ».</td></tr>
-      <tr><td>La croix</td><td>Ferme la fiche et les propositions : il reste la carte. Un clic par erreur ? « Les remettre » s'affiche quelques secondes. Un tracé pas enregistré te demande d'abord.</td></tr>
+      <tr><td>Le chevron</td><td>Baisse les propositions, pour voir la carte en grand ; puis les relève.</td></tr>
+      <tr><td>La croix</td><td>Ferme tout : il reste la carte. Par erreur ? « Les remettre » s'affiche quelques secondes. Un tracé pas enregistré te demande d'abord.</td></tr>
     </table>
   </div>
 
@@ -207,9 +208,9 @@
     <tr><td>« Je ne trouve aucune boucle ici »</td><td>Aucun chemin ne revient au départ sans sortir de ta zone.</td><td>Agrandis-la, ou déplace le départ.</td></tr>
   </table>
 
-  <h2 id="parcours-main" data-ix="tracer un parcours à la main;retoucher un parcours;Ligne droite;Inverser le sens">Tracer ou retoucher à la main</h2>
+  <h2 id="parcours-main" data-ix="tracer un parcours à la main;retoucher un parcours;Retouche en cours;Mode manuel (parcours);Inverser le sens">Tracer ou retoucher à la main</h2>
   <div class="side">
-    {{FIG:parcours-tracer|Le tracé suit ta main. En pâle, par où il passait.}}
+    {{FIG:parcours-tracer|Le tracé suit ta main. En pâle, par où il passait. Le bandeau des propositions s'est baissé.}}
     <div>
       <p><b>« Tracer à la main »</b> part d'une carte vide ; <b>« Retoucher »</b>, d'une proposition ou d'un parcours gardé. La fiche reste là, dès le départ : le profil, la distance, le temps et le sol suivent ta main.</p>
       <p><b>À la souris, tire le tracé lui-même</b>, directement sur la proposition ou dans « Retoucher » : la petite main apparaît dès que tu es dessus. Il suit la route que tu montres, et seul ce qui entoure ta main change. Au doigt : « Retoucher », touche le tracé pour y poser un point, puis tire ce point.</p>
@@ -217,15 +218,17 @@
       <p><b>« Terminer »</b> met ton tracé en tête des propositions : enregistre-le, date-le ou envoie-le comme les autres. « Abandonner » laisse tout comme avant.</p>
     </div>
   </div>
+  <p><b>Ta retouche t'attend.</b> Le bandeau des propositions se baisse dès que tu touches au tracé ; le chevron le relève (au téléphone : les flèches de la fiche). Regarde les autres, puis reviens : « Retouche en cours » te dit laquelle tu modifies.
+    Tu peux en retoucher plusieurs, et rien ne se perd avant « Terminer » ou « Abandonner ».</p>
   <table class="ref wrap">
     <tr><th>Pour…</th><th>Fais…</th></tr>
     <tr><td>Avancer</td><td>Touche la carte : le nouveau point se relie au précédent par les chemins.</td></tr>
     <tr><td>Passer ailleurs</td><td>À la souris, tire le tracé vers l'autre route. Partout : tire un point, ou touche le tracé pour en ajouter un.</td></tr>
     <tr><td>Enlever un point</td><td>Touche-le, puis « Enlever ce point » : le tracé redevient ce qu'il était avant lui.</td></tr>
-    <tr><td>Couper tout droit</td><td>« Ligne droite », pour un passage que la carte ne connaît pas. Son sol et son altitude restent inconnus.</td></tr>
-    <tr><td>Rentrer</td><td>« Rentrer par un autre chemin » ferme la boucle sans refaire l'aller ; « Rentrer par le même » fait demi-tour.</td></tr>
-    <tr><td>Changer de sens</td><td>« Inverser le sens ».</td></tr>
-    <tr><td>Revenir en arrière</td><td>« Annuler » et « Rétablir », jusqu'à 80 gestes.</td></tr>
+    <tr><td>Couper tout droit</td><td>Allume « Mode manuel » : le tracé ne suit plus les chemins. Son sol et son altitude y restent inconnus.</td></tr>
+    <tr><td>Rentrer</td><td>« Rentrer par un autre chemin » ferme la boucle ; « Rentrer par le même » fait demi-tour.</td></tr>
+    <tr><td>Changer de sens</td><td>« Inverser le sens » : les flèches du tracé se retournent.</td></tr>
+    <tr><td>Revenir en arrière</td><td>Les deux flèches, en bas à gauche, ou <kbd>Ctrl</kbd>+<kbd>Z</kbd> et <kbd>Ctrl</kbd>+<kbd>Y</kbd> : jusqu'à 80 gestes.</td></tr>
   </table>
 
   <h2 id="parcours-importer" data-ix="importer un GPX;En faire un parcours;GPX (importer)">Un parcours venu d'ailleurs</h2>

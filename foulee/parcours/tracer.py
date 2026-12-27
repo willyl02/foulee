@@ -35,7 +35,7 @@ HOOK_M = 60.0                # plus court, un aller-retour n'est pas voulu : lâ
 def _why(exc: PasDeChemin) -> str:
     """À la main, les deux bouts d'un tronçon sont des points comme les autres."""
     return PasDeChemin.TEXTS["depart"].replace("Le départ", "Ce point") if exc.raison in ("depart", "arrivee") \
-        else "Aucun chemin ne relie ces deux points : essaie en ligne droite."
+        else "Aucun chemin ne relie ces deux points : essaie en mode manuel."
 
 
 def _near(start, end) -> None:

@@ -3,18 +3,21 @@
 // Le calcul se fait sur le serveur (foulee/parcours/) ; ici on demande, on montre, on retouche et on garde.
 import * as api from "./api.js";
 import { confirm, openDialog } from "./editor.js";
+import { keepFocus } from "./focus.js";
 import * as F from "./format.js";
 import { guard } from "./garde.js";
 import { icon, retour } from "./icons.js";
+import { centrer, marque, present, vignettes } from "./parcours-bandeau.js";
+import { barre } from "./parcours-barre.js";
 import { Carte, circle, inside } from "./parcours-carte.js";
 import { scale } from "./parcours-chaleur.js";
 import { allures, fichier, passages } from "./parcours-course.js";
-import { formOf, kept as keptWishes, request } from "./parcours-demande.js";
-import { fermer, handmade, unsaved } from "./parcours-fermer.js";
+import { formOf, request } from "./parcours-demande.js";
+import { fermer, handmade, losses, unsaved } from "./parcours-fermer.js";
 import { facts } from "./parcours-fiche.js";
 import { garder } from "./parcours-garder.js";
 import { renderMesParcours } from "./parcours-mes.js";
-import { dplus, drawProfile, km, leJour, mesurer, minutes, pct, shape } from "./parcours-outils.js";
+import { drawProfile, km, leJour, minutes, pct } from "./parcours-outils.js";
 import { panneau } from "./parcours-panneau.js";
 import { grab, spot } from "./parcours-tirer.js";
 import { Tracer } from "./parcours-tracer.js";
@@ -48,7 +51,12 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   const usual = data.habituelle;
   const S = {
     zone: data.zones.find((z) => z.id === last.zone_id) || data.zones[0] || (usual?.contour ? { ...usual } : null),
+    // les parcours montrés : ``manuel`` en tête, puis les propositions ; ``sel`` : le rang de celui de la carte. Chacun porte sa
+    // retouche tant qu'elle n'est pas finie (``retouche``) ; ``tracer`` : celle de la carte
     props: [], manuel: null, sel: 0, constat: null, tracer: null, cancel: null, plus: false,
+    lot: [],  // les propositions de la dernière recherche : à côté peuvent rester mes tracés, et une retouche d'avant
+    replie: false, rouvrir: false,  // le bandeau des propositions est baissé ; il l'est le temps d'une retouche
+    geste: false,  // il retouche depuis que la recherche est partie
     seance: null,  // le parcours est pour cette séance du calendrier (son rang dans data.seances)
     caler: { actif: true, avant_min: 20, apres_min: 10 },  // placer ses efforts au bon endroit
     recette: null, conditions: null, ouvert: null,  // la recette suivie, le temps qu'il fera, le départ en train d'être choisi
@@ -87,7 +95,11 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   let alive = true;
   keep?.({ dispose() { alive = false; forget(); watchTop.disconnect(); S.tracer?.stop(); carte.dispose(); } });
   // la page tient dans l'écran, sous ce qui la précède (un bandeau de l'administrateur, la barre du téléphone)
-  const measure = () => { const top = root.getBoundingClientRect().top + window.scrollY; root.style.setProperty("--pc-haut", `${Math.round(top)}px`); };
+  let small = phone();
+  const measure = () => {
+    const top = root.getBoundingClientRect().top + window.scrollY; root.style.setProperty("--pc-haut", `${Math.round(top)}px`);
+    if (small !== phone()) { small = !small; drawStrip(); }  // une tablette qu'on tourne : le bandeau n'est pas le même
+  };
   measure();
   const watchTop = new ResizeObserver(measure);
   watchTop.observe(document.getElementById("demo-strip")); watchTop.observe(document.body);
@@ -102,13 +114,14 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
   // =============================================================== la carte
   function drawMap() {
+    tune();
     carte.zone(S.zone?.contour, S.zone?.interdits, data.evites, f.rayon_m && f.depart ? [f.depart, f.rayon_m] : null);
     if (S.tracer) { carte.points({}); return; }
     carte.points({ depart: f.depart, arrivee: f.ab ? f.arrivee : null, passages: f.passages }, (key, p) => {
       if (key === "depart") { f.depart = p; f.depart_nom = "Point sur la carte"; } else if (key === "arrivee") { f.arrivee = p; f.arrivee_nom = "Point sur la carte"; } else f.passages[Number(key.split("-")[1])] = p;
       drawPanel(); drawMap();
     });
-    carte.routes(items(), S.sel, { onPick: select, onTouch: touchRoute, onPull: pullRoute, alone: Boolean(S.explore) });
+    carte.routes(items().map(present), S.sel, { onPick: select, onTouch: touchRoute, onPull: pullRoute, alone: Boolean(S.explore) });
   }
 
   // =============================================================== les alentours
@@ -185,10 +198,11 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   function frame() {
-    const item = current();
+    const points = present(current())?.points;
     const wide = !phone();
+    if (S.tracer?.view) { carte.map.setView(...S.tracer.view, { animate: false }); S.tracer.view = null; return; }  // il revient à sa retouche : là où il en était
     // à gauche, la fiche ; et quand on trace, les outils en bas
-    if (item) carte.fit(item.points, wide ? [40, 40, S.tracer ? 130 : 40, 340] : [S.tracer ? 24 : 70, 24, 30, 24]);
+    if (points) carte.fit(points, wide ? [40, 40, S.tracer ? 130 : 40, 340] : [S.tracer ? 24 : 70, 24, 30, 24]);
     else if (S.zone?.contour) carte.fit(S.zone.contour);
     else if (f.depart) carte.map.setView(f.depart, 13);
   }
@@ -243,13 +257,11 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
   function aim(key) {
     S.cancel?.();
-    if (S.tracer) { stopTrace(true); drawMap(); drawStrip(); }  // sinon le même toucher poserait aussi un point du tracé
     show("carte");
-    sheet.hidden = true;
     const names = { depart: "ton départ", arrivee: "ton arrivée", passage: "le lieu où passer" };
     const off = carte.pick((p) => { end(); setPlace(key, p, "Point sur la carte"); });
-    const end = () => { off(); S.cancel = null; bar.hidden = true; drawSheet(); drawLayers(); if (phone()) show("reglages"); };
-    S.cancel = end; drawSheet(); drawLayers();
+    const end = () => { off(); S.cancel = null; bar.hidden = true; drawMap(); drawSheet(); drawStrip(); drawLayers(); if (phone()) show("reglages"); };
+    S.cancel = end; drawMap(); drawSheet(); drawLayers();  // une retouche en cours attend : le même toucher y poserait aussi un point
     bar.innerHTML = `<span>Touche la carte pour placer ${names[key]}.</span><button type="button" class="btn btn-small">Annuler</button>`;
     bar.hidden = false;
     bar.querySelector("button").onclick = end;
@@ -270,12 +282,12 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
   // =============================================================== la zone
   function editZone(zone) {
-    S.cancel?.(); stopTrace(true); forget();
-    show("carte"); root.classList.add("pc-edite");
-    carte.routes([], 0); carte.points({}); carte.zone(null, [], data.evites); drawLayers();
-    sheet.hidden = true;
+    S.cancel?.(); forget();
     const first = !zone && !S.zone;
-    const end = () => { S.cancel = null; editor.stop(); root.classList.remove("pc-edite"); bar.hidden = true; drawPanel(); drawMap(); drawSheet(); drawLayers(); frame(); if (phone()) show("reglages"); };
+    const end = () => { S.cancel = null; editor.stop(); root.classList.remove("pc-edite", "pc-zone"); bar.hidden = true; drawPanel(); drawMap(); drawSheet(); drawStrip(); drawLayers(); frame(); if (phone()) show("reglages"); };
+    S.cancel = end; tune();  // une retouche en cours attend
+    show("carte"); root.classList.add("pc-edite", "pc-zone");
+    carte.routes([], 0); carte.points({}); carte.zone(null, [], data.evites); drawLayers(); drawSheet();
     const editor = zoneEditor({ carte, bar, toast, depart: f.depart, draft: zone || { nom: first ? "Ma zone" : "", contour: null, interdits: [] }, count: data.zones.length,
       onCancel: () => end(),
       onDelete: async () => {
@@ -290,7 +302,6 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
         if (start && !f.depart) { f.depart = start; f.depart_nom = "Départ habituel"; }
         S.explore = null; clear(); end(); toast("Zone enregistrée."); around();
       } });
-    S.cancel = end; drawSheet();
   }
 
   async function keepZone(draft) {
@@ -301,12 +312,17 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   // =============================================================== la recherche
-  /** Plus de propositions ; ``all`` : ni ce que j'ai tracé à la main sans l'enregistrer. */
-  function clear(all = false) { S.props = all ? [] : S.props.filter(handmade); S.constat = null; S.sel = 0; S.pret = null; S.mais = null; S.decouvre = false; forget(); carte.map.closePopup(); drawSheet(); drawStrip(); }
+  /** Plus de propositions ; ``all`` : ni ce que j'ai tracé ou retouché à la main sans l'enregistrer. */
+  function clear(all = false) {
+    const shown = current();
+    Object.assign(S, { props: all ? [] : S.props.filter(handmade), constat: null, pret: null, mais: null, decouvre: false });
+    S.sel = Math.max(0, items().indexOf(shown));
+    forget(); carte.map.closePopup(); tune(); drawSheet(); drawStrip();
+  }
 
   /** Les parcours préparés la veille, avec les réglages qui les ont faits : « Encore » en cherche d'autres du même genre. */
   async function ready({ jour, seance }, n = 0) {
-    S.cancel?.(); stopTrace(true);
+    S.cancel?.(); S.geste = false;
     try {
       const found = await api.get(`/api/parcours/prets/${encodeURIComponent(jour)}`, { seance: seance || "" }, { fresh: true });
       if (!alive) return;
@@ -323,13 +339,13 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   /** ``discover`` : « un parcours qui en découvre », les chemins jamais courus d'abord. */
   async function search(again = false, discover = again === true && S.decouvre) {
     if (S.search) return;
-    S.cancel?.(); stopTrace(true);
+    S.cancel?.();
     if (!S.zone) { if (f.depart) { toast("D'abord ta zone : tes parcours resteront dedans."); editZone(null); } else toast("Dis d'abord d'où tu pars : la zone se dessinera autour.", { error: true }); return; }
     if (!f.depart) { toast("Choisis d'abord ton point de départ.", { error: true }); return; }
     if (f.ab && !f.arrivee) { toast("Choisis ton arrivée, ou reviens à une boucle.", { error: true }); return; }
     try {
       if (!S.zone.id) S.zone = await keepZone({ ...S.zone, depart: S.zone.depart && inside(S.zone.depart, S.zone.contour) ? S.zone.depart : null });  // chercher dedans, c'est l'accepter
-      S.search = true; if (again !== true) clear(); S.decouvre = discover; drawMap(); drawPanel(); drawStrip(); drawExplorer();
+      S.search = true; S.geste = false; if (again !== true) clear(); S.decouvre = discover; drawMap(); drawPanel(); drawStrip(); drawExplorer();
       state = await api.post("/api/parcours/recherche", {
         ...request(f, S.zone, distance()), ...forSession(), zone: { contour: S.zone.contour, interdits: S.zone.interdits }, encore: again, ...(again === true && S.pret ? { pret: S.pret } : {}), ...(discover ? { explorer: true } : {}) });
       if (!alive) return;
@@ -343,7 +359,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     if (S.search) return;
     const item = again ? S.mais.item : current();
     try {
-      S.search = true; drawPanel(); drawStrip();
+      S.search = true; S.geste = false; drawPanel(); drawStrip();
       state = await api.post("/api/parcours/recherche", { ...request(f, S.zone, distance()), ...forSession(), zone: S.zone?.contour ? { contour: S.zone.contour, interdits: S.zone.interdits } : { contour: circle(item.points[0], 5000) },
         depart: item.points[0].slice(0, 2), arrivee: null, base: { points: item.points, sol: item.sol, traits: item.traits || "" }, mais: mot, encore: again });
       if (!alive) return;
@@ -406,15 +422,18 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
   function receive() {
     forget();
+    const held = S.geste ? S.tracer?.item : null;  // il s'est mis à en retoucher un entre-temps : rien ne bouge sous sa main
     if (state.propositions.length || state.constat?.quoi !== "fini") {
       const kin = Boolean(state.propositions[0]?.origine);  // des variantes : le parcours de départ reste en tête
-      S.props = [...(kin && S.manuel ? state.propositions.slice(1) : state.propositions), ...S.props.filter(handmade)];
-      if (!kin && !unsaved(S.manuel)) S.manuel = null;  // enregistré, il se retrouve ; sinon il reste là, en tête
-      S.sel = (kin || S.manuel) && items().length > 1 ? 1 : 0;
+      S.lot = state.propositions;
+      S.props = [...(kin && S.manuel ? state.propositions.slice(1) : state.propositions), ...S.props.filter((p) => p === held || handmade(p))];
+      if (!kin && S.manuel !== held && !unsaved(S.manuel)) S.manuel = null;  // enregistré, il se retrouve ; sinon il reste là, en tête
+      S.sel = held ? items().indexOf(held) : (kin || S.manuel) && items().length > 1 ? 1 : 0;
     }
     S.constat = state.constat;
+    if (!held) S.replie = false;  // de nouvelles propositions : elles se montrent
     drawMap(); drawSheet(); drawStrip();
-    if (!S.tracer) frame();  // en train de retoucher : la carte ne bouge pas sous la main
+    if (!held) frame();
   }
 
   // =============================================================== les propositions
@@ -435,20 +454,34 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
   function drawStrip() {
     const list = items();
-    strip.hidden = !list.length && !S.constat;
-    root.classList.toggle("pc-vide", strip.hidden);
-    if (strip.hidden) { carte.map.invalidateSize(); return; }
-    const n = S.props.filter((p) => p.source !== "main").length;
-    strip.innerHTML = `${verdict()}
-      <div class="pc-ligne pc-tete"><b>${n && S.mais ? kin(n - (S.props[0].origine ? 1 : 0)) : n ? `${n} proposition${n > 1 ? "s" : ""} dans ta zone` : list.length ? "Mon tracé" : "Pas de proposition"}</b><span class="pc-ligne">${n ? `<button type="button" class="btn btn-small" data-encore ${S.search ? "disabled" : ""}>${icon("sync")}Encore</button>` : ""}<button type="button" class="btn btn-small" data-fermer title="Ne garder que la carte">${icon("close")}Fermer</button></span></div>
-      <div class="pc-cartes">${list.map((p, i) => `<button type="button" class="pc-carte" data-i="${i}" aria-pressed="${i === S.sel}">
-        <span class="pc-haut"><b>${km(p.mesures.distance_m)}</b>${shape(p.points, 48)}</span>
-        <span>${dplus(p.mesures.dplus)} D+</span><span>${pct(p.mesures.chemin)} chemin</span>${keptWishes(f, p.mesures).slice(0, 2).map((x) => `<span class="pc-tenu">${x}</span>`).join("")}
-        ${p.origine ? `<span class="pc-frais"><em>Celui de départ</em></span>` : p.fraicheur != null ? `<span class="pc-frais"><em>${p.jamais ? "Jamais couru" : "Fraîcheur"} ${pct(p.fraicheur)}</em><i><u style="width:${Math.round(p.fraicheur * 100)}%"></u></i></span>` : `<span class="pc-frais"><em>${F.escape(p.kept?.nom || p.nom || "Mon tracé")}</em></span>`}</button>`).join("")}</div>`;
-    carte.map.invalidateSize();
+    strip.hidden = S.tracer ? list.length < 2 : !list.length && !S.constat;  // en traçant : seulement s'il y en a un autre à regarder
+    const down = S.replie && !phone();  // au téléphone, il n'a déjà que ses boutons
+    root.classList.toggle("pc-replie", down);
+    if (!strip.hidden) {
+      const n = S.props.filter((p) => S.lot.includes(p)).length; const how = down ? "Montrer les propositions" : "Baisser les propositions";
+      const title = n && S.mais ? kin(n - (S.props.some((p) => p.origine) ? 1 : 0)) : n ? `${n} proposition${n > 1 ? "s" : ""} dans ta zone` : list.length > 1 ? "Mes tracés" : list.length ? "Mon tracé" : "Pas de proposition";
+      const before = strip.querySelector(".pc-cartes"); const [along, chosen] = [before?.scrollLeft, before?.querySelector('[aria-pressed="true"]')?.dataset.i];
+      keepFocus(strip, () => {
+        strip.innerHTML = `${down ? "" : verdict()}
+          <div class="pc-ligne pc-tete"><b>${title}</b><span class="pc-ligne">${down ? "" : `${n ? `<button type="button" class="btn btn-small" data-encore ${S.search ? "disabled" : ""}>${icon("sync")}Encore</button>` : ""}<button type="button" class="btn btn-small" data-fermer title="Ne garder que la carte">${icon("close")}Fermer</button>`}<button type="button" class="btn btn-small icon-btn pc-plier" data-plier aria-expanded="${!down}" title="${how}" aria-label="${how}">${icon("chevron")}</button></span></div>
+          ${down ? "" : vignettes(list, S.sel, f)}`;
+      });
+      const box = strip.querySelector(".pc-cartes");
+      if (box && along) box.scrollLeft = along;
+      if (box && chosen !== String(S.sel)) centrer(box);
+    }
+    carte.map.invalidateSize({ pan: false });  // le bandeau monte ou descend par-dessus la carte : elle, elle ne bouge pas
   }
+
+  /** Baisser ou relever le bandeau. */
+  function fold(down) { if (S.replie !== down) { S.replie = down; drawStrip(); } }
+  /** La main reprend le tracé : toute la place à la carte, le temps de la retouche. */
+  function onHand() { S.geste = true; if (!S.replie) { S.rouvrir = true; fold(true); } }
+
   strip.addEventListener("click", (e) => {
-    const b = e.target.closest("button"); if (!b) return;
+    const b = e.target.closest("button");
+    if (b ? "plier" in b.dataset : S.replie) { S.rouvrir = Boolean(S.tracer) && !S.replie; fold(!S.replie); return; }  // replié, toute sa ligne le relève
+    if (!b) return;
     if (b.dataset.i) select(Number(b.dataset.i));
     else if ("encore" in b.dataset) { if (S.mais) vary(S.mais.mot, true); else search(true); }
     else if ("fermer" in b.dataset) close();
@@ -470,15 +503,16 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   const told = (item) => facts(item, { form: f, pace: pace(), pentes: data.pentes, places: S.alentours?.points });
   const profile = (item) => drawProfile(sheet.querySelector(".pc-profil"), item.points, item.sol, (p) => carte.follow(p), item.calage?.blocs);
 
+  /** « ‹ Parcours 2 sur 6 › » : les flèches ne servent qu'au téléphone, l'ordinateur a ses vignettes. */
+  const turn = (title, n) => (n < 2 ? title : `<button type="button" class="btn btn-ghost icon-btn pc-tourne" data-avant aria-label="Parcours précédent">${icon("left")}</button>${title}<button type="button" class="btn btn-ghost icon-btn pc-tourne" data-apres aria-label="Parcours suivant">${icon("right")}</button>`);
+
   /** Pendant qu'on trace : la même fiche, sans ses boutons (les outils sont en bas). Elle suit la main. */
-  function drawLive(t) {
-    const from = t.item; const n = items().length;
-    const drawn = t.legs.length ? t.trace() : null;
-    const item = drawn && { ...drawn, mesures: mesurer(drawn.points, drawn.sol, drawn.traits) };
-    const name = from?.kept ? from.kept.nom : from && n > 1 ? `Parcours ${S.sel + 1} sur ${n}` : from?.nom || "Mon tracé";
+  function drawLive({ item, now }) {
+    const n = items().length;
+    const name = item.kept ? item.kept.nom : item.points && n > 1 ? `Parcours ${S.sel + 1} sur ${n}` : item.nom || "Mon tracé";
     carte.follow(null);  // le profil se redessine : sous la souris, celui qu'elle suivait n'est plus là
-    sheet.innerHTML = `<div class="pc-ligne pc-entete"><b>${F.escape(name)}</b>${t.busy ? `<i class="pc-calcul">calcul…</i>` : ""}</div>${told(item)}`;
-    if (item) profile(item);
+    sheet.innerHTML = `<div class="pc-ligne pc-entete">${turn(`<b>${F.escape(name)}</b>${marque(item)}`, n)}</div>${told(now)}`;
+    if (now) profile(now);
   }
 
   function drawSheet() {
@@ -487,13 +521,12 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     $(".pc-resume").hidden = listed || !phone() || Boolean(t || S.cancel);
     $(".pc-vers-mes").hidden = !listed || !phone() || Boolean(t || S.cancel);
     sheet.hidden = Boolean(S.cancel) || !(t || item);
-    sheet.classList.toggle("pc-vif", Boolean(t));
+    sheet.classList.toggle("pc-vif", Boolean(t)); sheet.classList.toggle("pc-seul", items().length < 2);
     if (sheet.hidden) return;
     if (t) { drawLive(t); return; }
     const n = items().length; const k = item.kept;
     const race = k?.infos?.course || item.course;
-    const place = listed && !phone() ? retour("#/parcours/mes", "Mes parcours")
-      : n > 1 ? `<button type="button" class="btn btn-ghost icon-btn pc-tourne" data-avant aria-label="Parcours précédent">${icon("left")}</button><b>Parcours ${S.sel + 1} sur ${n}</b><button type="button" class="btn btn-ghost icon-btn pc-tourne" data-apres aria-label="Parcours suivant">${icon("right")}</button>` : "";
+    const place = listed && !phone() ? retour("#/parcours/mes", "Mes parcours") : n > 1 ? turn(`<b>Parcours ${S.sel + 1} sur ${n}</b>`, n) : "";
     const name = k ? `<b>${F.escape(k.nom)}</b><button type="button" class="btn btn-ghost icon-btn pc-etoile" data-etoile aria-pressed="${k.favori}" aria-label="Favori">${icon("star")}</button>` : "";
     const heads = [place, name].filter(Boolean);
     if (!heads.length) heads.push(`<b>${item === S.manuel ? F.escape(item.nom || "Mon tracé") : "Une proposition"}</b>`);
@@ -539,56 +572,78 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   });
 
   // =============================================================== à la main
-  /** La retouche s'arrête. ``keep`` : ce qu'elle a changé prend la tête, c'est « Terminer » ; et une recherche lancée au milieu
-   *  d'une retouche ne la perd pas. */
-  function stopTrace(keep = false) {
+  const tools = barre(bar, { tracer: () => S.tracer, onEnd: (keep) => finish(keep) });
+  let regret = null;  // « Retouche abandonnée. Reprendre », tant que c'est affiché
+
+  /** Les outils vont avec le parcours montré : en pleine retouche, il la retrouve où elle en était ; celle d'un autre attend. */
+  function tune() {
+    const t = (!S.cancel && current()?.retouche) || null;
+    if (t === S.tracer) return;
+    if (S.tracer) rest();
+    S.tracer = t;
+    root.classList.toggle("pc-edite", Boolean(t)); bar.hidden = !t;
+    if (t) { carte.points({}); carte.routes([], 0); tools.open(); t.start(); } else if (S.rouvrir) S.replie = S.rouvrir = false;
+    drawLayers(); drawStrip();
+  }
+  /** On regarde autre chose : la retouche attend, telle quelle. Ouverte sans rien changer, elle s'oublie. */
+  function rest() {
     const t = S.tracer;
-    if (!t) return;
-    if (keep && t.canUndo && t.legs.length) {
-      const { points, sol, traits } = t.trace(); const { item } = t;
-      lead({ points, sol, traits, mesures: mesurer(points, sol, traits), fraicheur: null, source: "main", kept: item?.kept || null, change: Boolean(item?.kept) }, item);
-    }
-    t.stop(); S.tracer = null; root.classList.remove("pc-edite"); bar.hidden = true; drawLayers();
+    S.tracer = null;
+    t.view = carte.near(t.now?.points || []) ? [carte.map.getCenter(), carte.map.getZoom()] : null;
+    t.stop();
+    if (!t.canUndo && !t.canRedo && t.item.retouche === t) drop(t.item);
+  }
+  /** Plus de retouche sur ce parcours ; un tracé parti de rien s'en va avec elle, et l'on revient à celui qu'on regardait. */
+  function drop(item) {
+    const shown = current() === item && !item.points ? item.depuis : current();
+    delete item.retouche;
+    if (!item.points) S.props = S.props.filter((p) => p !== item);
+    S.sel = Math.max(0, items().indexOf(shown));
   }
 
   /** Tracer à la main, ou retoucher ``item``. ``held`` : la main le tient déjà (il a été tiré sur la proposition). */
   function trace(item = null, held = false) {
-    S.cancel?.(); stopTrace(true); forget(); carte.map.closePopup();
+    S.cancel?.(); forget(); regret?.remove(); carte.map.closePopup();
     show("carte");
-    const still = held || Boolean(item && carte.near(item.points));  // on en regardait un bout de près : on y reste
-    root.classList.add("pc-edite");
-    carte.map.invalidateSize({ pan: !still });  // les propositions laissent leur place à la carte, qui ne doit pas glisser sous la main
-    carte.routes([], 0); carte.points({});
-    const t = S.tracer = new Tracer(carte, { toast, item, onChange: () => { drawBar(); if (S.tracer === t) drawSheet(); }, onSelect: () => drawBar() });
-    drawLayers(); drawSheet();
-    const drawBar = () => {
-      if (S.tracer !== t) return;
-      const has = t.legs.length > 0;
-      const tip = !t.stops.length ? "Touche la carte pour poser ton départ." : !has ? "Touche la carte pour le point suivant." : t.su || t.live ? ""
-        : t.souris ? "Tire le tracé pour le faire passer par une autre route." : "Touche le tracé pour y poser un point, puis tire ce point.";
-      bar.hidden = false;
-      bar.innerHTML = `${tip ? `<p class="pc-conseil">${tip}</p>` : ""}
-        <div class="pc-ligne pc-outils">
-          <button type="button" class="btn btn-small" data-t="undo" ${t.canUndo ? "" : "disabled"}>Annuler</button><button type="button" class="btn btn-small" data-t="redo" ${t.canRedo ? "" : "disabled"}>Rétablir</button>
-          <button type="button" class="btn btn-small" data-t="droit" aria-pressed="${t.droit}">Ligne droite</button>
-          ${t.sel >= 0 && t.stops.length > 1 ? `<button type="button" class="btn btn-small btn-danger" data-t="remove">Enlever ce point</button>` : ""}
-          ${has && !t.ferme ? `<button type="button" class="btn btn-small" data-t="home">Rentrer par un autre chemin</button><button type="button" class="btn btn-small" data-t="back">Rentrer par le même</button>` : ""}
-          ${has ? `<button type="button" class="btn btn-small" data-t="reverse">Inverser le sens</button>` : ""}
-          <span class="pc-fin"><button type="button" class="btn btn-small btn-ghost" data-t="quit">Abandonner</button><button type="button" class="btn btn-small btn-primary" data-t="done" ${has && !t.busy ? "" : "disabled"}>Terminer</button></span></div>`;
-    };
-    bar.onclick = (e) => {
-      const b = e.target.closest("[data-t]"); if (!b || S.tracer !== t) return;
-      const what = b.dataset.t;
-      if (what === "undo") t.undo(); else if (what === "redo") t.redo(); else if (what === "droit") { t.droit = !t.droit; drawBar(); if (t.droit) toast("Le prochain point se relie tout droit : pour un chemin que la carte ne connaît pas."); } else if (what === "remove") t.run(() => t.remove(t.sel)); else if (what === "home") t.run(() => t.home()); else if (what === "back") t.run(() => t.back()); else if (what === "reverse") t.run(() => t.reverse());
-      else if (what === "quit") { stopTrace(); drawMap(); drawSheet(); frame(); if (phone() && !items().length) show("reglages"); } else if (what === "done") { stopTrace(true); drawMap(); drawSheet(); drawStrip(); frame(); }
-    };
-    if (item) { t.load(item.points, item.sol, item.traits); if (!still) frame(); }
-    drawBar();
+    const one = item || { source: "main", depuis: current() };  // parti de rien : il a sa place parmi les autres, sans tracé encore
+    const still = held || !item || carte.near(item.points);  // on en regardait un bout de près : on y reste
+    const t = one.retouche ||= new Tracer(carte, { toast, item: one, onHand, onChange: () => {
+      if (!alive) return;
+      if (S.tracer === t) { tools.draw(); drawSheet(); }
+      if (!S.replie && one.retouche) drawStrip();  // sa vignette aussi ; baissé, le bandeau n'a rien à redire
+    } });
+    if (!item) S.props = [one, ...S.props]; else if (!t.legs.length) t.load(item.points, item.sol, item.traits);
+    S.sel = items().indexOf(one);
+    if (!S.replie) { S.replie = true; S.rouvrir = true; }
+    S.geste = true;
+    drawMap(); drawSheet(); drawStrip();
+    if (!still) frame();
+  }
+
+  /** « Terminer » : ce qu'on a changé prend la tête, et la proposition d'où il vient reste à côté. « Abandonner » : tout redevient
+   *  comme avant ; un clic par erreur se rattrape. */
+  function finish(keep) {
+    const t = S.tracer; const { item, now } = t; const changed = t.canUndo;
+    drop(item);
+    if (keep && changed && now) {
+      if (item.source === "main") S.props = S.props.filter((p) => p !== item);  // déjà à lui : sa version d'avant s'en va
+      const { points, sol, traits, mesures } = now;
+      lead({ points, sol, traits, mesures, fraicheur: null, source: "main", nom: item.nom, kept: item.kept || null, change: Boolean(item.kept) }, item);
+    } else if (changed) regret = toast(item.points ? "Retouche abandonnée." : "Tracé abandonné.", { geste: ["Reprendre", () => resume(t)] });
+    drawMap(); drawSheet(); drawStrip(); frame();
+    if (phone() && !items().length) show("reglages");
+  }
+  function resume(t) {
+    if (!alive) return;
+    t.item.retouche = t;
+    if (!items().includes(t.item)) S.props = [t.item, ...S.props];
+    S.sel = items().indexOf(t.item);
+    show("carte"); drawMap(); drawSheet(); drawStrip(); frame();
   }
 
   // une retouche en cours ou pas enregistrée se perd en changeant de page : on le demande avant
   guard(() => {
-    const texte = unsaved(S.tracer?.canUndo ? { kept: S.tracer.item?.kept, change: true } : items().find(handmade));
+    const texte = losses(items().filter(handmade));
     return texte && { titre: "Partir sans enregistrer ?", texte, ok: "Partir" };
   });
 

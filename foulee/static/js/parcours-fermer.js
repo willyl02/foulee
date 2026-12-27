@@ -5,11 +5,18 @@ import * as F from "./format.js";
 
 const SHOWN = ["manuel", "props", "sel", "constat", "pret", "mais", "decouvre"];  // tout ce qui décrit les parcours montrés
 
+/** En pleine retouche, et déjà changé (parcours-tracer.js). */
+const underway = (item) => Boolean(item?.retouche?.canUndo);
 /** Ce qu'on perdrait d'un tracé pas enregistré ; vide : rien. */
-export const unsaved = (item) => (!item || (item.kept && !item.change) ? ""
-  : item.kept ? `Ce que tu as changé dans « ${item.kept.nom} » sera perdu.` : "Ce tracé n'est pas dans « Mes parcours » : il sera perdu.");
-/** Fait à la main et pas enregistré : du travail, qui ne se perd ni dans une recherche, ni sans qu'on le dise. */
-export const handmade = (item) => item?.source === "main" && Boolean(unsaved(item));
+export const unsaved = (item) => (!item || (item.kept && !item.change && !underway(item)) ? ""
+  : item.kept ? `Ce que tu as changé dans « ${item.kept.nom} » sera perdu.`
+    : underway(item) ? `Tu n'as pas fini de ${item.points ? "retoucher un parcours : tes changements seront perdus" : "tracer ton parcours : il sera perdu"}.`
+      : "Ce tracé n'est pas dans « Mes parcours » : il sera perdu.");
+/** Fait à la main et pas enregistré, ou en pleine retouche : du travail, qui ne se perd ni dans une recherche, ni sans qu'on le
+ *  dise. */
+export const handmade = (item) => underway(item) || (item?.source === "main" && Boolean(unsaved(item)));
+/** Ce qu'on perdrait de tous ceux-là. */
+export const losses = (list) => (list.length > 1 ? `${list.length} parcours tracés ou retouchés ne sont pas enregistrés : ils seront perdus.` : unsaved(list[0]));
 
 /** ``ctx`` : { S, toast, ask, alive, items, clear, drawMap, redraw, show, frame } de la page. Rend le geste de fermer, et
  *  ``forget`` : la carte montre autre chose, il n'y a plus rien à remettre. */
@@ -20,7 +27,7 @@ export function fermer({ S, toast, ask, alive, items, clear, drawMap, redraw, sh
   const forget = () => { back?.remove(); back = null; };
 
   async function close() {
-    const text = unsaved(S.manuel) || unsaved(S.props.find(handmade));
+    const text = losses([...(unsaved(S.manuel) ? [S.manuel] : []), ...S.props.filter(handmade)]);
     if (text && (!await ask("Fermer sans enregistrer ?", text, "Fermer", "Le garder") || !alive())) return;
     const n = items().length; const from = location.hash;
     const before = Object.fromEntries(SHOWN.map((key) => [key, S[key]]));

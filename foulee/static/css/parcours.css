@@ -107,8 +107,9 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-pt.pose::before { content: ""; position: absolute; inset: -11px; border-radius: 50%; }
 .pc-pt.choisi { outline: 3px solid var(--s4); outline-offset: 1px; }
 .pc-pt.evite { display: grid; place-items: center; border: 0; background: var(--gr-red); color: #fff; font: 700 13px/1 var(--font); }
-.pc-pt.fleche { border: 0; background: none; box-shadow: none; display: grid; place-items: center; }
-.pc-pt.fleche i { width: 0; height: 0; border: 5px solid transparent; border-top: 0; border-bottom: 9px solid #fff; filter: drop-shadow(0 0 1.5px #7d0f1c); }
+.pc-pt.fleche { border: 0; background: none; box-shadow: none; }
+.pc-pt.fleche svg { display: block; width: 100%; height: 100%; }
+.pc-pt.fleche path { fill: #fff; stroke: color-mix(in srgb, var(--pc-trait) 62%, #000); stroke-width: 1.4; stroke-linejoin: round; }
 /* une cible de 30 px pour le doigt, un point plus petit pour l'œil */
 .pc-pt.coin, .pc-pt.milieu { background: none; border: 0; box-shadow: none; display: grid; place-items: center; }
 .pc-pt.coin::after, .pc-pt.milieu::after { content: ""; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
@@ -152,13 +153,19 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-compte input { width: 190px; font-weight: 600; color: var(--ink); }
 .pc-conseil { margin: 0; font-size: 14px; color: var(--ink-2); }
 /* « calcul… » ne se montre que si ça dure : d'ordinaire, la réponse arrive avant */
-.pc-calcul { margin-left: auto; padding-right: 7px; font-size: 13px; font-style: normal; color: var(--muted); animation: pc-calcul .2s .3s both; }
+.pc-calcul { align-self: center; padding-right: 4px; font-size: 13px; font-style: normal; color: var(--muted); animation: pc-calcul .2s .3s both; }
 @keyframes pc-calcul { from { opacity: 0; } }
 .pc-outils { flex-wrap: wrap; justify-content: flex-start; }
 .pc-outils .pc-seg { width: auto; }
 .pc-outils .pc-seg button { padding: 5px 11px; }
 .pc-outils select { padding: 4px 8px; min-height: 32px; font-size: 13.5px; }
-.pc-outils [aria-pressed="true"].btn { background: var(--btn-ink); color: var(--btn-text); }
+.pc-outils .sh button { width: 38px; }
+.pc-outils .sh svg { width: 20px; height: 20px; }
+/* « Mode manuel » : un interrupteur, comme sur Strava */
+.pc-manuel .co-sw { flex: none; width: 34px; height: 20px; margin: 0 0 0 3px; }
+.pc-manuel .co-sw::after { width: 14px; height: 14px; }
+.pc-manuel[aria-checked="true"] .co-sw { background: var(--good); }
+.pc-manuel[aria-checked="true"] .co-sw::after { left: 17px; }
 .pc-fin { margin-left: auto; display: flex; gap: 6px; }
 @media (min-width: 901px) {
   /* à la main, les outils prennent la place des propositions : rien de ce qu'on regardait sur la carte ne se cache dessous */
@@ -166,11 +173,14 @@ button.pc-champ:hover { border-color: var(--base); }
 }
 
 /* ------------------------------------------------------- le parcours choisi */
-.pc-fiche { position: absolute; z-index: 4; left: 14px; top: 14px; width: 312px; padding: 14px 16px; border-radius: 13px; background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 10px; max-height: calc(100% - 28px); overflow-y: auto; }
+.pc-fiche { position: absolute; z-index: 4; left: 14px; top: 14px; width: 312px; padding: 14px 16px; border-radius: 13px; background: var(--surface); box-shadow: var(--shadow); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-height: calc(100% - 28px); overflow-y: auto; }
 .pc-fiche p { margin: 0; }
 /* pendant qu'on trace, les outils sont en bas : elle s'arrête au-dessus */
 .pc-fiche.pc-vif { max-height: calc(100% - 186px); }
-.pc-vif .pc-entete { min-height: 26px; }
+.pc-vif .pc-entete { gap: 9px; min-height: 26px; }
+/* en pleine retouche : le même repère sur la fiche et sur la vignette */
+.pc-encours { display: inline-flex; align-items: center; gap: 5px; width: fit-content; padding: 2px 9px 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--s4) 26%, var(--surface)); color: var(--ink); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.pc-encours svg { flex: none; width: 13px; height: 13px; }
 .pc-profil-vide { display: grid; place-items: center; height: 58px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 5%, transparent); font-size: 13px; color: var(--muted); cursor: default; }
 .pc-entete { justify-content: flex-start; gap: 4px; margin: -5px -7px -5px 0; }
 .pc-entete b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -199,6 +209,7 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-legende i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 4px 0 9px; }
 @media (min-width: 901px) {
   .pc-tourne { display: none; }  /* les cartes du bas suffisent */
+  .pc-vif .pc-entete { flex-wrap: wrap; row-gap: 5px; margin-bottom: -2px; }  /* un nom un peu long garde sa ligne, le repère passe dessous */
   /* trois sols ne tiennent pas à côté de l'altitude */
   .pc-lu:has(.pc-legende :is(.sol-g, .sol-s)) { flex-wrap: wrap; }
   .pc-legende:has(.sol-g, .sol-s) { flex-basis: 100%; }
@@ -237,10 +248,17 @@ button.pc-champ:hover { border-color: var(--base); }
 
 /* ------------------------------------------------------------ propositions */
 .pc-bas { grid-column: 2; padding: 12px 16px 16px; background: var(--page); min-width: 0; }
-.pc-edite .pc-bas { display: none; }
+.pc-zone .pc-bas { display: none; }  /* on dessine sa zone : les parcours attendent */
 .pc-tete { margin-bottom: 9px; min-height: 32px; }
+.pc-plier { padding: 0 8px; }
+.pc-plier svg { width: 20px; height: 20px; transition: transform .15s ease; }
+/* baissé, il ne reste que sa première ligne, qui le relève d'un clic */
+.pc-replie .pc-bas { padding: 5px 16px; cursor: pointer; }
+.pc-replie .pc-tete { margin: 0; }
+.pc-replie .pc-bas:hover .pc-plier { border-color: var(--base); }
+.pc-replie .pc-plier svg { transform: rotate(180deg); }
 .pc-cartes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 220px); gap: 9px; overflow-x: auto; padding: 2px; }
-.pc-carte { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 9px 11px; border: 0; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); text-align: left; cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.pc-carte { container-type: inline-size; display: flex; flex-direction: column; gap: 1px; padding: 9px 11px; border: 0; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); text-align: left; cursor: pointer; font-size: 13px; color: var(--ink-2); }
 .pc-carte:hover { box-shadow: inset 0 0 0 1px var(--base); }
 .pc-carte[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--gr-red); }
 .pc-haut { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: -14px; }
@@ -248,7 +266,13 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-forme path { fill: none; stroke: var(--s1); stroke-width: 2; stroke-linejoin: round; }
 .pc-forme circle { fill: var(--ink); }
 .pc-carte[aria-pressed="true"] .pc-forme path { stroke: var(--gr-red); }
-.pc-carte .pc-frais { margin-top: 5px; color: var(--ink); }
+/* la dernière ligne reste en bas, d'une vignette à l'autre */
+.pc-carte > :last-child { margin-top: auto; }
+.pc-carte > :nth-last-child(2) { margin-bottom: 5px; }
+.pc-carte .pc-frais { color: var(--ink); }
+/* en pleine retouche, le repère prend tout le bas : il se voit de loin, même sur une vignette étroite */
+.pc-carte .pc-encours { justify-content: center; width: auto; margin: auto -9px -7px; padding: 5px 4px; border-radius: 0 0 10px 10px; font-size: 12px; }
+@container (max-width: 106px) { .pc-encours svg { display: none; } }
 .pc-carte .pc-forme { min-width: 0; }  /* une carte étroite réduit le dessin, pas la marge */
 .pc-constat { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; padding: 10px 13px; border-radius: 10px;
   background: color-mix(in srgb, var(--s4) 16%, var(--surface)); }
@@ -312,27 +336,33 @@ button.pc-champ:hover { border-color: var(--base); }
   .pc-sols { display: none; }
   .pc-alt { height: 44px; }
   .pc-bas { padding: 0 16px 12px; background: var(--surface); }
-  .pc-bas .pc-cartes, .pc-tete b { display: none; }
+  .pc-bas .pc-cartes, .pc-tete b, .pc-plier { display: none; }  /* une proposition à la fois : rien à baisser */
   .pc-tete, .pc-tete .pc-ligne { flex: 1; margin: 0; justify-content: stretch; }
   .pc-scene:has(> .pc-fiche:not([hidden])) + .pc-bas [data-fermer] { display: none; }  /* la croix de la fiche suffit */
   .pc-tete .btn { flex: 1; min-height: 40px; }
   .pc-constat { margin: 0 0 8px; }
   .pc-barre { left: 8px; right: 8px; top: 8px; padding: 9px 10px; }
   .pc-barre .btn-small { padding: 7px 10px; }
+  .pc-edite .pc-bas { display: none; }  /* les flèches de la fiche passent aux autres */
   .pc-edite .pc-barre { position: relative; order: 2; left: 0; right: 0; top: 0; border-radius: 0; box-shadow: 0 -4px 18px rgba(21, 32, 27, .14); }
   /* en traçant : les chiffres et le profil, pas plus, et les outils dessous ; la carte garde la place */
   .pc-fiche.pc-vif { max-height: none; padding-bottom: 6px; }
-  .pc-vif .pc-entete, .pc-vif > p:not(.pc-profil) { display: none; }
+  .pc-vif.pc-seul .pc-entete, .pc-vif > p:not(.pc-profil) { display: none; }
+  .pc-vif .pc-entete { gap: 6px; }
+  .pc-vif .pc-tourne:last-child { margin-left: auto; }
   .pc-scene:has(> .pc-vif:not([hidden])) .pc-barre { padding-top: 4px; box-shadow: none; }
   .pc-scene:has(> .pc-vif:not([hidden])) .pc-map { min-height: max(200px, 30dvh); }  /* petit téléphone : « Terminer » reste à l'écran */
   .pc-fin { margin-left: 0; flex: 1 0 100%; }
   .pc-fin .btn { flex: 1; }
+  .pc-calcul { position: absolute; right: 10px; bottom: 61px; }  /* au-dessus de « Terminer », sans pousser les boutons */
   .pc-compte input { flex: 1 0 100%; }
   .pm-liste { grid-template-columns: minmax(0, 1fr); }
 }
 /* La barre du bas et celle du haut (barre.js, app.css) : la page s'arrête au-dessus de l'une, et son titre est dans l'autre */
 @media (max-width: 640px) {
   .pc { margin-bottom: -24px; }
+  [data-t="reverse"] { align-self: stretch; }
+  [data-t="reverse"] span { display: none; }  /* les outils tiennent sur une ligne */
   .pc-titre:has(> .in-bar) { display: contents; }
   .pm { padding: 12px 0 8px; }
 }

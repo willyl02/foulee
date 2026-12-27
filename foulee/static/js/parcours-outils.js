@@ -14,6 +14,9 @@ export function metres(a, b) {
   return Math.hypot((a[0] - b[0]) * M_LAT, (a[1] - b[1]) * kx);
 }
 
+/** Le point à la part ``t`` du segment de ``a`` à ``b``, avec son altitude si on la connaît aux deux bouts. */
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, F.isNum(a[2]) && F.isNum(b[2]) ? a[2] + (b[2] - a[2]) * t : null];
+
 /** L'endroit du tracé le plus proche de ``p`` : { d } mètres, sur le segment ``i``, à la part ``t`` ; ``q`` ce point-là. */
 export function onto(points, p) {
   const kx = Math.cos((p[0] * Math.PI) / 180);
@@ -22,11 +25,37 @@ export function onto(points, p) {
     const [a, b] = [points[i], points[i + 1]];
     const [ux, uy, vx, vy] = [(b[1] - a[1]) * kx, b[0] - a[0], (p[1] - a[1]) * kx, p[0] - a[0]];
     const t = Math.max(0, Math.min(1, (ux * vx + uy * vy) / (ux * ux + uy * uy || 1)));
-    const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const q = mix(a, b, t);
     const d = metres(p, q);
-    if (d < best.d) best = { d, i, t, q: [...q, F.isNum(a[2]) && F.isNum(b[2]) ? a[2] + (b[2] - a[2]) * t : null] };
+    if (d < best.d) best = { d, i, t, q };
   }
   return best;
+}
+
+/** L'endroit du tracé à ``m`` mètres de son début, comme ``onto`` le dit : { i, t, q } ; à un mètre près, un point déjà là. */
+export function placeAt(points, m) {
+  let run = 0;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const d = metres(points[i], points[i + 1]); const on = m - run;
+    if (d && on <= d) { const t = on < 1 ? 0 : d - on < 1 ? 1 : on / d; return { i, t, q: mix(points[i], points[i + 1], t) }; }
+    run += d;
+  }
+  return { i: points.length - 2, t: 1, q: points[points.length - 1] };
+}
+
+/** Où poser les flèches du sens le long de ces points : une tous les ``gap`` mètres, comptés du départ du parcours (``from`` : ce
+ *  qu'on a déjà couru avant eux). Un bout refait n'en déplace aucune ailleurs. */
+export function heading(points, from, gap) {
+  const out = []; let run = from; let next = (Math.max(0, Math.ceil(from / gap - 0.5)) + 0.5) * gap;
+  for (let i = 1; i < points.length; i += 1) {
+    const [a, b] = [points[i - 1], points[i]]; const d = metres(a, b);
+    for (; d && next <= run + d; next += gap) {
+      const angle = (Math.atan2((b[1] - a[1]) * Math.cos((a[0] * Math.PI) / 180), b[0] - a[0]) * 180) / Math.PI;
+      out.push({ p: mix(a, b, Math.max(0, (next - run) / d)).slice(0, 2), angle: Math.round(angle) });
+    }
+    run += d;
+  }
+  return out;
 }
 
 /** Un tronçon { points, sol, traits, … } coupé en deux à cet endroit (``onto``) ; null : c'est déjà l'un de ses bouts. */

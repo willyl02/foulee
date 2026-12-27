@@ -61,6 +61,28 @@ for (const [manuel, answer, props = []] of [[{ kept: null }, false], [{ kept: nu
         "Fermer sans enregistrer ? Ce tracé n'est pas dans « Mes parcours » : il sera perdu. → 2 0"]
 
 
+def test_an_unfinished_retouch_is_work_too(tmp_path):
+    """Une retouche en cours se garde d'une proposition à l'autre : ni « Encore », ni « Fermer » ne l'emporte sans un mot."""
+    assert _module(tmp_path, PAGE + """
+const { handmade, losses, unsaved } = await import("./js/parcours-fermer.js");
+const underway = { canUndo: true }; const untouched = { canUndo: false };
+const list = { "une proposition": { points: [] }, "retouchée": { points: [], retouche: underway }, "ouverte pour rien": { points: [], retouche: untouched }, "tracé en cours": { source: "main", retouche: underway },
+  "gardé": { points: [], kept: { nom: "Le lac" } }, "gardé, retouché": { points: [], kept: { nom: "Le lac" }, retouche: underway } };
+for (const [name, item] of Object.entries(list)) console.log(name, "→", handmade(item), handmade(item) ? unsaved(item) : "");
+const p = page({ props: [list["une proposition"], list["retouchée"]] }, { answer: false });
+await p.close(); console.log(asked[0].join(" / "), p.items().length);
+console.log(losses(Object.values(list).filter(handmade)), losses([]) === "");
+""").splitlines() == [
+        "une proposition → false ",
+        "retouchée → true Tu n'as pas fini de retoucher un parcours : tes changements seront perdus.",
+        "ouverte pour rien → false ",
+        "tracé en cours → true Tu n'as pas fini de tracer ton parcours : il sera perdu.",
+        "gardé → false ",
+        "gardé, retouché → true Ce que tu as changé dans « Le lac » sera perdu.",
+        "Fermer sans enregistrer ? / Tu n'as pas fini de retoucher un parcours : tes changements seront perdus. / Fermer / Le garder 2",
+        "3 parcours tracés ou retouchés ne sont pas enregistrés : ils seront perdus. true"]
+
+
 def test_closing_while_searching_or_with_nothing_found(tmp_path):
     assert _module(tmp_path, PAGE + """
 // « Encore » est en route : les anciens partent, la recherche va au bout et ses variantes gardent leur nom
@@ -106,8 +128,9 @@ globalThis.fetch = async (path, { body }) => {
 };
 const { Tracer } = await import("./js/parcours-tracer.js");
 const { grab, spot } = await import("./js/parcours-tirer.js");
-const said = [];
-const tracer = (points) => { const t = new Tracer({ map }, { toast: (x) => said.push(x) }); t.load(points, "c".repeat(points.length - 1), "A".repeat(points.length - 1)); return t; };
+const said = []; let arrows = [];
+const carte = { map, trait: "#c00", arrows: (pieces) => { arrows = pieces; } };
+const tracer = (points) => { const t = new Tracer(carte, { toast: (x) => said.push(x) }); t.load(points, "c".repeat(points.length - 1), "A".repeat(points.length - 1)); t.start(); return t; };
 const at = (x, y) => [49 + y / 1112, 3 + x / 729.5, 100];  // x et y en centaines de mètres
 const line = [at(0, 0), at(0, 4), at(0, 8), at(0, 12), at(0, 16)];
 const where = (p) => [(p[1] - 3) * 729.5, (p[0] - 49) * 1112].map((v) => Math.round(v * 10) / 10 || 0).join(",");
@@ -192,21 +215,85 @@ console.log(opened, held.size);
 
 def test_where_no_way_goes_the_route_stays(tmp_path):
     assert _module(tmp_path, TRACER + """
-const t = tracer(line); wrong = "Aucun chemin ne relie ces deux points : essaie en ligne droite.";
+const t = tracer(line); wrong = "Aucun chemin ne relie ces deux points : essaie en mode manuel.";
 await pull(t, at(0, 5), at(3, 4));
 console.log(show(t.stops), t.trace().sol, said.join(), t.canUndo);
-""").splitlines() == ["0,0 0,8 0,16 cccc Aucun chemin ne relie ces deux points : essaie en ligne droite. false"]
+""").splitlines() == ["0,0 0,8 0,16 cccc Aucun chemin ne relie ces deux points : essaie en mode manuel. false"]
 
 
 def test_a_straight_line_is_pulled_whole(tmp_path):
-    """Tout droit, là où la carte ne connaît rien : il n'y a pas d'ancien tracé à recoudre."""
+    """Tout droit, là où la carte ne connaît rien : il n'y a pas d'ancien tracé à recoudre, ni rien à demander au serveur."""
     assert _module(tmp_path, TRACER + """
 const t = tracer([at(0, 0), at(0, 5)]); t.droit = true;
 await t.run(() => t.add(at(0, 10).slice(0, 2)));
+t.droit = false;                                                  // l'interrupteur coupé, ce qui est tout droit le reste
 await pull(t, at(0, 8), at(3, 8));
-const { troncons } = asked[asked.length - 1];
-console.log(show(t.stops), troncons.map((x) => `${where(x.de)}>${where(x.vers)} ${x.droit}`).join(" "), t.legs.map((l) => l.droit).join());
-""").splitlines() == ["0,0 0,5 3,8 0,10 0,5>3,8 true 3,8>0,10 true false,true,true"]
+console.log(show(t.stops), t.legs.map((l) => l.droit).join(), asked.length);
+await t.run(() => t.remove(2));
+console.log(show(t.stops), t.legs.map((l) => `${l.droit}${l.points.length}`).join(), asked.length);
+""").splitlines() == ["0,0 0,5 3,8 0,10 false,true,true 0", "0,0 0,5 0,10 false2,true2 0"]
+
+
+def test_in_manual_mode_the_route_leaves_the_ways_and_comes_back(tmp_path):
+    """L'interrupteur ne servait qu'à poser le point suivant : sur une boucle fermée, il ne faisait rien. Tiré en mode manuel, le
+    tracé quitte les chemins aussi loin de la main qu'on l'a tiré, et les reprend d'autant ; ailleurs, rien ne bouge."""
+    assert _module(tmp_path, TRACER + """
+const say = () => console.log(show(t.stops), t.legs.map((l) => Number(l.droit)).join(""));
+const t = tracer(line); const before = show(t.trace().points); t.droit = true;
+await pull(t, at(0, 10), at(2, 10)); say();
+console.log(show(t.trace().points), t.trace().sol, t.trace().points.map((p) => p[2]).join(), asked.length);   // hors des chemins, l'altitude ne se sait pas
+await t.run(() => t.move(t.stops[2], at(4, 10).slice(0, 2))); say();     // le point lui-même : ses deux bouts seulement
+await t.run(() => t.remove(2)); console.log(show(t.trace().points) === before, t.trace().sol);
+t.undo(); await t.queue; say();
+await t.run(() => t.remove(1)); console.log(show(t.trace().points) === before);   // là où il quitte le tracé : c'est tout le détour qui s'en va
+await pull(t, at(0, 0.5), at(6, 1)); say();                              // tout près d'un bout, il part de ce bout
+t.undo(); await t.queue; await pull(t, at(0, 10), at(2, 10));
+t.droit = false; await t.run(() => t.move(t.stops[1], at(-1, 7).slice(0, 2))); say();   // coupé : le côté qui suit les chemins les suit encore
+console.log(asked.length, Object.keys(asked[0]).join(), show(asked[0].avant.points));
+""").splitlines() == [
+        "0,0 0,8 2,10 0,12 0,16 0110", "0,0 0,4 0,8 2,10 0,12 0,16 cciic 100,100,100,,100,100 0",
+        "0,0 0,8 4,10 0,12 0,16 0110", "true cccc", "0,0 0,8 4,10 0,12 0,16 0110", "true", "0,0 6,1 0,6.5 0,8 0,16 1100",
+        "0,0 -1,7 2,10 0,12 0,16 0110", "1 avant,vers 0,0 0,4 0,8"]
+
+
+def test_a_retouch_waits_while_another_route_is_shown(tmp_path):
+    """Regarder une autre proposition terminait la retouche. Elle attend, hors de la carte : points, « Annuler », calcul en route."""
+    assert _module(tmp_path, TRACER + """
+const t = tracer(line); await pull(t, at(0, 5), at(3, 4));
+console.log([...classes].join(), arrows.length, t.canUndo);
+let drawn = 0; const spy = L.polyline; L.polyline = (...x) => { drawn += 1; return spy(...x); };
+t.stop(); console.log([...classes].join(), arrows.length, t.canUndo, show(t.stops));
+const landing = pull(t, at(0, 14), at(2, 14)); t.stop(); drawn = 0; await landing;       // lâché, puis aussitôt une autre proposition
+console.log(drawn, [...classes].join(), arrows.length, show(t.stops), Math.round(t.now.mesures.distance_m / 100));
+t.start(); console.log(drawn > 0, [...classes].join(), arrows.length); t.undo(); await t.queue; t.undo(); await t.queue; console.log(show(t.stops));
+""").splitlines() == ["pc-trace,pc-pose 3 true", " 0 true 0,0 3,4 0,8 0,16", "0  0 0,0 3,4 0,8 2,14 0,16 20", "true pc-trace,pc-pose 4", "0,0 0,8 0,16"]
+
+
+def test_turning_back_keeps_the_chosen_point_and_what_it_replaced(tmp_path):
+    """Après « Inverser le sens », « Enlever ce point » en enlevait un autre, et ne remettait plus la proposition."""
+    assert _module(tmp_path, TRACER + """
+const t = tracer([at(0, 0), at(0, 8), at(8, 8), at(8, 0), at(0, 0)]); const before = show(t.trace().points); t.droit = true;
+await pull(t, at(8, 4), at(10, 4)); t.sel = t.stops.findIndex((p) => where(p) === "10,4");
+await t.run(() => t.reverse()); console.log(show(t.stops), where(t.stops[t.sel]));
+t.sel = 0; await t.run(() => t.reverse()); console.log(t.sel);          // le départ d'une boucle reste le départ
+await t.run(() => t.reverse()); await t.run(() => t.remove(t.stops.findIndex((p) => where(p) === "10,4")));
+console.log(show(t.trace().points)); await t.run(() => t.reverse()); console.log(show(t.trace().points) === before);
+const go = tracer(line); await go.run(() => go.back());                  // l'aller et le retour : on tire l'un sans toucher à l'autre
+await go.run(() => go.move(go.stops[3], at(3, 8).slice(0, 2))); console.log(show(go.stops));
+""").splitlines() == ["0,0 8,0 8,2 10,4 8,6 8,8 0,8 0,0 10,4", "0", "0,0 8,0 8,8 0,8 0,0", "true", "0,0 0,8 0,16 3,8 0,0"]
+
+
+def test_the_arrows_stay_where_nothing_changes(tmp_path):
+    """Dès qu'on retouchait, plus rien ne disait dans quel sens on court. Elles sont là, et n'avancent pas toutes quand on en tire un bout."""
+    assert _module(tmp_path, TRACER + """
+const { heading } = await import("./js/parcours-outils.js");
+const marks = (pieces) => pieces.flatMap(({ points, from }) => heading(points, from, 300)).map(({ p, angle }) => `${where(p)}/${angle}`);
+const t = tracer(line); const before = marks(arrows); console.log(before.join(" "));
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const hand = t.take(at(0, 10).slice(0, 2)); hand.go(at(2, 10).slice(0, 2)); await wait(30);
+const during = marks(arrows); console.log(during.filter((x) => x.startsWith("0,") && Number(x.split("/")[0].slice(2)) < 8).join(" "), during.some((x) => !x.startsWith("0,")));
+await t.queue; t.stop(); await t.run(() => t.reverse()); t.start(); console.log(marks(arrows)[0]);
+""").splitlines() == ["0,1.5/0 0,4.5/0 0,7.5/0 0,10.5/0 0,13.5/0", "0,1.5/0 0,4.5/0 0,7.5/0 true", "0,14.5/180"]
 
 
 def test_a_point_falls_where_the_route_was_touched(tmp_path):
@@ -220,6 +307,25 @@ const { split, onto } = await import("./js/parcours-outils.js");
 const halves = split({ points: [at(0, 0), at(0, 10)], sol: "r", traits: "h" }, onto([at(0, 0), at(0, 10)], at(1, 4)));
 console.log(halves.map((l) => `${l.sol}${l.traits}${l.points.length}`).join(" "), halves[1].points[0][2]);
 """).splitlines() == ["true 0,0 0,5.5 0,8 0,16 1 cc3 c2 cc3", "false 1", "rB2 rh2 100"]
+
+
+def test_the_tools_say_what_to_do_now(tmp_path):
+    """Le conseil suit la main, et se tait une fois le geste connu ; Ctrl+Z annule, sauf dans un champ ou quand rien n'est en cours."""
+    assert _module(tmp_path, """
+const { conseil } = await import("./js/parcours-barre.js");
+const { clavier } = await import("./js/seance-historique.js");
+const t = { stops: [], legs: [], souris: true };
+for (const more of [{}, { stops: [1] }, { legs: [1] }, { souris: false }, { droit: true }, { droit: false, su: true }]) { Object.assign(t, more); console.log(conseil(t) || "—"); }
+let keys = null, gone = false; document.addEventListener = (what, f) => { keys = f; }; document.removeEventListener = () => { gone = true; };
+const box = { isConnected: true }; const went = []; let ready = true; clavier(box, (way) => went.push(way), () => ready);
+const press = (key, more = {}) => { let ours = false; keys({ key, ctrlKey: true, target: { closest: () => null }, preventDefault: () => { ours = true; }, ...more }); return ours; };
+console.log(press("z"), press("y"), press("Z", { shiftKey: true }), went.join());
+console.log(press("z", { target: { closest: () => ({}) } }), press("z", { ctrlKey: false }), press("a"));
+ready = false; console.log(press("z"), went.length); box.isConnected = false; press("z"); console.log(gone);
+""").splitlines() == [
+        "Touche la carte pour poser ton départ.", "Touche la carte pour le point suivant.", "Tire le tracé pour le faire passer par une autre route.",
+        "Touche le tracé pour y poser un point, puis tire ce point.", "Le tracé va tout droit, sans suivre les chemins.", "—",
+        "true true true -1,1,1", "false false false", "false 3", "true"]
 
 
 # ------------------------------------------------------------------ la fiche : la même, qu'on regarde un parcours ou qu'on le trace
@@ -237,6 +343,21 @@ console.log(say({ points, sol, mesures: mesurer(points, sol) }));
 console.log([null, { points, sol, mesures: mesurer(points, sol) }].map((x) => facts(x, ctx).match(/class="pc-profil/g).length).join());   // la place du profil est toujours là
 """).splitlines() == ["– distance – D+ – chemin – temps Ton profil se dessinera ici.",
                       "2,2 km distance 30 m D+ 50 % chemin 11 min à 5:00 à plat 50 % chemin · 50 % route · pente 3 % au plus Eau au km 1,1", "1,1"]
+
+
+# ------------------------------------------------------------------ le bandeau : une vignette par parcours, telle qu'il est en ce moment
+def test_a_thumbnail_shows_the_route_as_it_is_now(tmp_path):
+    """En pleine retouche, la vignette porte un repère et les chiffres du moment ; un tracé à peine ouvert n'en a pas encore."""
+    assert _module(tmp_path, """
+const { marque, present, vignettes } = await import("./js/parcours-bandeau.js");
+const { formOf } = await import("./js/parcours-demande.js");
+const route = (km) => ({ points: [[49, 3], [49.01, 3]], mesures: { distance_m: km * 1000, dplus: 80, chemin: 0.5 } });
+const list = [{ source: "main", retouche: { now: null } }, { ...route(10), fraicheur: 0.4 }, { ...route(10), fraicheur: 0.4, retouche: { now: route(12) } }, { ...route(8), kept: { nom: "Le <lac>" } }];
+const html = vignettes(list, 2, formOf({}));
+for (const card of html.split("<button").slice(1)) console.log(card.includes('aria-pressed="true"'), (card.match(/<svg class="pc-forme/g) || []).length, card.replace(/^[^>]+>|<[^>]+>/g, " ").replace(/\\s+/g, " ").trim());
+console.log(marque(list[0]).includes("Tracé en cours"), present(list[1]) === list[1], present(list[0]).points, present(undefined));
+""").splitlines() == ["false 0 – – D+ – chemin Tracé en cours", "false 1 10,0 km 80 m D+ 50 % chemin Fraîcheur 40 %",
+                      "true 1 12,0 km 80 m D+ 50 % chemin Retouche en cours", "false 1 8,0 km 80 m D+ 50 % chemin Le &lt;lac&gt;", "true true null undefined"]
 
 
 # ------------------------------------------------------------------ « Explorer » : mes vraies traces, d'autant plus foncées que j'y passe

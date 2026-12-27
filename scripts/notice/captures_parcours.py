@@ -99,7 +99,7 @@ def pull(page):
     page.wait_for_timeout(1500)
     size = lambda: float(page.locator(".pc-stats b").first.inner_text().split()[0].replace(",", "."))  # noqa: E731
     # le tracé qui suit la main : s'éloigne-t-il de là où elle est par un autre côté, ou en revient-il ?
-    opens = lambda: page.evaluate("""() => { const live = [...document.querySelectorAll('.pc-map .leaflet-overlay-pane path[stroke-width="4"]')].pop();
+    opens = lambda: page.evaluate("""() => { const live = [...document.querySelectorAll('.pc-map .leaflet-overlay-pane path[stroke-width="4"]:not([stroke-dasharray])')].pop();
       const [a, b] = live.getAttribute('d').split('M').filter(Boolean).map((s) => s.split('L').map((q) => q.trim().split(/[ ,]+/).map(Number))); if (!b) return 0;
       const at = (list, left) => { for (let i = 1; i < list.length; i += 1) { const [p, q] = [list[i - 1], list[i]]; const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d >= left) return [p[0] + (q[0] - p[0]) * left / d, p[1] + (q[1] - p[1]) * left / d]; left -= d; } return list[list.length - 1]; };
       const [u, v] = [at([...a].reverse(), 40), at(b, 40)]; return Math.hypot(u[0] - v[0], u[1] - v[1]); }""")  # noqa: E731
@@ -120,7 +120,8 @@ def pull(page):
                 return
             page.mouse.up()
             page.wait_for_timeout(900)
-            page.click("[data-t=undo]")
+            if page.locator("[data-defaire]").is_enabled():     # aucun chemin par là : rien n'a changé
+                page.click("[data-defaire]")
             page.wait_for_timeout(500)
 
 
@@ -205,7 +206,7 @@ def desktop(browser):
     if want("parcours-eviter"):
         page.evaluate("document.querySelector('.pc-fiche').style.visibility = 'hidden'")
         # la ligne invisible et large posée sur le parcours choisi : c'est elle qu'on touche
-        line = page.evaluate("""() => { const p = document.querySelector('.pc-map path[stroke-width="24"]'); const n = p.getTotalLength();
+        line = page.evaluate("""() => { const p = document.querySelector('.pc-map path[stroke-width="16"]'); const n = p.getTotalLength();
           const m = p.getPointAtLength(n * 0.42).matrixTransform(p.getScreenCTM()); return [m.x, m.y]; }""")
         page.mouse.click(*line)
         page.wait_for_timeout(700)
@@ -260,8 +261,8 @@ def desktop(browser):
         page.set_viewport_size({"width": 1500, "height": 840})
         page.wait_for_timeout(900)
         pull(page)
-        box = page.locator(".pc-scene").bounding_box()
-        clip(page, "parcours-tracer", box["x"], box["y"], box["x"] + box["width"], box["y"] + box["height"])     # la main tient toujours le tracé
+        box, strip = page.locator(".pc-scene").bounding_box(), page.locator(".pc-bas").bounding_box()
+        clip(page, "parcours-tracer", box["x"], box["y"], box["x"] + box["width"], strip["y"] + strip["height"])     # la main tient toujours le tracé
         page.mouse.up()
         page.wait_for_timeout(900)
         page.click("[data-t=quit]")

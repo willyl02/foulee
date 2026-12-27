@@ -2,12 +2,13 @@
 // corriger un contour. Leaflet, comme la carte d'une séance.
 import { icon } from "./icons.js";
 import { chaleur } from "./parcours-chaleur.js";
-import { between, LIEUX } from "./parcours-outils.js";
+import { between, heading, LIEUX } from "./parcours-outils.js";
 import { dot, handle, mouse, spot } from "./parcours-tirer.js";
 import { TILES } from "./tiles-activity.js";
 
 const WORLD = [[-85, -360], [85, -360], [85, 360], [-85, 360]];
 const FRANCE = [[42.3, -4.8], [51.1, 8.2]];
+const GAP = 150;  // pixels entre deux flèches du sens : on en voit de près comme de loin
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 export class Carte {
@@ -19,10 +20,11 @@ export class Carte {
     // les chemins viennent d'OpenStreetMap même sur le fond de l'IGN : sa licence demande de le dire
     if (choice) L.tileLayer(choice[0], choice[1]).addTo(this.map);
     if (fond !== "osm") this.map.attributionControl.addAttribution("Chemins : © OpenStreetMap");
-    this.layers = { zone: L.layerGroup(), voies: L.layerGroup(), lieux: L.layerGroup(), pales: L.layerGroup(), choisi: L.layerGroup(), points: L.layerGroup(), edition: L.layerGroup() };
+    this.layers = { zone: L.layerGroup(), voies: L.layerGroup(), lieux: L.layerGroup(), pales: L.layerGroup(), choisi: L.layerGroup(), sens: L.layerGroup(), points: L.layerGroup(), edition: L.layerGroup() };
     Object.values(this.layers).forEach((g) => g.addTo(this.map));
-    this.cursor = null; this.explored = null;
+    this.cursor = null; this.explored = null; this.pieces = [];
     this.map.fitBounds(FRANCE);
+    this.map.on("moveend", () => this.arrows());
     // de loin, les fontaines et les points de vue ne seraient qu'un tas d'icônes
     const near = () => el.classList.toggle("pc-loin", this.map.getZoom() < 13);
     this.map.on("zoomend", near); near();
@@ -99,7 +101,7 @@ export class Carte {
   routes(list, sel, { onPick, onTouch, onPull, alone = false } = {}) {
     const pale = this.layers.pales.clearLayers();
     list.forEach((r, i) => {
-      if (i === sel || alone) return;
+      if (i === sel || alone || !r.points) return;  // un tracé à la main qu'on vient d'ouvrir : rien encore
       const line = L.polyline(r.points, { color: css("--s1"), weight: 4, opacity: 0.34, lineJoin: "round" }).addTo(pale);
       line.on("click", (e) => { L.DomEvent.stop(e); onPick(i); });
       line.on("mouseover", () => line.setStyle({ opacity: 0.8 }));
@@ -111,6 +113,7 @@ export class Carte {
   route(r, onTouch, onPull) {
     const g = this.layers.choisi.clearLayers();
     this.follow(null);
+    this.arrows(r?.points?.length ? [{ points: r.points, from: 0 }] : []);
     if (!r?.points?.length) return;
     L.polyline(r.points, { color: "#fff", weight: 8, opacity: 0.9, lineJoin: "round", interactive: false }).addTo(g);
     L.polyline(r.points, { color: this.trait, weight: 4, lineJoin: "round", interactive: false }).addTo(g);
@@ -120,18 +123,18 @@ export class Carte {
     if (mouse()) { line.on("mousedown", onPull); handle(this.map, line, g); }
     // les efforts de la séance, par-dessus : on voit d'emblée où ça accélère
     (r.calage?.blocs || []).forEach(([from, to]) => L.polyline(between(r.points, from, to), { color: css("--s4"), weight: 7, lineJoin: "round", interactive: false }).addTo(g));
-    this.arrows(r.points, g);
   }
 
-  /** Quelques flèches le long du tracé : dans quel sens on court. */
-  arrows(points, g) {
-    const n = Math.min(8, Math.floor(points.length / 12));
-    for (let k = 1; k <= n; k += 1) {
-      const i = Math.floor((k * (points.length - 1)) / (n + 1));
-      const [a, b] = [points[i], points[i + 1]];
-      const angle = (Math.atan2((b[1] - a[1]) * Math.cos((a[0] * Math.PI) / 180), b[0] - a[0]) * 180) / Math.PI;
-      L.marker(a, { icon: dot("fleche", 14, `<i style="transform:rotate(${angle.toFixed(0)}deg)"></i>`), interactive: false, keyboard: false }).addTo(g);
-    }
+  /** Dans quel sens on court : des flèches le long de ces bouts de tracé (``from`` : à combien de mètres du départ chacun commence).
+   *  Seulement là où l'on regarde : elles se reposent dès que la carte bouge. */
+  arrows(pieces = this.pieces) {
+    this.pieces = pieces;
+    const g = this.layers.sens.clearLayers();
+    if (!pieces.length) return;
+    const view = this.map.getBounds().pad(0.1);
+    const gap = GAP * (156543 * Math.cos((pieces[0].points[0][0] * Math.PI) / 180)) / 2 ** this.map.getZoom();  // en mètres, à ce zoom
+    pieces.flatMap(({ points, from }) => heading(points, from, gap)).filter(({ p }) => view.contains(p))
+      .forEach(({ p, angle }) => L.marker(p, { icon: dot("fleche", 16, `<svg viewBox="0 0 16 16" style="transform:rotate(${angle}deg)"><path d="M8 1.6 13.4 14 8 11.2 2.6 14Z"/></svg>`), interactive: false, keyboard: false }).addTo(g));
   }
 
   follow(p) {
