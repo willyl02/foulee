@@ -6,6 +6,7 @@ import pytest
 from fake_garmin import FakeGarmin
 
 from foulee import analysis, db, sync, vault
+from foulee.garmin import sync as garmin_sync
 from foulee.garmin.client import GarminError, check_key
 
 
@@ -61,6 +62,57 @@ def test_full_then_incremental_sync(garmin):
     sync.run()
     calls_second = len(garmin.requests) - calls_first
     assert calls_second < calls_first / 3  # la seconde synchro ne reprend que les derniers jours
+
+
+def files() -> list[str]:
+    with db.session() as conn:
+        return [r["date"] for r in conn.execute("SELECT date FROM activities WHERE has_streams = 1 ORDER BY date DESC")]
+
+
+def test_a_longer_period_chosen_later_fills_itself(garmin, monkeypatch):
+    """« Fichiers FIT téléchargés d'office » passé à « Tous » ne changeait rien aux séances déjà dans Foulée : la carte d'« Explorer » n'avait
+    que les six derniers mois."""
+    vault.set_key("cle-de-test")
+    with db.session() as conn:
+        db.set_setting(conn, "fit_auto_jours", 10)
+    sync.run(since=garmin.today - dt.timedelta(days=65))
+    recent = files()
+    assert len(recent) == 3 and sync.run()["sources"]["garmin"]["restent"] == 0         # celles d'avant n'étaient pas demandées
+    with db.session() as conn:
+        db.set_setting(conn, "fit_auto_jours", 3660)
+    monkeypatch.setattr(garmin_sync, "OLDER_BATCH", 5)
+    first = sync.run()["sources"]["garmin"]
+    assert (first["fit"], first["restent"], first["erreurs"]) == (5, 4, [])
+    assert files() == [(garmin.today - dt.timedelta(days=4 * k)).isoformat() for k in range(8)]        # les plus récentes d'abord
+    second, third = (sync.run()["sources"]["garmin"] for _ in range(2))
+    assert (second["fit"], second["restent"]) == (4, 0) and third["fit"] == 0
+
+
+def test_an_old_file_garmin_does_not_give_is_not_an_alarm(garmin, monkeypatch):
+    vault.set_key("cle-de-test")
+    with db.session() as conn:
+        db.set_setting(conn, "fit_auto_jours", 10)
+    sync.run(since=garmin.today - dt.timedelta(days=65))
+    with db.session() as conn:
+        db.set_setting(conn, "fit_auto_jours", 3660)
+    real, asked, refused = garmin_sync.fetch_fit, [], {"garmin:50000005"}
+
+    def fetch(session, conn, activity_id, *rest):
+        asked.append(activity_id)
+        if activity_id in refused:
+            raise GarminError("Garmin limite les demandes (HTTP 429) : réessaie dans quelques minutes.", 429)
+        return real(session, conn, activity_id, *rest)
+
+    monkeypatch.setattr(garmin_sync, "fetch_fit", fetch)
+    result = sync.run()
+    assert result["statut"] == "ok" and result["sources"]["garmin"]["restent"] == 1 and len(asked) == 9      # les huit autres sont là
+    # s'il n'en donne plus aucun, on le dit, et on n'insiste pas
+    with db.session() as conn:
+        conn.execute("UPDATE activities SET has_streams = 0 WHERE date < ?", ((garmin.today - dt.timedelta(days=10)).isoformat(),))
+        refused = {r["id"] for r in conn.execute("SELECT id FROM activities")}
+    asked.clear()
+    result = sync.run()
+    assert result["statut"] == "partiel" and len(asked) == 3 and len(result["sources"]["garmin"]["erreurs"]) == 1
 
 
 def test_reparse_rebuilds_from_raw(garmin):

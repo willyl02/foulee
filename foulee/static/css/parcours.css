@@ -83,7 +83,9 @@ button.pc-champ:hover { border-color: var(--base); }
 
 /* ------------------------------------------------------------------- carte */
 .pc-scene { position: relative; min-width: 0; min-height: 0; }
-.pc-map { position: absolute; inset: 0; z-index: 0; background: var(--surface-2); }
+.pc-map { position: absolute; inset: 0; z-index: 0; background: var(--surface-2); --pc-trait: var(--gr-red); }
+/* sur « Explorer », l'orange et le rouge disent déjà où l'on passe : le parcours est en bleu */
+.pc-map.pc-chaud { --pc-trait: var(--s1); }
 /* un toucher de la carte y pose quelque chose (« .pc-map » : Leaflet, chargé après, remettait sa main ouverte) */
 .pc-map.pc-vise, .pc-map.pc-pose { cursor: crosshair; }
 /* à la main : une main sur le tracé, il se prend ; fermée tant qu'on le tire */
@@ -96,9 +98,9 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-pt.depart { background: #15201b; border: 3px solid #fff; }
 .pc-pt.arrivee { background: #fff; border: 5px solid #15201b; }
 .pc-pt.passage { background: #eda100; border: 3px solid #fff; }
-.pc-pt.pose { background: #fff; border: 4px solid var(--gr-red); }
+.pc-pt.pose { background: #fff; border: 4px solid var(--pc-trait); }
 .pc-pt.curseur { background: var(--s1); border: 3px solid #fff; }
-.pc-pt.poignee { background: #fff; border: 3px solid var(--gr-red); box-shadow: 0 0 0 5px color-mix(in srgb, var(--gr-red) 26%, transparent); }
+.pc-pt.poignee { background: #fff; border: 3px solid var(--pc-trait); box-shadow: 0 0 0 5px color-mix(in srgb, var(--pc-trait) 26%, transparent); }
 /* un repère posé d'office, plus discret qu'un point voulu */
 .pc-pt.repere { border-width: 3px; opacity: .85; }
 /* le point se voit petit et se prend large : un doigt n'est pas précis */
@@ -125,10 +127,12 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-calques .btn { min-height: 34px; padding: 6px 11px; gap: 6px; background: var(--surface); box-shadow: var(--shadow); font-size: 13px; }
 .pc-calques .btn svg { width: 16px; height: 16px; }
 .pc-calques .btn[aria-pressed="true"] { background: var(--btn-ink); color: var(--btn-text); }
-.pc-explorer { display: grid; gap: 5px; justify-items: start; padding: 11px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); font-size: 13.5px; }
+.pc-explorer { display: grid; gap: 5px; justify-items: start; max-width: 262px; padding: 11px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); font-size: 13.5px; }
 .pc-explorer p { margin: 0; }
 .pc-explorer i.reste { display: inline-block; width: 18px; height: 2px; margin: 0 7px 4px 0; border-radius: 2px; background: var(--pc-reste); }
 .pc-chaleur { display: flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
+.pc-manque { padding-top: 6px; border-top: 1px solid var(--hair); font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+.pc-manque .pc-lien { white-space: normal; }
 .pc-chaleur i { width: 74px; height: 6px; border-radius: 3px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent); }
 .pc-calques .pc-explorer .btn { margin-top: 4px; background: var(--btn-ink); box-shadow: none; }
 .pc-pt.lieu { display: grid; place-items: center; border: 0; border-radius: 50%; background: #fff; color: #1f6fc4; box-shadow: 0 0 0 1.5px currentColor, 0 1px 4px rgba(0, 0, 0, .35); cursor: pointer; }
@@ -146,7 +150,10 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-compte { justify-content: flex-start; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--ink-2); }
 .pc-compte b { font: 600 22px/1 var(--font-figures); color: var(--ink); }
 .pc-compte input { width: 190px; font-weight: 600; color: var(--ink); }
-.pc-calcul { font-style: normal; color: var(--muted); }
+.pc-conseil { margin: 0; font-size: 14px; color: var(--ink-2); }
+/* « calcul… » ne se montre que si ça dure : d'ordinaire, la réponse arrive avant */
+.pc-calcul { margin-left: auto; padding-right: 7px; font-size: 13px; font-style: normal; color: var(--muted); animation: pc-calcul .2s .3s both; }
+@keyframes pc-calcul { from { opacity: 0; } }
 .pc-outils { flex-wrap: wrap; justify-content: flex-start; }
 .pc-outils .pc-seg { width: auto; }
 .pc-outils .pc-seg button { padding: 5px 11px; }
@@ -161,6 +168,10 @@ button.pc-champ:hover { border-color: var(--base); }
 /* ------------------------------------------------------- le parcours choisi */
 .pc-fiche { position: absolute; z-index: 4; left: 14px; top: 14px; width: 312px; padding: 14px 16px; border-radius: 13px; background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 10px; max-height: calc(100% - 28px); overflow-y: auto; }
 .pc-fiche p { margin: 0; }
+/* pendant qu'on trace, les outils sont en bas : elle s'arrête au-dessus */
+.pc-fiche.pc-vif { max-height: calc(100% - 186px); }
+.pc-vif .pc-entete { min-height: 26px; }
+.pc-profil-vide { display: grid; place-items: center; height: 58px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 5%, transparent); font-size: 13px; color: var(--muted); cursor: default; }
 .pc-entete { justify-content: flex-start; gap: 4px; margin: -5px -7px -5px 0; }
 .pc-entete b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-entete .retour { margin: 0 0 0 -9px; }
@@ -286,9 +297,10 @@ button.pc-champ:hover { border-color: var(--base); }
   .pc-resume { position: absolute; z-index: 5; left: 12px; right: 12px; top: 12px; display: flex; justify-content: space-between; gap: 10px; padding: 11px 14px; border: 0; border-radius: 11px;
     background: var(--surface); box-shadow: var(--shadow); font-size: 14px; font-weight: 500; text-align: left; }
   .pc-calques { top: 64px; }
+  .pc-trace ~ .pc-calques { top: 12px; }  /* en traçant, plus de bandeau au-dessus */
   .pc-calques > .btn { width: 38px; min-height: 38px; padding: 0; justify-content: center; }
   .pc-calques > .btn span { display: none; }
-  .pc-explorer { padding: 9px 11px; font-size: 13px; }
+  .pc-explorer { position: absolute; right: 46px; top: 0; width: max-content; max-width: min(262px, calc(100vw - 80px)); padding: 9px 11px; font-size: 13px; }  /* à côté des boutons : la carte est courte */
   .pc-resume span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pc-resume i { font-style: normal; font-weight: 400; color: var(--muted); }
   .pc-vers-mes { right: auto; justify-content: flex-start; gap: 5px; padding: 10px 16px 10px 9px; color: inherit; text-decoration: none; }
@@ -308,6 +320,11 @@ button.pc-champ:hover { border-color: var(--base); }
   .pc-barre { left: 8px; right: 8px; top: 8px; padding: 9px 10px; }
   .pc-barre .btn-small { padding: 7px 10px; }
   .pc-edite .pc-barre { position: relative; order: 2; left: 0; right: 0; top: 0; border-radius: 0; box-shadow: 0 -4px 18px rgba(21, 32, 27, .14); }
+  /* en traçant : les chiffres et le profil, pas plus, et les outils dessous ; la carte garde la place */
+  .pc-fiche.pc-vif { max-height: none; padding-bottom: 6px; }
+  .pc-vif .pc-entete, .pc-vif > p:not(.pc-profil) { display: none; }
+  .pc-scene:has(> .pc-vif:not([hidden])) .pc-barre { padding-top: 4px; box-shadow: none; }
+  .pc-scene:has(> .pc-vif:not([hidden])) .pc-map { min-height: max(200px, 30dvh); }  /* petit téléphone : « Terminer » reste à l'écran */
   .pc-fin { margin-left: 0; flex: 1 0 100%; }
   .pc-fin .btn { flex: 1; }
   .pc-compte input { flex: 1 0 100%; }

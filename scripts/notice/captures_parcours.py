@@ -97,7 +97,7 @@ def pull(page):
     """« Retoucher » : le tracé tiré vers une autre route, sans lâcher. On essaie plusieurs endroits, jusqu'à un détour qui se voit."""
     page.click("[data-retoucher]")
     page.wait_for_timeout(1500)
-    size = lambda: float(page.locator(".pc-compte b").inner_text().split()[0].replace(",", "."))  # noqa: E731
+    size = lambda: float(page.locator(".pc-stats b").first.inner_text().split()[0].replace(",", "."))  # noqa: E731
     # le tracé qui suit la main : s'éloigne-t-il de là où elle est par un autre côté, ou en revient-il ?
     opens = lambda: page.evaluate("""() => { const live = [...document.querySelectorAll('.pc-map .leaflet-overlay-pane path[stroke-width="4"]')].pop();
       const [a, b] = live.getAttribute('d').split('M').filter(Boolean).map((s) => s.split('L').map((q) => q.trim().split(/[ ,]+/).map(Number))); if (!b) return 0;
@@ -107,7 +107,10 @@ def pull(page):
     for part in (0.3, 0.45, 0.6, 0.75, 0.2, 0.52, 0.38, 0.68, 0.82):
         x, y, dx, dy = page.evaluate("""(part) => { const p = document.querySelector('.pc-map path[stroke-width="26"]'); const n = p.getTotalLength(); const m = p.getScreenCTM();
           const at = (k) => p.getPointAtLength(n * k).matrixTransform(m); const [a, b, c] = [at(part - 0.015), at(part), at(part + 0.015)];
-          const size = Math.hypot(c.x - a.x, c.y - a.y) || 1; return [b.x, b.y, (c.y - a.y) / size, -(c.x - a.x) / size]; }""", part)
+          const size = Math.hypot(c.x - a.x, c.y - a.y) || 1; const free = document.elementFromPoint(b.x, b.y)?.closest('.pc-map');
+          return [b.x, b.y, free ? (c.y - a.y) / size : 0, free ? -(c.x - a.x) / size : 0]; }""", part)
+        if not dx and not dy:                               # sous la fiche ou sous les outils : la main n'y prend rien
+            continue
         for reach in (90, -90, 130, -130):
             page.mouse.move(x, y)
             page.mouse.down()
@@ -254,12 +257,16 @@ def desktop(browser):
 
     # retoucher à la main
     if want("parcours-tracer"):
+        page.set_viewport_size({"width": 1500, "height": 840})
+        page.wait_for_timeout(900)
         pull(page)
         box = page.locator(".pc-scene").bounding_box()
-        clip(page, "parcours-tracer", box["x"], box["y"] + 0.16 * box["height"], box["x"] + box["width"], box["y"] + box["height"])     # la main tient toujours le tracé
+        clip(page, "parcours-tracer", box["x"], box["y"], box["x"] + box["width"], box["y"] + box["height"])     # la main tient toujours le tracé
         page.mouse.up()
         page.wait_for_timeout(900)
         page.click("[data-t=quit]")
+        page.set_viewport_size(WIDE)
+        page.wait_for_timeout(600)
 
     if want("parcours-mes", "parcours-passages", "parcours-allures"):
         go(page, APP + "/#/parcours/mes", 4000)

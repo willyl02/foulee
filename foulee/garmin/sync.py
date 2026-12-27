@@ -8,7 +8,8 @@ Pour chaque flux (résumés quotidiens, sommeil, VFC, Body Battery, poids) :
 
 Les séances suivent le même principe, et leur fichier FIT d'origine est
 téléchargé automatiquement pour les N derniers jours (réglage
-« fit_auto_jours ») ; les plus anciennes sont téléchargées à la demande.
+« fit_auto_jours », qui se rallonge quand on veut : ``older_files``) ; les
+plus anciennes sont téléchargées à la demande.
 """
 
 from __future__ import annotations
@@ -225,6 +226,18 @@ def ensure_streams(conn: sqlite3.Connection, activity_id: str) -> str:
 
 
 # ------------------------------------------------------------------- synchro
+ALWAYS = 3660      # « Tous », dans les Réglages : dix ans en arrière (settings.js, parcours.js)
+OLDER_BATCH = 100  # fichiers anciens par synchro : tout un historique en une journée, sans occuper Garmin ni le serveur une heure
+FILE_FAILS = 3     # de suite : Garmin n'en donne plus pour l'instant, la prochaine synchro reprendra
+
+
+def older_files(conn: sqlite3.Connection, cutoff: str) -> list[str]:
+    """Les séances dont on n'a encore que le résumé, depuis ``cutoff``, les plus récentes d'abord. Garmin ne redonne à chaque synchro
+    que celles de la dernière semaine : sans ça, « Dernière année » choisi après coup ne changeait rien."""
+    return [r["id"] for r in conn.execute("SELECT id FROM activities WHERE source = ? AND has_streams = 0 AND date >= ? "
+                                          "ORDER BY date DESC, start_local DESC", (SOURCE, cutoff))]
+
+
 def run(conn: sqlite3.Connection, *, since: date | None = None, fit_days: int | None = None,
         with_fit: bool = True, progress: Progress | None = None) -> dict:
     progress = progress or (lambda message, fraction=None: None)
@@ -335,16 +348,24 @@ def run(conn: sqlite3.Connection, *, since: date | None = None, fit_days: int | 
 
         if with_fit and fit_days:
             cutoff = (today - timedelta(days=int(fit_days))).isoformat()
-            queue = [a for a, d in need_fit if d >= cutoff]
+            fresh = [a for a, d in need_fit if d >= cutoff]
+            queue, failed = fresh + [a for a in older_files(conn, cutoff) if a not in fresh][:OLDER_BATCH], 0
             for index, activity_id in enumerate(queue):
                 progress(f"Fichiers FIT : {index + 1} / {len(queue)}",
                          (len(DAILY_STREAMS) + 1 + index / max(len(queue), 1)) / total_steps)
                 try:
                     if fetch_fit(session, conn, activity_id, settings, hrp) == "ok":
                         summary["fit"] += 1
+                    failed = 0
                 except GarminError as exc:
-                    note_error(summary, f"FIT {activity_id}", exc)
+                    failed += 1
+                    # un vieux fichier que Garmin ne donne pas n'est pas une alerte à chaque synchro ; qu'il n'en donne plus aucun, si
+                    if exc.key_rejected or activity_id in fresh or failed == FILE_FAILS:
+                        note_error(summary, f"FIT {activity_id}", exc)
+                    if failed == FILE_FAILS:
+                        break
                 conn.commit()
+            summary["restent"] = len(older_files(conn, cutoff))
 
         # Les séances prévues du calendrier Garmin, étape par étape (pour les dessiner fidèlement)
         if not config.is_demo():

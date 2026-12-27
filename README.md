@@ -568,14 +568,19 @@ zone du coureur. La conception et le plan sont dans `docs/superpowers/`. Propos�
 - *Tirer un tracé* (`tracer.pull`, `parcours-tirer.js`) : pris à la souris, sur une proposition ou en pleine retouche, il passe par la
   route qu'on lui montre, et suit la main en direct. Seul ce qui l'entoure est refait : 400 m de chaque côté, puis trois fois plus
   loin tant que le tracé ferait un aller-retour ; l'ancien reprend dès que le nouveau le retrouve. Refait d'un point posé à l'autre,
-  il changeait une fois sur cinq là où l'on n'avait rien touché.
+  il changeait une fois sur cinq là où l'on n'avait rien touché. La fiche (`parcours-fiche.js`) est la même qu'on regarde un parcours
+  ou qu'on le trace : ses chiffres et son profil suivent la main.
 - *Les alentours* (`alentours.py`, `explorer.py`) : l'eau, les points de vue, les chemins et les vignes, demandés à un serveur
   Overpass par carreaux de 0,05°, gardés 90 jours dans `/var/lib/foulee/alentours` et communs à tous les comptes. D'abord
   Private.coffee, puis dresel.systems : overpass-api.de est réservé à la communauté OpenStreetMap. Une autre adresse se met dans
   `FOULEE_OVERPASS`. Sans réponse, la page s'en passe et le dit. Quand ce qu'on garde change de forme (`alentours.VERSION`),
   l'ancienne lecture sert jusqu'à la nouvelle.
-- *« Explorer »* (`explorer.py`) compte les sorties passées par chaque case de 20 m (`parcours_frequence`, dans la base du membre) et
-  les pose sur les voies : plus il y passe, plus c'est foncé (`CHALEUR` et `shade`, dans `parcours-carte.js`).
+- *« Explorer »* (`explorer.py`) garde la trace de chaque sortie à un mètre près (`parcours_traces`, dans la base du membre : 2 ko
+  par sortie), et la page les dessine l'une sur l'autre (`parcours-chaleur.js`), sans rien ramener aux rues du plan. Colorier les
+  rues proches d'une trace en marquait où l'on n'était jamais passé. Une voie est « courue » si une trace l'a longée à 10 ou 15 m
+  près et avec le même cap (`parcours_sens`) ; les autres, en violet, sont celles que « Un parcours qui en découvre » va chercher.
+  Les traces de plus de six mois ne sont là que si on les demande : le réglage `fit_auto_jours`, et `garmin/sync.older_files`,
+  100 fichiers par synchro.
 - *Fraîcheur* (`fraicheur.py`) : les traces des séances sont rangées en cases de 30 m, un an en arrière ; la fraîcheur d'un
   parcours est la part prise nulle part depuis 90 jours. La zone habituelle vient des mêmes cases.
 - *Le sol* : le revêtement écrit dans OpenStreetMap, sinon le type de voie ; « sol inconnu » quand ni l'un ni l'autre ne le dit. Une

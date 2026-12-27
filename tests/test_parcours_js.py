@@ -179,7 +179,7 @@ const { Carte } = await import("./js/parcours-carte.js");
 const heardBy = (telephone) => {
   globalThis.matchMedia = () => ({ matches: !telephone });
   const lines = []; L.polyline = (points, style) => { const l = layer(); l.on = (what) => { (l.hears ||= []).push(what); return l; }; l.style = style; lines.push(l); return l; };
-  Carte.prototype.route.call({ layers: { choisi: layer() }, follow() {}, arrows() {}, map }, { points: line }, "--gr-red", () => {}, () => {});
+  Carte.prototype.route.call({ layers: { choisi: layer() }, follow() {}, arrows() {}, map }, { points: line }, () => {}, () => {});
   const hit = lines.find((l) => l.hears); return `${hit.hears.join()} ${hit.style.weight}`;
 };
 console.log(heardBy(false)); console.log(heardBy(true));          // au doigt, la carte doit continuer de glisser
@@ -222,13 +222,57 @@ console.log(halves.map((l) => `${l.sol}${l.traits}${l.points.length}`).join(" ")
 """).splitlines() == ["true 0,0 0,5.5 0,8 0,16 1 cc3 c2 cc3", "false 1", "rB2 rh2 100"]
 
 
-# ------------------------------------------------------------------ « Explorer » : plus j'y passe, plus c'est foncé
-def test_the_more_passages_the_darker(tmp_path):
+# ------------------------------------------------------------------ la fiche : la même, qu'on regarde un parcours ou qu'on le trace
+def test_the_sheet_is_there_before_the_first_point(tmp_path):
+    """Dès qu'on retouchait, la fiche et son profil disparaissaient ; à la main, elle ne venait qu'une fois terminé."""
     assert _module(tmp_path, """
-const { shade, CHALEUR } = await import("./js/parcours-carte.js");
-const row = (most) => Array.from({ length: most }, (_, i) => shade(i + 1, most));
-console.log(row(44).every((x, i, all) => !i || x >= all[i - 1]), shade(1, 44), shade(44, 44) === CHALEUR.length - 1);
-console.log(row(2).join(), row(1).join());                       // deux sorties en tout : pas encore « tous les jours »
-const light = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-console.log(CHALEUR.every((x, i, all) => !i || light(x) < light(all[i - 1]) - 8));
-""").splitlines() == ["true 0 true", "0,3 0", "true"]
+const { facts } = await import("./js/parcours-fiche.js");
+const { mesurer } = await import("./js/parcours-outils.js");
+const { formOf } = await import("./js/parcours-demande.js");
+const ctx = { form: formOf({}), pace: 300, pentes: [[-10, 1], [0, 1], [10, 1]], places: [{ lat: 49.01, lon: 3, genre: "eau" }] };
+const say = (item) => facts(item, ctx).replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim();
+console.log(say(null));
+const points = [[49, 3, 100], [49.01, 3, 130], [49.02, 3, 110]]; const sol = "cr";
+console.log(say({ points, sol, mesures: mesurer(points, sol) }));
+console.log([null, { points, sol, mesures: mesurer(points, sol) }].map((x) => facts(x, ctx).match(/class="pc-profil/g).length).join());   // la place du profil est toujours là
+""").splitlines() == ["– distance – D+ – chemin – temps Ton profil se dessinera ici.",
+                      "2,2 km distance 30 m D+ 50 % chemin 11 min à 5:00 à plat 50 % chemin · 50 % route · pente 3 % au plus Eau au km 1,1", "1,1"]
+
+
+# ------------------------------------------------------------------ « Explorer » : mes vraies traces, d'autant plus foncées que j'y passe
+HEAT = """
+const { chaleur, crossing, flat, scale, shade } = await import("./js/parcours-chaleur.js");
+const light = (rgb) => rgb.match(/\\d+/g).map(Number).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+"""
+
+
+def test_the_more_passages_the_darker(tmp_path):
+    assert _module(tmp_path, HEAT + """
+const row = (most) => Array.from({ length: most }, (_, i) => light(shade(i + 1, most)));
+console.log(row(88).every((x, i, all) => !i || x <= all[i - 1]), shade(1, 88), shade(1, 3), Math.round(light(shade(88, 88))));
+console.log(light(shade(3, 3)) > 70, light(shade(10, 88)) < light(shade(1, 88)) / 2);   // trois sorties en tout : pas encore « tous les jours »
+const steps = scale(88).match(/rgb\\([^)]+\\)/g);
+console.log(steps.length, steps[0] === shade(1, 88), steps[6] === shade(88, 88), steps.every((x, i, all) => !i || light(x) < light(all[i - 1])));
+""").splitlines() == ["true rgb(240, 123, 54) rgb(231, 117, 52) 22", "true true", "7 true true true"]
+
+
+def test_an_outing_counts_once_wherever_it_goes_back_and_forth(tmp_path):
+    """Chaque sortie est une seule ligne par carreau : dix tours de piste, ou un aller-retour, ne foncent pas la carte dix fois."""
+    assert _module(tmp_path, HEAT + """
+const pens = []; const pen = () => { const p = { log: [], moveTo(x, y) { p.log.push(`M${Math.round(x)},${Math.round(y)}`); }, lineTo(x, y) { p.log.push(`L${Math.round(x)},${Math.round(y)}`); } }; pens.push(p); return p; };
+// au zoom 1, le monde fait deux carreaux sur deux : celui de droite, en haut
+const part = (...points) => Float64Array.from(points.flat()); const tile = { x: 1, y: 0 };
+const there = part([0.55, 0.25], [0.65, 0.25], [0.65, 0.45]); const back = part([0.65, 0.45], [0.65, 0.25], [0.55, 0.25]);
+console.log(crossing([there, back], tile, 1, 100, 2, pen).log.join(" "), pens.length);
+console.log(crossing([part([0.1, 0.1], [0.4, 0.4])], tile, 1, 100, 2, pen), pens.length);          // elle n'y passe pas
+console.log(crossing([part([0.6, 0.1], [0.6, 0.2], [0.1, 0.2], [0.1, 0.4], [0.6, 0.4], [0.6, 0.45])], tile, 1, 100, 2, pen).log.join(" "));   // sortie par la gauche, revenue plus bas
+const drawn = []; const tiles = []; globalThis.window = { devicePixelRatio: 3 }; globalThis.Path2D = function () { Object.assign(this, pen()); };
+document.createElement = () => ({ getContext: () => ({ scale(x) { this.ratio = x; }, stroke() { drawn.push([this.strokeStyle, this.globalAlpha.toFixed(3), this.lineWidth].join(" ")); } }) });
+globalThis.L = { GridLayer: { extend: (proto) => function (options) { Object.assign(this, proto, { options, getTileSize: () => ({ x: 256 }) }); } } };
+const here = [[0, 0, 100000, 100000]]; const layer = chaleur([here, here], 44, { pane: "voies" });
+const tileAt = layer.createTile({ x: 0, y: 0, z: 0 }, () => tiles.push("prêt")); await new Promise((ok) => setTimeout(ok, 5));
+console.log(tileAt.width, tiles.join(), layer.options.pane); console.log(drawn.join(" | "));
+console.log([...flat([0, 0, 4500000, 9000000])].map((v) => v.toFixed(4)).join());
+""").splitlines() == ["M10,50 L30,50 L30,90 M30,90 L30,50 L10,50 1", "null 1", "M20,20 L20,40 L-80,40 M-80,80 L20,80 L20,90", "512 prêt voies",
+                      "rgb(255, 150, 64) 1.000 1.5 | rgb(255, 150, 64) 1.000 1.5 | rgb(205, 30, 20) 0.200 1.5 | rgb(205, 30, 20) 0.200 1.5 | "
+                      "rgb(56, 5, 11) 0.051 1.5 | rgb(56, 5, 11) 0.051 1.5", "0.5000,0.5000,0.7500,0.3597"]

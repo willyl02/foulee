@@ -7,7 +7,6 @@ import { dot, grab, handle, mouse, spot } from "./parcours-tirer.js";
 
 const same = (a, b) => Boolean(a && b) && metres(a, b) < 25;
 const turn = (text) => [...text].reverse().join("");
-const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const last = (leg) => leg.points[leg.points.length - 1];
 const legOf = ({ points, sol, traits }, droit = false) => ({ points, sol, traits: traits || "", droit: Boolean(droit) });
 const PAUSE = 60;  // au moins, entre une réponse et la question d'après pendant qu'on tire, en millisecondes
@@ -235,7 +234,7 @@ export class Tracer {
     const { points } = this.trace();
     if (points.length > 1) {
       L.polyline(points, { color: "#fff", weight: 8, opacity: 0.9, interactive: false }).addTo(g);
-      this.lines = this.legs.map((l) => L.polyline(l.points, { color: css("--gr-red"), weight: 4, dashArray: l.droit ? "3 9" : null, interactive: false }).addTo(g));
+      this.lines = this.legs.map((l) => L.polyline(l.points, { color: this.carte.trait, weight: 4, dashArray: l.droit ? "3 9" : null, interactive: false }).addTo(g));
       const line = L.polyline(points, { color: "#000", opacity: 0, weight: 26, bubblingMouseEvents: false }).addTo(g);
       line.on("click", (e) => { L.DomEvent.stop(e); this.click(() => this.insert(spot(e))); });
       line.on("mousedown", (e) => grab(this.carte.map, e, () => this.take(spot(e))));
@@ -260,9 +259,9 @@ export class Tracer {
    *  endroit ; un fil en pointillé va de l'endroit où elle l'a pris (``from``) à celui où elle est. */
   follow(span, from) {
     this.release();
-    const map = this.carte.map; const layer = L.layerGroup().addTo(map); const color = css("--gr-red");
+    const map = this.carte.map; const layer = L.layerGroup().addTo(map); const color = this.carte.trait;
     const thread = L.polyline([], { color, weight: 2, opacity: 0.6, dashArray: "2 7", interactive: false }).addTo(layer);
-    const halo = L.polyline([], { color: "#fff", weight: 8, opacity: 0.9, interactive: false }).addTo(layer);
+    const halo = L.polyline([], { color: "#fff", weight: 8, opacity: 0.9, lineCap: "butt", interactive: false }).addTo(layer);  // coupé net : il ne mord pas sur le tracé qui continue
     const shape = L.polyline([], { color, weight: 4, interactive: false }).addTo(layer);
     const inside = span.loop ? [span.from, 0] : Array.from({ length: span.to - span.from + 1 }, (_, n) => span.from + n);
     // l'ancien ne pâlit qu'une fois le nouveau dessiné ; là où rien ne passe, c'est lui qui restera

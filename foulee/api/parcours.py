@@ -11,7 +11,8 @@ import requests
 from fastapi import Body, HTTPException
 from fastapi.responses import Response
 
-from .. import coach, config, db, utilisateurs
+from .. import coach, config, db, sync, utilisateurs
+from ..garmin import sync as garmin_sync
 from ..parcours import (
     adresse,
     alentours,
@@ -182,8 +183,14 @@ def install(ctx: Contexte) -> None:
 
     @app.get("/api/parcours/explorer")
     def parcours_explore(zone: str) -> dict:
-        """Les chemins et les rues de la zone, en bouts déjà courus ou pas encore."""
-        return run(lambda conn: explorer.carte(conn, *ground(conn, zone)))
+        """Par où je suis passé, sortie par sortie, et les chemins de la zone qui m'attendent. Et combien de sorties n'ont pas leur
+        trace ; ``reprise`` : avec ma clé Garmin, la demander est « possible », ou déjà « en_route »."""
+        def action(conn):
+            missing, days = explorer.sans_trace(conn), int(db.get_settings(conn).get("fit_auto_jours") or 0)
+            able = missing and sync.key_ready(conn)
+            return {**explorer.carte(conn, *ground(conn, zone)), "sans_trace": missing,
+                    "reprise": ("en_route" if days >= garmin_sync.ALWAYS else "possible") if able else None}
+        return run(action)
 
     # ---------------------------------------------------------------- mes lieux, mes recettes
     @app.put("/api/parcours/lieux")

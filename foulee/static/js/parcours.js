@@ -6,13 +6,15 @@ import { confirm, openDialog } from "./editor.js";
 import * as F from "./format.js";
 import { guard } from "./garde.js";
 import { icon, retour } from "./icons.js";
-import { Carte, CHALEUR, circle, inside } from "./parcours-carte.js";
+import { Carte, circle, inside } from "./parcours-carte.js";
+import { scale } from "./parcours-chaleur.js";
 import { allures, fichier, passages } from "./parcours-course.js";
 import { formOf, kept as keptWishes, request } from "./parcours-demande.js";
 import { fermer, handmade, unsaved } from "./parcours-fermer.js";
+import { facts } from "./parcours-fiche.js";
 import { garder } from "./parcours-garder.js";
 import { renderMesParcours } from "./parcours-mes.js";
-import { along, dplus, drawProfile, effort, ground, km, leJour, LIEUX, mesurer, minutes, pct, shape } from "./parcours-outils.js";
+import { dplus, drawProfile, km, leJour, mesurer, minutes, pct, shape } from "./parcours-outils.js";
 import { panneau } from "./parcours-panneau.js";
 import { grab, spot } from "./parcours-tirer.js";
 import { Tracer } from "./parcours-tracer.js";
@@ -28,7 +30,7 @@ const phone = () => window.matchMedia("(max-width: 900px)").matches;
 const seen = (key, fallback) => { try { return localStorage.getItem(`parcours.${key}`) ?? fallback; } catch { return fallback; } };
 const recall = (key, value) => { try { localStorage.setItem(`parcours.${key}`, value); } catch { /* tant pis */ } };
 
-export async function renderParcours(page, boot, { toast, params = new URLSearchParams(), keep }) {
+export async function renderParcours(page, boot, { toast, params = new URLSearchParams(), keep, sync }) {
   page.innerHTML = `<div class="pc pc-attente"><p class="hint">Ouverture de la carte…</p></div>`;
   const waiting = page.firstElementChild;  // disparu : parti sur une autre page pendant l'ouverture, on ne revient pas dessus
   let data;
@@ -51,7 +53,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     caler: { actif: true, avant_min: 20, apres_min: 10 },  // placer ses efforts au bon endroit
     recette: null, conditions: null, ouvert: null,  // la recette suivie, le temps qu'il fera, le départ en train d'être choisi
     alentours: null, lieux: seen("lieux", "1") === "1",  // l'eau, les points de vue… de la zone, et si on les montre
-    voies: null, decouvre: false,  // « Explorer » : les chemins de la zone, et la recherche de ceux qui manquent
+    explore: null, decouvre: false,  // « Explorer » : mes sorties et les chemins qui attendent, et la recherche de ces chemins-là
     mais: null,  // « celui-là, mais… » : { mot, item }, le parcours dont on regarde les variantes
     puces: false,  // ses choix sont dépliés sur la fiche
     pret: null,  // la séance ({ jour, seance }) dont on regarde les parcours préparés la veille
@@ -106,7 +108,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       if (key === "depart") { f.depart = p; f.depart_nom = "Point sur la carte"; } else if (key === "arrivee") { f.arrivee = p; f.arrivee_nom = "Point sur la carte"; } else f.passages[Number(key.split("-")[1])] = p;
       drawPanel(); drawMap();
     });
-    carte.routes(items(), S.sel, { onPick: select, onTouch: touchRoute, onPull: pullRoute, alone: Boolean(S.voies) });
+    carte.routes(items(), S.sel, { onPick: select, onTouch: touchRoute, onPull: pullRoute, alone: Boolean(S.explore) });
   }
 
   // =============================================================== les alentours
@@ -125,51 +127,68 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   function drawLayers() {
-    const box = $(".pc-calques"); const a = S.alentours;
-    box.hidden = !(a?.points.length || a?.bilan) || Boolean(S.tracer || S.cancel);
-    box.innerHTML = `${a?.points.length ? `<button type="button" class="btn" data-lieux aria-pressed="${S.lieux}" title="Eau, toilettes, points de vue">${icon("drop")}<span>Eau, vues</span></button>` : ""}
-      ${a?.bilan ? `<button type="button" class="btn" data-explorer aria-pressed="${Boolean(S.voies)}" title="Où tu passes souvent, et ce qui t'attend">${icon("compass")}<span>Explorer</span></button>` : ""}<div class="pc-explorer" hidden></div>`;
-    carte.lieux(S.lieux && !S.tracer && !root.classList.contains("pc-edite") ? a?.points : [], (x) => {
+    const box = $(".pc-calques"); const a = S.alentours; const places = a?.points.length && !S.tracer;  // une fontaine ne doit pas arrêter la main qui trace
+    box.hidden = !(places || a?.bilan) || Boolean(S.cancel);
+    box.innerHTML = `${places ? `<button type="button" class="btn" data-lieux aria-pressed="${S.lieux}" title="Eau, toilettes, points de vue">${icon("drop")}<span>Eau, vues</span></button>` : ""}
+      ${a?.bilan ? `<button type="button" class="btn" data-explorer aria-pressed="${Boolean(S.explore)}" title="Où tu passes souvent, et ce qui t'attend">${icon("compass")}<span>Explorer</span></button>` : ""}<div class="pc-explorer" hidden></div>`;
+    carte.lieux(S.lieux && !root.classList.contains("pc-edite") ? a?.points : [], (x) => {
       if (f.passages.length >= 5) { toast("Cinq lieux où passer au plus.", { error: true }); return; }
       setPlace("passage", [x.lat, x.lon]);
       toast("Ajouté : la prochaine recherche y passera.");
     });
-    carte.explorer(S.tracer ? null : S.voies);
+    carte.explorer(S.explore);
     drawExplorer();
   }
   $(".pc-calques").addEventListener("click", (e) => {
-    const b = e.target.closest("button"); if (!b || "decouvrir" in b.dataset) return;
-    if ("lieux" in b.dataset) { S.lieux = !S.lieux; recall("lieux", S.lieux ? "1" : "0"); drawLayers(); } else explore();
+    const b = e.target.closest("button"); if (!b) return;
+    if ("lieux" in b.dataset) { S.lieux = !S.lieux; recall("lieux", S.lieux ? "1" : "0"); drawLayers(); } else if ("explorer" in b.dataset) explore();
   });
 
-  /** « Explorer » : sur la carte, les chemins de la zone, d'autant plus foncés que j'y passe souvent, et ceux qui m'attendent. */
+  /** « Explorer » : sur la carte, par où je suis passé, d'autant plus foncé que c'est souvent, et les chemins qui m'attendent. */
   async function explore() {
-    if (S.voies) S.voies = null;
+    if (S.explore) S.explore = null;
     else {
-      try { S.voies = (await api.get("/api/parcours/explorer", { zone: S.zone.id }, { fresh: true })).voies; } catch (err) { say(err); return; }
+      try { S.explore = await api.get("/api/parcours/explorer", { zone: S.zone.id }, { fresh: true }); } catch (err) { say(err); return; }
       if (!alive) return;
       show("carte");
     }
     drawLayers(); drawMap(); drawPanel();
+    S.tracer?.draw();  // le tracé change de couleur avec ce qu'il y a dessous
   }
   function drawExplorer() {
     const box = $(".pc-explorer"); const b = S.alentours?.bilan;
     if (!box) return;
-    box.hidden = !(S.voies && b);
+    box.hidden = !(S.explore && b);
     if (box.hidden) return;
-    const left = b.chemins.total_m - b.chemins.courus_m;
-    const most = Math.max(...S.voies.map(([, times]) => times));
-    box.innerHTML = `${most ? `<p class="pc-chaleur" title="Plus tu y passes, plus c'est foncé"><span>1 fois</span><i style="background:linear-gradient(90deg, ${CHALEUR.join(", ")})"></i><span>${F.int(Math.max(4, most))} fois</span></p>` : ""}
+    const left = b.chemins.total_m - b.chemins.courus_m; const { plus } = S.explore;
+    box.innerHTML = `${plus ? `<p class="pc-chaleur" title="Plus tu y passes, plus c'est foncé"><span>1 fois</span><i style="background:${scale(plus)}"></i><span>${plus > 1 ? `${F.int(plus)} fois` : ""}</span></p>` : ""}
       <p><i class="reste"></i>${left > 500 ? `${km(left)} de chemins t'attendent` : "ce qui t'attend"}</p>
-      <button type="button" class="btn btn-small btn-primary" data-decouvrir ${S.search ? "disabled" : ""}>Un parcours qui en découvre</button>`;
-    box.querySelector("[data-decouvrir]").onclick = () => search(false, true);
+      ${older(S.explore)}
+      ${S.tracer ? "" : `<button type="button" class="btn btn-small btn-primary" data-decouvrir ${S.search ? "disabled" : ""}>Un parcours qui en découvre</button>`}`;
+    box.querySelector("[data-decouvrir]")?.addEventListener("click", () => search(false, true));
+    box.querySelector("[data-reprendre]")?.addEventListener("click", takeBack);
+  }
+
+  /** Ce qui manque à la carte : les sorties d'avant n'ont que leur résumé, tant que leur trace n'a pas été redemandée à Garmin. */
+  function older({ sans_trace: n, reprise }) {
+    if (!n) return "";
+    const said = reprise === "en_route" ? `${n > 1 ? "leurs traces arrivent" : "sa trace arrive"} au fil des synchros.` : `Foulée n'a que ${n > 1 ? "leur" : "son"} résumé.`;
+    return `<p class="pc-manque">Il y manque ${F.count(n, "sortie plus ancienne", "sorties plus anciennes")} : ${said}${reprise === "possible" ? ` <button type="button" class="pc-lien" data-reprendre>Reprendre ${n > 1 ? "leurs traces" : "sa trace"}</button>` : ""}</p>`;
+  }
+  async function takeBack() {
+    try { await api.put("/api/settings", { fit_auto_jours: 3660 }); } catch (err) { say(err); return; }  // « Tous », dans les Réglages
+    if (!alive) return;
+    if (S.explore) S.explore.reprise = "en_route";
+    drawExplorer();
+    toast("Foulée les redemande à Garmin, les plus récentes d'abord.");
+    sync?.(["garmin"]);
   }
 
   function frame() {
     const item = current();
     const wide = !phone();
-    // à la main, la fiche n'est plus à gauche : les outils sont en bas, sur la carte ou dessous
-    if (item) carte.fit(item.points, S.tracer ? [40, 40, wide ? 150 : 40, 40] : wide ? [40, 40, 40, 340] : [70, 24, 30, 24]);
+    // à gauche, la fiche ; et quand on trace, les outils en bas
+    if (item) carte.fit(item.points, wide ? [40, 40, S.tracer ? 130 : 40, 340] : [S.tracer ? 24 : 70, 24, 30, 24]);
     else if (S.zone?.contour) carte.fit(S.zone.contour);
     else if (f.depart) carte.map.setView(f.depart, 13);
   }
@@ -210,7 +229,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     useZone(zone) {
       S.zone = zone;
       if (zone.depart && !(f.depart && inside(f.depart, zone.contour))) { f.depart = zone.depart; f.depart_nom = "Départ habituel"; }
-      clear(); S.voies = null; S.alentours = null; drawLayers(); drawPanel(); drawMap(); frame(); around();
+      clear(); S.explore = null; S.alentours = null; drawLayers(); drawPanel(); drawMap(); frame(); around();
     },
     explorer: () => explore(),
     drawResume(text) { $(".pc-resume").innerHTML = `<span>${F.escape(text)}</span><i>Modifier</i>`; },
@@ -261,7 +280,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       onCancel: () => end(),
       onDelete: async () => {
         if (!await confirm("Supprimer cette zone ?", `« ${zone.nom} » et ses secteurs à éviter seront effacés. Tes parcours enregistrés restent.`, "Supprimer")) return false;
-        await api.del(`/api/parcours/zones/${zone.id}`); data.zones = data.zones.filter((z) => z.id !== zone.id); S.zone = data.zones[0] || null; S.voies = null; clear(); end(); toast("Zone supprimée."); around();
+        await api.del(`/api/parcours/zones/${zone.id}`); data.zones = data.zones.filter((z) => z.id !== zone.id); S.zone = data.zones[0] || null; S.explore = null; clear(); end(); toast("Zone supprimée."); around();
         return true;
       },
       onSave: async (draft) => {
@@ -269,7 +288,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
         const saved = await keepZone({ ...draft, depart: start });
         S.zone = saved;
         if (start && !f.depart) { f.depart = start; f.depart_nom = "Départ habituel"; }
-        S.voies = null; clear(); end(); toast("Zone enregistrée."); around();
+        S.explore = null; clear(); end(); toast("Zone enregistrée."); around();
       } });
     S.cancel = end; drawSheet();
   }
@@ -448,35 +467,30 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     }
   });
 
-  /** « 3 × 10 min, du km 2,9 au km 8,1 : pente 1 %, sans carrefour » */
-  function blocks(c) {
-    if (!c) return "";
-    const [from, to] = [c.blocs[0][0], c.blocs[c.blocs.length - 1][1]];
-    const cross = c.carrefours ? `${c.carrefours} carrefour${c.carrefours > 1 ? "s" : ""}` : "sans carrefour";
-    return `<p class="pc-blocs"><span>${c.cote ? `<b>${c.montees} montées</b> de ${Math.round(to - from)} m à ${F.dec1(c.pente)} %, au km ${F.dec1(from / 1000)}` : `<b>${F.escape(c.texte || c.titre)}</b>, du km ${F.dec1(from / 1000)} au km ${F.dec1(to / 1000)} : pente ${F.dec1(c.pente)}\u00a0%, ${cross}`}</span></p>`;
+  const told = (item) => facts(item, { form: f, pace: pace(), pentes: data.pentes, places: S.alentours?.points });
+  const profile = (item) => drawProfile(sheet.querySelector(".pc-profil"), item.points, item.sol, (p) => carte.follow(p), item.calage?.blocs);
+
+  /** Pendant qu'on trace : la même fiche, sans ses boutons (les outils sont en bas). Elle suit la main. */
+  function drawLive(t) {
+    const from = t.item; const n = items().length;
+    const drawn = t.legs.length ? t.trace() : null;
+    const item = drawn && { ...drawn, mesures: mesurer(drawn.points, drawn.sol, drawn.traits) };
+    const name = from?.kept ? from.kept.nom : from && n > 1 ? `Parcours ${S.sel + 1} sur ${n}` : from?.nom || "Mon tracé";
+    carte.follow(null);  // le profil se redessine : sous la souris, celui qu'elle suivait n'est plus là
+    sheet.innerHTML = `<div class="pc-ligne pc-entete"><b>${F.escape(name)}</b>${t.busy ? `<i class="pc-calcul">calcul…</i>` : ""}</div>${told(item)}`;
+    if (item) profile(item);
   }
 
-  /** « Eau au km 4,2 et 9,8 · Point de vue au km 6 » : ce qu'on croise en chemin. */
-  function passed(item) {
-    if (!S.alentours?.points.length) return "";
-    item.croise ||= along(item.points, S.alentours.points);
-    const list = item.croise.map((x) => { const at = x.km.slice(0, 3).map((v) => F.dec1(v)); const last = at.pop(); return `<span>${icon(LIEUX[x.genre][1])}${LIEUX[x.genre][2]} au km ${at.length ? `${at.join(", ")} et ` : ""}${last}</span>`; });
-    return list.length ? `<p class="pc-croise">${list.join("")}</p>` : "";
-  }
-
-  /** Le temps qu'il faudra : celui de la séance s'il est écrit ; sinon l'allure à plat, corrigée de la pente. */
-  const time = (item) => (item.calage?.minutes ? [F.duration(item.calage.minutes * 60, { short: true }), "ta séance"]
-    : [F.duration((effort(item.points, data.pentes) / 1000) * pace(), { short: true }), `à ${F.pace(1000 / pace())} à plat`]);
-
-  const stat = (value, label) => `<div><b>${value}</b><span>${label}</span></div>`;
   function drawSheet() {
-    const item = current();
+    const t = S.tracer; const item = current();
     const listed = Boolean(item?.kept) && item.kept.id === params.get("id");     // ouvert depuis « Mes parcours » : on y retourne
-    $(".pc-resume").hidden = listed || !phone() || Boolean(S.tracer || S.cancel);
-    $(".pc-vers-mes").hidden = !listed || !phone() || Boolean(S.tracer || S.cancel);
-    sheet.hidden = !item || Boolean(S.tracer || S.cancel);
+    $(".pc-resume").hidden = listed || !phone() || Boolean(t || S.cancel);
+    $(".pc-vers-mes").hidden = !listed || !phone() || Boolean(t || S.cancel);
+    sheet.hidden = Boolean(S.cancel) || !(t || item);
+    sheet.classList.toggle("pc-vif", Boolean(t));
     if (sheet.hidden) return;
-    const m = item.mesures; const n = items().length; const k = item.kept;
+    if (t) { drawLive(t); return; }
+    const n = items().length; const k = item.kept;
     const race = k?.infos?.course || item.course;
     const place = listed && !phone() ? retour("#/parcours/mes", "Mes parcours")
       : n > 1 ? `<button type="button" class="btn btn-ghost icon-btn pc-tourne" data-avant aria-label="Parcours précédent">${icon("left")}</button><b>Parcours ${S.sel + 1} sur ${n}</b><button type="button" class="btn btn-ghost icon-btn pc-tourne" data-apres aria-label="Parcours suivant">${icon("right")}</button>` : "";
@@ -486,12 +500,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     const leave = n > 1 ? `Fermer les ${n} parcours` : "Fermer ce parcours";  // la croix ferme tout, pas seulement la fiche : elle le dit
     sheet.innerHTML = `
       ${heads.map((x, i) => `<div class="pc-ligne pc-entete">${x}${i ? "" : `<button type="button" class="btn btn-ghost icon-btn pc-croix" data-fermer title="${leave}" aria-label="${leave}">${icon("close")}</button>`}</div>`).join("")}
-      <div class="pc-stats">${stat(km(m.distance_m), "distance")}${stat(dplus(m.dplus), "D+")}${stat(pct(m.chemin), "chemin")}${stat(...time(item))}</div>
-      <div class="pc-profil"></div>
-      ${blocks(item.calage)}
-      <p class="pc-sols">${[ground(m), F.isNum(m.pente_max) ? `pente ${Math.round(m.pente_max)}\u00a0% au plus` : ""].filter(Boolean).join(" · ")}</p>
-      ${passed(item)}
-      ${keptWishes(f, m).length ? `<p class="pc-tenus">${keptWishes(f, m).map((x) => `<span>${x}</span>`).join("")}</p>` : ""}
+      ${told(item)}
       ${item.fraicheur != null ? `<div class="pc-frais"><em>${item.jamais ? "Jamais couru" : "Fraîcheur"} ${pct(item.fraicheur)}</em><small>${item.jamais ? "dans aucune de tes sorties" : "pas pris depuis 3 mois"}</small><i><u style="width:${Math.round(item.fraicheur * 100)}%"></u></i></div>` : ""}
       ${race ? `<p class="pc-date">${icon("flag")}${F.escape(race.nom)}${race.secondes ? ` : ${F.chrono(race.secondes)} visé` : ""}</p>` : ""}
       ${k?.date_prevue && k.date_prevue >= F.isoDate(new Date()) ? `<p class="pc-date">${icon("calendar")}Prévu ${F.escape(F.dateLong(k.date_prevue).toLowerCase())}</p>` : ""}
@@ -504,7 +513,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       <p class="pc-liens"><button type="button" class="pc-lien" data-puces aria-expanded="${S.puces}">Celui-là, mais…</button><button type="button" class="pc-lien" data-allures>Plan d'allure</button>${item.passages?.length ? `<button type="button" class="pc-lien" data-passages>${item.passages.length > 1 ? `Couru ${item.passages.length} fois` : `Couru ${leJour(item.passages[0].date)}`}</button>` : ""}</p>
       ${S.puces ? `<div class="pc-puces" role="group" aria-label="Celui-là, mais…">${MAIS.map(([key, label]) => `<button type="button" class="pc-puce" data-mais="${key}" ${S.search ? "disabled" : ""}>${label}</button>`).join("")}</div>` : ""}`;
     if (k && item.passages === undefined) runs(item);
-    drawProfile(sheet.querySelector(".pc-profil"), item.points, item.sol, (p) => carte.follow(p), item.calage?.blocs);
+    profile(item);
   }
   sheet.addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
@@ -524,7 +533,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   let swipe = null;
   sheet.addEventListener("touchstart", (e) => { swipe = e.target.closest(".pc-profil") ? null : [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
   sheet.addEventListener("touchend", (e) => {
-    if (!swipe || items().length < 2) return;
+    if (!swipe || S.tracer || items().length < 2) return;
     const dx = e.changedTouches[0].clientX - swipe[0]; const dy = e.changedTouches[0].clientY - swipe[1];
     if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) select(S.sel + (dx < 0 ? 1 : -1));
   });
@@ -547,16 +556,18 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     S.cancel?.(); stopTrace(true); forget(); carte.map.closePopup();
     show("carte");
     const still = held || Boolean(item && carte.near(item.points));  // on en regardait un bout de près : on y reste
-    root.classList.add("pc-edite"); sheet.hidden = true;
+    root.classList.add("pc-edite");
     carte.map.invalidateSize({ pan: !still });  // les propositions laissent leur place à la carte, qui ne doit pas glisser sous la main
     carte.routes([], 0); carte.points({});
-    const t = S.tracer = new Tracer(carte, { toast, item, onChange: () => drawBar(), onSelect: () => drawBar() });
-    $(".pc-resume").hidden = $(".pc-vers-mes").hidden = true; drawLayers();
+    const t = S.tracer = new Tracer(carte, { toast, item, onChange: () => { drawBar(); if (S.tracer === t) drawSheet(); }, onSelect: () => drawBar() });
+    drawLayers(); drawSheet();
     const drawBar = () => {
       if (S.tracer !== t) return;
-      const has = t.legs.length > 0; const drawn = has ? t.trace() : null; const m = has ? mesurer(drawn.points, drawn.sol, drawn.traits) : null;
+      const has = t.legs.length > 0;
+      const tip = !t.stops.length ? "Touche la carte pour poser ton départ." : !has ? "Touche la carte pour le point suivant." : t.su || t.live ? ""
+        : t.souris ? "Tire le tracé pour le faire passer par une autre route." : "Touche le tracé pour y poser un point, puis tire ce point.";
       bar.hidden = false;
-      bar.innerHTML = `<div class="pc-ligne pc-compte">${m ? `<b>${km(m.distance_m)}</b><span>${dplus(m.dplus)} D+</span><span>${pct(m.chemin)} chemin</span>${t.su || t.live ? "" : `<span>${t.souris ? "Tire le tracé pour le faire passer par une autre route." : "Touche le tracé pour y poser un point, puis tire ce point."}</span>`}` : `<span>${t.stops.length ? "Touche la carte pour le point suivant." : "Touche la carte pour poser ton départ."}</span>`}${t.busy ? "<i class=\"pc-calcul\">calcul…</i>" : ""}</div>
+      bar.innerHTML = `${tip ? `<p class="pc-conseil">${tip}</p>` : ""}
         <div class="pc-ligne pc-outils">
           <button type="button" class="btn btn-small" data-t="undo" ${t.canUndo ? "" : "disabled"}>Annuler</button><button type="button" class="btn btn-small" data-t="redo" ${t.canRedo ? "" : "disabled"}>Rétablir</button>
           <button type="button" class="btn btn-small" data-t="droit" aria-pressed="${t.droit}">Ligne droite</button>
