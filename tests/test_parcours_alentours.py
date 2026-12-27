@@ -216,6 +216,9 @@ def test_what_is_only_crossed_is_not_run():
     assert runs([True] * 10 + [False] + [True] * 10, 25) == [(True, 21)]                 # un trou du GPS
     assert runs([True] * 10 + [False] * 10, 25) == [(True, 10), (False, 10)]
     assert runs([True] * 3, 25) == [(True, 3)] and runs([False] * 3, 25) == [(False, 3)]
+    # une ruelle devant laquelle on passe : ses premiers mètres sont dans la même case que la rue
+    assert runs([True, False, False], 25) == [(False, 3)] and runs([True, False], 25) == [(False, 2)]
+    assert runs([True] * 12 + [False], 25) == [(True, 13)]                               # tourné juste avant le bout : couru
 
 
 def test_the_share_of_my_zone_already_run(osm, conn):
@@ -244,6 +247,57 @@ def test_the_share_of_my_zone_already_run(osm, conn):
     assert less["chemins"]["total_m"] < .6 * empty["chemins"]["total_m"]
 
 
+def test_the_more_i_run_there_the_more_it_counts(osm, conn):
+    """La carte ne disait que « couru » ou « pas couru » : la rue de tous les jours et le chemin d'une seule fois se ressemblaient."""
+    loaded(osm, grid())
+    often, once = [spot(3, 5), spot(13, 5)], [spot(3, 8), spot(13, 8)]
+    for k in range(9):
+        outing(conn, f"o{k}", f"2026-0{k % 9 + 1}-01", FAUX.relier(often if k else [*often, *once[::-1]], couts=Couts(route=9)).points)
+    assert explorer.update(conn) and explorer.update(conn)              # déjà rangées : elles ne comptent pas une fois de plus
+    lines = explorer.carte(conn, HERE, TILES)["voies"]
+    near = lambda line, row: all(min(geo.metres(p, q) for q in geo.resample(row, 20)) < 90 for p in line)  # noqa: E731
+    assert {times for _, times, line, _ in lines if times and near(line, FAUX.relier(often, couts=Couts(route=9)).points)} == {9}
+    assert {times for _, times, line, _ in lines if times and near(line, FAUX.relier(once, couts=Couts(route=9)).points)} == {1}
+
+
+def test_a_shade_holds_for_a_while():
+    """D'un pas à l'autre, le GPS fait varier le compte : une nuance se tient sur 100 m au moins."""
+    assert explorer._tints([4, 4, 5, 4, 4, 4, 0, 4, 5, 4], 25) == [(4, 10)]
+    assert explorer._tints([1] * 8 + [30] * 8, 25) == [(1, 8), (30, 8)]
+    assert explorer._tints([12] * 8 + [2, 2] + [12] * 8, 25) == [(12, 18)]
+    assert explorer._tints([0, 0], 25) == [(1, 2)] and sum(n for _, n in explorer._tints([3, 9, 27, 81], 25)) == 4
+    assert explorer._tint(1) == 0 and explorer._tint(2) == 2 and explorer._tint(41) == explorer._tint(42)
+
+
+def test_a_main_road_shows_only_where_i_ran_and_an_alley_only_if_i_took_it(osm, conn):
+    """La grand-rue du bourg manquait à la carte, alors qu'on y passe à chaque sortie ; et les ruelles qui y donnent étaient
+    marquées courues, parce qu'on était passé devant."""
+    street, alley = [spot(4, 8), spot(9, 8)], [spot(6, 8), (spot(6, 8)[0] + 90 / geo.M_LAT, spot(6, 8)[1])]
+    loaded(osm, [way(street, highway="secondary"), way([spot(9, 8), spot(16, 8)], highway="tertiary"), way(alley, highway="residential")])
+    outing(conn, "a", "2026-12-01", geo.resample([*street, spot(11, 8)], 20))
+    explorer.update(conn)
+    full = explorer.carte(conn, HERE, TILES)
+    assert [(kind, times) for kind, times, *_ in full["voies"]] == [("g", 1), ("g", 1), ("r", 0)]
+    assert sum(geo.length(line) for kind, _, line, _ in full["voies"] if kind == "g") == pytest.approx(7 * 300, abs=60)     # et pas plus loin
+    assert full["chemins"]["total_m"] == 0 and full["rues"] == {"total_m": pytest.approx(90, abs=2), "courus_m": 0}
+
+
+def test_the_map_already_read_serves_until_it_is_read_again(osm, monkeypatch):
+    """Ce qu'on garde a changé de forme : plutôt que de vider la carte une minute, l'ancienne lecture sert encore."""
+    monkeypatch.setattr(alentours, "VERSION", 1)
+    loaded(osm, [way([spot(5, 8), spot(9, 8)], highway="track")])
+    monkeypatch.setattr(alentours, "VERSION", 2)
+    assert alentours.etat(TILES)["faits"] == len(TILES) and len(alentours.voies(TILES)) == 1
+    osm([], down={"overpass.private.coffee", "ovp.dresel.systems"})                 # personne ne répond : elle reste
+    alentours.demander(TILES)
+    settle()
+    assert len(alentours.voies(TILES)) == 1
+    monkeypatch.setitem(alentours._STATE, "echec", 0.0)
+    loaded(osm, [way([spot(5, 8), spot(9, 8)], highway="track"), way([spot(9, 8), spot(12, 8)], highway="tertiary")])
+    assert {kind for kind, *_ in alentours.voies(TILES)} == {"c", "g"}
+    assert sorted(p.name.split(".")[1] for p in alentours.dossier().iterdir()) == ["v2"] * len(TILES)
+
+
 def test_the_totals_are_not_counted_twice(osm, conn, monkeypatch):
     loaded(osm, grid())
     first = explorer.bilan(conn, HERE, TILES)
@@ -264,6 +318,20 @@ def test_a_dead_end_is_not_worth_a_loop(osm, conn):
     pieces = explorer.Carte(conn, HERE, TILES).a_decouvrir()
     assert pieces and all(max(p[0], q[0]) < spot(0, 12.1)[0] for p, q in pieces)
     assert explorer.bilan(conn, HERE, TILES)["chemins"]["total_m"] == pytest.approx(4 * 1200 + 1080, rel=.03)     # elle compte quand même
+
+
+def test_an_older_space_reads_its_outings_again(osm, conn):
+    """Avant, on ne gardait que « déjà venu » : pour compter, les sorties se relisent, une fois."""
+    loaded(osm, grid())
+    outing(conn, "a", "2020-05-01", FAUX.relier([spot(3, 5), spot(13, 5)]).points)
+    explorer.update(conn)
+    first = conn.execute("SELECT MIN(jour) FROM parcours_decouvertes").fetchone()[0]
+    conn.execute("DROP TABLE parcours_frequence")
+    conn.execute("UPDATE meta SET value = '10' WHERE key = 'schema_version'")
+    db.init(conn)
+    assert db.get_meta(conn, "schema_version") == str(db.SCHEMA_VERSION)
+    assert explorer.update(conn) and conn.execute("SELECT MIN(fois), MAX(fois), COUNT(*) > 100 FROM parcours_frequence").fetchone()[:] == (1, 1, 1)
+    assert conn.execute("SELECT MIN(jour) FROM parcours_decouvertes").fetchone()[0] == first
 
 
 def test_a_loop_that_discovers(osm, conn):

@@ -5,11 +5,14 @@ La méthode, mise au point avec le vrai moteur sur une vraie carte de campagne :
 - tirer au hasard deux à quatre points de passage dans la zone, rangés par angle pour que la boucle ne se croise pas ;
 - les relier étape par étape, chaque étape évitant ce que les précédentes ont pris : demandée d'un coup, la boucle va à un
   point et en revient par le même chemin, et plus de la moitié du tracé partait en culs-de-sac ;
-- couper les culs-de-sac qui restent ;
+- ne pas aller jusqu'à ces points : ils attirent, et l'on repart vers le suivant un peu avant. Un point tiré au hasard tombe
+  dans une ruelle ou sur un sentier, et la boucle y faisait un crochet ;
+- couper les culs-de-sac et les tours sur soi-même qui restent ;
 - trop long ou trop court : pousser un côté de la boucle, ou rapprocher ou éloigner ses points du départ ;
+- croiser entre elles les boucles trouvées, bonnes ou non (croisement.py) : elles en donnent dix fois plus, sans moteur ;
 - apprendre en route, lot après lot : combien les chemins allongent la ligne droite, et ce que doit « coûter » un mètre de
   route ou de chemin pour tomber sur la part de chemin demandée ;
-- noter la fidélité à la demande d'abord (le sol, le relief), la fraîcheur ensuite ;
+- noter la fidélité à la demande d'abord (le sol, le relief ; sur route, peu de virages), la fraîcheur ensuite ;
 - écarter ce qui s'en éloigne quand il y a mieux, puis choisir une à une les meilleures assez différentes des précédentes.
 
 À la campagne, une demande tranchée (tout route, tout chemin) n'a souvent que deux ou trois réponses : mieux vaut les montrer
@@ -25,9 +28,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from . import alentours, allure, calage, geo
+from .croisement import Croisement
 from .demande import BALANCED, NEW, USUAL, Demande
-from .jugement import DOUBLE, DOUBLE_OK, SIX, Proposition, fideles, score, verdict
-from .moteur import HOME_M, SPUR_M, TAKEN_M, Couts, PasDeChemin, Trace
+from .jugement import DOUBLE, DOUBLE_OK, SIX, SOME, Proposition, draft_note, fideles, score, verdict
+from .moteur import FAR_M, HOME_M, SPUR_M, TAKEN_M, Couts, PasDeChemin, Trace
 
 NEAR = 0.05                  # la distance voulue, à 5 % près
 SHARED = 0.5                 # deux propositions ont moins de la moitié de leur tracé en commun…
@@ -35,12 +39,17 @@ SHARED_MORE = 0.65           # … ou un peu plus quand il n'y en a pas six : c'
 SEEN = 0.7                   # « Encore » : assez loin de ce qui a déjà été montré
 STEEP = 3.0                  # la voie dont on ne veut pas coûte jusqu'à vingt fois l'autre (exponentielle de 3)
 BATCH, BATCHES = 12, 14
-SOON, LATER = 3, 8           # six propositions : on s'arrête au 3e lot si elles sont excellentes, au 8e sinon
+CROSSED = 100                # à chaque lot, tant de boucles neuves faites avec les morceaux des autres
+SAME_PLACE_M = 20            # elles passent aux lieux demandés, à ça près
+SOON, LATER = 2, 8           # six propositions : on s'arrête au 2e lot si elles sont excellentes, au 8e sinon
 FINE = 0.2                   # « excellentes » : leur note moyenne (0 est parfait)
 LONG_S = 14                  # au-delà, on s'en tient à ce qu'on a trouvé
 TRIES = 5                    # une boucle se corrige jusqu'à cinq fois pour tomber sur la distance
 AROUND = 150                 # au plus tant de ronds « déjà couru » par étape
 STEP_M = 120                 # l'écart entre deux ronds « déjà pris »
+SOFT_M = 400                 # un point de passage attire : on le quitte des yeux tant de mètres avant d'y être
+HOOK_M = 1000                # sur route, un tour sur soi-même plus court que ça n'est qu'un crochet
+TURN_M, TURN_ROAD_M = 15, 100   # tourner à angle droit vaut tant de mètres de détour, en trail et sur route
 WORKERS = 2                  # le serveur a peu de cœurs, et le moteur n'en prend pas plus
 POOL, POOL_S = 4_000, 1.0     # les points de passage possibles, et le temps qu'on passe à les tirer
 
@@ -85,6 +94,8 @@ class _Recherche:
         wish = -0.5 if demande.nuit else 0.0 if demande.decouvrir else 2 * demande.part_chemin - 1
         self.tilt = math.copysign(abs(wish) ** 1.5 * STEEP, wish)
         self.wanted = SIX                            # combien en montrer
+        self.cross = Croisement(demande.arrivee is None)
+        self.closest = [float(FAR_M)] * len(demande.passages)       # à combien de chaque lieu demandé passent les voies
         self.zigzag = 0                              # des points de plus, tant que la boucle reste trop courte
         self.end = time.monotonic() + limite_s
         self.pool = self._pool()
@@ -191,9 +202,12 @@ class _Recherche:
         if d.pente_max:                              # passer sous la pente voulue : au-delà, tout mètre se paie cher
             steep = rng.choice((150.0, 300.0))
             extras |= {"descente": steep, "pente": float(d.pente_max), "montee": steep} if not climb else {"montee": climb + 60}
-        # un grand axe reste toujours pire qu'une petite route, même quand on ne veut que des chemins
+        # un grand axe reste toujours pire qu'une petite route, même quand on ne veut que des chemins ; là où il traverse un
+        # bourg, c'est la grand-rue, et la plus droite : on n'en sort pas pour se faufiler par les rues d'à côté
         return Couts(route=route, chemin=math.exp(max(0.0, -tilt)), **{"montee": climb, **extras},
                      grand=route * (rng.choice((6.0, 20.0)) if d.eviter_grands_axes else 1.5),
+                     bourg=route * (1.6 if d.eviter_grands_axes else 1.0),
+                     virage=(TURN_M + (TURN_ROAD_M - TURN_M) * d.fluide) * rng.uniform(0.5, 1.5),
                      repris=0.0 if d.accepter_doubles else rng.choice((6, 12, 25)) * self._step() / (2 * TAKEN_M))
 
     def _wishes(self) -> dict[str, float]:
@@ -223,7 +237,7 @@ class _Recherche:
     def _loop(self, stops: Sequence, costs: Couts) -> Trace:
         """Le tracé par ces points, étape par étape."""
         d, route = self.d, self._route(stops)
-        points, sol, traits, taken = [], "", "", []
+        points, sol, traits, taken, asked = [], "", "", [], {tuple(p) for p in d.passages}
         for i, place in enumerate(route[1:]):
             here, last = points[-1] if points else route[0], i == len(route) - 2
             # près de chez soi, on repasse forcément par sa rue
@@ -235,10 +249,19 @@ class _Recherche:
                 if exc.raison == "arrivee" and not last:
                     continue                         # ce point n'est sur aucune voie : la boucle s'en passe
                 raise PasDeChemin("chemin") if exc.raison == "depart" and points else exc
+            if not last and tuple(place) not in asked:
+                leg = leg.sans_la_fin(min(SOFT_M, geo.length(leg.points) / 3))
             points += leg.points[1:] if points else leg.points
             sol, traits = sol + leg.sol, traits + leg.traits
             taken += geo.resample([p[:2] for p in leg.points], self._step())
         return alentours.sans_vignes(Trace(points, sol, traits), d.vignes)
+
+    def _clean(self, trace: Trace) -> Trace:
+        """Sans les détours que personne ne demande. Accepter de repasser au même endroit, ce n'est pas demander de petits
+        allers-retours ; et sur route, on ne fait pas le tour d'un pâté de maisons pour revenir au même carrefour."""
+        d = self.d
+        trace = trace.sans_culs_de_sac(garder=d.passages, courts=SPUR_M if d.accepter_doubles and d.arrivee is None else math.inf)
+        return trace.sans_crochets(HOOK_M * d.fluide, garder=d.passages) if d.fluide else trace
 
     def _pull(self, point: Sequence[float], factor: float) -> tuple[float, float]:
         """Rapproche ou éloigne un point du départ (ou de la ligne A-B)."""
@@ -299,8 +322,7 @@ class _Recherche:
                 if exc.raison == "arrivee":
                     raise
                 break
-            # accepter de repasser au même endroit, ce n'est pas demander de petits crochets
-            trace = trace.sans_culs_de_sac(garder=d.passages, courts=SPUR_M if d.accepter_doubles and d.arrivee is None else math.inf)
+            trace = self._clean(trace)
             if len(trace.points) < 4:
                 break
             size = self.size(trace)
@@ -317,7 +339,7 @@ class _Recherche:
     def run(self, suivi: Callable[[float], None], choix: Callable[[list[Trace]], list[Proposition]]) -> list[Trace]:
         """Toutes les boucles essayées. ``choix`` dit, lot après lot, ce qu'on en montrerait : c'est lui qui dit quand
         s'arrêter, pas le nombre de boucles de la bonne longueur."""
-        d, found, keys = self.d, [], set()
+        d, found, keys, bred = self.d, [], set(), set()
         longest, better, shown, began = 0.0, 0, 0, time.monotonic()
         with ThreadPoolExecutor(WORKERS) as pool:
             for batch in range(BATCHES):
@@ -325,18 +347,20 @@ class _Recherche:
                     break
                 jobs = [(stops, self._costs(), random.Random(self.rng.random())) for stops in self._drafts(BATCH)]
                 out = [x for tries in pool.map(self._one, jobs) for x in tries]
-                for trace, _ in out:
-                    key = frozenset(trace.segments)
-                    if key not in keys:
-                        keys.add(key)
-                        found.append(trace)
+                self._keep([t for t, _ in out], found, keys)
                 if out:
                     self.ratio = max(1.05, min(2.5, 0.4 * self.ratio + 0.6 * statistics.median(r for _, r in out)))
                     if not d.sol_libre:
-                        mean = statistics.mean(t.mesures()["chemin"] for t, _ in out)
-                        self.tilt = max(-STEEP, min(STEEP, self.tilt + 1.2 * (d.part_chemin - mean)))
+                        away = d.part_chemin - statistics.mean(t.mesures()["chemin"] for t, _ in out)
+                        # près d'un bout du curseur, moins de chemin (ou plus) que demandé convient très bien
+                        if not (d.part_chemin <= SOME and away > 0 or d.part_chemin >= 1 - SOME and away < 0):
+                            self.tilt = max(-STEEP, min(STEEP, self.tilt + 1.2 * away))
                 near = [t for t in found if self.near(t)]
                 picked = choix(near)
+                for p in picked:                     # les meilleures se croisent à leur tour : elles s'améliorent de lot en lot
+                    if id(p.trace) not in bred:
+                        bred.add(id(p.trace))
+                        self.cross.ajouter(p.trace, self.size(p.trace) if d.courbe else None)
                 shown = max(shown, len(picked))
                 suivi(min(0.99, max((batch + 1) / BATCHES, (time.monotonic() - began) / LONG_S, 0.9 * shown / self.wanted)))
                 size = max(map(self.size, found), default=0.0)
@@ -351,6 +375,39 @@ class _Recherche:
                                                                             statistics.mean(p.note for p in picked) < FINE)):
                     break
         return found
+
+    def _keep(self, traces: Sequence[Trace], found: list[Trace], keys: set) -> None:
+        """Garde les boucles neuves, et celles que leurs croisements donnent."""
+        fresh = []
+        for trace in traces:
+            key = frozenset(trace.segments)
+            if key not in keys:
+                keys.add(key)
+                fresh.append(trace)
+        found += fresh
+        for trace in fresh:
+            self.cross.ajouter(trace, self.size(trace) if self.d.courbe else None)
+            self.closest = list(map(min, self.closest, self._away(trace)))
+        for crossed in self.cross.tirer(self.rng, self.d.distance_m, NEAR, CROSSED, draft_note(self.d)):
+            trace = self._clean(crossed)
+            key = frozenset(trace.segments)
+            if key not in keys and self._goes(trace):
+                keys.add(key)
+                found.append(trace)
+
+    def _away(self, trace: Trace) -> list[float]:
+        return [min(geo.metres(p, place) for p in trace.points) for place in self.d.passages]
+
+    def _goes(self, trace: Trace) -> bool:
+        """Une boucle née d'un croisement passe-t-elle toujours là où il l'a demandé, et vers où il l'a demandé ?"""
+        d = self.d
+        if any(away > known + SAME_PLACE_M for away, known in zip(self._away(trace), self.closest)):
+            return False
+        if d.direction is None or d.passages:
+            return True
+        south, west, north, east = geo.bounds(trace.points)
+        middle = (south + north) / 2, (west + east) / 2
+        return abs((geo.bearing(d.depart, middle) - d.direction + 180) % 360 - 180) <= 50
 
     def near(self, trace: Trace) -> bool:
         return abs(self.size(trace) / self.d.distance_m - 1) <= NEAR

@@ -93,6 +93,34 @@ def dialog(page, name):
     shot(page, name, element="dialog .dlg")
 
 
+def pull(page):
+    """« Retoucher » : le tracé tiré vers une autre route, sans lâcher. On essaie plusieurs endroits, jusqu'à un détour qui se voit."""
+    page.click("[data-retoucher]")
+    page.wait_for_timeout(1500)
+    size = lambda: float(page.locator(".pc-compte b").inner_text().split()[0].replace(",", "."))  # noqa: E731
+    # le tracé qui suit la main : s'éloigne-t-il de là où elle est par un autre côté, ou en revient-il ?
+    opens = lambda: page.evaluate("""() => { const live = [...document.querySelectorAll('.pc-map .leaflet-overlay-pane path[stroke-width="4"]')].pop();
+      const [a, b] = live.getAttribute('d').split('M').filter(Boolean).map((s) => s.split('L').map((q) => q.trim().split(/[ ,]+/).map(Number))); if (!b) return 0;
+      const at = (list, left) => { for (let i = 1; i < list.length; i += 1) { const [p, q] = [list[i - 1], list[i]]; const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d >= left) return [p[0] + (q[0] - p[0]) * left / d, p[1] + (q[1] - p[1]) * left / d]; left -= d; } return list[list.length - 1]; };
+      const [u, v] = [at([...a].reverse(), 40), at(b, 40)]; return Math.hypot(u[0] - v[0], u[1] - v[1]); }""")  # noqa: E731
+    before = size()
+    for part in (0.3, 0.45, 0.6, 0.75, 0.2, 0.52, 0.38, 0.68, 0.82):
+        x, y, dx, dy = page.evaluate("""(part) => { const p = document.querySelector('.pc-map path[stroke-width="26"]'); const n = p.getTotalLength(); const m = p.getScreenCTM();
+          const at = (k) => p.getPointAtLength(n * k).matrixTransform(m); const [a, b, c] = [at(part - 0.015), at(part), at(part + 0.015)];
+          const size = Math.hypot(c.x - a.x, c.y - a.y) || 1; return [b.x, b.y, (c.y - a.y) / size, -(c.x - a.x) / size]; }""", part)
+        for reach in (90, -90, 130, -130):
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + dx * reach, y + dy * reach, steps=14)
+            page.wait_for_timeout(700)
+            if 0.3 <= size() - before <= 2.2 and opens() > 45:
+                return
+            page.mouse.up()
+            page.wait_for_timeout(900)
+            page.click("[data-t=undo]")
+            page.wait_for_timeout(500)
+
+
 def desktop(browser):
     page = opened(browser, **WIDE)
     go(page, APP + "/#/parcours", 5000)
@@ -129,8 +157,12 @@ def desktop(browser):
         page.select_option("[data-seance]", index=0)
 
     # une demande que la zone ne permet pas : le message, et ses boutons
-    search(page, "trail", 9000, share=100)
-    block(page, "parcours-message", ".pc-bas")
+    if want("parcours-message"):
+        for terrain, distance, share in (("route", 30000, 0), ("route", 34000, 0), ("trail", 6000, 100)):
+            search(page, terrain, distance, share=share)
+            if page.locator(".pc-constat").count():
+                break
+        block(page, "parcours-message", ".pc-bas")
     search(page, "mixte", 9000)
 
     # « Celui-là, mais… »
@@ -153,12 +185,18 @@ def desktop(browser):
         clip(page, "parcours-lieu", box["x"] - 150, box["y"] - 60, box["x"] + box["width"] + 150, box["y"] + box["height"] + 90)
         page.evaluate("document.querySelector('.leaflet-popup').remove()")
     if want("parcours-explorer"):
-        page.evaluate("document.querySelector('.pc-fiche').style.visibility = 'hidden'")
+        page.click(".pc-croix")                             # la carte seule : ses passages, et rien par-dessus
+        page.set_viewport_size({"width": 1500, "height": 800})
+        page.wait_for_timeout(900)
         page.click(".pc-calques [data-explorer]")
         page.wait_for_timeout(900)
+        page.click(".pc-map .leaflet-control-zoom-in")
+        page.wait_for_timeout(1500)
         block(page, "parcours-explorer", ".pc-scene")
         page.click(".pc-calques [data-explorer]")
-        page.evaluate("document.querySelector('.pc-fiche').style.visibility = ''")
+        page.set_viewport_size(WIDE)
+        page.wait_for_timeout(600)
+        search(page, "mixte", 9000)
 
     # « Ne plus passer ici »
     if want("parcours-eviter"):
@@ -216,9 +254,11 @@ def desktop(browser):
 
     # retoucher à la main
     if want("parcours-tracer"):
-        page.click("[data-retoucher]")
-        page.wait_for_timeout(1500)
-        block(page, "parcours-tracer", ".pc-scene")
+        pull(page)
+        box = page.locator(".pc-scene").bounding_box()
+        clip(page, "parcours-tracer", box["x"], box["y"], box["x"] + box["width"], box["y"] + 0.84 * box["height"])     # la main tient toujours le tracé
+        page.mouse.up()
+        page.wait_for_timeout(900)
         page.click("[data-t=quit]")
 
     if want("parcours-mes", "parcours-passages", "parcours-allures"):

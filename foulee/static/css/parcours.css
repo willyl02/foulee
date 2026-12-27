@@ -85,6 +85,9 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-scene { position: relative; min-width: 0; min-height: 0; }
 .pc-map { position: absolute; inset: 0; z-index: 0; background: var(--surface-2); }
 .pc-vise, .pc-trace { cursor: crosshair; }
+/* à la main : une main sur le tracé, il se prend ; fermée tant qu'on le tire */
+.pc-trace .leaflet-interactive { cursor: pointer; }
+.pc-tire, .pc-tire .leaflet-interactive { cursor: grabbing; }
 :root[data-theme="dark"] .pc-map .leaflet-tile-pane { filter: brightness(.82) saturate(.85); }
 .pc-pt { border-radius: 50%; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); background: #fff; border: 2px solid #15201b; }
 .pc-pt.depart { background: #15201b; border: 3px solid #fff; }
@@ -92,6 +95,9 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-pt.passage { background: #eda100; border: 3px solid #fff; }
 .pc-pt.pose { background: #fff; border: 4px solid var(--gr-red); }
 .pc-pt.curseur { background: var(--s1); border: 3px solid #fff; }
+.pc-pt.poignee { background: #fff; border: 3px solid var(--gr-red); box-shadow: 0 0 0 5px color-mix(in srgb, var(--gr-red) 26%, transparent); }
+/* le point se voit petit et se prend large : un doigt n'est pas précis */
+.pc-pt.pose::before { content: ""; position: absolute; inset: -11px; border-radius: 50%; }
 .pc-pt.choisi { outline: 3px solid var(--s4); outline-offset: 1px; }
 .pc-pt.evite { display: grid; place-items: center; border: 0; background: var(--gr-red); color: #fff; font: 700 13px/1 var(--font); }
 .pc-pt.fleche { border: 0; background: none; box-shadow: none; display: grid; place-items: center; }
@@ -109,15 +115,16 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-resume { display: none; }
 .pc-avance { position: absolute; inset: 0 0 auto; height: 4px; z-index: 6; background: color-mix(in srgb, var(--gr-red) 18%, transparent); }
 /* les calques de la carte : ce qu'on croise, et ce qu'on a déjà couru */
-:root { --pc-fait: #1b7a56; --pc-reste: #a03cb4; }
+:root { --pc-reste: #6d4fb8; }
 .pc-calques { position: absolute; z-index: 4; right: 12px; top: 12px; display: grid; gap: 6px; justify-items: end; }
 .pc-calques .btn { min-height: 34px; padding: 6px 11px; gap: 6px; background: var(--surface); box-shadow: var(--shadow); font-size: 13px; }
 .pc-calques .btn svg { width: 16px; height: 16px; }
 .pc-calques .btn[aria-pressed="true"] { background: var(--btn-ink); color: var(--btn-text); }
 .pc-explorer { display: grid; gap: 5px; justify-items: start; padding: 11px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); font-size: 13.5px; }
 .pc-explorer p { margin: 0; }
-.pc-explorer i { display: inline-block; width: 18px; height: 4px; margin: 0 7px 3px 0; border-radius: 3px; background: var(--pc-fait); }
-.pc-explorer i.reste { background: var(--pc-reste); }
+.pc-explorer i.reste { display: inline-block; width: 18px; height: 2px; margin: 0 7px 4px 0; border-radius: 2px; background: var(--pc-reste); }
+.pc-chaleur { display: flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
+.pc-chaleur i { width: 74px; height: 6px; border-radius: 3px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent); }
 .pc-calques .pc-explorer .btn { margin-top: 4px; background: var(--btn-ink); box-shadow: none; }
 .pc-pt.lieu { display: grid; place-items: center; border: 0; border-radius: 50%; background: #fff; color: #1f6fc4; box-shadow: 0 0 0 1.5px currentColor, 0 1px 4px rgba(0, 0, 0, .35); cursor: pointer; }
 .pc-pt.lieu svg { width: 15px; height: 15px; }
@@ -212,7 +219,7 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-bas { grid-column: 2; padding: 12px 16px 16px; background: var(--page); min-width: 0; }
 .pc-edite .pc-bas { display: none; }
 .pc-tete { margin-bottom: 9px; min-height: 32px; }
-.pc-cartes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 1fr); gap: 9px; overflow-x: auto; padding: 2px; }
+.pc-cartes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 220px); gap: 9px; overflow-x: auto; padding: 2px; }
 .pc-carte { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 9px 11px; border: 0; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); text-align: left; cursor: pointer; font-size: 13px; color: var(--ink-2); }
 .pc-carte:hover { box-shadow: inset 0 0 0 1px var(--base); }
 .pc-carte[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--gr-red); }

@@ -3,6 +3,8 @@
 assign route_x = 1.0       # %route_x% | coût d'une petite route | number
 assign chemin_x = 1.0      # %chemin_x% | coût d'un chemin | number
 assign grand_x = 6.0       # %grand_x% | coût d'un grand axe | number
+assign bourg_x = 1.0       # %bourg_x% | coût d'un grand axe qui traverse un bourg | number
+assign virage_x = 0        # %virage_x% | un virage à angle droit vaut tant de mètres de détour | number
 
 # Les envies : ce qu'une voie coûte en plus, en part de son coût (2 : trois fois plus chère). Les mêmes balises sont lues
 # par voies.py ; le moteur ne rend que celles qui servent ici.
@@ -23,7 +25,7 @@ assign validForFoot 1
 assign turnInstructionMode 0
 
 ---context:way
-assign turncost 0
+assign turncost virage_x
 assign initialclassifier 0
 assign initialcost 0
 
@@ -70,6 +72,14 @@ assign gene
   add ( if eau then 0 else sec_x )
       ( if not chemin then 0 else if etroit then sentier_x else piste_x )
 
+# Un grand axe éclairé, ou limité à 50, traverse un bourg : on y court sur le trottoir, comme dans une rue
+assign bourg      and grand eclaire
+# Une allée dont la carte ne dit ni le sol ni la lumière : dans le doute, jamais ce qu'on voulait
+assign doute      and highway=footway and surface= not eclaire
+# À prix égal, la rue plutôt que l'allée ou la voie de parking : on y court sans tourner sans arrêt
+assign detournee  or highway=service and highway=footway not footway=sidewalk|crossing
+assign passante   or maxspeed=rural|70|80|90|100|110 estimated_traffic_class=4|5|6|7
+
 assign interdit
   or pied_non
   or route=ferry
@@ -79,11 +89,14 @@ assign interdit
   sac_scale=alpine_hiking|demanding_alpine_hiking|difficult_alpine_hiking
 
 assign base
-  if highway=primary|primary_link then ( if trottoir then multiply grand_x 0.5 else multiply grand_x 1.5 )
-  else if highway=secondary|secondary_link then ( if trottoir then multiply grand_x 0.3 else grand_x )
-  else if highway=tertiary|tertiary_link then ( if trottoir then multiply route_x 1.1 else multiply route_x 1.6 )
+  if bourg then bourg_x
+  else if highway=primary|primary_link then multiply grand_x 1.5
+  else if grand then grand_x
+  else if highway=tertiary|tertiary_link then multiply route_x ( if eclaire then 1 else if passante then 1.6 else 1.3 )
   else if highway=steps then 3
+  else if doute then max route_x chemin_x
   else if chemin then chemin_x
+  else if detournee then multiply route_x 1.4
   else route_x
 
 assign costfactor

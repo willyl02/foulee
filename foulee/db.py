@@ -17,9 +17,10 @@ from typing import Any, Iterator
 
 from . import config
 
-SCHEMA_VERSION = 10  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
+SCHEMA_VERSION = 11  # 2 : colonnes « extra » et « hr_zones_garmin » des séances (0.5) ; 3 : exercices de renfo ;
 # 4 : exercices relus, seulement pour la musculation et le cardio (0.6.0b4) ; 5 : table des séries (exercise_sets) ;
-# 6 : pauses comptées comme des séries (exercise_sets.pauses) ; 7 : tables du générateur de parcours ; 8 à 10 : leurs suites
+# 6 : pauses comptées comme des séries (exercise_sets.pauses) ; 7 : tables du générateur de parcours ; 8 à 10 : leurs suites ;
+# 11 : combien de fois chaque chemin a été couru (parcours_frequence)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -268,6 +269,11 @@ CREATE TABLE IF NOT EXISTS parcours_decouvertes (
 CREATE TABLE IF NOT EXISTS parcours_decouvertes_vues (
     activity_id TEXT PRIMARY KEY
 );
+-- Combien de sorties sont passées par chaque case, ou par une de ses voisines : la carte de ses passages (parcours/explorer.py)
+CREATE TABLE IF NOT EXISTS parcours_frequence (
+    cellule INTEGER PRIMARY KEY,
+    fois    INTEGER NOT NULL
+) WITHOUT ROWID;
 -- L'allure selon la pente, sortie par sortie (parcours/allure.py)
 CREATE TABLE IF NOT EXISTS parcours_pentes (
     activity_id TEXT PRIMARY KEY,
@@ -431,6 +437,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
             for name in ("traits", "infos"):
                 if name not in columns:
                     conn.execute(f"ALTER TABLE parcours ADD COLUMN {name} TEXT")
+        if version < 11:  # combien de fois, et plus seulement si : « Explorer » relit ses sorties à la prochaine visite
+            conn.execute("DELETE FROM parcours_decouvertes_vues")
         conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),))
         conn.commit()
     except BaseException:

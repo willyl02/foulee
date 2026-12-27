@@ -83,6 +83,12 @@ class Demande:
         return self.nuit or self.decouvrir
 
     @property
+    def fluide(self) -> float:
+        """À quel point un parcours qui tourne sans arrêt déplaît : sur route on déroule (1), en trail les détours font partie
+        du jeu (0)."""
+        return 0.0 if self.decouvrir else 1.0 if self.nuit else 1 - self.part_chemin
+
+    @property
     def bouts(self) -> list:
         return [self.depart] if self.arrivee is None else [self.depart, self.arrivee]
 

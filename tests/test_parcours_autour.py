@@ -19,7 +19,8 @@ from foulee.relais import espaces
 
 ASK = {"depart": spot(12, 12), "zone": ZONE, "distance_m": 9000.0}
 FAUX = FauxMoteur()
-BASE = chercher(Demande(**ASK), FAUX, rng=random.Random(4)).propositions[0].trace
+# la plus vallonnée des six : on peut encore la vouloir « plus plate »
+BASE = max((p.trace for p in chercher(Demande(**ASK), FAUX, rng=random.Random(4)).propositions), key=lambda t: t.mesures()["dplus"])
 
 
 def vary(mais, base=BASE, seed=3, **more):
@@ -33,7 +34,7 @@ def test_the_same_one_but(mais):
     assert len(found) >= 2 and found[0].trace.points == BASE.points
     old = BASE.mesures()
     for p in found[1:]:
-        new, shared = p.trace.mesures(), commun(p.trace, BASE, [ASK["depart"]])
+        new, shared = p.trace.mesures(), commun(p.trace, BASE, [BASE.points[0]])    # de là d'où l'on part, pas du point demandé
         assert shared >= variantes.KIN                              # c'est toujours « celui-là »
         if mais == "court":
             assert .79 <= new["distance_m"] / old["distance_m"] <= .91

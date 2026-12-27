@@ -6,11 +6,49 @@ import * as F from "./format.js";
 const M_LAT = 111195;
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const TRAITS = { eclaire: 1, boue: 2, bruit: 4, bois: 8, eau: 16 };
+const CARREFOUR = 32;  // il finit le segment (voies.py)
 const STEP = 3;  // une montée ne compte qu'à partir de 3 m
 
 export function metres(a, b) {
   const kx = M_LAT * Math.cos(((a[0] + b[0]) / 2) * Math.PI / 180);
   return Math.hypot((a[0] - b[0]) * M_LAT, (a[1] - b[1]) * kx);
+}
+
+/** L'endroit du tracé le plus proche de ``p`` : { d } mètres, sur le segment ``i``, à la part ``t`` ; ``q`` ce point-là. */
+export function onto(points, p) {
+  const kx = Math.cos((p[0] * Math.PI) / 180);
+  let best = { d: Infinity, i: 0, t: 0, q: points[0] };
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const [a, b] = [points[i], points[i + 1]];
+    const [ux, uy, vx, vy] = [(b[1] - a[1]) * kx, b[0] - a[0], (p[1] - a[1]) * kx, p[0] - a[0]];
+    const t = Math.max(0, Math.min(1, (ux * vx + uy * vy) / (ux * ux + uy * uy || 1)));
+    const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const d = metres(p, q);
+    if (d < best.d) best = { d, i, t, q: [...q, F.isNum(a[2]) && F.isNum(b[2]) ? a[2] + (b[2] - a[2]) * t : null] };
+  }
+  return best;
+}
+
+/** Un tronçon { points, sol, traits, … } coupé en deux à cet endroit (``onto``) ; null : c'est déjà l'un de ses bouts. */
+export function split(leg, { i, t, q }) {
+  const at = t <= 0 ? i : t >= 1 ? i + 1 : null;
+  if (at === 0 || at === leg.points.length - 1) return null;
+  if (at != null) return [[0, at], [at, leg.points.length]].map(([from, to], n) => ({ ...leg, points: leg.points.slice(from, n ? to : to + 1), sol: leg.sol.slice(from, to), traits: leg.traits.slice(from, to) }));
+  const here = leg.traits[i];  // coupé au milieu d'un segment, le premier bout ne va plus jusqu'au carrefour qui le finissait
+  return [{ ...leg, points: [...leg.points.slice(0, i + 1), q], sol: leg.sol.slice(0, i + 1), traits: here ? leg.traits.slice(0, i) + LETTERS[LETTERS.indexOf(here) & ~CARREFOUR] : "" },
+    { ...leg, points: [q, ...leg.points.slice(i + 1)], sol: leg.sol.slice(i), traits: leg.traits.slice(i) }];
+}
+
+const SPUR = 60;  // mètres
+/** Deux tronçons qui se suivent, sans le petit crochet qui les relie : lâché un peu après le carrefour, ou devant une allée, le
+ *  tracé y allait et en revenait. Plus long, c'est voulu : on y va. */
+export function unhook(first, second) {
+  const [a, b] = [first.points, second.points];
+  let n = 0; let size = 0;
+  while (n + 1 < Math.min(a.length, b.length) && metres(a[a.length - 2 - n], b[n + 1]) < 1.5) { size += metres(b[n], b[n + 1]); n += 1; }
+  if (!n || size > SPUR || n + 1 >= Math.min(a.length, b.length)) return [first, second];
+  const cut = (leg, from, to) => ({ ...leg, points: leg.points.slice(from, to + 1), sol: leg.sol.slice(from, to), traits: leg.traits.slice(from, to) });
+  return [cut(first, 0, a.length - 1 - n), cut(second, n, b.length - 1)];
 }
 
 export function climb(alts) {

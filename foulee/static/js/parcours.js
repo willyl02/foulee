@@ -5,7 +5,7 @@ import * as api from "./api.js";
 import { confirm, openDialog } from "./editor.js";
 import * as F from "./format.js";
 import { icon, retour } from "./icons.js";
-import { Carte, circle, inside } from "./parcours-carte.js";
+import { Carte, CHALEUR, circle, inside } from "./parcours-carte.js";
 import { allures, fichier, passages } from "./parcours-course.js";
 import { formOf, kept as keptWishes, request } from "./parcours-demande.js";
 import { fermer } from "./parcours-fermer.js";
@@ -16,7 +16,7 @@ import { panneau } from "./parcours-panneau.js";
 import { Tracer } from "./parcours-tracer.js";
 import { zoneEditor } from "./parcours-zones.js";
 
-const LEVERS = { grands_axes: "Accepter les grands axes", doubles: "Accepter de repasser" };
+const LEVERS = { grands_axes: () => "Accepter les grands axes", doubles: () => "Accepter de repasser", chemin: (part) => `Accepter ${pct(part)} de chemin` };
 // « Celui-là, mais… » (foulee/parcours/variantes.py) : la puce, et comment s'appellent une variante, puis plusieurs
 const MAIS = [["court", "Plus court", "plus courte", "plus courtes"], ["long", "Plus long", "plus longue", "plus longues"], ["plat", "Plus plat", "plus plate", "plus plates"],
   ["chemin", "Plus de chemin", "avec plus de chemin", "avec plus de chemin"], ["route", "Plus de route", "avec plus de route", "avec plus de route"], ["ailleurs", "Passer ailleurs", "qui passe ailleurs", "qui passent ailleurs"]];
@@ -126,7 +126,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     const box = $(".pc-calques"); const a = S.alentours;
     box.hidden = !(a?.points.length || a?.bilan) || Boolean(S.tracer || S.cancel);
     box.innerHTML = `${a?.points.length ? `<button type="button" class="btn" data-lieux aria-pressed="${S.lieux}" title="Eau, toilettes, points de vue">${icon("drop")}<span>Eau, vues</span></button>` : ""}
-      ${a?.bilan ? `<button type="button" class="btn" data-explorer aria-pressed="${Boolean(S.voies)}" title="Les chemins que tu as déjà courus">${icon("compass")}<span>Explorer</span></button>` : ""}<div class="pc-explorer" hidden></div>`;
+      ${a?.bilan ? `<button type="button" class="btn" data-explorer aria-pressed="${Boolean(S.voies)}" title="Où tu passes souvent, et ce qui t'attend">${icon("compass")}<span>Explorer</span></button>` : ""}<div class="pc-explorer" hidden></div>`;
     carte.lieux(S.lieux && !S.tracer && !root.classList.contains("pc-edite") ? a?.points : [], (x) => {
       if (f.passages.length >= 5) { toast("Cinq lieux où passer au plus.", { error: true }); return; }
       setPlace("passage", [x.lat, x.lon]);
@@ -140,7 +140,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     if ("lieux" in b.dataset) { S.lieux = !S.lieux; recall("lieux", S.lieux ? "1" : "0"); drawLayers(); } else explore();
   });
 
-  /** « Explorer » : en couleur sur la carte, les chemins de la zone déjà courus, et ceux qui attendent. */
+  /** « Explorer » : sur la carte, les chemins de la zone, d'autant plus foncés que j'y passe souvent, et ceux qui m'attendent. */
   async function explore() {
     if (S.voies) S.voies = null;
     else {
@@ -156,7 +156,9 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     box.hidden = !(S.voies && b);
     if (box.hidden) return;
     const left = b.chemins.total_m - b.chemins.courus_m;
-    box.innerHTML = `<p><i class="fait"></i>déjà couru</p><p><i class="reste"></i>${left > 500 ? `${km(left)} de chemins t'attendent` : "ce qui t'attend"}</p>
+    const most = Math.max(...S.voies.map(([, times]) => times));
+    box.innerHTML = `${most ? `<p class="pc-chaleur" title="Plus tu y passes, plus c'est foncé"><span>1 fois</span><i style="background:linear-gradient(90deg, ${CHALEUR.join(", ")})"></i><span>${F.int(Math.max(4, most))} fois</span></p>` : ""}
+      <p><i class="reste"></i>${left > 500 ? `${km(left)} de chemins t'attendent` : "ce qui t'attend"}</p>
       <button type="button" class="btn btn-small btn-primary" data-decouvrir ${S.search ? "disabled" : ""}>Un parcours qui en découvre</button>`;
     box.querySelector("[data-decouvrir]").onclick = () => search(false, true);
   }
@@ -389,7 +391,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     const enough = c.quoi === "distance" && c.valeur < 1000;
     const levers = c.leviers || [];  // ce qui bloque vraiment : le proposer avant de baisser la demande
     return `<div class="pc-constat" role="status"><p>${icon("info")}<span>${F.escape(c.texte)}</span></p><span class="pc-ligne">
-      ${levers.map((x, i) => `<button type="button" class="btn btn-small ${i ? "" : "btn-primary"}" data-levier="${x.quoi}">${LEVERS[x.quoi]}</button>`).join("")}
+      ${levers.map((x, i) => `<button type="button" class="btn btn-small ${i ? "" : "btn-primary"}" data-levier="${x.quoi}">${LEVERS[x.quoi](x.valeur)}</button>`).join("")}
       ${accept && !enough ? `<button type="button" class="btn btn-small ${levers.length ? "" : "btn-primary"}" data-accepter>${accept()}</button>` : ""}
       ${c.quoi === "fini" ? "" : f.rayon_m && ["distance", "temps"].includes(c.quoi) ? `<button type="button" class="btn btn-small" data-loin>Aller plus loin</button>` : `<button type="button" class="btn btn-small" data-agrandir>Agrandir la zone</button>`}</span></div>`;
   }
@@ -419,8 +421,10 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     else if ("agrandir" in b.dataset) editZone(S.zone);
     else if ("loin" in b.dataset) { f.rayon_m = null; drawPanel(); drawMap(); search(); }
     else if (b.dataset.levier) {
-      if (b.dataset.levier === "grands_axes") f.eviter_grands_axes = false; else f.accepter_doubles = true;
-      S.plus = true; drawPanel(); search();
+      const which = b.dataset.levier;
+      if (which === "chemin") f.part_chemin = S.constat.leviers.find((x) => x.quoi === which).valeur;
+      else { if (which === "grands_axes") f.eviter_grands_axes = false; else f.accepter_doubles = true; S.plus = true; }
+      drawPanel(); search();
     }
     else if ("accepter" in b.dataset) {
       const c = S.constat;
@@ -523,7 +527,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       if (S.tracer !== t) return;
       const has = t.legs.length > 0; const drawn = has ? t.trace() : null; const m = has ? mesurer(drawn.points, drawn.sol, drawn.traits) : null;
       bar.hidden = false;
-      bar.innerHTML = `<div class="pc-ligne pc-compte">${m ? `<b>${km(m.distance_m)}</b><span>${dplus(m.dplus)} D+</span><span>${pct(m.chemin)} chemin</span>` : `<span>${t.stops.length ? "Touche la carte pour le point suivant." : "Touche la carte pour poser ton départ."}</span>`}${t.busy ? "<i class=\"pc-calcul\">calcul…</i>" : ""}</div>
+      bar.innerHTML = `<div class="pc-ligne pc-compte">${m ? `<b>${km(m.distance_m)}</b><span>${dplus(m.dplus)} D+</span><span>${pct(m.chemin)} chemin</span>${t.su || t.live ? "" : `<span>${t.souris ? "Tire le tracé pour le faire passer par une autre route." : "Touche le tracé pour y poser un point, puis tire ce point."}</span>`}` : `<span>${t.stops.length ? "Touche la carte pour le point suivant." : "Touche la carte pour poser ton départ."}</span>`}${t.busy ? "<i class=\"pc-calcul\">calcul…</i>" : ""}</div>
         <div class="pc-ligne pc-outils">
           <button type="button" class="btn btn-small" data-t="undo" ${t.canUndo ? "" : "disabled"}>Annuler</button><button type="button" class="btn btn-small" data-t="redo" ${t.canRedo ? "" : "disabled"}>Rétablir</button>
           <button type="button" class="btn btn-small" data-t="droit" aria-pressed="${t.droit}">Ligne droite</button>

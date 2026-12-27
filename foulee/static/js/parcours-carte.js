@@ -7,6 +7,10 @@ import { TILES } from "./tiles-activity.js";
 const WORLD = [[-85, -360], [85, -360], [85, 360], [-85, 360]];
 const FRANCE = [[42.3, -4.8], [51.1, 8.2]];
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+// mes passages, du plus rare au plus fréquent : la même teinte, de plus en plus foncée, sur une carte qui reste claire dans les deux thèmes
+export const CHALEUR = ["#ff9d4d", "#fb7a2a", "#ee5519", "#d63313", "#ab1c12", "#760f12", "#40070d"];
+/** La nuance de ``times`` passages, quand le chemin le plus couru l'a été ``most`` fois. En doublements : de 1 à 2 fois, ça se voit. */
+export const shade = (times, most) => Math.round((Math.log2(Math.max(1, times)) / Math.log2(Math.max(4, most))) * (CHALEUR.length - 1));
 const dot = (cls, size, html = "") => L.divIcon({ className: `pc-pt ${cls}`, iconSize: [size, size], html });
 
 export class Carte {
@@ -43,13 +47,20 @@ export class Carte {
     evites.forEach((e) => L.marker([e.lat, e.lon], { icon: dot("evite", 16, "×"), interactive: false, keyboard: false }).addTo(g));
   }
 
-  /** « Explorer » : les chemins et les rues de la zone, courus ou pas encore ([[genre, couru, points, …]]) ; null : on l'enlève. */
+  /** « Explorer » : les chemins et les rues de la zone ([[genre, combien de fois couru, points, …]]) : d'autant plus foncés qu'on y
+   *  passe souvent, et en trait fin ceux qui attendent ; null : on l'enlève. */
   explorer(voies) {
     const g = this.layers.voies.clearLayers();
     if (!voies) return;
-    this.canvas ||= L.canvas({ padding: 0.4 });  // des milliers de bouts : dessinés d'un coup, pas un par un
-    const lines = (yes) => voies.filter(([, done]) => done === yes).map(([, , points]) => points);
-    [[0, "--pc-reste", 3], [1, "--pc-fait", 3.5]].forEach(([yes, color, weight]) => L.polyline(lines(yes), { renderer: this.canvas, color: css(color), weight, opacity: 0.9, lineCap: "round", interactive: false }).addTo(g));
+    // des milliers de bouts : dessinés d'un coup, pas un par un, et sous le parcours
+    if (!this.canvas) { this.map.createPane("voies").style.zIndex = 350; this.canvas = L.canvas({ padding: 0.4, pane: "voies" }); }
+    const draw = (lines, color, weight, opacity) => { if (lines.length) L.polyline(lines, { renderer: this.canvas, pane: "voies", color, weight, opacity, lineCap: "round", interactive: false }).addTo(g); };
+    const most = Math.max(...voies.map(([, times]) => times));
+    const shades = Array.from({ length: CHALEUR.length }, () => []);
+    draw(voies.filter(([, times]) => !times).map(([, , points]) => points), css("--pc-reste"), 1.4, 0.75);
+    voies.forEach(([, times, points]) => { if (times) shades[shade(times, most)].push(points); });
+    // les plus courus en dernier : à un carrefour, c'est leur couleur qui reste ; et un rien plus larges
+    shades.forEach((lines, i) => draw(lines, CHALEUR[i], 1.9 + i * 0.17, 0.95));
   }
 
   /** L'eau, les toilettes, les points de vue : ``onPass(lieu)`` ajoute l'endroit au parcours cherché. */
@@ -86,7 +97,7 @@ export class Carte {
   }
 
   /** Les propositions en pâle, celle choisie en rouge par-dessus. ``onPick(i)`` : une autre a été touchée ; ``alone`` : la
-   *  choisie seulement (sur « Explorer », d'autres couleurs parlent déjà). */
+   *  choisie seulement, et en bleu (sur « Explorer », l'orange et le rouge disent déjà où l'on passe). */
   routes(list, sel, onPick, onTouch, alone = false) {
     const pale = this.layers.pales.clearLayers();
     list.forEach((r, i) => {
@@ -96,15 +107,15 @@ export class Carte {
       line.on("mouseover", () => line.setStyle({ opacity: 0.8 }));
       line.on("mouseout", () => line.setStyle({ opacity: 0.34 }));
     });
-    this.route(list[sel], onTouch);
+    this.route(list[sel], onTouch, alone ? "--s1" : "--gr-red");
   }
 
-  route(r, onTouch) {
+  route(r, onTouch, color = "--gr-red") {
     const g = this.layers.choisi.clearLayers();
     this.follow(null);
     if (!r?.points?.length) return;
-    L.polyline(r.points, { color: "#fff", weight: 9, opacity: 0.9, lineJoin: "round", interactive: false }).addTo(g);
-    L.polyline(r.points, { color: css("--gr-red"), weight: 5, lineJoin: "round", interactive: false }).addTo(g);
+    L.polyline(r.points, { color: "#fff", weight: 8, opacity: 0.9, lineJoin: "round", interactive: false }).addTo(g);
+    L.polyline(r.points, { color: css(color), weight: 4, lineJoin: "round", interactive: false }).addTo(g);
     if (onTouch) {  // une ligne invisible et large par-dessus : le doigt n'est pas précis au pixel
       L.polyline(r.points, { color: "#000", opacity: 0, weight: 24 }).addTo(g)
         .on("click", (e) => { L.DomEvent.stop(e); onTouch([e.latlng.lat, e.latlng.lng]); });

@@ -43,11 +43,12 @@
   </ul>
   <h2 id="calculs-parcours" data-ix="parcours (calcul);temps d'un parcours (calcul);Mes passages (calcul);Explorer (calcul);fraîcheur d'un parcours;D+ (calcul);part de chemin (calcul);sol inconnu">Les parcours</h2>
   <ul>
-    <li><b>Composer</b> : Foulée tire des points de passage au hasard dans ta zone, les relie par les chemins de la carte sans refaire ce qu'il vient de prendre, puis corrige la boucle jusqu'à tomber sur ta distance, à 5 % près. Un point tombé au bout d'une impasse, ou un peu derrière le précédent, y ferait un crochet : il le
-      coupe. À chaque recherche, il en essaie plusieurs dizaines (avec BRouter, installé sur le serveur de Foulée).</li>
-    <li><b>Choisir</b> : il écarte celles qui refont plus de 15 % de leur longueur et, quand il y a mieux, celles qui s'éloignent de ta demande (plus de 15 points sur la part de chemin, plus de 10 % de grands axes, une envie ou des efforts mal tenus). Il note les autres sur le sol, le
-      relief, les passages en double et les demi-tours, et la fraîcheur les départage. Il en garde six assez différentes : moins de la moitié en commun le plus souvent, sans compter le premier kilomètre autour du départ.</li>
-    <li><b>Le sol</b> : le revêtement écrit dans OpenStreetMap. S'il manque, le type de voie : une piste ou un sentier, c'est du chemin ; une rue ou une départementale, de la route. Une allée dont rien n'est dit reste « sol inconnu ».</li>
+    <li><b>Composer</b> : Foulée tire des points de passage au hasard dans ta zone, les relie par les chemins de la carte sans refaire ce qu'il vient de prendre, puis corrige la boucle jusqu'à tomber sur ta distance, à 5 % près. Ces points attirent la boucle sans l'obliger à y aller : pas de crochet
+      par une ruelle ou une impasse. Il en essaie des dizaines (avec BRouter, sur son serveur), puis les croise, le début de l'une et la fin d'une autre : il en a des centaines où choisir.</li>
+    <li><b>Un parcours qui déroule</b> : sur route, tourner à angle droit vaut 100 m de détour (15 m en trail). Une boucle qui change souvent de direction, ou qui se recoupe, passe après les autres.</li>
+    <li><b>Choisir</b> : il écarte celles qui refont plus de 15 % de leur longueur et, quand il y a mieux, celles qui s'éloignent de ta demande (plus de 15 points sur la part de chemin, plus de 10 % de grands axes hors des bourgs, une envie ou des efforts mal tenus). Il note les autres sur le sol, le
+      relief, les virages, les passages en double et les demi-tours, et la fraîcheur les départage. Il en garde six assez différentes : moins de la moitié en commun le plus souvent, sans compter le premier kilomètre autour du départ.</li>
+    <li><b>Le sol</b> : le revêtement écrit dans OpenStreetMap. S'il manque, le type de voie : une piste ou un sentier, c'est du chemin ; une rue, une départementale, un trottoir ou une piste cyclable, de la route. Une allée dont rien n'est dit (en pointillé rouge sur la carte) reste « sol inconnu », et compte comme ce que tu ne veux pas.</li>
     <li><b>Le D+</b> : la somme des montées, sans les bosses de moins de 3 m. L'altitude est celle de la carte, pas celle de ta montre : les deux chiffres diffèrent souvent un peu.</li>
     <li><b>La fraîcheur d'un parcours</b> : les traces GPS de tes sorties à pied, rangées dans des carrés de 30 m. C'est la part du parcours hors des carrés où tu es passé ces 90 derniers jours. Rien à voir avec ta fraîcheur à toi
       (<a href="#calculs-charge" data-r></a>).</li>
@@ -57,7 +58,7 @@
       carrefours, de boue et de sentier étroit.</li>
     <li><b>Mes passages</b> : un repère tous les 50 m du parcours. Une sortie compte si elle passe à moins de 35 m de 85 % d'entre eux, dans l'ordre, sans courir plus de 15 % de plus que le parcours. Les trous de plus de 10 secondes (la montre en
       pause) sont retirés.</li>
-    <li><b>Explorer</b> : les carrés de 30 m de toutes tes sorties, sans limite de temps, posés sur les chemins et les rues d'OpenStreetMap. Un bout est « couru » si tu l'as suivi sur 130 m au moins.</li>
+    <li><b>Explorer</b> : toutes tes sorties, sans limite de temps, rangées dans des carrés de 20 m et posées sur les voies d'OpenStreetMap. Un bout est « couru » si tu l'as suivi sur 130 m au moins ; plus foncé, il l'a été plus souvent.</li>
   </ul>
   <h2 id="calculs-renfo" data-ix="Epley (formule);séries par muscle (calcul)">Le renfo</h2>
   <ul>

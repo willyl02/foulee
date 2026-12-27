@@ -12,7 +12,7 @@ import threading
 import urllib.error
 import urllib.request
 import zlib
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
@@ -29,6 +29,7 @@ RUN_M = 150                  # l'écart entre deux ronds « déjà couru »
 HOME_M = 1000                # l'impasse d'où l'on part se refait forcément : pas un passage en double
 SPUR_M = 500                 # un aller-retour plus court n'est jamais voulu, même par qui accepte de repasser au même endroit
 SAME_M = 1.5                 # au même endroit : l'arrondi des points de la carte
+THIN = 0.03                  # un tour plus plat que ça est un aller-retour (geo.roundness)
 KEPT = 256                   # réponses gardées (retoucher un tracé redemande souvent les mêmes bouts)
 NO_ALTITUDE = -8000          # BRouter écrit -8192 là où il n'a pas l'altitude
 
@@ -61,8 +62,9 @@ class PasDeChemin(ParcoursError):
 
 @dataclass(frozen=True)
 class Couts:
-    """Ce que « coûte » un mètre de petite route, de chemin et de grand axe, ce qu'un mètre de montée vaut de détour, et ce
-    que coûte en plus un mètre dans un rond « déjà pris » : le moteur prend le trajet le moins cher.
+    """Ce que « coûte » un mètre de petite route, de chemin et de grand axe (et de sa traversée d'un ``bourg``, où il a son
+    trottoir), ce qu'un mètre de montée ou un ``virage`` à angle droit valent de détour, et ce que coûte en plus un mètre
+    dans un rond « déjà pris » : le moteur prend le trajet le moins cher.
 
     Le reste s'ajoute, en part du coût : 2 rend la voie trois fois plus chère. ``sombre`` sans éclairage, ``boue`` boueuse,
     ``bruit`` bruyante, ``bois`` en forêt, ``clairiere`` hors forêt, ``sec`` loin de l'eau, ``sentier`` étroite, ``piste``
@@ -71,6 +73,8 @@ class Couts:
     route: float = 1.0
     chemin: float = 1.0
     grand: float = 6.0
+    bourg: float = 1.0
+    virage: float = 0.0
     montee: float = 0.0
     repris: float = 0.0
     sombre: float = 0.0
@@ -188,6 +192,40 @@ class Trace:
             tip = max(1, left - 1)                   # ce qui se touche maintenant peut former un autre demi-tour
         return Trace(points, "".join(a for a, _ in parts), "".join(b for _, b in parts) if self.traits else "")
 
+    def sans_crochets(self, metres: float, garder: Sequence[Sequence[float]] = ()) -> Trace:
+        """Sans les petits tours sur soi-même : le tracé quitte sa route, fait le tour d'un pâté de maisons de moins de
+        ``metres`` et revient au même carrefour. Un lieu à ``garder`` excuse le détour qui y mène ; un aller-retour n'est pas
+        un tour (sans_culs_de_sac dit lesquels rester)."""
+        kept = {_key(min(self.points, key=lambda p, place=place: geo.metres(p, place))) for place in garder}
+        points, sol, traits = [self.points[0]], [], []
+        runs, seen = [0.0], {_key(self.points[0]): 0}
+        last = len(self.points) - 1
+        for k in range(1, last + 1):
+            key = _key(self.points[k])
+            points.append(self.points[k])
+            sol.append(self.sol[k - 1])
+            traits.append(self.traits[k - 1] if self.traits else "")
+            runs.append(runs[-1] + geo.metres(self.points[k - 1], self.points[k]))
+            at = seen.get(key)
+            # un départ et une arrivée au même endroit, c'est une boucle, pas un crochet
+            if at is not None and not (at == 0 and k == last) and runs[-1] - runs[at] < metres \
+                    and not any(_key(p) in kept for p in points[at + 1:-1]) and geo.roundness(points[at:]) > THIN:
+                for p in points[at + 1:-1]:
+                    if seen.get(_key(p), -1) > at:
+                        del seen[_key(p)]
+                del points[at + 1:], sol[at:], traits[at:], runs[at + 1:]
+            else:
+                seen[key] = len(points) - 1
+        return Trace(points, "".join(sol), "".join(traits))
+
+    def sans_la_fin(self, metres: float) -> Trace:
+        """Le même, arrêté un peu avant le bout, à un point du tracé (il lui en reste au moins un segment)."""
+        at, left = len(self.points) - 1, metres
+        while at > 1 and left > 0:
+            left -= geo.metres(self.points[at - 1], self.points[at])
+            at -= 1
+        return Trace(self.points[:at + 1], self.sol[:at], self.traits[:at])
+
     def inverse(self) -> Trace:
         """Le même, couru dans l'autre sens : le carrefour qui finissait un segment en finit un autre."""
         flags = [voies.FLAGS[t] for t in self.traits]
@@ -196,11 +234,25 @@ class Trace:
         return Trace(self.points[::-1], self.sol[::-1], "".join(voies.LETTERS[f] for f in turned))
 
     @cached_property
-    def segments(self) -> dict[tuple, float]:
-        """Chaque segment (dans un sens ou l'autre) et sa longueur : ce que deux parcours ont en commun. Au mètre près, comme un
-        tracé montré ou gardé : il se reconnaît ainsi quand il revient de la page."""
+    def _steps(self) -> list[tuple]:
+        """Chaque segment, le même dans un sens ou dans l'autre. Au mètre près, comme un tracé montré ou gardé : il se reconnaît
+        ainsi quand il revient de la page."""
         keys = [(round(round(p[0], 5) * 1e5), round(round(p[1], 5) * 1e5)) for p in self.points]
-        return {(a, b) if a <= b else (b, a): geo.metres(p, q) for a, b, p, q in zip(keys, keys[1:], self.points, self.points[1:])}
+        return [(a, b) if a <= b else (b, a) for a, b in zip(keys, keys[1:])]
+
+    @cached_property
+    def segments(self) -> dict[tuple, float]:
+        """Chaque segment et sa longueur : ce que deux parcours ont en commun."""
+        return {step: geo.metres(p, q) for step, p, q in zip(self._steps, self.points, self.points[1:])}
+
+    def _croisements(self) -> int:
+        """Combien de fois le tracé se recoupe, sans compter là où il refait le même chemin : un « 8 » en compte un."""
+        often, seen, found = Counter(self._steps), {_key(self.points[0])}, 0
+        for i in range(1, len(self.points) - 1):
+            key = _key(self.points[i])
+            found += key in seen and often[self._steps[i - 1]] == often[self._steps[i]] == 1
+            seen.add(key)
+        return found
 
     def _home(self) -> float:
         """La longueur d'impasse au départ, refaite au retour."""
@@ -224,7 +276,8 @@ class Trace:
         out = {"distance_m": sum(sizes), "dplus": up, "dmoins": down, "chemin": (by["c"] + by["s"]) / total,
                "sentier": by["s"] / total, "route": (by["r"] + by["g"]) / total, "inconnu": by["i"] / total,
                "grand_axe": by["g"] / total, "double": again / total,
-               "demi_tours": sum(_turns(self.points, k) for k in range(1, len(self.points) - 1))}
+               "demi_tours": sum(_turns(self.points, k) for k in range(1, len(self.points) - 1)),
+               "virages": geo.corners(self.points), "croisements": self._croisements()}
         if self.traits:
             seen: dict[str, float] = {}
             for size, trait in zip(sizes, self.traits):
@@ -232,6 +285,8 @@ class Trace:
             for name, flag in voies.NAMES.items():
                 out[name] = sum(size for trait, size in seen.items() if voies.FLAGS[trait] & flag) / total
             out["carrefours"] = sum(voies.FLAGS[t] & voies.CARREFOUR != 0 for t in self.traits)
+            out["axe_dehors"] = sum(size for size, letter, trait in zip(sizes, self.sol, self.traits)
+                                    if letter == "g" and not voies.FLAGS[trait] & voies.ECLAIRE) / total
         return out
 
     @cached_property
@@ -303,7 +358,8 @@ class Moteur:
 
     def _question(self, points, mur, interdits, evites, couts: Couts, pris=(), cercle=None, courus=()) -> str:
         costs = [f"profile:route_x={couts.route:.2f}", f"profile:chemin_x={couts.chemin:.2f}",
-                 f"profile:grand_x={couts.grand:.2f}", f"profile:uphillcost={couts.montee:.0f}",
+                 f"profile:grand_x={couts.grand:.2f}", f"profile:bourg_x={couts.bourg:.2f}",
+                 f"profile:virage_x={couts.virage:.0f}", f"profile:uphillcost={couts.montee:.0f}",
                  *(f"profile:{name}_x={value:.2f}" for name in EXTRAS if (value := getattr(couts, name)))]
         if couts.descente:
             costs.append(f"profile:downhillcost={couts.descente:.0f}")

@@ -536,13 +536,19 @@ zone du coureur. La conception et le plan sont dans `docs/superpowers/`. Propos�
   machine venait à manquer de mémoire, c'est le moteur qui s'arrête, pas Foulée.
 - *Composer* (`generateur.py`) : BRouter ne fait que relier des points ; Foulée tire des points dans la zone, les relie étape
   par étape en évitant ce qui est déjà pris, ajuste la distance, coupe les culs-de-sac et recommence, lot après lot, jusqu'à six
-  bonnes boucles assez différentes (3 à 5 secondes ; 14 au plus pour une demande tranchée). Le contour de la zone est donné au
+  bonnes boucles assez différentes (3 à 6 secondes ; 14 au plus pour une demande tranchée). Le contour de la zone est donné au
   moteur comme un mur. Même quand on accepte de repasser au même endroit, les allers-retours de moins de 500 m et les zigzags
   (deux points de passage tombés l'un derrière l'autre sur la même rue) sont coupés : `moteur.sans_culs_de_sac`.
-- *Choisir* : la demande d'abord (part de chemin, relief, grands axes), la fraîcheur ensuite. Une boucle loin de la demande ne
-  se montre pas quand il y a mieux, quitte à n'en proposer que deux. Ce que la zone ne permet pas se dit, avec le mieux trouvé et
-  ce qui en donnerait d'autres (accepter les grands axes, repasser au même endroit). Pour « Plutôt plat », plus plat n'est
-  jamais un défaut.
+- *Des tracés fluides* : un point de passage attire sans obliger (l'étape s'arrête 400 m avant lui, et la suivante repart de là) ;
+  un virage se paie (`Couts.virage`, le `turncost` de BRouter : 100 m par angle droit sur route, 15 en trail) ; et un grand axe
+  éclairé ou limité à 50 est la grand-rue d'un bourg (`Couts.bourg`), pas une route à fuir. Sans ces trois-là, une demande de
+  route zigzaguait dans les ruelles et, sur la carte d'exemple, prenait 12 à 14 % de sentier quand on n'en voulait pas.
+- *Croiser* (`croisement.py`) : à la campagne, une boucle sur dix tombe à la bonne longueur. Les autres servent quand même : le début
+  de l'une, la fin d'une autre, là où elles se rejoignent, sans rien redemander au moteur. Les meilleures se croisent à leur tour.
+- *Choisir* : la demande d'abord (part de chemin, relief, grands axes, virages), la fraîcheur ensuite. Une boucle loin de la demande
+  ne se montre pas quand il y a mieux, quitte à n'en proposer que deux. Ce que la zone ne permet pas se dit, avec le mieux trouvé
+  et ce qui en donnerait d'autres (accepter les grands axes, repasser au même endroit, un peu de chemin). Pour « Plutôt plat »,
+  plus plat n'est jamais un défaut ; et « 0 % de chemin » veut dire sans chemin (4 % au plus).
 - *Un piège de BRouter* (`moteur._question`) : il reconnaît un réglage déjà chargé à la somme de ses valeurs, et prend « route 20,
   chemin 1 » pour « route 1, chemin 20 ». Chaque question porte donc une clé (`profile:cle`) qui rend cette somme unique.
 - *Les envies* (`voies.py`, `jugement.envies`) : chaque segment porte son sol et ses traits (éclairé, boueux, bruyant, forêt, eau,
@@ -562,10 +568,14 @@ zone du coureur. La conception et le plan sont dans `docs/superpowers/`. Propos�
 - *Les alentours* (`alentours.py`, `explorer.py`) : l'eau, les points de vue, les chemins et les vignes, demandés à un serveur
   Overpass par carreaux de 0,05°, gardés 90 jours dans `/var/lib/foulee/alentours` et communs à tous les comptes. D'abord
   Private.coffee, puis dresel.systems : overpass-api.de est réservé à la communauté OpenStreetMap. Une autre adresse se met dans
-  `FOULEE_OVERPASS`. Sans réponse, la page s'en passe et le dit.
+  `FOULEE_OVERPASS`. Sans réponse, la page s'en passe et le dit. Quand ce qu'on garde change de forme (`alentours.VERSION`),
+  l'ancienne lecture sert jusqu'à la nouvelle.
+- *« Explorer »* (`explorer.py`) compte les sorties passées par chaque case de 20 m (`parcours_frequence`, dans la base du membre) et
+  les pose sur les voies : plus il y passe, plus c'est foncé (`CHALEUR` et `shade`, dans `parcours-carte.js`).
 - *Fraîcheur* (`fraicheur.py`) : les traces des séances sont rangées en cases de 30 m, un an en arrière ; la fraîcheur d'un
   parcours est la part prise nulle part depuis 90 jours. La zone habituelle vient des mêmes cases.
-- *Le sol* : le revêtement écrit dans OpenStreetMap, sinon le type de voie ; « sol inconnu » quand ni l'un ni l'autre ne le dit.
+- *Le sol* : le revêtement écrit dans OpenStreetMap, sinon le type de voie ; « sol inconnu » quand ni l'un ni l'autre ne le dit. Une
+  allée (`highway=footway`) sans sol ni lumière en est une : elle coûte au moteur comme ce qu'on ne veut pas, route ou chemin.
 - *Calendrier* : un parcours prévu y est un événement `parcours:ID` (gardé quand le calendrier Garmin est relu), ou s'attache à
   la séance de course du jour. Il ne part pas au coach.
 - *Montre* (`relais/garmin_parcours.py`) : par la Courses API de Garmin, à activer sur l'appli du portail développeur ; chaque

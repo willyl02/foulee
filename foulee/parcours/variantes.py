@@ -152,7 +152,7 @@ def varier(base: Trace, mais: str, demande: Demande, moteur, *, rng: random.Rand
                 # plus plat se cherche loin : le parcours qui y gagne le plus passe avant celui qui ressemble le plus
                 p.note = ((2.2 if mais == "plat" else 1.5) * max(0.0, goal - better) / goal + (0 if mais == "ailleurs" else 1 - shared) + 3 * p.mesures["double"]
                           + drift(mais, base, trace)
-                          + (4 * p.mesures["grand_axe"] if d.eviter_grands_axes else 0) + jugement.block_gap(p, d)
+                          + (4 * jugement.main_road(p.mesures) if d.eviter_grands_axes else 0) + jugement.block_gap(p, d)
                           + sum(w.poids * w.ecart(p.mesures) for w in jugement.envies(d)))
             known[id(trace)] = p
         return known[id(trace)]
