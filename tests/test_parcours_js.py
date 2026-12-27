@@ -360,6 +360,20 @@ console.log(marque(list[0]).includes("Tracé en cours"), present(list[1]) === li
                       "true 1 12,0 km 80 m D+ 50 % chemin Retouche en cours", "false 1 8,0 km 80 m D+ 50 % chemin Le &lt;lac&gt;", "true true null undefined"]
 
 
+# ------------------------------------------------------------------ pendant la recherche
+def test_a_search_says_where_it_stands(tmp_path):
+    """Une barre fine en haut de la carte : on ne la voyait pas, et l'on croyait que rien ne se passait."""
+    assert _module(tmp_path, """
+const { attente, dire } = await import("./js/parcours-attente.js");
+for (const state of [{}, { attend: true }, { essais: 1 }, { essais: 142, retenus: 1 }, { essais: 900, retenus: 6 }]) console.log(dire(state));
+const parts = {}; let drawn = 0;
+const box = { hidden: true, set innerHTML(x) { drawn += 1; }, querySelector: (what) => (parts[what] ||= { style: {} }) };
+const panel = attente(box); panel.show({}, "Je cherche…"); panel.show({ progression: 0.42, essais: 30 }, "Je cherche…");
+console.log(drawn, box.hidden, parts.strong.textContent, parts.b.textContent, parts[".fait"].style.strokeDasharray); panel.hide(); console.log(box.hidden);
+""").splitlines() == ["Je lis les chemins autour de ton départ.", "Une autre recherche se termine : la tienne suit.", "1 parcours comparé.",
+                      "142 parcours comparés, 1 retenu.", "900 parcours comparés, 6 retenus.", "1 false Je cherche… 42\u00a0% 42 100", "true"]
+
+
 # ------------------------------------------------------------------ « Explorer » : mes vraies traces, d'autant plus foncées que j'y passe
 HEAT = """
 const { chaleur, crossing, flat, scale, shade } = await import("./js/parcours-chaleur.js");

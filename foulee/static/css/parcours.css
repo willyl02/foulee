@@ -121,7 +121,30 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-scene .leaflet-popup-content-wrapper, .pc-scene .leaflet-popup-tip { background: var(--surface); color: var(--ink); }
 
 .pc-resume { display: none; }
-.pc-avance { position: absolute; inset: 0 0 auto; height: 4px; z-index: 6; background: color-mix(in srgb, var(--gr-red) 18%, transparent); }
+/* la recherche en route : une tuile au milieu de la carte, qui laisse la main passer dessous */
+.pc-avance { position: absolute; inset: 0; z-index: 1001; display: grid; place-items: center; padding: 14px; pointer-events: none; }
+.pc-cherche { display: grid; justify-items: center; gap: 12px; width: min(300px, 100%); padding: 20px 22px 18px; border-radius: 18px; background: color-mix(in srgb, var(--surface) 80%, transparent); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+  box-shadow: var(--shadow), inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); font: 400 14px/1.45 var(--font); text-align: center; animation: pc-cherche .25s ease-out; }
+.pc-cherche strong { display: block; font-size: 16.5px; font-weight: 600; text-wrap: balance; }
+.pc-cherche p { margin: 3px 0 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pc-boucle { position: relative; width: 116px; height: 116px; }
+.pc-boucle svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pc-boucle path { fill: none; stroke-width: 5; stroke-linejoin: round; stroke-linecap: round; }
+.pc-boucle .fond { stroke: color-mix(in srgb, var(--ink) 20%, transparent); }
+.pc-boucle .fait { stroke: var(--gr-red); stroke-dasharray: 0 100; transition: stroke-dasharray 1.3s ease-out; }
+.pc-boucle .coureur { fill: #fff; stroke: var(--gr-red); stroke-width: 3.5; offset-rotate: 0deg; animation: pc-coureur 2.8s linear infinite; }
+.pc-boucle b { position: absolute; inset: 0; display: grid; place-items: center; font: 600 22px/1 var(--font-figures); font-variant-numeric: tabular-nums; }
+@keyframes pc-cherche { from { opacity: 0; transform: scale(.95); } }
+@keyframes pc-coureur { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+/* il place un point, dessine sa zone ou retouche : le milieu de la carte est à lui */
+.pc-vise .pc-avance, .pc-zone .pc-avance { display: none; }
+.pc-trace .pc-avance { align-items: start; }
+.pc-trace .pc-cherche { grid-template-columns: auto minmax(0, 1fr); align-items: center; width: auto; padding: 9px 16px 9px 11px; text-align: left; }
+.pc-trace .pc-cherche strong { font-size: 14px; }
+.pc-trace .pc-cherche p { margin: 0; font-size: 13px; }
+.pc-trace .pc-boucle { width: 38px; height: 38px; }
+.pc-trace .pc-boucle b { display: none; }
+.pc-trace .pc-boucle path { stroke-width: 9; }
 /* les calques de la carte : ce qu'on croise, et ce qu'on a déjà couru */
 :root { --pc-reste: #6d4fb8; }
 .pc-calques { position: absolute; z-index: 4; right: 12px; top: 12px; display: grid; gap: 6px; justify-items: end; }
@@ -145,7 +168,6 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-croise { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 13px; color: var(--ink-2); }
 .pc-croise span { display: inline-flex; align-items: center; gap: 5px; }
 .pc-croise svg { flex: none; width: 15px; height: 15px; color: #3987e5; }
-.pc-avance span { display: block; height: 100%; width: 0; background: var(--gr-red); transition: width .4s ease; }
 .pc-barre { position: absolute; z-index: 5; left: 14px; right: 14px; top: 14px; padding: 11px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 9px; }
 .pc-barre:has(> span) { grid-template-columns: 1fr auto; align-items: center; width: fit-content; right: auto; max-width: calc(100% - 28px); }
 .pc-compte { justify-content: flex-start; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--ink-2); }
@@ -208,6 +230,7 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-legende { white-space: nowrap; }
 .pc-legende i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 4px 0 9px; }
 @media (min-width: 901px) {
+  .pc-map:has(~ .pc-fiche:not([hidden])) .pc-avance { left: 330px; }  /* au milieu de ce que la fiche laisse voir */
   .pc-tourne { display: none; }  /* les cartes du bas suffisent */
   .pc-vif .pc-entete { flex-wrap: wrap; row-gap: 5px; margin-bottom: -2px; }  /* un nom un peu long garde sa ligne, le repère passe dessous */
   /* trois sols ne tiennent pas à côté de l'altitude */
@@ -322,6 +345,9 @@ button.pc-champ:hover { border-color: var(--base); }
     background: var(--surface); box-shadow: var(--shadow); font-size: 14px; font-weight: 500; text-align: left; }
   .pc-calques { top: 64px; }
   .pc-trace ~ .pc-calques { top: 12px; }  /* en traçant, plus de bandeau au-dessus */
+  .pc-map:not(.pc-trace) .pc-avance { padding-top: 62px; }  /* sous le bandeau du haut */
+  .pc-map:not(.pc-trace):has(~ .pc-fiche:not([hidden])) .pc-cherche { gap: 8px; padding: 13px 18px; }
+  .pc-map:not(.pc-trace):has(~ .pc-fiche:not([hidden])) .pc-boucle { width: 80px; height: 80px; }
   .pc-calques > .btn { width: 38px; min-height: 38px; padding: 0; justify-content: center; }
   .pc-calques > .btn span { display: none; }
   .pc-explorer { position: absolute; right: 46px; top: 0; width: max-content; max-width: min(262px, calc(100vw - 80px)); padding: 9px 11px; font-size: 13px; }  /* à côté des boutons : la carte est courte */

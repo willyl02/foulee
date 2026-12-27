@@ -7,6 +7,7 @@ import { keepFocus } from "./focus.js";
 import * as F from "./format.js";
 import { guard } from "./garde.js";
 import { icon, retour } from "./icons.js";
+import { attente } from "./parcours-attente.js";
 import { centrer, marque, present, vignettes } from "./parcours-bandeau.js";
 import { barre } from "./parcours-barre.js";
 import { Carte, circle, inside } from "./parcours-carte.js";
@@ -56,6 +57,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     props: [], manuel: null, sel: 0, constat: null, tracer: null, cancel: null, plus: false,
     lot: [],  // les propositions de la dernière recherche : à côté peuvent rester mes tracés, et une retouche d'avant
     replie: false, rouvrir: false,  // le bandeau des propositions est baissé ; il l'est le temps d'une retouche
+    vers: "",  // ce que cherche la recherche en route, pour le panneau d'attente
     geste: false,  // il retouche depuis que la recherche est partie
     seance: null,  // le parcours est pour cette séance du calendrier (son rang dans data.seances)
     caler: { actif: true, avant_min: 20, apres_min: 10 },  // placer ses efforts au bon endroit
@@ -78,11 +80,10 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   page.innerHTML = `<div class="pc" data-vue="reglages">
     <section class="pc-panneau" aria-label="Réglages du parcours"></section>
     <section class="pc-scene">
-      <div class="pc-map" aria-label="Carte"></div>
+      <div class="pc-map" aria-label="Carte"><div class="pc-avance" hidden></div></div>
       <button type="button" class="pc-resume" hidden></button>
       <a class="pc-resume pc-vers-mes" href="#/parcours/mes" hidden>${icon("left")}<span>Mes parcours</span></a>
       <div class="pc-calques" hidden></div>
-      <div class="pc-avance" hidden><span></span></div>
       <div class="pc-barre" hidden></div>
       <div class="pc-fiche" hidden></div>
     </section>
@@ -92,6 +93,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   const root = $(".pc"); const panel = $(".pc-panneau"); const bar = $(".pc-barre"); const sheet = $(".pc-fiche"); const strip = $(".pc-bas");
   const fond = boot.reglages?.carte_fond || "osm";
   const carte = new Carte($(".pc-map"), fond);
+  const progress = attente($(".pc-avance"));
   let alive = true;
   keep?.({ dispose() { alive = false; forget(); watchTop.disconnect(); S.tracer?.stop(); carte.dispose(); } });
   // la page tient dans l'écran, sous ce qui la précède (un bandeau de l'administrateur, la barre du téléphone)
@@ -346,12 +348,14 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     try {
       if (!S.zone.id) S.zone = await keepZone({ ...S.zone, depart: S.zone.depart && inside(S.zone.depart, S.zone.contour) ? S.zone.depart : null });  // chercher dedans, c'est l'accepter
       S.search = true; S.geste = false; if (again !== true) clear(); S.decouvre = discover; drawMap(); drawPanel(); drawStrip(); drawExplorer();
+      S.vers = discover ? "Je cherche des chemins que tu n'as jamais courus…" : again === true ? "Je cherche d'autres parcours…" : "";
+      progress.show({}, S.vers || "Je cherche tes parcours…");
       state = await api.post("/api/parcours/recherche", {
         ...request(f, S.zone, distance()), ...forSession(), zone: { contour: S.zone.contour, interdits: S.zone.interdits }, encore: again, ...(again === true && S.pret ? { pret: S.pret } : {}), ...(discover ? { explorer: true } : {}) });
       if (!alive) return;
       show("carte");
       await follow();
-    } catch (err) { say(err); } finally { S.search = false; if (alive) { $(".pc-avance").hidden = true; drawPanel(); drawStrip(); drawExplorer(); } }
+    } catch (err) { say(err); } finally { S.search = false; if (alive) { progress.hide(); drawPanel(); drawStrip(); drawExplorer(); } }
   }
 
   /** « Celui-là, mais… » : le même, changé d'un mot. ``again`` : d'autres variantes du même. */
@@ -360,12 +364,13 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     const item = again ? S.mais.item : current();
     try {
       S.search = true; S.geste = false; drawPanel(); drawStrip();
+      S.vers = `Je cherche des variantes ${MAIS.find(([key]) => key === mot)[3]}…`; progress.show({}, S.vers);
       state = await api.post("/api/parcours/recherche", { ...request(f, S.zone, distance()), ...forSession(), zone: S.zone?.contour ? { contour: S.zone.contour, interdits: S.zone.interdits } : { contour: circle(item.points[0], 5000) },
         depart: item.points[0].slice(0, 2), arrivee: null, base: { points: item.points, sol: item.sol, traits: item.traits || "" }, mais: mot, encore: again });
       if (!alive) return;
       S.mais = { mot, item }; S.puces = false;
       await follow();
-    } catch (err) { say(err); } finally { S.search = false; if (alive) { $(".pc-avance").hidden = true; drawPanel(); drawStrip(); drawSheet(); } }
+    } catch (err) { say(err); } finally { S.search = false; if (alive) { progress.hide(); drawPanel(); drawStrip(); drawSheet(); } }
   }
 
   /** Des boucles d'entraînement qui ressemblent à une course : la même part de chemin, le même dénivelé au kilomètre. */
@@ -407,15 +412,13 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   async function follow() {
-    const progress = $(".pc-avance");
     while (alive && state.en_cours) {
-      progress.hidden = false;
-      progress.firstElementChild.style.width = `${Math.round(8 + state.progression * 92)}%`;
+      progress.show(state, S.vers || "Je cherche tes parcours…");
       await new Promise((ok) => { setTimeout(ok, 450); });
       state = await api.get("/api/parcours/recherche", null, { fresh: true });
     }
     if (!alive) return;
-    progress.hidden = true;
+    progress.hide();
     if (state.erreur) { toast(state.erreur, { error: true }); show("reglages"); return; }
     receive();
   }

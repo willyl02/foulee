@@ -361,8 +361,10 @@ def test_a_zone_almost_all_forbidden_does_not_hang():
 def test_progress_and_time_limit():
     seen = []
     demand = Demande(depart=CENTRE, zone=ZONE, distance_m=10_000)
-    chercher(demand, FauxMoteur(), rng=random.Random(1), suivi=seen.append)
-    assert seen == sorted(seen) and seen[-1] == 1
+    chercher(demand, FauxMoteur(), rng=random.Random(1), suivi=lambda *x: seen.append(x))
+    parts, tried, kept = zip(*seen)
+    assert list(parts) == sorted(parts) and parts[-1] == 1
+    assert list(tried[:-1]) == sorted(tried[:-1]) and tried[0] > 0 and kept[-1] == 6      # ce que le panneau d'attente annonce
     began = time.monotonic()
     chercher(demand, FauxMoteur(), rng=random.Random(1), limite_s=0.3)
     assert time.monotonic() - began < 2

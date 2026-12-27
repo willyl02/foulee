@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import math
 import random
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 
 from . import calage, geo, jugement
 from .demande import BALANCED, Demande
-from .generateur import Resultat, _Recherche, commun
+from .generateur import Resultat, Suivi, _Recherche, commun
 from .jugement import DOUBLE, DOUBLE_OK, Proposition
 from .moteur import ParcoursError, Trace
 
@@ -132,7 +132,7 @@ class _Autour(_Recherche):
 
 
 def varier(base: Trace, mais: str, demande: Demande, moteur, *, rng: random.Random | None = None, frais=None,
-           deja: Sequence[Trace] = (), suivi: Callable[[float], None] | None = None, limite_s: float = LONG_S) -> Resultat:
+           deja: Sequence[Trace] = (), suivi: Suivi | None = None, limite_s: float = LONG_S) -> Resultat:
     """Le parcours de départ, puis jusqu'à cinq variantes, de la plus proche de ce qu'on demande à la moins proche."""
     d = demande_pour(demande, base, mais)
     d.check()
@@ -164,7 +164,7 @@ def varier(base: Trace, mais: str, demande: Demande, moteur, *, rng: random.Rand
                 chosen.append(p)
         return chosen
 
-    traces = search.run(suivi or (lambda part: None), pick)
+    traces = search.run(suivi or (lambda part, tried, kept: None), pick)
     chosen = pick([t for t in traces if search.near(t) and all(geo.inside(p, d.zone) for p in t.points)])
     if not chosen:
         some = "d'autre" if deja else "de"

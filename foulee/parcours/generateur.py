@@ -53,6 +53,9 @@ TURN_M, TURN_ROAD_M = 15, 100   # tourner à angle droit vaut tant de mètres de
 WORKERS = 2                  # le serveur a peu de cœurs, et le moteur n'en prend pas plus
 POOL, POOL_S = 4_000, 1.0     # les points de passage possibles, et le temps qu'on passe à les tirer
 
+# Où en est la recherche : sa part faite (0 à 1), les parcours comparés, et ceux qu'on montrerait déjà
+Suivi = Callable[[float, int, int], None]
+
 
 @dataclass
 class Resultat:
@@ -336,11 +339,12 @@ class _Recherche:
         return out
 
     # -------------------------------------------------- tous les essais
-    def run(self, suivi: Callable[[float], None], choix: Callable[[list[Trace]], list[Proposition]]) -> list[Trace]:
+    def run(self, suivi: Suivi, choix: Callable[[list[Trace]], list[Proposition]]) -> list[Trace]:
         """Toutes les boucles essayées. ``choix`` dit, lot après lot, ce qu'on en montrerait : c'est lui qui dit quand
         s'arrêter, pas le nombre de boucles de la bonne longueur."""
         d, found, keys, bred = self.d, [], set(), set()
-        longest, better, shown, began = 0.0, 0, 0, time.monotonic()
+        longest, better, done, began = 0.0, 0, 0.0, time.monotonic()
+        patient = BATCHES if self.pieces else LATER                # découvrir se mérite : on cherche jusqu'au bout
         with ThreadPoolExecutor(WORKERS) as pool:
             for batch in range(BATCHES):
                 if time.monotonic() > self.end:
@@ -361,8 +365,10 @@ class _Recherche:
                     if id(p.trace) not in bred:
                         bred.add(id(p.trace))
                         self.cross.ajouter(p.trace, self.size(p.trace) if d.courbe else None)
-                shown = max(shown, len(picked))
-                suivi(min(0.99, max((batch + 1) / BATCHES, (time.monotonic() - began) / LONG_S, 0.9 * shown / self.wanted)))
+                # ce qu'il reste vraiment à attendre : le compte y est souvent dès le 2e lot, et l'on cherche encore mieux jusqu'au 8e
+                left = patient if len(picked) == self.wanted else BATCHES
+                done = min(0.99, max(done, (batch + 1) / left, (time.monotonic() - began) / LONG_S))
+                suivi(done, len(found), len(picked))
                 size = max(map(self.size, found), default=0.0)
                 if size > longest * 1.02:
                     longest, better = size, batch
@@ -370,7 +376,6 @@ class _Recherche:
                     self.zigzag = min(8, self.zigzag + 2)
                 if not near and batch >= better + 3:
                     break                            # la zone n'y suffit pas
-                patient = BATCHES if self.pieces else LATER        # découvrir se mérite : on cherche jusqu'au bout
                 if len(picked) == self.wanted and (batch + 1 >= patient or (batch + 1 >= SOON and
                                                                             statistics.mean(p.note for p in picked) < FINE)):
                     break
@@ -457,16 +462,16 @@ class _Choix:
 
 
 def chercher(demande: Demande, moteur, *, rng: random.Random | None = None, frais=None, deja: Sequence[Trace] = (),
-             suivi: Callable[[float], None] | None = None, limite_s: float = LONG_S) -> Resultat:
+             suivi: Suivi | None = None, limite_s: float = LONG_S) -> Resultat:
     """Jusqu'à six propositions, et ce que la zone ne permet pas. ``frais`` : un objet dont ``part(trace)`` dit la part
     pas prise depuis trois mois ; ``deja`` : les tracés déjà montrés."""
     demande.check()
-    suivi = suivi or (lambda part: None)
+    suivi = suivi or (lambda part, tried, kept: None)
     search, choix = _Recherche(demande, moteur, rng or random.Random(), limite_s, frais), _Choix(demande, frais, deja)
     traces = [t for t in search.run(suivi, choix.pick) if all(geo.inside(p, demande.zone) for p in t.points)]
     near = [t for t in traces if search.near(t)]
     fair, chosen = choix.fair(near), choix.pick(near, (SHARED, SHARED_MORE))
-    suivi(1)
+    suivi(1, len(traces), len(chosen))
     if not chosen and fair and deja:
         return Resultat([], {"quoi": "fini", "valeur": None,
                              "texte": "J'ai fait le tour pour ces réglages : change la distance, la part de chemin ou la zone "
