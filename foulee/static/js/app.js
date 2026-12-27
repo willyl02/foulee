@@ -40,6 +40,7 @@ import * as H from "./tiles-home.js";
 import * as W from "./tiles-withings.js";
 import * as J from "./tiles-jour.js";
 import { watchTypography } from "./typographie.js";
+import { installBulles } from "./bulles.js";
 
 const RENDERERS = {
   kpi: D.kpi, serie: D.serie, charge: D.charge, zones: D.zones, calendrier: D.calendrier, nuage: D.nuage,
@@ -1425,4 +1426,5 @@ function syncToast(sources) {
 }
 
 watchTypography();
+installBulles();
 start();

@@ -3314,12 +3314,21 @@ details.co-foldcard > summary:focus-visible { outline: 2px solid var(--focus); o
 .so-lexique dt::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--genre); }
 .so-lexique dd { margin: 1px 0 0 16px; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
 .so-lexique dd small { display: block; font-size: 12.5px; color: var(--muted); }
+/* un nom qui s'explique : un petit « ? », et sa bulle à la souris, au clavier ou d'un toucher (explique.js). Assez grand pour le doigt,
+   sans prendre plus de place que le mot */
+.aide { display: inline-flex; align-items: center; gap: 4px; margin: -8px; padding: 8px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; white-space: nowrap;
+  vertical-align: top; cursor: help; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.aide svg { flex: none; width: 13px; height: 13px; }
+.aide:hover, .aide[aria-describedby] { color: var(--ink); }
+.aide:focus-visible { outline-offset: -6px; }  /* au clavier : le cadre entoure le mot, pas le chiffre du dessous */
 /* une info-bulle (bulles.js) */
 .bulle { position: fixed; z-index: 1000; width: max-content; max-width: min(290px, calc(100vw - 16px)); padding: 9px 12px 10px; border-radius: 12px; background: var(--surface); color: var(--ink);
   box-shadow: 0 0 0 1px var(--hair), var(--shadow); pointer-events: none; animation: anim-in .12s ease-out; }
 .bulle b { display: block; font-size: 14px; font-weight: 600; }
-.bulle p { margin: 2px 0 0; font-size: 13px; line-height: 1.42; color: var(--ink-2); }
+.bulle p { margin: 2px 0 0; font-size: 13px; line-height: 1.42; color: var(--ink-2); white-space: pre-line; }
+.bulle p + p { margin-top: 8px; }
 .bulle small { display: block; margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--hair); font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.bulle.is-aide small { color: var(--ink); }  /* ce qu'on peut lire du chiffre, cette fois : le plus utile */
 /* le bloc où l'on est : une transition se pose juste après */
 .co-bform.is-ici { box-shadow: inset 4px 0 0 var(--genre), inset 0 0 0 1px color-mix(in srgb, var(--genre) 50%, transparent); }
 .co-bform.is-new { animation: co-new 1.2s ease-out; }

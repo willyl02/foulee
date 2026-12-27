@@ -3,6 +3,7 @@
 import * as api from "./api.js";
 import * as C from "./charts.js";
 import { keyState, stepsHTML } from "./etapes.js";
+import { aideHTML, decouplage } from "./explique.js";
 import * as F from "./format.js";
 import { sessionHTML, wireAnalysis } from "./fractions.js";
 import { icon } from "./icons.js";
@@ -19,8 +20,8 @@ function speedText(a) {
   return a.avg_speed ? `${F.dec1(a.avg_speed * 3.6)} km/h` : "–";
 }
 
-function figure(label, value, unit = "") {
-  return `<div><div class="figure-label">${F.escape(label)}</div><div class="figure-value">${F.escape(value)}${unit ? `<small>${F.escape(unit)}</small>` : ""}</div></div>`;
+function figure(label, value, unit = "", aide = null) {
+  return `<div${aide ? " data-bulle-cadre" : ""}><div class="figure-label">${aide ? aideHTML(label, aide) : F.escape(label)}</div><div class="figure-value">${F.escape(value)}${unit ? `<small>${F.escape(unit)}</small>` : ""}</div></div>`;
 }
 
 function keyFigures(a, { extra = false } = {}) {
@@ -41,7 +42,7 @@ function keyFigures(a, { extra = false } = {}) {
     if (F.isNum(a.te_aerobic)) out.push(figure("Effet aérobie", F.dec1(a.te_aerobic)));
     if (F.isNum(a.te_anaerobic)) out.push(figure("Effet anaérobie", F.dec1(a.te_anaerobic)));
     if (F.isNum(a.pct_vma)) out.push(figure("Part de VMA", F.int(a.pct_vma), "%"));
-    if (a.decouplage) out.push(figure("Découplage", F.dec1(a.decouplage.derive_pct), "%"));
+    if (a.decouplage) out.push(figure("Découplage", F.dec1(a.decouplage.derive_pct), "%", decouplage(a)));
     if (F.isNum(a.vo2max)) out.push(figure("VO2max", F.int(a.vo2max)));
   }
   return out.join("");
