@@ -287,6 +287,30 @@ console.log(flat.line, flat.html.includes("kpi--tall"), (await draw([null, 71, 7
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js absent")
+def test_a_planned_session_never_says_plan_without_one(tmp_path):
+    """« ton plan » se lisait sous les séances du calendrier Garmin, sans le moindre plan dans Foulée ; et « ta montre l'a à la
+    synchro » sous une séance qui n'y était pas."""
+    assert _module(tmp_path, """
+const { whence, plannedCard } = await import("./js/tiles-jour.js");
+console.log(["coach", "plan", "parcours", "garmin", "agenda", undefined].map((origine) => whence({ type: "seance", origine })).join(" / "), "/", whence({ type: "course", origine: "garmin" }));
+const card = (p) => plannedCard({ type: "seance", statut: "aujourdhui", titre: "Footing", sport: "course", ...p }, 15, "2026-12-27");
+const said = (p) => { const html = card(p); return [html.includes("Ta montre la reçoit"), html.includes("inline-actions"), html.includes("data-watch")].join(); };
+console.log(said({ origine: "garmin", sur_montre: true }), said({ origine: "plan" }), said({ origine: "agenda" }), said({ origine: "coach", coach: true, coach_id: 4 }),
+  said({ origine: "garmin", sur_montre: true, statut: "fait" }));
+console.log(/ton plan/.test(card({ origine: "garmin", sur_montre: true })), card({ origine: "garmin", minutes: 45 }).includes("de ton calendrier Garmin · ≈"));
+""").splitlines() == ["de ton coach / de ton plan / ton parcours / de ton calendrier Garmin / de ton agenda /  / ta course",
+                      "true,true,false false,false,false false,false,false false,true,true false,false,false", "false true"]
+
+
+def test_the_coach_pages_say_calendar_rather_than_plan():
+    """Le relais ne sait pas si une séance vient d'un plan, de Garmin ou d'un agenda : « son calendrier » est toujours vrai."""
+    for name in ("coach-cal.js", "coach-fiche.js"):
+        text = (JS / name).read_text(encoding="utf-8")
+        assert not re.search(r"""["'>][ts]on plan["'<]""", text), name      # « Son plan <vers sa course> », lui, en est un vrai
+        assert "son calendrier" in text
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js absent")
 def test_the_session_of_the_day_follows_the_day(tmp_path):
     """En haut de l'Accueil, trois moments : rien de prévu (une ligne, et la prochaine séance), avant, après (le prévu face
     au fait). Seulement ce qui se compare : pas de durée quand le plan n'en donne pas."""

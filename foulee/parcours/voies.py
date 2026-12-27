@@ -13,6 +13,7 @@ MAIN = {"primary", "primary_link", "secondary", "secondary_link"}
 ROADS = {"tertiary", "tertiary_link", "unclassified", "residential", "living_street", "road"}
 TRAILS = {"track", "path", "bridleway"}
 LIVED_IN = {"residential", "living_street", "pedestrian"}
+TOWN = {"pedestrian", "cycleway"}                    # en dur, presque toujours, quand la carte ne dit pas leur sol
 ROUGH = {"very_bad", "horrible", "very_horrible", "impassable"}
 SLOW = {"urban", "10", "20", "30", "40", "50"}
 FAST = {"rural", "70", "80", "90", "100", "110"}
@@ -45,8 +46,9 @@ def _narrow(known: dict[str, str]) -> bool:
 def ground(text: str | dict) -> str:
     """« c » chemin roulant, « s » sentier, « r » route, « g » grand axe, « i » inconnu.
 
-    Le revêtement tranche s'il est écrit ; il l'est rarement, et le type de voie en dit alors assez pour une piste ou une
-    départementale. Pas pour une voie de service ou une allée : on le dit, au lieu de deviner."""
+    Le revêtement tranche s'il est écrit ; il l'est rarement, et le type de voie en dit alors assez pour une piste, une
+    départementale, une piste cyclable, un trottoir. Pas pour une voie de service, ni pour une allée sans lumière (l'allée
+    des bords de rivière est dessinée comme celle d'un square) : on le dit, au lieu de deviner."""
     known = text if isinstance(text, dict) else tags(text)
     way, surface = known.get("highway"), known.get("surface")
     if way in MAIN:
@@ -54,7 +56,7 @@ def ground(text: str | dict) -> str:
     soft = "s" if _narrow(known) else "c"
     if surface:
         return "r" if surface in PAVED else soft
-    if way in ROADS:
+    if way in ROADS or way in TOWN or way == "footway" and _lit(known):
         return "r"
     if way in TRAILS:
         return "r" if known.get("tracktype") == "grade1" else soft

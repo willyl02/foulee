@@ -40,6 +40,7 @@ import * as H from "./tiles-home.js";
 import * as W from "./tiles-withings.js";
 import * as J from "./tiles-jour.js";
 import { watchTypography } from "./typographie.js";
+import { installBulles } from "./bulles.js";
 
 const RENDERERS = {
   kpi: D.kpi, serie: D.serie, charge: D.charge, zones: D.zones, calendrier: D.calendrier, nuage: D.nuage,
@@ -1211,7 +1212,7 @@ function showParcours(path, params) {
   renderNav();
   window.scrollTo(0, 0);
   const draw = path === "/parcours/mes" ? renderMesParcours : renderParcours;
-  draw($("#page"), state.boot, { toast, params, keep: (disposable) => state.pass.disposers.push(disposable) });
+  draw($("#page"), state.boot, { toast, params, sync: startSync, keep: (disposable) => state.pass.disposers.push(disposable) });
 }
 
 function showFeedback(params) {
@@ -1412,7 +1413,7 @@ function syncToast(sources) {
   const done = [];
   const failed = [];
   if (g?.erreur) failed.push(several ? `Garmin : ${g.erreur}` : g.erreur);
-  else if (g) done.push(`${F.count(g.seances_nouvelles || 0, "nouvelle séance", "nouvelles séances")}${g.fit ? `, ${F.count(g.fit, "fichier")} FIT` : ""}${g.erreurs?.length ? `, ${F.count(g.erreurs.length, "alerte")} dans le journal` : ""}`);
+  else if (g) done.push(`${F.count(g.seances_nouvelles || 0, "nouvelle séance", "nouvelles séances")}${g.fit ? `, ${F.count(g.fit, "fichier")} FIT${g.restent ? ` (encore ${F.int(g.restent)} à reprendre)` : ""}` : ""}${g.erreurs?.length ? `, ${F.count(g.erreurs.length, "alerte")} dans le journal` : ""}`);
   if (w?.erreur) failed.push(several ? `Withings : ${w.erreur}` : w.erreur);
   else if (w) done.push(`mesures Withings à jour${w.erreurs?.length ? ` (${F.count(w.erreurs.length, "alerte")} dans le journal)` : ""}`);
   if (s?.erreur) failed.push(several ? `Strava : ${s.erreur}` : s.erreur);
@@ -1425,4 +1426,5 @@ function syncToast(sources) {
 }
 
 watchTypography();
+installBulles();
 start();

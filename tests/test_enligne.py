@@ -23,7 +23,7 @@ OPEN = {
     "PUT /api/parcours/zones", "DELETE /api/parcours/zones/{zone_id}", "POST /api/parcours/evites",
     "DELETE /api/parcours/evites/{place_id}", "POST /api/parcours/mes", "GET /api/parcours/mes/{route_id}",
     "PUT /api/parcours/mes/{route_id}", "DELETE /api/parcours/mes/{route_id}", "GET /api/parcours/mes/{route_id}/gpx",
-    "POST /api/parcours/gpx", "POST /api/parcours/troncons", "GET /api/parcours/seances",
+    "POST /api/parcours/gpx", "POST /api/parcours/troncons", "POST /api/parcours/tirer", "GET /api/parcours/seances",
     "PUT /api/parcours/mes/{route_id}/date", "POST /api/parcours/mes/{route_id}/montre",
     "DELETE /api/parcours/mes/{route_id}/montre", "GET /api/parcours/conditions", "PUT /api/parcours/lieux",
     "DELETE /api/parcours/lieux/{place_id}", "PUT /api/parcours/recettes", "DELETE /api/parcours/recettes/{recipe_id}",

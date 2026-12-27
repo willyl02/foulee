@@ -36,7 +36,7 @@ def a_son_tour() -> threading.Semaphore:
 
 
 def _blank() -> dict[str, Any]:
-    return {"en_cours": False, "progression": 0.0, "propositions": [], "constat": None, "erreur": None}
+    return {"en_cours": False, "attend": False, "progression": 0.0, "essais": 0, "retenus": 0, "propositions": [], "constat": None, "erreur": None}
 
 
 def oublier() -> None:
@@ -78,7 +78,7 @@ def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False, mont
         if job and job["etat"]["en_cours"]:
             raise DejaEnCours()
         shown = [*(job["montres"] if job and encore else ()), *montres]
-        job = _JOBS[key] = {"le": now, "montres": shown, "ferme": False, "etat": {**_blank(), "en_cours": True}}
+        job = _JOBS[key] = {"le": now, "montres": shown, "ferme": False, "etat": {**_blank(), "en_cours": True, "attend": True}}
 
     def tell(**values: Any) -> None:
         with _LOCK:
@@ -87,7 +87,8 @@ def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False, mont
     def run() -> None:
         try:
             with _TURN:
-                options = {"frais": frais, "deja": list(shown), "suivi": lambda part: tell(progression=round(part, 2))}
+                tell(attend=False)
+                options = {"frais": frais, "deja": list(shown), "suivi": lambda part, tried, kept: tell(progression=round(part, 2), essais=tried, retenus=kept)}
                 found = varier(base, mais, demande, moteur, **options) if base else chercher(demande, moteur, **options)
             shown.extend(p.trace for p in found.propositions[1 if base else 0:])
             del shown[:-SHOWN]
@@ -102,6 +103,6 @@ def lancer(key: str, demande: Demande, moteur, frais, encore: bool = False, mont
             LOG.exception("Recherche de parcours")
             tell(erreur="La recherche a échoué : réessaie, ou change un réglage.")
         finally:
-            tell(en_cours=False, progression=1.0)
+            tell(en_cours=False, attend=False, progression=1.0)
 
     threading.Thread(target=contextvars.copy_context().run, args=(run,), name="foulee-parcours", daemon=True).start()

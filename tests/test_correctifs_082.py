@@ -144,7 +144,7 @@ def _calendar_day(conn, today):
 
 
 def test_the_session_done_goes_to_the_planned_session_it_resembles():
-    """17 novembre : William fait « 21KM-S3-2-Seuil 60 » de son plan ; la « VMA courte » de son coach, prévue le
+    """Un élève fait « 21KM-S3-2-Seuil 60 » de son calendrier ; la « VMA courte » de son coach, prévue le
     même jour, ne doit pas passer « faite »."""
     from datetime import date
 
@@ -153,7 +153,7 @@ def test_the_session_done_goes_to_the_planned_session_it_resembles():
     with db.session() as conn:
         day = _calendar_day(conn, date(2026, 11, 17))
         conn.execute("INSERT INTO activities(id, source, source_id, start_local, date, sport, name, duration_s, moving_s) "
-                     "VALUES ('garmin:7', 'garmin', '7', ?, ?, 'course', 'Mézy-Moulins - 21KM-S3-2-Seuil 60', 3660, 3640)",
+                     "VALUES ('garmin:7', 'garmin', '7', ?, ?, 'course', 'Saint-Aubin - 21KM-S3-2-Seuil 60', 3660, 3640)",
                      (f"{day} 05:30:00", day))
         items = calendrier.plan(conn, date(2026, 11, 17), date(2026, 11, 17), today=date(2026, 11, 18))
     by_title = {i["titre"]: i for i in items}
@@ -196,7 +196,7 @@ def test_the_relay_does_not_credit_the_coach_with_another_session():
         {"genre": "corps", "repetitions": 10, "distance_m": 200, "pct_vma": 100, "recup_min": 0.67}]}]
     plan = [{"date": day, "titre": "21KM-S3-2-Seuil 60", "type": "seance", "sport": "course", "statut": "fait"},
             {"date": day, "titre": "VMA courte", "type": "seance", "sport": "course"}]  # la copie Garmin (0.8.1)
-    seuil = [{"cle": "garmin:7", "date": day, "sport": "course", "nom": "Mézy-Moulins - 21KM-S3-2-Seuil 60",
+    seuil = [{"cle": "garmin:7", "date": day, "sport": "course", "nom": "Saint-Aubin - 21KM-S3-2-Seuil 60",
               "duree_s": 3660}]
     club._with_status(items, seuil, plan, 16.0)
     assert items[0]["statut"] != "fait" and items[0]["seance"] is None

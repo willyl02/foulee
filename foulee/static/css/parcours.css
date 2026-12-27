@@ -83,19 +83,33 @@ button.pc-champ:hover { border-color: var(--base); }
 
 /* ------------------------------------------------------------------- carte */
 .pc-scene { position: relative; min-width: 0; min-height: 0; }
-.pc-map { position: absolute; inset: 0; z-index: 0; background: var(--surface-2); }
-.pc-vise, .pc-trace { cursor: crosshair; }
+.pc-map { position: absolute; inset: 0; z-index: 0; background: var(--surface-2); --pc-trait: var(--gr-red); }
+/* sur « Explorer », l'orange et le rouge disent déjà où l'on passe : le parcours est en bleu */
+.pc-map.pc-chaud { --pc-trait: var(--s1); }
+/* un toucher de la carte y pose quelque chose (« .pc-map » : Leaflet, chargé après, remettait sa main ouverte) */
+.pc-map.pc-vise, .pc-map.pc-pose { cursor: crosshair; }
+/* à la main : une main sur le tracé, il se prend ; fermée tant qu'on le tire */
+.pc-trace .leaflet-interactive { cursor: pointer; }
+.pc-tire, .pc-tire .leaflet-interactive { cursor: grabbing; }
+/* ce qui flotte sur la carte n'arrête pas la main qui tire */
+.pc-tire ~ * { pointer-events: none; }
 :root[data-theme="dark"] .pc-map .leaflet-tile-pane { filter: brightness(.82) saturate(.85); }
 .pc-pt { border-radius: 50%; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); background: #fff; border: 2px solid #15201b; }
 .pc-pt.depart { background: #15201b; border: 3px solid #fff; }
 .pc-pt.arrivee { background: #fff; border: 5px solid #15201b; }
 .pc-pt.passage { background: #eda100; border: 3px solid #fff; }
-.pc-pt.pose { background: #fff; border: 4px solid var(--gr-red); }
+.pc-pt.pose { background: #fff; border: 4px solid var(--pc-trait); }
 .pc-pt.curseur { background: var(--s1); border: 3px solid #fff; }
+.pc-pt.poignee { background: #fff; border: 3px solid var(--pc-trait); box-shadow: 0 0 0 5px color-mix(in srgb, var(--pc-trait) 26%, transparent); }
+/* un repère posé d'office, plus discret qu'un point voulu */
+.pc-pt.repere { border-width: 3px; opacity: .85; }
+/* le point se voit petit et se prend large : un doigt n'est pas précis */
+.pc-pt.pose::before { content: ""; position: absolute; inset: -11px; border-radius: 50%; }
 .pc-pt.choisi { outline: 3px solid var(--s4); outline-offset: 1px; }
 .pc-pt.evite { display: grid; place-items: center; border: 0; background: var(--gr-red); color: #fff; font: 700 13px/1 var(--font); }
-.pc-pt.fleche { border: 0; background: none; box-shadow: none; display: grid; place-items: center; }
-.pc-pt.fleche i { width: 0; height: 0; border: 5px solid transparent; border-top: 0; border-bottom: 9px solid #fff; filter: drop-shadow(0 0 1.5px #7d0f1c); }
+.pc-pt.fleche { border: 0; background: none; box-shadow: none; }
+.pc-pt.fleche svg { display: block; width: 100%; height: 100%; }
+.pc-pt.fleche path { fill: #fff; stroke: color-mix(in srgb, var(--pc-trait) 62%, #000); stroke-width: 1.4; stroke-linejoin: round; }
 /* une cible de 30 px pour le doigt, un point plus petit pour l'œil */
 .pc-pt.coin, .pc-pt.milieu { background: none; border: 0; box-shadow: none; display: grid; place-items: center; }
 .pc-pt.coin::after, .pc-pt.milieu::after { content: ""; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
@@ -107,17 +121,43 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-scene .leaflet-popup-content-wrapper, .pc-scene .leaflet-popup-tip { background: var(--surface); color: var(--ink); }
 
 .pc-resume { display: none; }
-.pc-avance { position: absolute; inset: 0 0 auto; height: 4px; z-index: 6; background: color-mix(in srgb, var(--gr-red) 18%, transparent); }
+/* la recherche en route : une tuile au milieu de la carte, qui laisse la main passer dessous */
+.pc-avance { position: absolute; inset: 0; z-index: 1001; display: grid; place-items: center; padding: 14px; pointer-events: none; }
+.pc-cherche { display: grid; justify-items: center; gap: 12px; width: min(300px, 100%); padding: 20px 22px 18px; border-radius: 18px; background: color-mix(in srgb, var(--surface) 80%, transparent); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+  box-shadow: var(--shadow), inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); font: 400 14px/1.45 var(--font); text-align: center; animation: pc-cherche .25s ease-out; }
+.pc-cherche strong { display: block; font-size: 16.5px; font-weight: 600; text-wrap: balance; }
+.pc-cherche p { margin: 3px 0 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pc-boucle { position: relative; width: 116px; height: 116px; }
+.pc-boucle svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pc-boucle path { fill: none; stroke-width: 5; stroke-linejoin: round; stroke-linecap: round; }
+.pc-boucle .fond { stroke: color-mix(in srgb, var(--ink) 20%, transparent); }
+.pc-boucle .fait { stroke: var(--gr-red); stroke-dasharray: 0 100; transition: stroke-dasharray 1.3s ease-out; }
+.pc-boucle .coureur { fill: #fff; stroke: var(--gr-red); stroke-width: 3.5; offset-rotate: 0deg; animation: pc-coureur 2.8s linear infinite; }
+.pc-boucle b { position: absolute; inset: 0; display: grid; place-items: center; font: 600 22px/1 var(--font-figures); font-variant-numeric: tabular-nums; }
+@keyframes pc-cherche { from { opacity: 0; transform: scale(.95); } }
+@keyframes pc-coureur { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+/* il place un point, dessine sa zone ou retouche : le milieu de la carte est à lui */
+.pc-vise .pc-avance, .pc-zone .pc-avance { display: none; }
+.pc-trace .pc-avance { align-items: start; }
+.pc-trace .pc-cherche { grid-template-columns: auto minmax(0, 1fr); align-items: center; width: auto; padding: 9px 16px 9px 11px; text-align: left; }
+.pc-trace .pc-cherche strong { font-size: 14px; }
+.pc-trace .pc-cherche p { margin: 0; font-size: 13px; }
+.pc-trace .pc-boucle { width: 38px; height: 38px; }
+.pc-trace .pc-boucle b { display: none; }
+.pc-trace .pc-boucle path { stroke-width: 9; }
 /* les calques de la carte : ce qu'on croise, et ce qu'on a déjà couru */
-:root { --pc-fait: #1b7a56; --pc-reste: #a03cb4; }
+:root { --pc-reste: #6d4fb8; }
 .pc-calques { position: absolute; z-index: 4; right: 12px; top: 12px; display: grid; gap: 6px; justify-items: end; }
 .pc-calques .btn { min-height: 34px; padding: 6px 11px; gap: 6px; background: var(--surface); box-shadow: var(--shadow); font-size: 13px; }
 .pc-calques .btn svg { width: 16px; height: 16px; }
 .pc-calques .btn[aria-pressed="true"] { background: var(--btn-ink); color: var(--btn-text); }
-.pc-explorer { display: grid; gap: 5px; justify-items: start; padding: 11px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); font-size: 13.5px; }
+.pc-explorer { display: grid; gap: 5px; justify-items: start; max-width: 262px; padding: 11px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); font-size: 13.5px; }
 .pc-explorer p { margin: 0; }
-.pc-explorer i { display: inline-block; width: 18px; height: 4px; margin: 0 7px 3px 0; border-radius: 3px; background: var(--pc-fait); }
-.pc-explorer i.reste { background: var(--pc-reste); }
+.pc-explorer i.reste { display: inline-block; width: 18px; height: 2px; margin: 0 7px 4px 0; border-radius: 2px; background: var(--pc-reste); }
+.pc-chaleur { display: flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
+.pc-manque { padding-top: 6px; border-top: 1px solid var(--hair); font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+.pc-manque .pc-lien { white-space: normal; }
+.pc-chaleur i { width: 74px; height: 6px; border-radius: 3px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent); }
 .pc-calques .pc-explorer .btn { margin-top: 4px; background: var(--btn-ink); box-shadow: none; }
 .pc-pt.lieu { display: grid; place-items: center; border: 0; border-radius: 50%; background: #fff; color: #1f6fc4; box-shadow: 0 0 0 1.5px currentColor, 0 1px 4px rgba(0, 0, 0, .35); cursor: pointer; }
 .pc-pt.lieu svg { width: 15px; height: 15px; }
@@ -128,23 +168,42 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-croise { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 13px; color: var(--ink-2); }
 .pc-croise span { display: inline-flex; align-items: center; gap: 5px; }
 .pc-croise svg { flex: none; width: 15px; height: 15px; color: #3987e5; }
-.pc-avance span { display: block; height: 100%; width: 0; background: var(--gr-red); transition: width .4s ease; }
 .pc-barre { position: absolute; z-index: 5; left: 14px; right: 14px; top: 14px; padding: 11px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 9px; }
 .pc-barre:has(> span) { grid-template-columns: 1fr auto; align-items: center; width: fit-content; right: auto; max-width: calc(100% - 28px); }
 .pc-compte { justify-content: flex-start; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--ink-2); }
 .pc-compte b { font: 600 22px/1 var(--font-figures); color: var(--ink); }
 .pc-compte input { width: 190px; font-weight: 600; color: var(--ink); }
-.pc-calcul { font-style: normal; color: var(--muted); }
+.pc-conseil { margin: 0; font-size: 14px; color: var(--ink-2); }
+/* « calcul… » ne se montre que si ça dure : d'ordinaire, la réponse arrive avant */
+.pc-calcul { align-self: center; padding-right: 4px; font-size: 13px; font-style: normal; color: var(--muted); animation: pc-calcul .2s .3s both; }
+@keyframes pc-calcul { from { opacity: 0; } }
 .pc-outils { flex-wrap: wrap; justify-content: flex-start; }
 .pc-outils .pc-seg { width: auto; }
 .pc-outils .pc-seg button { padding: 5px 11px; }
 .pc-outils select { padding: 4px 8px; min-height: 32px; font-size: 13.5px; }
-.pc-outils [aria-pressed="true"].btn { background: var(--btn-ink); color: var(--btn-text); }
+.pc-outils .sh button { width: 38px; }
+.pc-outils .sh svg { width: 20px; height: 20px; }
+/* « Mode manuel » : un interrupteur, comme sur Strava */
+.pc-manuel .co-sw { flex: none; width: 34px; height: 20px; margin: 0 0 0 3px; }
+.pc-manuel .co-sw::after { width: 14px; height: 14px; }
+.pc-manuel[aria-checked="true"] .co-sw { background: var(--good); }
+.pc-manuel[aria-checked="true"] .co-sw::after { left: 17px; }
 .pc-fin { margin-left: auto; display: flex; gap: 6px; }
+@media (min-width: 901px) {
+  /* à la main, les outils prennent la place des propositions : rien de ce qu'on regardait sur la carte ne se cache dessous */
+  .pc-trace ~ .pc-barre { top: auto; bottom: 26px; right: 62px; }
+}
 
 /* ------------------------------------------------------- le parcours choisi */
-.pc-fiche { position: absolute; z-index: 4; left: 14px; top: 14px; width: 312px; padding: 14px 16px; border-radius: 13px; background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 10px; max-height: calc(100% - 28px); overflow-y: auto; }
+.pc-fiche { position: absolute; z-index: 4; left: 14px; top: 14px; width: 312px; padding: 14px 16px; border-radius: 13px; background: var(--surface); box-shadow: var(--shadow); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-height: calc(100% - 28px); overflow-y: auto; }
 .pc-fiche p { margin: 0; }
+/* pendant qu'on trace, les outils sont en bas : elle s'arrête au-dessus */
+.pc-fiche.pc-vif { max-height: calc(100% - 186px); }
+.pc-vif .pc-entete { gap: 9px; min-height: 26px; }
+/* en pleine retouche : le même repère sur la fiche et sur la vignette */
+.pc-encours { display: inline-flex; align-items: center; gap: 5px; width: fit-content; padding: 2px 9px 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--s4) 26%, var(--surface)); color: var(--ink); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.pc-encours svg { flex: none; width: 13px; height: 13px; }
+.pc-profil-vide { display: grid; place-items: center; height: 58px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 5%, transparent); font-size: 13px; color: var(--muted); cursor: default; }
 .pc-entete { justify-content: flex-start; gap: 4px; margin: -5px -7px -5px 0; }
 .pc-entete b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-entete .retour { margin: 0 0 0 -9px; }
@@ -171,7 +230,9 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-legende { white-space: nowrap; }
 .pc-legende i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 4px 0 9px; }
 @media (min-width: 901px) {
+  .pc-map:has(~ .pc-fiche:not([hidden])) .pc-avance { left: 330px; }  /* au milieu de ce que la fiche laisse voir */
   .pc-tourne { display: none; }  /* les cartes du bas suffisent */
+  .pc-vif .pc-entete { flex-wrap: wrap; row-gap: 5px; margin-bottom: -2px; }  /* un nom un peu long garde sa ligne, le repère passe dessous */
   /* trois sols ne tiennent pas à côté de l'altitude */
   .pc-lu:has(.pc-legende :is(.sol-g, .sol-s)) { flex-wrap: wrap; }
   .pc-legende:has(.sol-g, .sol-s) { flex-basis: 100%; }
@@ -210,10 +271,17 @@ button.pc-champ:hover { border-color: var(--base); }
 
 /* ------------------------------------------------------------ propositions */
 .pc-bas { grid-column: 2; padding: 12px 16px 16px; background: var(--page); min-width: 0; }
-.pc-edite .pc-bas { display: none; }
+.pc-zone .pc-bas { display: none; }  /* on dessine sa zone : les parcours attendent */
 .pc-tete { margin-bottom: 9px; min-height: 32px; }
-.pc-cartes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 1fr); gap: 9px; overflow-x: auto; padding: 2px; }
-.pc-carte { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 9px 11px; border: 0; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); text-align: left; cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.pc-plier { padding: 0 8px; }
+.pc-plier svg { width: 20px; height: 20px; transition: transform .15s ease; }
+/* baissé, il ne reste que sa première ligne, qui le relève d'un clic */
+.pc-replie .pc-bas { padding: 5px 16px; cursor: pointer; }
+.pc-replie .pc-tete { margin: 0; }
+.pc-replie .pc-bas:hover .pc-plier { border-color: var(--base); }
+.pc-replie .pc-plier svg { transform: rotate(180deg); }
+.pc-cartes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 220px); gap: 9px; overflow-x: auto; padding: 2px; }
+.pc-carte { container-type: inline-size; display: flex; flex-direction: column; gap: 1px; padding: 9px 11px; border: 0; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); text-align: left; cursor: pointer; font-size: 13px; color: var(--ink-2); }
 .pc-carte:hover { box-shadow: inset 0 0 0 1px var(--base); }
 .pc-carte[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--gr-red); }
 .pc-haut { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: -14px; }
@@ -221,7 +289,13 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-forme path { fill: none; stroke: var(--s1); stroke-width: 2; stroke-linejoin: round; }
 .pc-forme circle { fill: var(--ink); }
 .pc-carte[aria-pressed="true"] .pc-forme path { stroke: var(--gr-red); }
-.pc-carte .pc-frais { margin-top: 5px; color: var(--ink); }
+/* la dernière ligne reste en bas, d'une vignette à l'autre */
+.pc-carte > :last-child { margin-top: auto; }
+.pc-carte > :nth-last-child(2) { margin-bottom: 5px; }
+.pc-carte .pc-frais { color: var(--ink); }
+/* en pleine retouche, le repère prend tout le bas : il se voit de loin, même sur une vignette étroite */
+.pc-carte .pc-encours { justify-content: center; width: auto; margin: auto -9px -7px; padding: 5px 4px; border-radius: 0 0 10px 10px; font-size: 12px; }
+@container (max-width: 106px) { .pc-encours svg { display: none; } }
 .pc-carte .pc-forme { min-width: 0; }  /* une carte étroite réduit le dessin, pas la marge */
 .pc-constat { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; padding: 10px 13px; border-radius: 10px;
   background: color-mix(in srgb, var(--s4) 16%, var(--surface)); }
@@ -270,9 +344,13 @@ button.pc-champ:hover { border-color: var(--base); }
   .pc-resume { position: absolute; z-index: 5; left: 12px; right: 12px; top: 12px; display: flex; justify-content: space-between; gap: 10px; padding: 11px 14px; border: 0; border-radius: 11px;
     background: var(--surface); box-shadow: var(--shadow); font-size: 14px; font-weight: 500; text-align: left; }
   .pc-calques { top: 64px; }
+  .pc-trace ~ .pc-calques { top: 12px; }  /* en traçant, plus de bandeau au-dessus */
+  .pc-map:not(.pc-trace) .pc-avance { padding-top: 62px; }  /* sous le bandeau du haut */
+  .pc-map:not(.pc-trace):has(~ .pc-fiche:not([hidden])) .pc-cherche { gap: 8px; padding: 13px 18px; }
+  .pc-map:not(.pc-trace):has(~ .pc-fiche:not([hidden])) .pc-boucle { width: 80px; height: 80px; }
   .pc-calques > .btn { width: 38px; min-height: 38px; padding: 0; justify-content: center; }
   .pc-calques > .btn span { display: none; }
-  .pc-explorer { padding: 9px 11px; font-size: 13px; }
+  .pc-explorer { position: absolute; right: 46px; top: 0; width: max-content; max-width: min(262px, calc(100vw - 80px)); padding: 9px 11px; font-size: 13px; }  /* à côté des boutons : la carte est courte */
   .pc-resume span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pc-resume i { font-style: normal; font-weight: 400; color: var(--muted); }
   .pc-vers-mes { right: auto; justify-content: flex-start; gap: 5px; padding: 10px 16px 10px 9px; color: inherit; text-decoration: none; }
@@ -284,22 +362,33 @@ button.pc-champ:hover { border-color: var(--base); }
   .pc-sols { display: none; }
   .pc-alt { height: 44px; }
   .pc-bas { padding: 0 16px 12px; background: var(--surface); }
-  .pc-bas .pc-cartes, .pc-tete b { display: none; }
+  .pc-bas .pc-cartes, .pc-tete b, .pc-plier { display: none; }  /* une proposition à la fois : rien à baisser */
   .pc-tete, .pc-tete .pc-ligne { flex: 1; margin: 0; justify-content: stretch; }
   .pc-scene:has(> .pc-fiche:not([hidden])) + .pc-bas [data-fermer] { display: none; }  /* la croix de la fiche suffit */
   .pc-tete .btn { flex: 1; min-height: 40px; }
   .pc-constat { margin: 0 0 8px; }
   .pc-barre { left: 8px; right: 8px; top: 8px; padding: 9px 10px; }
   .pc-barre .btn-small { padding: 7px 10px; }
+  .pc-edite .pc-bas { display: none; }  /* les flèches de la fiche passent aux autres */
   .pc-edite .pc-barre { position: relative; order: 2; left: 0; right: 0; top: 0; border-radius: 0; box-shadow: 0 -4px 18px rgba(21, 32, 27, .14); }
+  /* en traçant : les chiffres et le profil, pas plus, et les outils dessous ; la carte garde la place */
+  .pc-fiche.pc-vif { max-height: none; padding-bottom: 6px; }
+  .pc-vif.pc-seul .pc-entete, .pc-vif > p:not(.pc-profil) { display: none; }
+  .pc-vif .pc-entete { gap: 6px; }
+  .pc-vif .pc-tourne:last-child { margin-left: auto; }
+  .pc-scene:has(> .pc-vif:not([hidden])) .pc-barre { padding-top: 4px; box-shadow: none; }
+  .pc-scene:has(> .pc-vif:not([hidden])) .pc-map { min-height: max(200px, 30dvh); }  /* petit téléphone : « Terminer » reste à l'écran */
   .pc-fin { margin-left: 0; flex: 1 0 100%; }
   .pc-fin .btn { flex: 1; }
+  .pc-calcul { position: absolute; right: 10px; bottom: 61px; }  /* au-dessus de « Terminer », sans pousser les boutons */
   .pc-compte input { flex: 1 0 100%; }
   .pm-liste { grid-template-columns: minmax(0, 1fr); }
 }
 /* La barre du bas et celle du haut (barre.js, app.css) : la page s'arrête au-dessus de l'une, et son titre est dans l'autre */
 @media (max-width: 640px) {
   .pc { margin-bottom: -24px; }
+  [data-t="reverse"] { align-self: stretch; }
+  [data-t="reverse"] span { display: none; }  /* les outils tiennent sur une ligne */
   .pc-titre:has(> .in-bar) { display: contents; }
   .pm { padding: 12px 0 8px; }
 }

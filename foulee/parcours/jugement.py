@@ -12,10 +12,13 @@ from .moteur import Trace
 
 SIX = 6
 TURN = 0.4                   # un demi-tour : accepté quand il le faut, jamais recherché
+CORNERS, CORNER = 1.0, 0.3   # sur route, chaque virage par kilomètre au-delà du premier se paie
+KNOT = 0.15                  # une boucle qui se recoupe (un « 8 », une anse au bout) : moins belle qu'une boucle simple
 DOUBLE = 0.15                # au-delà, on repasse trop au même endroit
 DOUBLE_OK = 0.6              # … quand le coureur accepte les passages en double
 OFF_SHARE = 0.10             # la part de chemin s'écarte plus que ça de la demande : on le dit
 SOL = 0.15                   # une boucle tient la demande : sa part de chemin est à 15 points près…
+SOME, NONE = 0.2, 0.04       # … mais en dessous de 20 % demandés, de moins en moins, jusqu'à 4 points quand on n'en veut pas ;
 AXES = 0.10                  # … elle ne fait que croiser les grands axes, ou en sortir (« éviter les grands axes »)…
 RELIEF = 0.35                # … et son relief est au bon endroit, de la plus plate trouvée (0) à la plus vallonnée (1)
 SLOPE = 10.0                 # moins de 10 m de D+ par km entre ces deux-là : le relief ne départage presque plus
@@ -89,8 +92,39 @@ def _stable(m: dict, d: Demande) -> float:
     return m["chemin"] - (m.get("boue") or 0.0) if d.pluie else m["chemin"]
 
 
+def off_share(share: float, unknown: float, d: Demande) -> float:
+    """De combien une part de chemin s'écarte de la demande. Un sol que la carte ne connaît pas est compté du mauvais côté. Près
+    d'un bout du curseur, l'autre côté ne gêne pas : « 10 % » veut dire 10 % au plus, « 80 % » au moins."""
+    if d.sol_libre:
+        return 0.0
+    less, more = d.part_chemin - share, share + unknown - d.part_chemin
+    return max(0.0, 0.0 if d.part_chemin <= SOME else less, 0.0 if d.part_chemin >= 1 - SOME else more)
+
+
 def ground_gap(m: dict, d: Demande) -> float:
-    return 0.0 if d.sol_libre else abs(_stable(m, d) - d.part_chemin)
+    return off_share(_stable(m, d), m["inconnu"], d)
+
+
+def extra_trail(m: dict, d: Demande) -> float:
+    """Le chemin en trop, sol inconnu compris."""
+    return 0.0 if d.sol_libre else max(0.0, _stable(m, d) + m["inconnu"] - d.part_chemin)
+
+
+def trail_room(part: float) -> tuple[float, float]:
+    """Le chemin en trop qu'on tolère, et ce qu'on tolère de plus que la meilleure. « 0 % », ce n'est pas « un peu » : plus le
+    curseur s'en approche, moins un bout de sentier passe."""
+    loose = min(1.0, part / SOME)
+    return NONE + (SOL - NONE) * loose, 0.02 + 0.08 * loose
+
+
+def main_road(m: dict) -> float:
+    """La part de grand axe qu'on évite : hors des bourgs. Dans un bourg, c'est la grand-rue, avec ses trottoirs."""
+    return m.get("axe_dehors", m["grand_axe"])
+
+
+def zigzag_gap(m: dict, d: Demande) -> float:
+    """Ce qu'un parcours a de trop en changements de direction, par kilomètre."""
+    return d.fluide * max(0.0, m.get("virages", 0) / m["distance_m"] * 1000 - CORNERS)
 
 
 def climb_gap(good: list[Proposition], d: Demande) -> Callable[[Proposition], float]:
@@ -125,22 +159,31 @@ def newness(fresh: float | None, level: int) -> float:
     return {USUAL: 2.5 * fresh, 2: 1.0 * fresh, 4: 1.6 * (1 - fresh), NEW: 3.5 * (1 - fresh)}.get(level, 0.6 * (1 - fresh))
 
 
+def draft_note(d: Demande) -> Callable[[float, float, float], float]:
+    """La note d'une boucle dont on ne sait encore que l'essentiel (croisement.py), avec les mêmes poids que ``score``."""
+    def note(share: float, double: float, corners: float) -> float:
+        return 4 * max(0.0, off_share(share, 0.0, d) - 0.03) + 3 * double + CORNER * d.fluide * max(0.0, corners - CORNERS)
+    return note
+
+
 def score(good: list[Proposition], d: Demande) -> None:
     """La note : 0 est parfait. Ce que le coureur a demandé pèse le plus lourd ; la fraîcheur départage."""
     climb, wishes = climb_gap(good, d), envies(d)
     for p in good:
         m = p.mesures
-        p.note = (4 * max(0.0, ground_gap(m, d) - 0.03) + 1.5 * climb(p) + 3 * m["double"] + TURN * m["demi_tours"] + 0.4 * m["inconnu"]
-                  + (4 * m["grand_axe"] if d.eviter_grands_axes else 0) + 0.25 * min(12.0, steep_gap(p, d))
+        p.note = (4 * max(0.0, ground_gap(m, d) - 0.03) + 1.5 * climb(p) + 3 * m["double"] + TURN * m["demi_tours"]
+                  + CORNER * zigzag_gap(m, d) + KNOT * m.get("croisements", 0)
+                  + (4 * main_road(m) if d.eviter_grands_axes else 0) + 0.25 * min(12.0, steep_gap(p, d))
                   + sum(w.poids * w.ecart(m) for w in wishes) + newness(p.fraicheur, d.nouveaute) + 3 * block_gap(p, d))
 
 
 def fideles(good: list[Proposition], d: Demande) -> list[Proposition]:
     """Les boucles qui tiennent la demande ou, si la zone ne le permet pas, celles qui s'en approchent le plus. Une boucle à
     moitié dans les bois n'a rien à faire dans une demande de route quand il y en a une à 10 %."""
-    gaps = [(lambda p: p.mesures["grand_axe"] if d.eviter_grands_axes else 0.0, AXES, 0.05),
+    gaps = [(lambda p: main_road(p.mesures) if d.eviter_grands_axes else 0.0, AXES, 0.05),
             # après la pluie, moins de chemin vaut mieux que de la boue : on est moins strict sur la part
-            (lambda p: ground_gap(p.mesures, d), *((2 * SOL, 0.20) if d.pluie else (SOL, 0.10))), (climb_gap(good, d), RELIEF, 0.20),
+            (lambda p: ground_gap(p.mesures, d), *((2 * SOL, 0.20) if d.pluie else (SOL, 0.10))),
+            (lambda p: extra_trail(p.mesures, d), *trail_room(d.part_chemin)), (climb_gap(good, d), RELIEF, 0.20),
             (lambda p: steep_gap(p, d), STEEP_OK, 1.0), (lambda p: block_gap(p, d), BLOCKS_OK, 0.25)]
     gaps += [(lambda p, w=w: w.ecart(p.mesures), w.fin, w.marge) for w in envies(d)]
     if d.nouveaute in (USUAL, NEW) and all(p.fraicheur is not None for p in good):
@@ -160,7 +203,7 @@ def _levers(d: Demande, near: list[Trace], gap: float) -> list[dict]:
     """Ce qui rapprocherait nettement de la part de chemin demandée, d'après les boucles trouvées : accepter les grands axes,
     ou de repasser au même endroit. Chacun avec la part de chemin qu'il donne."""
     def best(axes: bool, double: bool) -> float | None:
-        shares = [_stable(t.mesures(), d) for t in near if (axes or t.mesures()["grand_axe"] <= AXES)
+        shares = [_stable(t.mesures(), d) for t in near if (axes or main_road(t.mesures()) <= AXES)
                   and t.mesures()["double"] <= (DOUBLE_OK if double else DOUBLE)]
         return min(shares, key=lambda x: abs(x - d.part_chemin), default=None)
 
@@ -176,15 +219,35 @@ def _others(d: Demande, near: list[Trace]) -> list[dict]:
     """Quand il y a peu de propositions : ce qui en écarte d'autres, dont le sol convient."""
     fine = [t.mesures() for t in near if ground_gap(t.mesures(), d) <= SOL]
     out = []
-    if d.eviter_grands_axes and any(m["grand_axe"] > AXES and m["double"] <= DOUBLE for m in fine):
+    if d.eviter_grands_axes and any(main_road(m) > AXES and m["double"] <= DOUBLE for m in fine):
         out.append({"quoi": "grands_axes"})
-    if not d.accepter_doubles and any(DOUBLE < m["double"] <= DOUBLE_OK and m["grand_axe"] <= AXES for m in fine):
+    if not d.accepter_doubles and any(DOUBLE < m["double"] <= DOUBLE_OK and main_road(m) <= AXES for m in fine):
         out.append({"quoi": "doubles"})
+    if share := _a_little(d, [m for m in fine if m["double"] <= (DOUBLE_OK if d.accepter_doubles else DOUBLE)
+                              and (not d.eviter_grands_axes or main_road(m) <= AXES)]):
+        out.append({"quoi": "chemin", "valeur": share})
     return out
 
 
-LEVERS = {"grands_axes": "En acceptant les grands axes", "doubles": "En acceptant de repasser au même endroit"}
+def _a_little(d: Demande, fine: list[dict]) -> float | None:
+    """Il ne voulait pas de chemin, ou presque pas, et on l'a pris au mot : la part qui ouvrirait d'autres boucles ; None : aucune."""
+    if d.sol_libre or d.part_chemin >= SOME:
+        return None
+    more = sorted(extra for m in fine if (extra := extra_trail(m, d)) > trail_room(d.part_chemin)[0])
+    if not more:
+        return None
+    goal = d.part_chemin + more[min(FEW, len(more)) - 1]     # de quoi en montrer trois de plus, pas une
+    return next((x for x in (0.05, 0.1, 0.15, 0.2) if x > d.part_chemin and x + trail_room(x)[0] >= goal), None)
+
+
+LEVERS = {"grands_axes": "les grands axes", "doubles": "de repasser au même endroit", "chemin": "{} % de chemin"}
 UNKNOWN = {"forest": "où est la forêt", "river": "où est l'eau"}
+
+
+def _accepting(levers: list[dict]) -> str:
+    """« En acceptant les grands axes, de repasser au même endroit ou 5 % de chemin »"""
+    names = [LEVERS[x["quoi"]].format(round((x.get("valeur") or 0) * 100)) for x in levers]
+    return "En acceptant " + " ou ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
 
 
 def _wishes(d: Demande, shown: list[Proposition], known: set[str] | None) -> str:
@@ -248,13 +311,13 @@ def verdict(d: Demande, traces: list[Trace], near: list[Trace], fair: list[Propo
     share = min((_stable(p.mesures, d) for p in fair), key=lambda x: abs(x - d.part_chemin))
     gap = 0.0 if d.sol_libre else abs(share - d.part_chemin)
     levers = _levers(d, near, gap) if gap else []
-    if gap > OFF_SHARE:
+    if gap > (min(OFF_SHARE, trail_room(d.part_chemin)[0]) if share > d.part_chemin else OFF_SHARE):
         few, best = ("seulement ", "Le moins") if share > d.part_chemin else ("", "Le mieux")
         ground = "chemin sans boue" if d.pluie and share <= d.part_chemin else "chemin"
+        asked = f"avec {few}{round(d.part_chemin * 100)} % de {ground}" if d.part_chemin >= 0.005 else "sans chemin"
         return {"quoi": "chemin", "valeur": round(share, 2), "leviers": levers,
-                "texte": f"Dans cette zone, je ne trouve pas {wanted} avec {few}{round(d.part_chemin * 100)} % de "
-                         f"{ground}. {best} : {round(share * 100)} %."
-                         + "".join(f" {LEVERS[x['quoi']]} : {round(x['valeur'] * 100)} %." for x in levers)}
+                "texte": f"Dans cette zone, je ne trouve pas {wanted} {asked}. {best} : {round(share * 100)} %."
+                         + "".join(f" {_accepting([x])} : {round(x['valeur'] * 100)} %." for x in levers)}
     if d.dplus_m is not None:
         up = min((p.mesures["dplus"] or 0 for p in fair), key=lambda x: abs(x - d.dplus_m))
         if abs(up - d.dplus_m) > max(20.0, 0.25 * d.dplus_m):
@@ -269,7 +332,7 @@ def verdict(d: Demande, traces: list[Trace], near: list[Trace], fair: list[Propo
     if said:
         more = _others(d, near) if len(chosen) < FEW and not again else []
         return {"quoi": "envie", "valeur": None, "leviers": more,
-                "texte": said + "".join(f" {LEVERS[x['quoi']]}, il y a d'autres parcours." for x in more)}
+                "texte": said + (f" {_accepting(more)}, il y a d'autres parcours." if more else "")}
     if len(chosen) < FEW and not again:
         others = _others(d, near)
         found = (("Je ne trouve qu'une boucle qui tient" if kind == "boucle" else "Je ne trouve qu'un parcours qui tient")
@@ -277,6 +340,6 @@ def verdict(d: Demande, traces: list[Trace], near: list[Trace], fair: list[Propo
                                           "qui tiennent")
         return {"quoi": "peu", "valeur": None, "leviers": others,
                 "texte": f"{found} ta demande dans cette zone. "
-                         + (" ".join(f"{LEVERS[x['quoi']]}, il y en a d'autres." for x in others)
-                            or "Agrandis-la, ou change un peu la demande, pour en voir d'autres.")}
+                         + (f"{_accepting(others)}, il y en a d'autres." if others else
+                            "Agrandis-la, ou change un peu la demande, pour en voir d'autres.")}
     return None

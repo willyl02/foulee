@@ -11,7 +11,8 @@ import requests
 from fastapi import Body, HTTPException
 from fastapi.responses import Response
 
-from .. import coach, config, db, utilisateurs
+from .. import coach, config, db, sync, utilisateurs
+from ..garmin import sync as garmin_sync
 from ..parcours import (
     adresse,
     alentours,
@@ -131,6 +132,17 @@ def install(ctx: Contexte) -> None:
         except ParcoursError as exc:
             raise HTTPException(400, str(exc)) from None
 
+    @app.post("/api/parcours/tirer")
+    def parcours_pull(payload: dict = Body(...)) -> dict:
+        """Le tracé pris par la main et tiré vers une autre route : seul ce qui est près d'elle change."""
+        engine = moteur.actuel()
+        try:
+            return tracer.pull(payload, engine)
+        except MoteurArrete as exc:
+            raise HTTPException(503, str(exc)) from None
+        except ParcoursError as exc:
+            raise HTTPException(400, str(exc)) from None
+
     @app.get("/api/parcours/conditions")
     def parcours_conditions(lat: float | None = None, lon: float | None = None, jour: str = "", heure: int | None = None,
                             minutes: int | None = None) -> dict:
@@ -171,8 +183,14 @@ def install(ctx: Contexte) -> None:
 
     @app.get("/api/parcours/explorer")
     def parcours_explore(zone: str) -> dict:
-        """Les chemins et les rues de la zone, en bouts déjà courus ou pas encore."""
-        return run(lambda conn: explorer.carte(conn, *ground(conn, zone)))
+        """Par où je suis passé, sortie par sortie, et les chemins de la zone qui m'attendent. Et combien de sorties n'ont pas leur
+        trace ; ``reprise`` : avec ma clé Garmin, la demander est « possible », ou déjà « en_route »."""
+        def action(conn):
+            missing, days = explorer.sans_trace(conn), int(db.get_settings(conn).get("fit_auto_jours") or 0)
+            able = missing and sync.key_ready(conn)
+            return {**explorer.carte(conn, *ground(conn, zone)), "sans_trace": missing,
+                    "reprise": ("en_route" if days >= garmin_sync.ALWAYS else "possible") if able else None}
+        return run(action)
 
     # ---------------------------------------------------------------- mes lieux, mes recettes
     @app.put("/api/parcours/lieux")

@@ -2,6 +2,8 @@
 forêt, et la part des chemins de sa zone déjà courus."""
 from __future__ import annotations
 
+import json
+import math
 import random
 import time
 
@@ -12,11 +14,12 @@ from test_enligne import login, server  # noqa: F401 — server : le serveur de 
 from test_parcours_api import WANTED, admin, engine, wait  # noqa: F401 — l'administrateur et le faux moteur
 from test_parcours_autour import outing
 
-from foulee import db
+from foulee import db, fitfile
 from foulee.parcours import alentours, explorer, fraicheur, geo, page, voies
 from foulee.parcours.demande import NEW, Demande
 from foulee.parcours.generateur import chercher
 from foulee.parcours.moteur import Couts
+from foulee.relais import espaces
 
 FAUX = FauxMoteur()
 TILES = alentours.carreaux(ZONE)
@@ -216,6 +219,9 @@ def test_what_is_only_crossed_is_not_run():
     assert runs([True] * 10 + [False] + [True] * 10, 25) == [(True, 21)]                 # un trou du GPS
     assert runs([True] * 10 + [False] * 10, 25) == [(True, 10), (False, 10)]
     assert runs([True] * 3, 25) == [(True, 3)] and runs([False] * 3, 25) == [(False, 3)]
+    # une ruelle devant laquelle on passe : ses premiers mètres sont dans la même case que la rue
+    assert runs([True, False, False], 25) == [(False, 3)] and runs([True, False], 25) == [(False, 2)]
+    assert runs([True] * 12 + [False], 25) == [(True, 13)]                               # tourné juste avant le bout : couru
 
 
 def test_the_share_of_my_zone_already_run(osm, conn):
@@ -230,11 +236,13 @@ def test_the_share_of_my_zone_already_run(osm, conn):
     after = explorer.bilan(conn, HERE, TILES)
     assert after["chemins"]["courus_m"] == pytest.approx(geo.length(row.points), rel=.08)
     assert after["rues"]["courus_m"] == 0 and after["chemins"]["total_m"] == pytest.approx(empty["chemins"]["total_m"], rel=.01)
-    # la carte dit lesquels, bout par bout
-    full = explorer.carte(conn, HERE, TILES)
-    done = [line for _, yes, line, _ in full["voies"] if yes]
+    # lesquels, bout par bout
+    lines, _ = explorer._voies(conn, HERE, TILES)
+    done = [line for _, yes, line, _ in lines if yes]
     assert done and all(min(geo.metres(p, q) for q in geo.resample(row.points, 20)) < 90 for line in done for p in line)
-    assert all(geo.inside(p, ZONE) for _, _, line, _ in full["voies"] for p in line[1:-1])
+    assert all(geo.inside(p, ZONE) for _, _, line, _ in lines for p in line[1:-1])
+    # la carte ne montre que les autres : là où il est passé, c'est sa trace qu'on voit
+    assert explorer.carte(conn, HERE, TILES)["voies"] == [line for _, yes, line, _ in lines if not yes]
     # une voie à cheval sur deux carreaux est dans les deux, et ne compte qu'une fois
     both = sum(len((alentours.lire(t) or {})["voies"]) for t in TILES)
     once = [str(line) for _, line, *_ in alentours.voies(TILES)]
@@ -244,11 +252,122 @@ def test_the_share_of_my_zone_already_run(osm, conn):
     assert less["chemins"]["total_m"] < .6 * empty["chemins"]["total_m"]
 
 
+def drawn(trace):
+    """Ce que la page dessine d'une sortie : ses bouts, remis en latitudes et longitudes."""
+    out = []
+    for part in trace:
+        flat = part[:2]
+        for step in part[2:]:
+            flat.append(flat[-2] + step)
+        out.append([(a / 1e5, b / 1e5) for a, b in zip(flat[::2], flat[1::2])])
+    return out
+
+
+def off(line, truth):
+    """De combien ``line`` s'écarte de ``truth``, au pire, en mètres."""
+    marks = geo.resample(truth, 1)
+    return max(min(geo.metres(p, q) for q in marks) for p in geo.resample(line, 10))
+
+
+def test_the_map_draws_my_outings_as_they_were(osm, conn):
+    """La carte coloriait les rues d'un plan : de près, des bouts reliés à rien, et des virages coupés."""
+    loaded(osm, grid())
+    curve = [(49.03 + .004 * math.sin(k / 9), 3.02 + k * .0002) for k in range(60)]
+    outing(conn, "virages", "2026-11-01", curve)
+    # au milieu, le GPS a sauté de 400 m : on ne relie pas les deux bouts tout droit
+    outing(conn, "perdu", "2026-11-02", [spot(3, 8), spot(5, 8)])
+    streams = fitfile.unpack_streams(conn.execute("SELECT payload FROM streams WHERE activity_id = 'perdu'").fetchone()[0])
+    hole = [k for k, lon in enumerate(streams["lon"]) if spot(3, 8)[1] + .0014 < lon < spot(5, 8)[1] - .0014]
+    for k in hole:
+        streams["lat"][k] = streams["lon"][k] = None
+    conn.execute("UPDATE streams SET payload = ? WHERE activity_id = 'perdu'", (fitfile.pack_streams(streams),))
+    outing(conn, "tapis", "2026-11-03", [spot(3, 8), spot(5, 8)])
+    conn.execute("UPDATE streams SET payload = ? WHERE activity_id = 'tapis'", (fitfile.pack_streams({"t": [0, 1], "lat": [None, None], "lon": [None, None]}),))
+    outing(conn, "velo", "2026-11-04", [spot(3, 8), spot(15, 8)], sport="velo")
+    assert explorer.update(conn)
+    found = explorer.carte(conn, HERE, TILES)
+    assert len(found["traces"]) == 2 and found["plus"] == 1                            # ni le tapis, ni le vélo
+    (whole,), halves = map(drawn, found["traces"])
+    assert off(whole, curve) < 2 and off(curve, whole) < 2 and len(whole) < 60         # la même, en bien moins de points
+    assert len(halves) == 2 and sum(map(geo.length, halves)) == pytest.approx(200, abs=15)
+    # tout droit pendant 1,5 km, deux points suffisent à la dessiner : ce n'est pas un trou du GPS pour autant
+    outing(conn, "droit", "2026-11-05", [spot(3, 12), spot(8, 12)])
+    assert explorer.update(conn) and [len(part) for part in explorer.carte(conn, HERE, TILES)["traces"][-1]] == [4]
+    assert all(conn.execute("SELECT 1 FROM parcours_decouvertes WHERE cellule = ?", (c,)).fetchone() for c in fraicheur.cells_of([spot(k, 12) for k in range(3, 9)]))
+    # une montre en mode économie ne note un point que tous les 150 m : ce ne sont pas des trous non plus
+    outing(conn, "ultra", "2026-11-06", [spot(3, 14), spot(8, 14)])
+    sparse = fitfile.pack_streams({k: v[::50] for k, v in fitfile.unpack_streams(conn.execute("SELECT payload FROM streams WHERE activity_id = 'ultra'").fetchone()[0]).items()})
+    conn.execute("UPDATE streams SET payload = ? WHERE activity_id = 'ultra'", (sparse,))
+    assert explorer.update(conn) and len(explorer.carte(conn, HERE, TILES)["traces"][-1]) == 1
+    # et elle ne pèse rien : quelques octets par point
+    assert len(json.dumps(found["traces"], separators=(",", ":"))) < 700
+
+
+def test_the_street_next_door_is_not_mine(osm, conn):
+    """Les rues parallèles, et les bouts de rue qui donnent sur la mienne : la carte les disait courus dès que j'étais passé à côté."""
+    aside = lambda metres, k: (spot(k, 8)[0] + metres / geo.M_LAT, spot(k, 8)[1])  # noqa: E731
+    streets = {"la mienne, à 8 m près": [aside(8, 4), aside(8, 9)], **{f"parallèle à {m} m": [aside(m, 4), aside(m, 9)] for m in (22, 28, 34, -22, -30)},
+               **{f"bout de rue de {m} m": [aside(0, 4 + m / 20), aside(m, 4 + m / 20)] for m in (20, 24, 30, 40, 60)},
+               "la fourche": [spot(8, 8), (aside(260, 9)[0], spot(9, 8)[1])]}
+    loaded(osm, [way(line, highway="residential") for line in streets.values()])
+    for k in range(5):
+        outing(conn, f"o{k}", f"2026-1{k % 3}-0{k + 1}", [spot(4, 8), spot(9, 8)][::1 if k % 2 else -1])      # dans un sens ou dans l'autre
+    assert explorer.update(conn)
+    lines, totals = explorer._voies(conn, HERE, TILES)
+    names = {tuple(round(x, 5) for x in line[0]): name for name, line in streets.items()}
+    assert {names.get(tuple(line[0])) for _, _, line, _ in lines} == set(streets)
+    assert [names[tuple(line[0])] for _, yes, line, _ in lines if yes] == ["la mienne, à 8 m près"]
+    assert totals["rues"]["courus_m"] == pytest.approx(5 * 300, rel=.03)
+
+
+def test_the_more_i_run_there_the_more_it_counts(osm, conn):
+    loaded(osm, grid())
+    often, once = FAUX.relier([spot(3, 5), spot(13, 5)], couts=Couts(route=9)).points, FAUX.relier([spot(3, 8), spot(13, 8)], couts=Couts(route=9)).points
+    for k in range(9):
+        outing(conn, f"o{k}", f"2026-0{k + 1}-01", often)
+    outing(conn, "une", "2026-10-01", [*once, *once[::-1]])                             # l'aller et le retour, c'est une sortie
+    assert explorer.update(conn) and explorer.update(conn)              # déjà gardées : elles ne comptent pas une fois de plus
+    seen = dict(conn.execute("SELECT cellule, fois FROM parcours_decouvertes").fetchall())
+    times = lambda line: {seen[c] for c in fraicheur.cells_of(line) if c in seen}  # noqa: E731 — au bord d'une case, à un mètre près
+    assert times(often) == {9} and times(once) == {1}
+    found = explorer.carte(conn, HERE, TILES)
+    assert found["plus"] == 9 and len(found["traces"]) == 10
+
+
+def test_a_main_road_counts_only_where_i_ran_and_an_alley_only_if_i_took_it(osm, conn):
+    """La grand-rue du bourg manquait à la carte, alors qu'on y passe à chaque sortie ; et les ruelles qui y donnent étaient
+    marquées courues, parce qu'on était passé devant."""
+    street, alley = [spot(4, 8), spot(9, 8)], [spot(6, 8), (spot(6, 8)[0] + 90 / geo.M_LAT, spot(6, 8)[1])]
+    loaded(osm, [way(street, highway="secondary"), way([spot(9, 8), spot(16, 8)], highway="tertiary"), way(alley, highway="residential")])
+    outing(conn, "a", "2026-12-01", geo.resample([*street, spot(11, 8)], 20))
+    explorer.update(conn)
+    lines, totals = explorer._voies(conn, HERE, TILES)
+    assert [(kind, yes) for kind, yes, *_ in lines] == [("g", True), ("g", True), ("r", False)]
+    assert sum(geo.length(line) for kind, _, line, _ in lines if kind == "g") == pytest.approx(7 * 300, abs=60)     # et pas plus loin
+    assert totals["chemins"]["total_m"] == 0 and totals["rues"] == {"total_m": pytest.approx(90, abs=2), "courus_m": 0}
+
+
+def test_the_map_already_read_serves_until_it_is_read_again(osm, monkeypatch):
+    """Ce qu'on garde a changé de forme : plutôt que de vider la carte une minute, l'ancienne lecture sert encore."""
+    monkeypatch.setattr(alentours, "VERSION", 1)
+    loaded(osm, [way([spot(5, 8), spot(9, 8)], highway="track")])
+    monkeypatch.setattr(alentours, "VERSION", 2)
+    assert alentours.etat(TILES)["faits"] == len(TILES) and len(alentours.voies(TILES)) == 1
+    osm([], down={"overpass.private.coffee", "ovp.dresel.systems"})                 # personne ne répond : elle reste
+    alentours.demander(TILES)
+    settle()
+    assert len(alentours.voies(TILES)) == 1
+    monkeypatch.setitem(alentours._STATE, "echec", 0.0)
+    loaded(osm, [way([spot(5, 8), spot(9, 8)], highway="track"), way([spot(9, 8), spot(12, 8)], highway="tertiary")])
+    assert {kind for kind, *_ in alentours.voies(TILES)} == {"c", "g"}
+    assert sorted(p.name.split(".")[1] for p in alentours.dossier().iterdir()) == ["v2"] * len(TILES)
+
+
 def test_the_totals_are_not_counted_twice(osm, conn, monkeypatch):
     loaded(osm, grid())
     first = explorer.bilan(conn, HERE, TILES)
-    monkeypatch.setattr(explorer, "carte", lambda *a: pytest.fail("déjà compté"))
-    assert explorer.bilan(conn, HERE, TILES) == first
+    monkeypatch.setattr(explorer, "_voies", lambda *a: pytest.fail("déjà compté"))
+    assert explorer.bilan(conn, HERE, TILES) == first and len(explorer.carte(conn, HERE, TILES)["voies"]) > 100     # la carte s'ouvre sans rien recompter
     outing(conn, "neuve", "2026-12-01", FAUX.relier([spot(3, 5), spot(13, 5)]).points)
     explorer.update(conn)
     with pytest.raises(pytest.fail.Exception):
@@ -264,6 +383,36 @@ def test_a_dead_end_is_not_worth_a_loop(osm, conn):
     pieces = explorer.Carte(conn, HERE, TILES).a_decouvrir()
     assert pieces and all(max(p[0], q[0]) < spot(0, 12.1)[0] for p, q in pieces)
     assert explorer.bilan(conn, HERE, TILES)["chemins"]["total_m"] == pytest.approx(4 * 1200 + 1080, rel=.03)     # elle compte quand même
+
+
+def test_an_older_space_reads_its_outings_again(osm, conn):
+    """Avant, on ne gardait que des cases : pour dessiner les vraies traces, les sorties se relisent, une fois."""
+    loaded(osm, grid())
+    outing(conn, "a", "2020-05-01", FAUX.relier([spot(3, 5), spot(13, 5)]).points)
+    explorer.update(conn)
+    before = explorer.carte(conn, HERE, TILES)
+    for name in ("parcours_traces", "parcours_sens", "parcours_decouvertes"):
+        conn.execute(f"DROP TABLE {name}")
+    conn.execute("CREATE TABLE parcours_decouvertes (cellule INTEGER PRIMARY KEY, jour TEXT NOT NULL) WITHOUT ROWID")
+    conn.execute("INSERT INTO parcours_decouvertes VALUES (12, '2020-05-01')")          # une case d'avant, d'une règle plus large
+    conn.execute("CREATE TABLE parcours_decouvertes_vues (activity_id TEXT PRIMARY KEY)")
+    conn.execute("INSERT INTO parcours_decouvertes_vues VALUES ('a')")
+    conn.execute("CREATE TABLE parcours_frequence (cellule INTEGER PRIMARY KEY, fois INTEGER NOT NULL) WITHOUT ROWID")
+    conn.execute("UPDATE meta SET value = '11' WHERE key = 'schema_version'")
+    db.init(conn)
+    assert db.get_meta(conn, "schema_version") == str(db.SCHEMA_VERSION)
+    assert not conn.execute("SELECT name FROM sqlite_master WHERE name IN ('parcours_frequence', 'parcours_decouvertes_vues')").fetchall()
+    assert explorer.update(conn) and explorer.carte(conn, HERE, TILES) == before
+    assert conn.execute("SELECT COUNT(*) FROM parcours_decouvertes WHERE cellule = 12").fetchone()[0] == 0
+
+
+def test_the_outings_of_long_ago_have_no_trace_yet(osm, conn):
+    """Garmin ne donne d'office que les fichiers des derniers mois : la carte dit combien de sorties y manquent."""
+    outing(conn, "neuve", "2026-12-01", [spot(3, 5), spot(13, 5)])
+    old = "INSERT INTO activities(id, source, source_id, date, start_local, sport, start_lat, start_lon, has_streams) VALUES (?, ?, ?, '2025-01-04', '2025-01-04 09:00:00', ?, ?, 3, ?)"
+    conn.executemany(old, [("a", "garmin", "a", "course", 49, 0), ("b", "garmin", "b", "trail", 49, 0), ("tapis", "garmin", "c", "course", None, 0),
+                           ("velo", "garmin", "d", "velo", 49, 0), ("sans fichier", "garmin", "e", "course", 49, -1), ("strava", "strava", "f", "course", 49, 0)])
+    assert explorer.sans_trace(conn) == 2
 
 
 def test_a_loop_that_discovers(osm, conn):
@@ -282,7 +431,7 @@ def test_a_loop_that_discovers(osm, conn):
 
 
 # ------------------------------------------------------------------ par la page
-def test_through_the_page(admin, osm):  # noqa: F811
+def test_through_the_page(admin, osm, monkeypatch):  # noqa: F811
     zone = admin.put("/api/parcours/zones", json={"nom": "Chez moi", "contour": WANTED["zone"]["contour"], "depart": list(CENTRE)}).json()
     assert admin.get("/api/parcours/alentours", params={"zone": "absente"}).status_code == 404
     osm([*grid(), node(*spot(9, 9), amenity="drinking_water", name="Fontaine"), node(*spot(40, 40), tourism="viewpoint")])
@@ -293,8 +442,17 @@ def test_through_the_page(admin, osm):  # noqa: F811
         state = admin.get("/api/parcours/alentours", params={"zone": zone["id"]}).json()
     assert state["faits"] == state["total"] and [p["nom"] for p in state["points"]] == ["Fontaine"]
     assert state["bilan"]["chemins"]["total_m"] > 90_000 and state["bilan"]["chemins"]["courus_m"] == 0
-    lines = admin.get("/api/parcours/explorer", params={"zone": zone["id"]}).json()["voies"]
-    assert {kind for kind, *_ in lines} == {"c", "r"} and {yes for _, yes, *_ in lines} == {0}
+    found = admin.get("/api/parcours/explorer", params={"zone": zone["id"]}).json()
+    assert len(found["voies"]) > 100 and found["traces"] == [] and found["plus"] == found["sans_trace"] == 0 and found["reprise"] is None
+    # une sortie d'il y a deux ans, sans sa trace : avec une clé Garmin, elle peut se redemander
+    with espaces.using(1), db.session() as c:
+        c.execute("INSERT INTO activities(id, source, source_id, date, start_local, sport, start_lat, start_lon) VALUES "
+                  "('garmin:7', 'garmin', '7', '2025-01-04', '2025-01-04 09:00:00', 'course', 49, 3)")
+    for key, days, told in ((False, 180, None), (True, 180, "possible"), (True, 3660, "en_route")):
+        monkeypatch.setattr("foulee.sync.key_ready", lambda conn, key=key: key)
+        assert admin.put("/api/settings", json={"fit_auto_jours": days}).status_code == 200
+        found = admin.get("/api/parcours/explorer", params={"zone": zone["id"]}).json()
+        assert (found["sans_trace"], found["reprise"]) == (1, told)
     assert admin.post("/api/parcours/recherche", json={**WANTED, "explorer": True}).status_code == 200
     found = wait(admin)["propositions"]
     assert found and all(p["jamais"] and p["fraicheur"] == 1 for p in found)

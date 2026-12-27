@@ -31,11 +31,13 @@ MAX_TILES = 48               # une zone de 30 km sur 25 ; au-delà, les carreaux
 KEPT_DAYS = 90
 PAUSE_S = 1.5                # entre deux carreaux : un service offert ne se presse pas
 AGAIN_S = 900                # après un refus, on attend un quart d'heure
-VERSION = 1                  # de ce qu'on garde ; changer ici fait tout relire
+VERSION = 2                  # de ce qu'on garde ; changer ici fait tout relire, et la version d'avant sert en attendant
 
-# « c » chemin, « r » rue ou petite route : ce qu'on court. Les trottoirs doublent leur rue, une allée privée ne se court pas
+# « c » chemin, « r » rue ou petite route : ce qu'on court. Les trottoirs doublent leur rue, une allée privée ne se court pas.
+# « g » : une route passante, une voie de service. On y passe, et la carte de ses passages le dit ; mais aucune ne l'attend
 WAYS = {**dict.fromkeys(("track", "path", "footway", "bridleway", "cycleway"), "c"),
-        **dict.fromkeys(("residential", "living_street", "unclassified", "pedestrian"), "r")}
+        **dict.fromkeys(("residential", "living_street", "unclassified", "pedestrian"), "r"),
+        **dict.fromkeys(("tertiary", "secondary", "primary", "service"), "g")}
 QUERY = """[out:json][timeout:60][bbox:{box}];
 (
   node[amenity~"^(drinking_water|toilets)$"];
@@ -44,7 +46,7 @@ QUERY = """[out:json][timeout:60][bbox:{box}];
   node[tourism=viewpoint];
   way[amenity~"^(toilets|grave_yard)$"];
   way[landuse=cemetery];
-  way[highway~"^({ways})$"][access!~"^(private|no)$"][foot!~"^(private|no)$"][footway!~"^(sidewalk|crossing|traffic_island)$"][area!=yes];
+  way[highway~"^({ways})$"][access!~"^(private|no)$"][foot!~"^(private|no)$"][footway!~"^(sidewalk|crossing|traffic_island)$"][service!~"^(driveway|parking_aisle|drive-through|emergency_access)$"][area!=yes];
   way[landuse~"^(vineyard|orchard)$"];
   relation[landuse~"^(vineyard|orchard)$"];
 );
@@ -84,21 +86,28 @@ def dossier() -> Path:
     return path
 
 
-def _file(tile: Tile) -> Path:
-    return dossier() / f"{tile[0]}_{tile[1]}.v{VERSION}.json.gz"
+def _file(tile: Tile, before: int = 0) -> Path:
+    """``before`` : écrit il y a tant de versions."""
+    return dossier() / f"{tile[0]}_{tile[1]}.v{VERSION - before}.json.gz"
+
+
+def _kept(tile: Tile) -> Path:
+    """Le fichier de ce carreau : celui de la version d'avant, tant qu'on ne l'a pas relu."""
+    path, old = _file(tile), _file(tile, before=1)
+    return old if not path.exists() and old.exists() else path
 
 
 def age(tile: Tile) -> int | None:
     """L'heure où ce carreau a été lu ; None : jamais."""
     try:
-        return int(_file(tile).stat().st_mtime)
+        return int(_kept(tile).stat().st_mtime)
     except OSError:
         return None
 
 
 def _old(tile: Tile) -> bool:
     when = age(tile)
-    return when is None or time.time() - when > KEPT_DAYS * 86_400
+    return when is None or time.time() - when > KEPT_DAYS * 86_400 or not _file(tile).exists()
 
 
 @lru_cache(maxsize=96)
@@ -108,7 +117,7 @@ def _read(path: str, stamp: float) -> dict:
 
 def lire(tile: Tile) -> dict | None:
     """Ce qu'on sait d'un carreau ; None : pas encore demandé, ou illisible."""
-    path = _file(tile)
+    path = _kept(tile)
     try:
         return _read(str(path), path.stat().st_mtime)
     except (OSError, ValueError, EOFError):
@@ -208,6 +217,7 @@ def _fetch(tile: Tile) -> bool:
         fresh = path.with_suffix(".tmp")
         fresh.write_bytes(gzip.compress(json.dumps(found, ensure_ascii=False, separators=(",", ":")).encode()))
         fresh.replace(path)
+        _file(tile, before=1).unlink(missing_ok=True)
         return True
     return False
 
@@ -287,7 +297,7 @@ def _vines_of(tile: Tile, stamp: float) -> frozenset[int]:
 
 def vignes(tiles: Sequence[Tile]) -> frozenset[int]:
     """Les cases plantées de vigne ou d'arbres fruitiers : la carte du moteur y voit de la forêt, le coureur non."""
-    return frozenset().union(*(_vines_of(t, _file(t).stat().st_mtime) for t in tiles if age(t) is not None))
+    return frozenset().union(*(_vines_of(t, when) for t in tiles if (when := age(t)) is not None))
 
 
 def sans_vignes(trace, cells: frozenset[int]):

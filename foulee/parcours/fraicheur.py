@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import math
 import sqlite3
+from collections.abc import Iterable
 from datetime import date, timedelta
 
 from .. import fitfile
@@ -24,11 +25,16 @@ WIDE = 1 << 22               # assez de colonnes pour faire le tour de la Terre
 LOG = logging.getLogger("foulee.parcours")
 
 
-def cell(lat: float, lon: float) -> int:
-    row = math.floor(lat * geo.M_LAT / CELL_M)
+def cell(lat: float, lon: float, size: float = CELL_M) -> int:
+    row = math.floor(lat * geo.M_LAT / size)
     # la largeur d'un degré dépend de la latitude : celle du rang, pour que toute la rangée soit d'accord
-    col = math.floor(lon * geo.M_LAT * math.cos(math.radians(row * CELL_M / geo.M_LAT)) / CELL_M)
+    col = math.floor(lon * geo.M_LAT * math.cos(math.radians(row * size / geo.M_LAT)) / size)
     return row * WIDE + col + WIDE // 2
+
+
+def wider(cells: Iterable[int]) -> set[int]:
+    """Ces cases et leurs voisines : la trace d'un même chemin déborde de l'une à l'autre."""
+    return {number + row + col for number in cells for row in (-WIDE, 0, WIDE) for col in (-1, 0, 1)}
 
 
 def place(number: int) -> tuple[float, float]:
@@ -38,12 +44,12 @@ def place(number: int) -> tuple[float, float]:
     return (row + 0.5) * CELL_M / geo.M_LAT, (col - WIDE // 2 + 0.5) * CELL_M / (geo.M_LAT * math.cos(math.radians(lat)))
 
 
-def cells_of(points: list) -> set[int]:
+def cells_of(points: list, size: float = CELL_M) -> set[int]:
     out: set[int] = set()
     part: list = []
     for point in [*points, None]:
         if point is None or (part and geo.metres(part[-1], point) > GAP_M):
-            out |= {cell(*p) for p in geo.resample(part, STEP_M)}
+            out |= {cell(*p, size) for p in geo.resample(part, size / 2)}
             part = []
         if point is not None:
             part.append(point)
@@ -78,10 +84,7 @@ class Carte:
     def __init__(self, conn: sqlite3.Connection, today: date | None = None) -> None:
         since = ((today or date.today()) - timedelta(days=FRESH_DAYS)).isoformat()
         self.cells = [number for (number,) in conn.execute("SELECT DISTINCT cellule FROM parcours_cases WHERE jour >= ?", (since,))]
-        self.known: set[int] = set()
-        for number in self.cells:
-            for row in (-WIDE, 0, WIDE):
-                self.known.update((number + row - 1, number + row, number + row + 1))
+        self.known = wider(self.cells)
 
     def connu(self, point) -> bool:
         return cell(point[0], point[1]) in self.known

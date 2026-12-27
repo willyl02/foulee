@@ -575,8 +575,8 @@ def _without_guesses(items: list[dict]) -> list[dict]:
 def calendrier_entrainement(debut: str | None = None, fin: str | None = None) -> dict[str, Any]:
     """Calendrier d'entraînement (lien iCal relié dans les Réglages : calendrier Garmin Connect ou autre agenda) :
     séances prévues et courses de la période, chacune avec son état (fait + seance_id, manque, aujourdhui,
-    a_venir), le bilan (prévues, faites, manquées), la prochaine course. Sans dates : les 7 derniers jours et
-    les 28 prochains."""
+    a_venir) et son origine (coach, plan : fait dans Foulée, parcours, garmin ou agenda : le calendrier relié), le bilan
+    (prévues, faites, manquées), la prochaine course. Sans dates : les 7 derniers jours et les 28 prochains."""
     today = date.today()
     a = analysis.to_date(debut) if debut else today - timedelta(days=7)
     b = analysis.to_date(fin) if fin else today + timedelta(days=28)

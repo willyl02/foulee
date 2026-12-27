@@ -448,8 +448,8 @@ La version stable qui réunit les bêtas 0.8.2 ; le détail de chacune est dans 
 ## 0.8.2b2 — 20 novembre 2026
 
 - **Quelle séance faite pour quelle séance prévue** : quand plusieurs séances sont prévues le même jour (ton plan et
-  celle du coach), chaque séance faite va à celle qui lui ressemble le plus : le nom que lui donne la montre (« Mézy-
-  Moulins - 21KM-S3-2-Seuil 60 » répond à « 21KM-S3-2-Seuil 60 »), puis sa durée face à celle des blocs prévus. Avant,
+  celle du coach), chaque séance faite va à celle qui lui ressemble le plus : le nom que lui donne la montre (« Saint-
+  Aubin - 21KM-S3-2-Seuil 60 » répond à « 21KM-S3-2-Seuil 60 »), puis sa durée face à celle des blocs prévus. Avant,
   la première prévue du jour prenait la première faite : la séance du coach passait « faite » alors que tu avais fait
   celle de ton plan. Même règle chez toi (calendrier, « Ta semaine ») et chez le coach (statut de ses séances, fiche,
   calendrier), et « Ce qui était proposé » n'apparaît plus sous une séance qui répondait à ton plan.

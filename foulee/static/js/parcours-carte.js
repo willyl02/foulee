@@ -1,13 +1,15 @@
 // La carte des parcours : le fond, la zone (tout le reste est grisé), les tracés proposés, le départ, et les poignées pour
 // corriger un contour. Leaflet, comme la carte d'une séance.
 import { icon } from "./icons.js";
-import { between, LIEUX } from "./parcours-outils.js";
+import { chaleur } from "./parcours-chaleur.js";
+import { between, heading, LIEUX } from "./parcours-outils.js";
+import { dot, handle, mouse, spot } from "./parcours-tirer.js";
 import { TILES } from "./tiles-activity.js";
 
 const WORLD = [[-85, -360], [85, -360], [85, 360], [-85, 360]];
 const FRANCE = [[42.3, -4.8], [51.1, 8.2]];
+const GAP = 150;  // pixels entre deux flèches du sens : on en voit de près comme de loin
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const dot = (cls, size, html = "") => L.divIcon({ className: `pc-pt ${cls}`, iconSize: [size, size], html });
 
 export class Carte {
   constructor(el, fond) {
@@ -18,10 +20,11 @@ export class Carte {
     // les chemins viennent d'OpenStreetMap même sur le fond de l'IGN : sa licence demande de le dire
     if (choice) L.tileLayer(choice[0], choice[1]).addTo(this.map);
     if (fond !== "osm") this.map.attributionControl.addAttribution("Chemins : © OpenStreetMap");
-    this.layers = { zone: L.layerGroup(), voies: L.layerGroup(), lieux: L.layerGroup(), pales: L.layerGroup(), choisi: L.layerGroup(), points: L.layerGroup(), edition: L.layerGroup() };
+    this.layers = { zone: L.layerGroup(), voies: L.layerGroup(), lieux: L.layerGroup(), pales: L.layerGroup(), choisi: L.layerGroup(), sens: L.layerGroup(), points: L.layerGroup(), edition: L.layerGroup() };
     Object.values(this.layers).forEach((g) => g.addTo(this.map));
-    this.cursor = null;
+    this.cursor = null; this.explored = null; this.pieces = [];
     this.map.fitBounds(FRANCE);
+    this.map.on("moveend", () => this.arrows());
     // de loin, les fontaines et les points de vue ne seraient qu'un tas d'icônes
     const near = () => el.classList.toggle("pc-loin", this.map.getZoom() < 13);
     this.map.on("zoomend", near); near();
@@ -30,6 +33,9 @@ export class Carte {
   }
 
   dispose() { this.observer.disconnect(); this.map.remove(); }
+
+  /** La couleur du parcours en ce moment (parcours.css). */
+  get trait() { return getComputedStyle(this.map.getContainer()).getPropertyValue("--pc-trait").trim(); }
 
   /** Le contour en pointillé, et le monde autour en gris : on voit d'emblée où l'on ne va pas. */
   zone(contour, interdits = [], evites = [], cercle = null) {
@@ -43,13 +49,18 @@ export class Carte {
     evites.forEach((e) => L.marker([e.lat, e.lon], { icon: dot("evite", 16, "×"), interactive: false, keyboard: false }).addTo(g));
   }
 
-  /** « Explorer » : les chemins et les rues de la zone, courus ou pas encore ([[genre, couru, points, …]]) ; null : on l'enlève. */
-  explorer(voies) {
+  /** « Explorer » : en trait fin, les chemins et les rues de la zone qui attendent (``voies``) ; par-dessus, mes sorties telles que
+   *  je les ai courues (``traces``), d'autant plus foncées que j'y passe souvent. null : on l'enlève. */
+  explorer(found) {
+    if (found === this.explored) return;
+    this.explored = found;
     const g = this.layers.voies.clearLayers();
-    if (!voies) return;
-    this.canvas ||= L.canvas({ padding: 0.4 });  // des milliers de bouts : dessinés d'un coup, pas un par un
-    const lines = (yes) => voies.filter(([, done]) => done === yes).map(([, , points]) => points);
-    [[0, "--pc-reste", 3], [1, "--pc-fait", 3.5]].forEach(([yes, color, weight]) => L.polyline(lines(yes), { renderer: this.canvas, color: css(color), weight, opacity: 0.9, lineCap: "round", interactive: false }).addTo(g));
+    this.map.getContainer().classList.toggle("pc-chaud", Boolean(found));
+    if (!found) return;
+    // des milliers de bouts : dessinés d'un coup, pas un par un, et sous le parcours
+    if (!this.canvas) { this.map.createPane("voies").style.zIndex = 350; this.canvas = L.canvas({ padding: 0.4, pane: "voies" }); }
+    if (found.voies.length) L.polyline(found.voies, { renderer: this.canvas, pane: "voies", color: css("--pc-reste"), weight: 1.4, opacity: 0.75, lineCap: "round", interactive: false }).addTo(g);
+    if (found.traces.length) chaleur(found.traces, found.plus, { pane: "voies", zIndex: 2 }).addTo(g);
   }
 
   /** L'eau, les toilettes, les points de vue : ``onPass(lieu)`` ajoute l'endroit au parcours cherché. */
@@ -85,50 +96,57 @@ export class Carte {
     add(depart, "depart", 20, "Départ", "depart");
   }
 
-  /** Les propositions en pâle, celle choisie en rouge par-dessus. ``onPick(i)`` : une autre a été touchée ; ``alone`` : la
-   *  choisie seulement (sur « Explorer », d'autres couleurs parlent déjà). */
-  routes(list, sel, onPick, onTouch, alone = false) {
+  /** Les propositions en pâle, celle choisie en couleur par-dessus. ``onPick(i)`` : une autre a été touchée ; ``onTouch(p)`` et
+   *  ``onPull(e)`` : la choisie, touchée ou prise à la souris ; ``alone`` : la choisie seulement (sur « Explorer »). */
+  routes(list, sel, { onPick, onTouch, onPull, alone = false } = {}) {
     const pale = this.layers.pales.clearLayers();
     list.forEach((r, i) => {
-      if (i === sel || alone) return;
+      if (i === sel || alone || !r.points) return;  // un tracé à la main qu'on vient d'ouvrir : rien encore
       const line = L.polyline(r.points, { color: css("--s1"), weight: 4, opacity: 0.34, lineJoin: "round" }).addTo(pale);
-      line.on("click", (e) => { L.DomEvent.stop(e); onPick?.(i); });
+      line.on("click", (e) => { L.DomEvent.stop(e); onPick(i); });
       line.on("mouseover", () => line.setStyle({ opacity: 0.8 }));
       line.on("mouseout", () => line.setStyle({ opacity: 0.34 }));
     });
-    this.route(list[sel], onTouch);
+    this.route(list[sel], onTouch, onPull);
   }
 
-  route(r, onTouch) {
+  route(r, onTouch, onPull) {
     const g = this.layers.choisi.clearLayers();
     this.follow(null);
+    this.arrows(r?.points?.length ? [{ points: r.points, from: 0 }] : []);
     if (!r?.points?.length) return;
-    L.polyline(r.points, { color: "#fff", weight: 9, opacity: 0.9, lineJoin: "round", interactive: false }).addTo(g);
-    L.polyline(r.points, { color: css("--gr-red"), weight: 5, lineJoin: "round", interactive: false }).addTo(g);
-    if (onTouch) {  // une ligne invisible et large par-dessus : le doigt n'est pas précis au pixel
-      L.polyline(r.points, { color: "#000", opacity: 0, weight: 24 }).addTo(g)
-        .on("click", (e) => { L.DomEvent.stop(e); onTouch([e.latlng.lat, e.latlng.lng]); });
-    }
+    L.polyline(r.points, { color: "#fff", weight: 8, opacity: 0.9, lineJoin: "round", interactive: false }).addTo(g);
+    L.polyline(r.points, { color: this.trait, weight: 4, lineJoin: "round", interactive: false }).addTo(g);
+    // une ligne invisible par-dessus, large pour le doigt ; la souris vise mieux, et doit pouvoir déplacer la carte juste à côté
+    const line = L.polyline(r.points, { color: "#000", opacity: 0, weight: mouse() ? 16 : 24 }).addTo(g);
+    line.on("click", (e) => { L.DomEvent.stop(e); onTouch(spot(e)); });
+    if (mouse()) { line.on("mousedown", onPull); handle(this.map, line, g); }
     // les efforts de la séance, par-dessus : on voit d'emblée où ça accélère
     (r.calage?.blocs || []).forEach(([from, to]) => L.polyline(between(r.points, from, to), { color: css("--s4"), weight: 7, lineJoin: "round", interactive: false }).addTo(g));
-    this.arrows(r.points, g);
   }
 
-  /** Quelques flèches le long du tracé : dans quel sens on court. */
-  arrows(points, g) {
-    const n = Math.min(8, Math.floor(points.length / 12));
-    for (let k = 1; k <= n; k += 1) {
-      const i = Math.floor((k * (points.length - 1)) / (n + 1));
-      const [a, b] = [points[i], points[i + 1]];
-      const angle = (Math.atan2((b[1] - a[1]) * Math.cos((a[0] * Math.PI) / 180), b[0] - a[0]) * 180) / Math.PI;
-      L.marker(a, { icon: dot("fleche", 14, `<i style="transform:rotate(${angle.toFixed(0)}deg)"></i>`), interactive: false, keyboard: false }).addTo(g);
-    }
+  /** Dans quel sens on court : des flèches le long de ces bouts de tracé (``from`` : à combien de mètres du départ chacun commence).
+   *  Seulement là où l'on regarde : elles se reposent dès que la carte bouge. */
+  arrows(pieces = this.pieces) {
+    this.pieces = pieces;
+    const g = this.layers.sens.clearLayers();
+    if (!pieces.length) return;
+    const view = this.map.getBounds().pad(0.1);
+    const gap = GAP * (156543 * Math.cos((pieces[0].points[0][0] * Math.PI) / 180)) / 2 ** this.map.getZoom();  // en mètres, à ce zoom
+    pieces.flatMap(({ points, from }) => heading(points, from, gap)).filter(({ p }) => view.contains(p))
+      .forEach(({ p, angle }) => L.marker(p, { icon: dot("fleche", 16, `<svg viewBox="0 0 16 16" style="transform:rotate(${angle}deg)"><path d="M8 1.6 13.4 14 8 11.2 2.6 14Z"/></svg>`), interactive: false, keyboard: false }).addTo(g));
   }
 
   follow(p) {
     if (!p) { this.cursor?.remove(); this.cursor = null; return; }
     if (!this.cursor) this.cursor = L.marker(p, { icon: dot("curseur", 16), interactive: false, keyboard: false, zIndexOffset: 900 }).addTo(this.map);
     else this.cursor.setLatLng(p);
+  }
+
+  /** En regarde-t-on un bout de près ? Ni le tracé tout entier, ni ailleurs. */
+  near(points) {
+    const view = this.map.getBounds();
+    return points.some((p) => view.contains(p)) && !points.every((p) => view.contains(p));
   }
 
   fit(points, pad = [30, 30, 30, 30]) {
@@ -141,7 +159,7 @@ export class Carte {
     const el = this.map.getContainer();
     el.classList.add("pc-vise");
     const done = () => { el.classList.remove("pc-vise"); this.map.off("click", hit); };
-    const hit = (e) => { done(); callback([e.latlng.lat, e.latlng.lng]); };
+    const hit = (e) => { done(); callback(spot(e)); };
     this.map.on("click", hit);
     return done;
   }
@@ -159,12 +177,12 @@ export class Carte {
       if (pts.length > 1) pts.forEach((_, i) => {
         if (pts.length === 2 && i) return;
         const h = L.marker(middle(i), { icon: dot("milieu", 26), draggable: true, title: "Tirer pour ajouter un coin", keyboard: false }).addTo(g);
-        h.on("drag", (e) => { poly.setLatLngs([...pts.slice(0, i + 1), [e.latlng.lat, e.latlng.lng], ...pts.slice(i + 1)]); });
+        h.on("drag", (e) => { poly.setLatLngs([...pts.slice(0, i + 1), spot(e), ...pts.slice(i + 1)]); });
         h.on("dragend", () => { const x = h.getLatLng(); pts.splice(i + 1, 0, [x.lat, x.lng]); sel = i + 1; changed(); });
       });
       pts.forEach((p, i) => {
         const m = L.marker(p, { icon: dot(`coin${i === sel ? " choisi" : ""}`, 30), draggable: true, title: "Coin de la zone : tire-le" }).addTo(g);
-        m.on("drag", (e) => { pts[i] = [e.latlng.lat, e.latlng.lng]; poly.setLatLngs(pts); });
+        m.on("drag", (e) => { pts[i] = spot(e); poly.setLatLngs(pts); });
         m.on("dragend", () => { sel = i; changed(); });
         m.on("click", (e) => { L.DomEvent.stop(e); sel = sel === i ? -1 : i; draw(); onCorner?.(sel); });
       });

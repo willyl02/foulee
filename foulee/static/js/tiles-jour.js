@@ -80,22 +80,25 @@ function weatherHTML(w, slot, poste) {
 const readyHTML = (day, found) => (found ? `<div class="sj-prets"><b>${found.parcours.length > 1 ? `${found.parcours.length} parcours prêts` : "Un parcours prêt"}</b><div>${found.parcours.map((r, i) =>
   `<a href="#/parcours?${F.escape(new URLSearchParams({ pret: day, seance: found.cle, n: i }).toString())}">${shape(r.forme, 46)}<span><b>${km(r.distance_m)}</b>${F.isNum(r.dplus) ? `<small>${F.int(r.dplus)} m D+</small>` : ""}<small>${pct(r.chemin)} chemin</small></span></a>`).join("")}</div></div>` : "");
 
-function plannedCard(p, vma, day) {
-  const sent = p.coach;
+/** D'où vient une séance prévue (calendrier.plan) : « ton plan » n'est vrai que pour un plan fait dans Foulée. */
+const FROM = { coach: "de ton coach", plan: "de ton plan", parcours: "ton parcours", garmin: "de ton calendrier Garmin", agenda: "de ton agenda" };
+export const whence = (p) => (p.type === "course" ? "ta course" : FROM[p.origine] || "");
+
+export function plannedCard(p, vma, day) {
   const race = p.type === "course";
   const goal = (race && p.objectif) || {};  // sa distance, le temps visé et l'allure à tenir : ce qu'on cherche le matin d'une course
   return `<article class="sj-plan${p.statut === "fait" ? " done" : ""}">
     <header><span class="co-ico">${race ? icon("flag") : sportIcon(p.sport)}</span><div><b>${F.escape(p.titre)}</b>
-      <span>${[race ? "ta course" : p.coach ? "de ton coach" : p.sortie ? "ton parcours" : "ton plan", p.heure ? `à ${p.heure}` : "", race && p.lieu ? p.lieu.slice(0, 60) : "",
+      <span>${[whence(p), p.heure ? `à ${p.heure}` : "", race && p.lieu ? p.lieu.slice(0, 60) : "",
         goal.distance_km ? `${F.dec1(goal.distance_km).replace(",0", "")} km` : "", goal.temps_cible ? `visé ${goal.temps_cible}` : "", goal.allure_cible || "", p.minutes ? `≈ ${F.duration(p.minutes * 60, { short: true })}` : ""].filter(Boolean).map(F.escape).join(" · ")}</span></div>
       ${p.statut === "fait" ? `<span class="sj-chip ok">${icon("check")}Faite</span>` : ""}</header>
     ${p.blocs?.length ? `<div class="sj-sk">${sketchSVG(p.blocs, { vma, height: 30, approx: p.esquisse_approchee })}</div>${p.esquisse_approchee ? `<p class="sj-desc">Profil deviné du nom de la séance : ton calendrier ne donne ni sa durée ni son contenu.</p>` : blocksHtml(p.blocs, vma)}`
       : p.description ? `<p class="sj-desc">${F.escape(p.description.slice(0, 400))}</p>` : ""}
     ${p.parcours ? `<a class="btn btn-small sj-parcours" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : readyHTML(day, p.prets)}
-    ${p.statut !== "fait" && !p.sortie && !race ? `<div class="inline-actions">${sent && p.coach_id
+    ${p.statut !== "fait" && !race && (p.coach_id || p.sur_montre) ? `<div class="inline-actions">${p.coach_id
       ? `<button class="btn btn-small btn-primary" type="button" data-watch="${p.coach_id}">${icon("watch")}Envoyer sur ma montre</button>
          <a class="btn btn-small btn-ghost" href="/api/coach/seances/${p.coach_id}.fit" download>${icon("download")}Fichier .fit</a>`
-      : `<span class="sj-note">${icon("watch")}Déjà dans ton calendrier Garmin : ta montre l'a à la synchro.</span>`}</div>` : ""}
+      : `<span class="sj-note">${icon("watch")}Ta montre la reçoit à la synchro.</span>`}</div>` : ""}
   </article>`;
 }
 

@@ -6,11 +6,81 @@ import * as F from "./format.js";
 const M_LAT = 111195;
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const TRAITS = { eclaire: 1, boue: 2, bruit: 4, bois: 8, eau: 16 };
+const CARREFOUR = 32;  // il finit le segment (voies.py)
 const STEP = 3;  // une montée ne compte qu'à partir de 3 m
 
 export function metres(a, b) {
   const kx = M_LAT * Math.cos(((a[0] + b[0]) / 2) * Math.PI / 180);
   return Math.hypot((a[0] - b[0]) * M_LAT, (a[1] - b[1]) * kx);
+}
+
+/** Le point à la part ``t`` du segment de ``a`` à ``b``, avec son altitude si on la connaît aux deux bouts. */
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, F.isNum(a[2]) && F.isNum(b[2]) ? a[2] + (b[2] - a[2]) * t : null];
+
+/** L'endroit du tracé le plus proche de ``p`` : { d } mètres, sur le segment ``i``, à la part ``t`` ; ``q`` ce point-là. */
+export function onto(points, p) {
+  const kx = Math.cos((p[0] * Math.PI) / 180);
+  let best = { d: Infinity, i: 0, t: 0, q: points[0] };
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const [a, b] = [points[i], points[i + 1]];
+    const [ux, uy, vx, vy] = [(b[1] - a[1]) * kx, b[0] - a[0], (p[1] - a[1]) * kx, p[0] - a[0]];
+    const t = Math.max(0, Math.min(1, (ux * vx + uy * vy) / (ux * ux + uy * uy || 1)));
+    const q = mix(a, b, t);
+    const d = metres(p, q);
+    if (d < best.d) best = { d, i, t, q };
+  }
+  return best;
+}
+
+/** L'endroit du tracé à ``m`` mètres de son début, comme ``onto`` le dit : { i, t, q } ; à un mètre près, un point déjà là. */
+export function placeAt(points, m) {
+  let run = 0;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const d = metres(points[i], points[i + 1]); const on = m - run;
+    if (d && on <= d) { const t = on < 1 ? 0 : d - on < 1 ? 1 : on / d; return { i, t, q: mix(points[i], points[i + 1], t) }; }
+    run += d;
+  }
+  return { i: points.length - 2, t: 1, q: points[points.length - 1] };
+}
+
+/** Où poser les flèches du sens le long de ces points : une tous les ``gap`` mètres, comptés du départ du parcours (``from`` : ce
+ *  qu'on a déjà couru avant eux). Un bout refait n'en déplace aucune ailleurs. */
+export function heading(points, from, gap) {
+  const out = []; let run = from; let next = (Math.max(0, Math.ceil(from / gap - 0.5)) + 0.5) * gap;
+  for (let i = 1; i < points.length; i += 1) {
+    const [a, b] = [points[i - 1], points[i]]; const d = metres(a, b);
+    for (; d && next <= run + d; next += gap) {
+      const angle = (Math.atan2((b[1] - a[1]) * Math.cos((a[0] * Math.PI) / 180), b[0] - a[0]) * 180) / Math.PI;
+      out.push({ p: mix(a, b, Math.max(0, (next - run) / d)).slice(0, 2), angle: Math.round(angle) });
+    }
+    run += d;
+  }
+  return out;
+}
+
+/** Un tronçon { points, sol, traits, … } coupé en deux à cet endroit (``onto``) ; null : c'est déjà l'un de ses bouts. */
+export function split(leg, { i, t, q }) {
+  const at = t <= 0 ? i : t >= 1 ? i + 1 : null;
+  if (at === 0 || at === leg.points.length - 1) return null;
+  if (at != null) return [[0, at], [at, leg.points.length]].map(([from, to], n) => ({ ...leg, points: leg.points.slice(from, n ? to : to + 1), sol: leg.sol.slice(from, to), traits: leg.traits.slice(from, to) }));
+  const here = leg.traits[i];  // coupé au milieu d'un segment, le premier bout ne va plus jusqu'au carrefour qui le finissait
+  return [{ ...leg, points: [...leg.points.slice(0, i + 1), q], sol: leg.sol.slice(0, i + 1), traits: here ? leg.traits.slice(0, i) + LETTERS[LETTERS.indexOf(here) & ~CARREFOUR] : "" },
+    { ...leg, points: [q, ...leg.points.slice(i + 1)], sol: leg.sol.slice(i), traits: leg.traits.slice(i) }];
+}
+
+export const length = (points) => points.reduce((sum, p, n) => (n ? sum + metres(points[n - 1], p) : 0), 0);
+
+/** Des tronçons qui se suivent, d'un seul tenant ; là où ils ne se touchent pas, un bout tout droit, au sol inconnu. */
+export function join(legs) {
+  const points = []; let sol = ""; let traits = "";
+  legs.forEach((leg) => {
+    const joined = points.length && metres(points[points.length - 1], leg.points[0]) < 1.5;
+    if (points.length && !joined) { sol += "i"; traits += "A"; }
+    points.push(...(joined ? leg.points.slice(1) : leg.points));
+    sol += leg.sol; traits += leg.traits;
+  });
+  // un parcours gardé d'avant n'a pas de traits : on ne les connaît alors pas pour le tout
+  return { points, sol, traits: traits.length === sol.length ? traits : "" };
 }
 
 export function climb(alts) {

@@ -102,7 +102,7 @@ objectif, sa VMA ; et, s'il le veut, son ressenti, le tracé, le sommeil, la VFC
   lus, noté 8 sur 10 ou plus leur dernière séance, manqué deux séances en 7 jours, rien fait depuis 5 jours, ou dont la
   récupération est basse trois matins de suite, la raison écrite sur leur carte ; un mot du coach, et chacun retrouve sa place.
   Ou par groupe de niveau, ou par nom ;
-- la **fiche** d'un élève : sa semaine (son plan Garmin et les séances proposées, face à ce qu'il a fait,
+- la **fiche** d'un élève : sa semaine (son calendrier et les séances proposées, face à ce qu'il a fait,
   semaine après semaine), ses séances des 4 dernières semaines, son objectif et l'allure qui va avec, ses
   objectifs secondaires, l'équilibre avant / arrière de son renfo (rapport, tendance, paire par paire, ce
   que tu peux lui dire, et « Lui en parler » avec un message tout prêt), ses séances proposées, sa forme
@@ -111,7 +111,7 @@ objectif, sa VMA ; et, s'il le veut, son ressenti, le tracé, le sommeil, la VFC
   zones, en général et pour la course) s'il les partage, avec ce qui cloche : pas de zones propres à la course,
   un écart de FC max avec Foulée ;
 - son **calendrier**, à la semaine, au mois ou à l'année (des pastilles), avec des flèches pour passer d'une
-  période à l'autre : son plan et tes séances avec leur esquisse, ses séances faites (un clic les ouvre ; elles ne
+  période à l'autre : ses séances et les tiennes avec leur esquisse, celles qu'il a faites (un clic les ouvre ; elles ne
   sont partagées que sur quatre semaines), ses courses visées ;
 - chaque **séance** en détail : l'**analyse fraction par fraction** (façon intervals.icu : pour chaque tour, son
   temps, son allure, sa FC moyenne, sa zone et la part du tour dans cette zone, à la couleur de cette zone, au-dessus des
@@ -536,13 +536,19 @@ zone du coureur. La conception et le plan sont dans `docs/superpowers/`. Propos�
   machine venait à manquer de mémoire, c'est le moteur qui s'arrête, pas Foulée.
 - *Composer* (`generateur.py`) : BRouter ne fait que relier des points ; Foulée tire des points dans la zone, les relie étape
   par étape en évitant ce qui est déjà pris, ajuste la distance, coupe les culs-de-sac et recommence, lot après lot, jusqu'à six
-  bonnes boucles assez différentes (3 à 5 secondes ; 14 au plus pour une demande tranchée). Le contour de la zone est donné au
+  bonnes boucles assez différentes (3 à 6 secondes ; 14 au plus pour une demande tranchée). Le contour de la zone est donné au
   moteur comme un mur. Même quand on accepte de repasser au même endroit, les allers-retours de moins de 500 m et les zigzags
   (deux points de passage tombés l'un derrière l'autre sur la même rue) sont coupés : `moteur.sans_culs_de_sac`.
-- *Choisir* : la demande d'abord (part de chemin, relief, grands axes), la fraîcheur ensuite. Une boucle loin de la demande ne
-  se montre pas quand il y a mieux, quitte à n'en proposer que deux. Ce que la zone ne permet pas se dit, avec le mieux trouvé et
-  ce qui en donnerait d'autres (accepter les grands axes, repasser au même endroit). Pour « Plutôt plat », plus plat n'est
-  jamais un défaut.
+- *Des tracés fluides* : un point de passage attire sans obliger (l'étape s'arrête 400 m avant lui, et la suivante repart de là) ;
+  un virage se paie (`Couts.virage`, le `turncost` de BRouter : 100 m par angle droit sur route, 15 en trail) ; et un grand axe
+  éclairé ou limité à 50 est la grand-rue d'un bourg (`Couts.bourg`), pas une route à fuir. Sans ces trois-là, une demande de
+  route zigzaguait dans les ruelles et, sur la carte d'exemple, prenait 12 à 14 % de sentier quand on n'en voulait pas.
+- *Croiser* (`croisement.py`) : à la campagne, une boucle sur dix tombe à la bonne longueur. Les autres servent quand même : le début
+  de l'une, la fin d'une autre, là où elles se rejoignent, sans rien redemander au moteur. Les meilleures se croisent à leur tour.
+- *Choisir* : la demande d'abord (part de chemin, relief, grands axes, virages), la fraîcheur ensuite. Une boucle loin de la demande
+  ne se montre pas quand il y a mieux, quitte à n'en proposer que deux. Ce que la zone ne permet pas se dit, avec le mieux trouvé
+  et ce qui en donnerait d'autres (accepter les grands axes, repasser au même endroit, un peu de chemin). Pour « Plutôt plat »,
+  plus plat n'est jamais un défaut ; et « 0 % de chemin » veut dire sans chemin (4 % au plus).
 - *Un piège de BRouter* (`moteur._question`) : il reconnaît un réglage déjà chargé à la somme de ses valeurs, et prend « route 20,
   chemin 1 » pour « route 1, chemin 20 ». Chaque question porte donc une clé (`profile:cle`) qui rend cette somme unique.
 - *Les envies* (`voies.py`, `jugement.envies`) : chaque segment porte son sol et ses traits (éclairé, boueux, bruyant, forêt, eau,
@@ -559,13 +565,30 @@ zone du coureur. La conception et le plan sont dans `docs/superpowers/`. Propos�
   sortie, posé sur la carte par bouts de 250 m) et `passages.py` (les sorties qui ont suivi un parcours gardé). Une sortie se compare
   aux parcours gardés dès que sa trace arrive ; `enligne.find_runs` rattrape le reste toutes les dix minutes, par petits bouts. La
   semaine, le calendrier, la journée et la séance disent ainsi quel parcours a été suivi (`passages.suivis`).
+- *Tirer un tracé* (`tracer.pull`, `parcours-tirer.js`) : pris à la souris, sur une proposition ou en pleine retouche, il passe par la
+  route qu'on lui montre, et suit la main en direct. Seul ce qui l'entoure est refait : 400 m de chaque côté, puis trois fois plus
+  loin tant que le tracé ferait un aller-retour ; l'ancien reprend dès que le nouveau le retrouve. Refait d'un point posé à l'autre,
+  il changeait une fois sur cinq là où l'on n'avait rien touché. La fiche (`parcours-fiche.js`) est la même qu'on regarde un parcours
+  ou qu'on le trace : ses chiffres et son profil suivent la main. « Mode manuel » (`parcours-barre.js`) ne demande rien au serveur : le
+  tracé quitte les chemins aussi loin de la main qu'on l'a tiré, et les reprend d'autant.
+- *Une retouche attend* : chaque parcours montré porte la sienne (`retouche`, un `Tracer`) tant qu'on n'a pas touché « Terminer » ou
+  « Abandonner ». Regarder une autre proposition la sort de la carte (`tune`, dans `parcours.js`), avec son historique ; le bandeau
+  (`parcours-bandeau.js`) la marque, et « Encore », « Fermer » ou quitter la page ne l'emportent pas sans un mot.
 - *Les alentours* (`alentours.py`, `explorer.py`) : l'eau, les points de vue, les chemins et les vignes, demandés à un serveur
   Overpass par carreaux de 0,05°, gardés 90 jours dans `/var/lib/foulee/alentours` et communs à tous les comptes. D'abord
   Private.coffee, puis dresel.systems : overpass-api.de est réservé à la communauté OpenStreetMap. Une autre adresse se met dans
-  `FOULEE_OVERPASS`. Sans réponse, la page s'en passe et le dit.
+  `FOULEE_OVERPASS`. Sans réponse, la page s'en passe et le dit. Quand ce qu'on garde change de forme (`alentours.VERSION`),
+  l'ancienne lecture sert jusqu'à la nouvelle.
+- *« Explorer »* (`explorer.py`) garde la trace de chaque sortie à un mètre près (`parcours_traces`, dans la base du membre : 2 ko
+  par sortie), et la page les dessine l'une sur l'autre (`parcours-chaleur.js`), sans rien ramener aux rues du plan. Colorier les
+  rues proches d'une trace en marquait où l'on n'était jamais passé. Une voie est « courue » si une trace l'a longée à 10 ou 15 m
+  près et avec le même cap (`parcours_sens`) ; les autres, en violet, sont celles que « Un parcours qui en découvre » va chercher.
+  Les traces de plus de six mois ne sont là que si on les demande : le réglage `fit_auto_jours`, et `garmin/sync.older_files`,
+  100 fichiers par synchro.
 - *Fraîcheur* (`fraicheur.py`) : les traces des séances sont rangées en cases de 30 m, un an en arrière ; la fraîcheur d'un
   parcours est la part prise nulle part depuis 90 jours. La zone habituelle vient des mêmes cases.
-- *Le sol* : le revêtement écrit dans OpenStreetMap, sinon le type de voie ; « sol inconnu » quand ni l'un ni l'autre ne le dit.
+- *Le sol* : le revêtement écrit dans OpenStreetMap, sinon le type de voie ; « sol inconnu » quand ni l'un ni l'autre ne le dit. Une
+  allée (`highway=footway`) sans sol ni lumière en est une : elle coûte au moteur comme ce qu'on ne veut pas, route ou chemin.
 - *Calendrier* : un parcours prévu y est un événement `parcours:ID` (gardé quand le calendrier Garmin est relu), ou s'attache à
   la séance de course du jour. Il ne part pas au coach.
 - *Montre* (`relais/garmin_parcours.py`) : par la Courses API de Garmin, à activer sur l'appli du portail développeur ; chaque
@@ -1002,11 +1025,12 @@ Ce que tu obtiens :
 - **Fait ou manqué** : une séance du même sport le même jour rend une séance prévue
   « faite » (une course à pied ou un trail pour un footing, du renfo pour le renfo) ; un
   jour passé sans rien de tel la rend « manquée ». Avec plusieurs séances prévues le même
-  jour (ton plan et celle du coach), chaque séance faite va à celle qui lui ressemble le
-  plus : le nom que lui donne la montre (« Mézy-Moulins - 21KM-S3-2-Seuil 60 »), puis sa
-  durée face à celle prévue. La séance du coach envoyée sur ta montre, qui revient par le
-  calendrier Garmin, ne s'affiche qu'une fois. Le calendrier publié par Garmin ne
-  contient que l'avenir : Foulée garde lui-même ce qu'il a lu, jour après jour. Des jours sans
+  jour (la tienne et celle du coach), chaque séance faite va à celle qui lui ressemble le
+  plus : le nom que lui donne la montre (« Saint-Aubin - 21KM-S3-2-Seuil 60 »), puis sa
+  durée face à celle prévue. La séance du coach ou de ton plan envoyée sur ta montre, qui
+  revient par le calendrier Garmin, ne s'affiche qu'une fois. Le calendrier publié par Garmin ne
+  contient que l'avenir, et toute la journée d'aujourd'hui : une séance supprimée dans Garmin, même
+  le jour J, s'en va à la lecture suivante. Foulée garde lui-même les jours passés, tels qu'il les a lus. Des jours sans
   lecture (sauvegarde ancienne remise, machine éteinte) sont comblés d'après les séances suivies
   sur la montre, dont l'activité garde le nom (`calendrier.fill_gaps`) ; une séance manquée ces
   jours-là reste inconnue.

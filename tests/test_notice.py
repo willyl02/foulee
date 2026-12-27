@@ -105,7 +105,7 @@ def test_the_values_of_parcours_in_the_notice_are_those_of_the_code():
     shares = re.findall(r'(?:route|mixte|trail): \["\w+", (0\.\d+)\]', source)
     assert len(shares) == 3
     has(row["terrain"], *(round(float(x) * 100) for x in shares))
-    has(row["part_chemin"], round(jugement.SOL * 100))
+    has(row["part_chemin"], *(round(x * 100) for x in (jugement.SOL, jugement.SOME, 1 - jugement.SOME, jugement.NONE)))
     has(row["eviter_grands_axes"], round(jugement.AXES * 100))
     has(row["accepter_doubles"], round(jugement.DOUBLE * 100), round(jugement.DOUBLE_OK * 100))
     has(row["seance"], page.AHEAD_DAYS)
@@ -133,7 +133,8 @@ def test_the_figures_of_parcours_explained_in_the_notice_are_those_of_the_code()
     for text in (f"{slow[7]:.2f} à 7 % de montée".replace(".", ","), f"{slow[-7]:.2f} à 7 % de descente".replace(".", ","),
                  f"récupérations se comptent à {calage.JOG} % de VMA", f"à moins de {passages.NEAR_M:.0f} m de {round(passages.COVER * 100)} %",
                  f"plus de {round(passages.EXTRA * 100 - 100)} % de plus que le parcours", f"de plus de {passages.PAUSE_S} secondes",
-                 f"suivi sur {explorer.CROSSED_M} m au moins", "carrés de 30 m"):
+                 f"suivi sur {explorer.CROSSED_M} m au moins", "carrés de 30 m", f"carrés de {explorer.FINE_M:.0f} m",
+                 f"tourner à angle droit vaut {generateur.TURN_ROAD_M} m de détour ({generateur.TURN_M} m en trail)"):
         assert text in sums, text
     assert fraicheur.CELL_M == 30 and round(slow[7] * 100 - 100) == 30
     for text in (f"en suivre au moins {explorer.CROSSED_M} m", f"entre {calage.HILL[0]:.0f} et {calage.HILL[1]:.0f} %, l'idéal autour de {calage.HILL[2]:.0f}",

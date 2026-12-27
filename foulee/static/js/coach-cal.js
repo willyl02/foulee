@@ -19,6 +19,9 @@ const SHARED_DAYS = 28; // les séances faites ne sont partagées que sur quatre
 function km(m) { return m ? `${F.dec1(m / 1000)} km` : ""; }
 const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** D'où vient une séance prévue. « son calendrier », et pas « son plan » : elle peut venir de Garmin ou d'un agenda, sans aucun plan. */
+const whose = (coach, coachSide) => (coach ? (coachSide ? "proposée par toi" : "de ton coach") : coachSide ? "de son calendrier" : "de ton calendrier");
+
 // ------------------------------------------------------------------ une case (semaine et mois)
 function dayCell(day, ctx, { out = false, week = false } = {}) {
   const { today, races, options } = ctx;
@@ -29,7 +32,7 @@ function dayCell(day, ctx, { out = false, week = false } = {}) {
   const races2 = day.prevu.filter((p) => p.type === "course" && !race);
   const planned = day.prevu.filter((p) => p.type !== "course").map((p) => {
     const state = p.statut === "fait" ? "done" : p.statut === "manque" ? "miss" : "next";
-    const who = p.source === "coach" ? (options.coachSide ? "proposée par toi" : "de ton coach") : options.coachSide ? "son plan" : "ton plan";
+    const who = whose(p.source === "coach", options.coachSide);
     return `<div class="cc-pl ${state}${p.source === "coach" ? " coach" : ""}" title="${F.escape(`${p.titre} (${who})`)}">
         <span class="cc-pl-t">${p.statut === "fait" ? icon("check") : p.statut === "manque" ? icon("close") : ""}<span class="cc-txt">${F.escape(p.titre)}</span></span>
         ${p.blocs?.length && p.statut !== "manque" ? sketchSVG(p.blocs, { vma: options.vma, height: week ? 20 : 14, approx: p.esquisse_approchee }) : ""}</div>`;
@@ -138,11 +141,11 @@ function yearView(byDate, ctx, year) {
 
 function legend(view, options) {
   if (view === "annee") {
-    return `<div class="cc-legend cy-legend"><span><i class="cy-dot coach"></i>${options.coachSide ? "proposée par toi" : "de ton coach"}</span>
-      <span><i class="cy-dot plan"></i>${options.coachSide ? "son plan" : "ton plan"}</span><span><i class="cy-dot done"></i>faite</span>
+    return `<div class="cc-legend cy-legend"><span><i class="cy-dot coach"></i>${whose(true, options.coachSide)}</span>
+      <span><i class="cy-dot plan"></i>${whose(false, options.coachSide)}</span><span><i class="cy-dot done"></i>faite</span>
       <span><i class="cy-dot miss"></i>manquée</span><span><i class="cy-dot extra"></i>séance faite hors plan</span><span><i class="cy-dot race"></i>course</span></div>`;
   }
-  return `<div class="cc-legend"><span class="cc-pl next coach">${options.coachSide ? "proposée par toi" : "de ton coach"}</span><span class="cc-pl next">${options.coachSide ? "son plan" : "ton plan"}</span>
+  return `<div class="cc-legend"><span class="cc-pl next coach">${whose(true, options.coachSide)}</span><span class="cc-pl next">${whose(false, options.coachSide)}</span>
       <span class="cc-pl done">${icon("check")}faite</span><span class="cc-pl miss">${icon("close")}manquée</span><span class="cc-done">séance faite</span>
       <span class="cc-race">${icon("flag")}course visée</span>${view === "mois" ? `<span class="cc-tap">Touche un jour : sa semaine, en toutes lettres.</span>` : ""}</div>`;
 }

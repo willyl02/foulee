@@ -12,6 +12,7 @@ from collections.abc import Sequence
 M_LAT = 111_195.0            # mètres dans un degré de latitude (Terre de 6 371 km de rayon)
 CLIMB_STEP = 3.0             # un relief de moins de 3 m est un bruit de la carte d'altitude, pas une côte
 SLOPE_STEP, SLOPE_OVER = 50.0, 150.0     # la pente se lit tous les 50 m, sur 150 m : la carte est trop grossière pour moins
+CORNER_M, CORNER_DEG = 30.0, 50.0        # un virage : plus de 50° entre le cap des 30 m d'avant et celui des 30 m d'après
 
 Point = Sequence[float]
 
@@ -60,6 +61,12 @@ def area_km2(polygon: Sequence[Point]) -> float:
     kx = M_LAT * math.cos(math.radians(polygon[0][0]))
     total = sum(polygon[i - 1][1] * polygon[i][0] - polygon[i][1] * polygon[i - 1][0] for i in range(len(polygon)))
     return abs(total) / 2 * kx * M_LAT / 1e6
+
+
+def roundness(points: Sequence[Point]) -> float:
+    """1 : un rond ; 0 : un aller-retour. (la surface du tour, rapportée à celle d'un rond de même longueur)"""
+    around = length(points) / 1000
+    return 4 * math.pi * area_km2(points) / around ** 2 if around else 0.0
 
 
 def bounds(points: Sequence[Point]) -> tuple[float, float, float, float]:
@@ -134,6 +141,36 @@ def circle(center: Point, radius_m: float, corners: int = 36) -> list[tuple[floa
 def bearing(a: Point, b: Point) -> float:
     """Le cap de a vers b, en degrés : 0 nord, 90 est…"""
     return math.degrees(math.atan2((b[1] - a[1]) * math.cos(math.radians(a[0])), b[0] - a[0])) % 360
+
+
+def corners(points: Sequence[Point]) -> int:
+    """Combien de fois le tracé change de direction : un coin de rue compte, une route qui serpente non."""
+    step = CORNER_M / 3
+    marks = resample(points, step)
+    if len(marks) < 8:
+        return 0
+    kx = math.cos(math.radians(marks[0][0]))
+    limit = math.cos(math.radians(CORNER_DEG))
+    found, turning = 0, False
+    for a, b, c in zip(marks, marks[3:], marks[6:]):
+        ux, uy, vx, vy = (b[1] - a[1]) * kx, b[0] - a[0], (c[1] - b[1]) * kx, c[0] - b[0]
+        sharp = ux * vx + uy * vy < limit * math.hypot(ux, uy) * math.hypot(vx, vy)
+        found += sharp and not turning               # tant que ça tourne, c'est le même virage
+        turning = sharp
+    return found
+
+
+def bends(points: Sequence[Point]) -> list[int]:
+    """À chaque point, 1 si le tracé y tourne franchement (CORNER_DEG) : moins fin que ``corners``, mais il s'additionne."""
+    if len(points) < 3:
+        return [0] * len(points)
+    kx = math.cos(math.radians(points[0][0]))
+    limit = math.cos(math.radians(CORNER_DEG))
+    out = [0]
+    for a, b, c in zip(points, points[1:], points[2:]):
+        ux, uy, vx, vy = (b[1] - a[1]) * kx, b[0] - a[0], (c[1] - b[1]) * kx, c[0] - b[0]
+        out.append(int(ux * vx + uy * vy < limit * math.hypot(ux, uy) * math.hypot(vx, vy)))
+    return [*out, 0]
 
 
 def heights(points: Sequence[Point], step_m: float = SLOPE_STEP) -> list[float]:

@@ -101,7 +101,7 @@ export function panneau(ctx, panel) {
     if (a?.bilan) {
       const { chemins, rues } = a.bilan; const part = (x) => (x.total_m ? pct(x.courus_m / x.total_m) : null);
       const said = [part(chemins) && `${part(chemins)} de ses chemins`, part(rues) && `${part(rues)} de ses rues`].filter(Boolean).join(" et ");
-      return said ? `<p class="hint">Tu as couru ${said}. <button type="button" class="pc-lien" data-explorer>${S.voies ? "Cacher" : "Voir sur la carte"}</button></p>` : "";
+      return said ? `<p class="hint">Tu as couru ${said}. <button type="button" class="pc-lien" data-explorer>${S.explore ? "Cacher" : "Voir sur la carte"}</button></p>` : "";
     }
     if (a?.attente) return `<p class="hint">Je lis les chemins de ta zone sur OpenStreetMap, une fois pour toutes : ${a.faits} morceau${a.faits > 1 ? "x" : ""} sur ${a.total}…</p>`;
     return a && a.faits < a.total ? `<p class="hint">OpenStreetMap ne répond pas pour l'instant : les fontaines, les points de vue et « Explorer » reviendront. Le reste marche.</p>` : "";

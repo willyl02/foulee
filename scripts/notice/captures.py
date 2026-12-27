@@ -113,9 +113,9 @@ with sync_playwright() as p:
         page.click(f'#nav button.nav-item[data-id="{view_id}"]')
         page.wait_for_timeout(3500)
         shot(page, f"vue-{view_id}")
-        if view_id == "seance":  # une vraie course, avec la carte et les courbes
+        if view_id == "seance":  # une vraie course, avec la carte et les courbes : dans la démo, les fractions seules les gardent
             value = page.evaluate("""() => { const o = [...document.querySelectorAll('select option')]
-              .find((x) => /Seuil|VMA|Fraction|Sortie longue/.test(x.textContent)); return o ? o.value : null; }""")
+              .find((x) => /Seuil|Fractionné|Allure/.test(x.textContent)); return o ? o.value : null; }""")
             if value:
                 page.select_option(f"select:has(option[value='{value}'])", value)
                 page.wait_for_timeout(3500)

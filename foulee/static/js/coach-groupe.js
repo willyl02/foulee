@@ -120,7 +120,7 @@ function card(s, plans) {
     ${s.bande ? strip(s.bande) : ""}
     <dl class="co-facts">
       <div title="Séances faites cette semaine"><dt>Semaine</dt><dd><b>${week.seances || 0}</b></dd></div>
-      <div title="Séances prévues (son plan et les tiennes) faites cette semaine"><dt>Prévues</dt><dd><b>${week.prevues ? `${week.faites}/${week.prevues}` : "–"}</b></dd></div>
+      <div title="Séances prévues (les tiennes et celles de son calendrier) faites cette semaine"><dt>Prévues</dt><dd><b>${week.prevues ? `${week.faites}/${week.prevues}` : "–"}</b></dd></div>
       <div title="Charge d'entraînement des 7 derniers jours"><dt>Charge 7 j</dt><dd><b>${s.charge_7j != null ? F.int(s.charge_7j) : "–"}</b></dd></div>
       <div title="${s.vma_source === "test" ? "VMA de ton test au club" : s.vma_source === "partagee" ? "VMA partagée depuis Foulée" : "VMA inconnue : note-la dans « Groupes et séances types »"}"><dt>VMA${s.vma_source === "test" ? " (test)" : ""}</dt><dd><b>${s.vma_kmh ? F.dec1(s.vma_kmh) : "–"}</b></dd></div>
     </dl>

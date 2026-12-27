@@ -93,6 +93,38 @@ def dialog(page, name):
     shot(page, name, element="dialog .dlg")
 
 
+def pull(page):
+    """« Retoucher » : le tracé tiré vers une autre route, sans lâcher. On essaie plusieurs endroits, jusqu'à un détour qui se voit."""
+    page.click("[data-retoucher]")
+    page.wait_for_timeout(1500)
+    size = lambda: float(page.locator(".pc-stats b").first.inner_text().split()[0].replace(",", "."))  # noqa: E731
+    # le tracé qui suit la main : s'éloigne-t-il de là où elle est par un autre côté, ou en revient-il ?
+    opens = lambda: page.evaluate("""() => { const live = [...document.querySelectorAll('.pc-map .leaflet-overlay-pane path[stroke-width="4"]:not([stroke-dasharray])')].pop();
+      const [a, b] = live.getAttribute('d').split('M').filter(Boolean).map((s) => s.split('L').map((q) => q.trim().split(/[ ,]+/).map(Number))); if (!b) return 0;
+      const at = (list, left) => { for (let i = 1; i < list.length; i += 1) { const [p, q] = [list[i - 1], list[i]]; const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d >= left) return [p[0] + (q[0] - p[0]) * left / d, p[1] + (q[1] - p[1]) * left / d]; left -= d; } return list[list.length - 1]; };
+      const [u, v] = [at([...a].reverse(), 40), at(b, 40)]; return Math.hypot(u[0] - v[0], u[1] - v[1]); }""")  # noqa: E731
+    before = size()
+    for part in (0.3, 0.45, 0.6, 0.75, 0.2, 0.52, 0.38, 0.68, 0.82):
+        x, y, dx, dy = page.evaluate("""(part) => { const p = document.querySelector('.pc-map path[stroke-width="26"]'); const n = p.getTotalLength(); const m = p.getScreenCTM();
+          const at = (k) => p.getPointAtLength(n * k).matrixTransform(m); const [a, b, c] = [at(part - 0.015), at(part), at(part + 0.015)];
+          const size = Math.hypot(c.x - a.x, c.y - a.y) || 1; const free = document.elementFromPoint(b.x, b.y)?.closest('.pc-map');
+          return [b.x, b.y, free ? (c.y - a.y) / size : 0, free ? -(c.x - a.x) / size : 0]; }""", part)
+        if not dx and not dy:                               # sous la fiche ou sous les outils : la main n'y prend rien
+            continue
+        for reach in (90, -90, 130, -130):
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + dx * reach, y + dy * reach, steps=14)
+            page.wait_for_timeout(700)
+            if 0.3 <= size() - before <= 2.2 and opens() > 45:
+                return
+            page.mouse.up()
+            page.wait_for_timeout(900)
+            if page.locator("[data-defaire]").is_enabled():     # aucun chemin par là : rien n'a changé
+                page.click("[data-defaire]")
+            page.wait_for_timeout(500)
+
+
 def desktop(browser):
     page = opened(browser, **WIDE)
     go(page, APP + "/#/parcours", 5000)
@@ -129,8 +161,12 @@ def desktop(browser):
         page.select_option("[data-seance]", index=0)
 
     # une demande que la zone ne permet pas : le message, et ses boutons
-    search(page, "trail", 9000, share=100)
-    block(page, "parcours-message", ".pc-bas")
+    if want("parcours-message"):
+        for terrain, distance, share in (("route", 30000, 0), ("route", 34000, 0), ("trail", 6000, 100)):
+            search(page, terrain, distance, share=share)
+            if page.locator(".pc-constat").count():
+                break
+        block(page, "parcours-message", ".pc-bas")
     search(page, "mixte", 9000)
 
     # « Celui-là, mais… »
@@ -153,18 +189,24 @@ def desktop(browser):
         clip(page, "parcours-lieu", box["x"] - 150, box["y"] - 60, box["x"] + box["width"] + 150, box["y"] + box["height"] + 90)
         page.evaluate("document.querySelector('.leaflet-popup').remove()")
     if want("parcours-explorer"):
-        page.evaluate("document.querySelector('.pc-fiche').style.visibility = 'hidden'")
+        page.click(".pc-croix")                             # la carte seule : ses passages, et rien par-dessus
+        page.set_viewport_size({"width": 1500, "height": 800})
+        page.wait_for_timeout(900)
         page.click(".pc-calques [data-explorer]")
         page.wait_for_timeout(900)
+        page.click(".pc-map .leaflet-control-zoom-in")
+        page.wait_for_timeout(1500)
         block(page, "parcours-explorer", ".pc-scene")
         page.click(".pc-calques [data-explorer]")
-        page.evaluate("document.querySelector('.pc-fiche').style.visibility = ''")
+        page.set_viewport_size(WIDE)
+        page.wait_for_timeout(600)
+        search(page, "mixte", 9000)
 
     # « Ne plus passer ici »
     if want("parcours-eviter"):
         page.evaluate("document.querySelector('.pc-fiche').style.visibility = 'hidden'")
         # la ligne invisible et large posée sur le parcours choisi : c'est elle qu'on touche
-        line = page.evaluate("""() => { const p = document.querySelector('.pc-map path[stroke-width="24"]'); const n = p.getTotalLength();
+        line = page.evaluate("""() => { const p = document.querySelector('.pc-map path[stroke-width="16"]'); const n = p.getTotalLength();
           const m = p.getPointAtLength(n * 0.42).matrixTransform(p.getScreenCTM()); return [m.x, m.y]; }""")
         page.mouse.click(*line)
         page.wait_for_timeout(700)
@@ -216,10 +258,16 @@ def desktop(browser):
 
     # retoucher à la main
     if want("parcours-tracer"):
-        page.click("[data-retoucher]")
-        page.wait_for_timeout(1500)
-        block(page, "parcours-tracer", ".pc-scene")
+        page.set_viewport_size({"width": 1500, "height": 840})
+        page.wait_for_timeout(900)
+        pull(page)
+        box, strip = page.locator(".pc-scene").bounding_box(), page.locator(".pc-bas").bounding_box()
+        clip(page, "parcours-tracer", box["x"], box["y"], box["x"] + box["width"], strip["y"] + strip["height"])     # la main tient toujours le tracé
+        page.mouse.up()
+        page.wait_for_timeout(900)
         page.click("[data-t=quit]")
+        page.set_viewport_size(WIDE)
+        page.wait_for_timeout(600)
 
     if want("parcours-mes", "parcours-passages", "parcours-allures"):
         go(page, APP + "/#/parcours/mes", 4000)
@@ -264,8 +312,8 @@ def ready(browser):
     blocks = [{"genre": "echauffement", "nom": "Échauffement", "duree_min": 20, "pct_vma": 65},
               {"genre": "corps", "nom": "Seuil", "repetitions": 3, "duree_min": 10, "pct_vma": 85, "recup_min": 2},
               {"genre": "calme", "nom": "Retour au calme", "duree_min": 10, "pct_vma": 60}]
-    session = {"id": 1, "date": tomorrow, "type": "seance", "sport": "course", "coach": False, "titre": "Seuil 3 × 10 min", "statut": "aujourdhui",
-               "blocs": blocks, "minutes": 64, "prets": {"cle": found["seance"], "parcours": small}}
+    session = {"id": 1, "date": tomorrow, "type": "seance", "sport": "course", "coach": False, "origine": "garmin", "sur_montre": True,
+               "titre": "Seuil 3 × 10 min", "statut": "aujourdhui", "blocs": blocks, "minutes": 64, "prets": {"cle": found["seance"], "parcours": small}}
     day.update(date=tomorrow, faites=[], prevues=[session], prochaine=None)
     page.context.route("**/api/jour", lambda route: route.fulfill(body=json.dumps(day), content_type="application/json"))
     page.click('#nav [data-id="accueil"]')

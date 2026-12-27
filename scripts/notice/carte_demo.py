@@ -361,9 +361,10 @@ STOPS = [("Saint-Aubin", {"amenity": "drinking_water"}, "Fontaine de la place"),
 def around(content: Content, south: float, west: float, north: float, east: float) -> list[dict]:
     """Ce que rendrait un serveur Overpass (foulee/parcours/alentours.py) pour ce rectangle."""
     runnable = {"track", "path", "footway", "cycleway", "residential", "living_street", "unclassified"}
+    busy = {"tertiary", "secondary", "primary", "service"}
     out = [{"type": "way", "id": k, "tags": {"highway": kind}, "nodes": [round(lat * 1e7) * 10 ** 10 + round(lon * 1e7) for lon, lat in points], "geometry": [{"lat": lat, "lon": lon} for lon, lat in points]}
            for k, (kind, points, box, _) in enumerate(content.lines)
-           if kind in runnable and box[0] <= east and box[2] >= west and box[1] <= north and box[3] >= south]
+           if kind in runnable | busy and box[0] <= east and box[2] >= west and box[1] <= north and box[3] >= south]
     where = {name: (lat, lon) for _, name, lon, lat in content.places}
     for k, (village, tags, name) in enumerate(STOPS):
         lat, lon = where[village]
