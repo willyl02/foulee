@@ -1,12 +1,12 @@
 """Quelle séance faite répond à quelle séance prévue ? Partagé par le calendrier (chez l'élève) et le relais
 (statut des séances du coach), pour que les deux disent la même chose.
 
-Avant la 0.8.2, la première séance prévue du jour prenait la première séance faite du même sport : le
-17 novembre, William fait « 21KM-S3-2-Seuil 60 » de son plan, et la « VMA courte » de son coach, prévue le même
+Avant la 0.8.2, la première séance prévue du jour prenait la première séance faite du même sport : un
+élève faisait « 21KM-S3-2-Seuil 60 » de son calendrier, et la « VMA courte » de son coach, prévue le même
 jour, passait « faite » chez le coach. Désormais, chaque paire (prévue, faite) du même jour reçoit une note, et
 les meilleures paires passent d'abord :
 
-- le nom : la montre nomme une séance faite d'après l'entraînement suivi (« Mézy-Moulins - 21KM-S3-2-Seuil
+- le nom : la montre nomme une séance faite d'après l'entraînement suivi (« Saint-Aubin - 21KM-S3-2-Seuil
   60 ») ; le titre prévu dans ce nom, c'est presque une signature ;
 - la durée : celle qu'annoncent les blocs (séance du coach, ou esquisse lue dans le texte) face à la durée faite ;
 - sinon, même jour et sport compatible suffisent, comme avant (une prévue, une faite : elles vont ensemble).
@@ -18,7 +18,7 @@ import re
 import unicodedata
 from typing import Any, Callable
 
-COACH_SUFFIX = re.compile(r"\s*\(coach\)\s*$", re.I)
+OUR_SUFFIX = re.compile(r"\s*\((?:coach|plan)\)\s*$", re.I)   # ce que Foulée ajoute au titre, dans le calendrier du membre
 STOP = {"de", "du", "des", "la", "le", "les", "et", "en", "au", "aux", "a", "un", "une", "sur", "avec", "pour",
         "seance", "course", "pied", "run", "running", "footing"}
 BASE = 10.0
@@ -38,8 +38,8 @@ def norm(text: str | None) -> str:
 
 
 def _plain(text: str | None) -> str:
-    """minuscules, sans accents ni ponctuation : « Mézy-Moulins - 21KM-S3-2-Seuil 60 » → « mezy moulins 21km s3 2 seuil 60 »."""
-    text = COACH_SUFFIX.sub("", text or "")
+    """minuscules, sans accents ni ponctuation : « Saint-Aubin - 21KM-S3-2-Seuil 60 » → « saint aubin 21km s3 2 seuil 60 »."""
+    text = OUR_SUFFIX.sub("", text or "")
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
     return " ".join(re.findall(r"[a-z0-9]+", text))
 
@@ -119,10 +119,10 @@ def assign(planned: list[dict], done: list[dict], fits: Callable[[str | None, st
     return out
 
 
-def same_session(coach_title: str, coach_date: str, title: str, day: str) -> bool:
-    """La séance du coach revenue par le calendrier Garmin (« VMA courte », envoyée sur la montre par Foulée)
-    est-elle la même que « VMA courte (coach) » ? Même jour, même titre."""
-    a, b = norm(coach_title), norm(title)
-    if coach_date != day or not a or not b:
+def same_session(our_title: str, our_date: str, title: str, day: str) -> bool:
+    """La séance du coach (ou de mon plan) revenue par le calendrier Garmin (« VMA courte », envoyée sur la montre par
+    Foulée) est-elle la même que « VMA courte (coach) » ? Même jour, même titre."""
+    a, b = norm(our_title), norm(title)
+    if our_date != day or not a or not b:
         return False
     return a == b or (len(_plain(title)) >= 40 and a.startswith(b))  # Garmin coupe le nom d'un entraînement à 50 caractères

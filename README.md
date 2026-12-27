@@ -102,7 +102,7 @@ objectif, sa VMA ; et, s'il le veut, son ressenti, le tracé, le sommeil, la VFC
   lus, noté 8 sur 10 ou plus leur dernière séance, manqué deux séances en 7 jours, rien fait depuis 5 jours, ou dont la
   récupération est basse trois matins de suite, la raison écrite sur leur carte ; un mot du coach, et chacun retrouve sa place.
   Ou par groupe de niveau, ou par nom ;
-- la **fiche** d'un élève : sa semaine (son plan Garmin et les séances proposées, face à ce qu'il a fait,
+- la **fiche** d'un élève : sa semaine (son calendrier et les séances proposées, face à ce qu'il a fait,
   semaine après semaine), ses séances des 4 dernières semaines, son objectif et l'allure qui va avec, ses
   objectifs secondaires, l'équilibre avant / arrière de son renfo (rapport, tendance, paire par paire, ce
   que tu peux lui dire, et « Lui en parler » avec un message tout prêt), ses séances proposées, sa forme
@@ -111,7 +111,7 @@ objectif, sa VMA ; et, s'il le veut, son ressenti, le tracé, le sommeil, la VFC
   zones, en général et pour la course) s'il les partage, avec ce qui cloche : pas de zones propres à la course,
   un écart de FC max avec Foulée ;
 - son **calendrier**, à la semaine, au mois ou à l'année (des pastilles), avec des flèches pour passer d'une
-  période à l'autre : son plan et tes séances avec leur esquisse, ses séances faites (un clic les ouvre ; elles ne
+  période à l'autre : ses séances et les tiennes avec leur esquisse, celles qu'il a faites (un clic les ouvre ; elles ne
   sont partagées que sur quatre semaines), ses courses visées ;
 - chaque **séance** en détail : l'**analyse fraction par fraction** (façon intervals.icu : pour chaque tour, son
   temps, son allure, sa FC moyenne, sa zone et la part du tour dans cette zone, à la couleur de cette zone, au-dessus des
@@ -1002,11 +1002,12 @@ Ce que tu obtiens :
 - **Fait ou manqué** : une séance du même sport le même jour rend une séance prévue
   « faite » (une course à pied ou un trail pour un footing, du renfo pour le renfo) ; un
   jour passé sans rien de tel la rend « manquée ». Avec plusieurs séances prévues le même
-  jour (ton plan et celle du coach), chaque séance faite va à celle qui lui ressemble le
-  plus : le nom que lui donne la montre (« Mézy-Moulins - 21KM-S3-2-Seuil 60 »), puis sa
-  durée face à celle prévue. La séance du coach envoyée sur ta montre, qui revient par le
-  calendrier Garmin, ne s'affiche qu'une fois. Le calendrier publié par Garmin ne
-  contient que l'avenir : Foulée garde lui-même ce qu'il a lu, jour après jour. Des jours sans
+  jour (la tienne et celle du coach), chaque séance faite va à celle qui lui ressemble le
+  plus : le nom que lui donne la montre (« Saint-Aubin - 21KM-S3-2-Seuil 60 »), puis sa
+  durée face à celle prévue. La séance du coach ou de ton plan envoyée sur ta montre, qui
+  revient par le calendrier Garmin, ne s'affiche qu'une fois. Le calendrier publié par Garmin ne
+  contient que l'avenir, et toute la journée d'aujourd'hui : une séance supprimée dans Garmin, même
+  le jour J, s'en va à la lecture suivante. Foulée garde lui-même les jours passés, tels qu'il les a lus. Des jours sans
   lecture (sauvegarde ancienne remise, machine éteinte) sont comblés d'après les séances suivies
   sur la montre, dont l'activité garde le nom (`calendrier.fill_gaps`) ; une séance manquée ces
   jours-là reste inconnue.

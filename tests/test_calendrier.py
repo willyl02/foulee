@@ -256,20 +256,65 @@ def test_a_calendar_read_every_day_is_never_filled():
             == {"Séance libre", "Séance du plan"}
 
 
-def test_a_session_of_today_that_leaves_the_feed_stays():
+def future_only(*sessions, prodid: str = "-//Garmin Connect//ICalProvider 1.0//EN") -> str:
+    """Un calendrier qui ne publie que l'avenir : (numéro, jour, titre)."""
+    return "\r\n".join(["BEGIN:VCALENDAR", f"PRODID:{prodid}", *[line for n, d, title in sessions for line in (
+        "BEGIN:VEVENT", f"UID:20261227T041424Z-{n}@172.23.128.1" if "Garmin" in prodid else f"UID:{n}@club", f"DTSTART;VALUE=DATE:{d:%Y%m%d}",
+        f"SUMMARY:{title}", "END:VEVENT")], "END:VCALENDAR"])
+
+
+def test_a_session_deleted_today_in_garmin_leaves_foulee():
+    """Supprimée dans Garmin Connect, la séance du jour restait dans Foulée malgré les synchros. Garmin publie toute la
+    journée d'aujourd'hui, séances faites comprises : celle qui sort de son calendrier a été supprimée."""
+    endurance, longue = (901, TODAY, "S8-8 Endurance"), (902, TODAY, "S8-9 Sortie longue")
+
+    def read(conn, *sessions):
+        calendrier.apply(conn, *calendrier.parse_feed(future_only(*sessions), TODAY))
+        return {p["titre"]: p["statut"] for p in calendrier.plan(conn, TODAY, TODAY)}
+
     with db.session() as conn:
-        calendrier.store(conn, calendrier.parse(garmin_feed(TODAY), TODAY), today=TODAY)
-        # Ce soir, le calendrier publié n'a plus la séance du jour : elle reste, pour dire « fait » ou « manqué »
-        lines = garmin_feed(TODAY).split("\r\n")
-        start = lines.index("UID:w1-garmin") - 1
-        del lines[start:lines.index("END:VEVENT", start) + 1]
-        assert "Footing 45 min" not in "\r\n".join(lines)
-        calendrier.store(conn, calendrier.parse("\r\n".join(lines), TODAY), today=TODAY)
-        assert conn.execute("SELECT COUNT(*) FROM calendar_events WHERE date = ? AND title = 'Footing 45 min'",
-                            (TODAY.isoformat(),)).fetchone()[0] == 1
-        calendrier.store(conn, calendrier.parse(garmin_feed(TODAY), TODAY), today=TODAY)  # et pas en double
-        assert conn.execute("SELECT COUNT(*) FROM calendar_events WHERE date = ?",
-                            (TODAY.isoformat(),)).fetchone()[0] == 1
+        assert len(read(conn, endurance, longue, (903, day(2), "S9-1"))) == 2
+        assert read(conn, longue, (903, day(2), "S9-1")) == {"S8-9 Sortie longue": "aujourdhui"}
+        # la même le soir, l'autre courue sous un nom qui ne dit rien : c'est celle qui reste au calendrier qui est faite
+        read(conn, endurance, longue)
+        add_activity(conn, "garmin:1", TODAY, name="Saint-Aubin Course à pied")
+        assert read(conn, longue) == {"S8-9 Sortie longue": "fait"}
+        # renommée dans Garmin : elle ne se dédouble pas
+        assert read(conn, (902, TODAY, "S8-9 Sortie longue tranquille")) == {"S8-9 Sortie longue tranquille": "fait"}
+    with db.session() as conn:
+        conn.execute("DELETE FROM activities")
+        read(conn, endurance)
+        assert read(conn) == {}                                        # la dernière du calendrier aussi
+
+
+def test_a_session_done_then_gone_from_garmin_stays():
+    """Courue, elle garde son « fait » même si Garmin ne la montre plus ; reliée à la main aussi."""
+    footing, seuil = (901, TODAY, "Footing 45 min"), (902, TODAY, "Seuil 3 × 8 min")
+    with db.session() as conn:
+        calendrier.store(conn, calendrier.parse(future_only(footing, seuil), TODAY), today=TODAY)
+        add_activity(conn, "garmin:1", TODAY, name="Saint-Aubin - Footing 45 min")
+        calendrier.store(conn, calendrier.parse(future_only((903, day(2), "S9-1")), TODAY), today=TODAY)
+        assert [(p["titre"], p["statut"]) for p in calendrier.plan(conn, TODAY, TODAY)][:1] == [("Footing 45 min", "fait")]
+        conn.execute("DELETE FROM calendar_events")
+        calendrier.store(conn, calendrier.parse(future_only(footing, seuil), TODAY), today=TODAY)
+        ident = conn.execute("SELECT id FROM calendar_events WHERE title LIKE 'Seuil%'").fetchone()[0]
+        calendrier.set_links(conn, "garmin:1", [ident])                # mon choix : cette sortie répond au seuil
+        calendrier.store(conn, calendrier.parse(future_only(footing), TODAY), today=TODAY)
+        assert {p["titre"]: p["statut"] for p in calendrier.plan(conn, TODAY, TODAY)} == {
+            "Footing 45 min": "aujourdhui", "Seuil 3 × 8 min": "fait"}
+
+
+def test_another_agenda_may_drop_a_session_once_its_hour_is_past():
+    """Rien ne dit que l'agenda du club publie sa journée entière : sa séance reste, pour dire ce soir « fait » ou « manqué »."""
+    club = "-//Club//Agenda 1.0//FR"
+    with db.session() as conn:
+        def read(*sessions):
+            calendrier.store(conn, calendrier.parse(future_only(*sessions, prodid=club), TODAY), today=TODAY)
+            return [r[0] for r in conn.execute("SELECT title FROM calendar_events WHERE date = ?", (TODAY.isoformat(),))]
+
+        assert read((1, TODAY, "Piste du mardi"), (2, day(3), "Côtes")) == ["Piste du mardi"]
+        assert read((2, day(3), "Côtes")) == ["Piste du mardi"]        # ce soir, il ne donne plus que l'avenir
+        assert read((1, TODAY, "Piste du mardi"), (2, day(3), "Côtes")) == ["Piste du mardi"]      # et pas en double
 
 
 def test_a_session_moved_to_another_day_in_garmin_leaves_today():
@@ -318,6 +363,53 @@ def test_planned_sessions_against_done_sessions():
         "Renforcement": ("manque", None), "Trail des Crêtes": ("fait", "garmin:2"),  # la course passe d'abord
         "Seuil 3 × 3 km": ("aujourdhui", None), "Sortie longue": ("a_venir", None)}
     assert calendrier.tally(plan) == {"prevues": 6, "faites": 2, "manquees": 2, "a_venir": 2, "courses": 1}
+
+
+def plan_row(conn, uid: str, title: str, when: dt.date, sport: str = "course") -> None:
+    conn.execute(calendrier.INSERT, (when.isoformat(), None, None, 1, title, None, None, "seance", sport, uid, db.now_iso()))
+
+
+def garmin_calendar(conn, *sessions) -> None:
+    """Le calendrier publié par Garmin Connect : (jour, titre)."""
+    feed = "\r\n".join(["BEGIN:VCALENDAR", "PRODID:-//Garmin Connect//ICalProvider 1.0//EN",
+                        *[line for n, (d, title) in enumerate(sessions) for line in (
+                            "BEGIN:VEVENT", f"UID:20261227T041424Z-{900 + n}@172.23.128.1", f"DTSTART;VALUE=DATE:{d:%Y%m%d}",
+                            f"SUMMARY:{title}", "END:VEVENT")], "END:VCALENDAR"])
+    calendrier.store(conn, calendrier.parse(feed, TODAY), today=TODAY)
+    db.set_meta(conn, "calendrier_info", json.dumps({"nom": "Garmin", "garmin": True}))
+
+
+def test_a_planned_session_says_where_it_comes_from():
+    """« ton plan » s'écrivait sous chaque séance du calendrier Garmin, sans le moindre plan dans Foulée."""
+    with db.session() as conn:
+        garmin_calendar(conn, (TODAY, "21KM-S8-8-Endurance"))
+        plan_row(conn, "coach:4", "VMA courte (coach)", day(1))
+        plan_row(conn, "plan:2:1:0", "Seuil 3 × 8 min (plan)", day(2))
+        plan_row(conn, "parcours:7", "La boucle du soir", day(3))
+        found = {p["titre"]: (p["origine"], p.get("sur_montre", False)) for p in calendrier.plan(conn, TODAY, day(5))}
+        assert found == {"21KM-S8-8-Endurance": ("garmin", True), "VMA courte (coach)": ("coach", False),
+                         "Seuil 3 × 8 min (plan)": ("plan", False), "La boucle du soir": ("parcours", False)}
+        # un autre agenda (Google, celui du club) : rien ne part de là vers la montre
+        db.set_meta(conn, "calendrier_info", json.dumps({"nom": "Club", "garmin": False}))
+        assert [(p["origine"], "sur_montre" in p) for p in calendrier.plan(conn, TODAY, TODAY)] == [("agenda", False)]
+
+
+def test_a_week_of_my_plan_sent_to_the_watch_shows_once():
+    """Envoyée sur la montre, elle revient par le calendrier Garmin : chaque séance y était deux fois, et une fois
+    courue, la seconde passait « manquée »."""
+    with db.session() as conn:
+        plan_row(conn, "plan:2:1:0", "Footing 45 min (plan)", TODAY)
+        plan_row(conn, "plan:2:1:1", "Seuil 3 × 8 min (plan)", day(2))
+        plan_row(conn, "plan:2:1:2", "Sortie longue 1 h 20 (plan)", day(4))
+        calendrier.remember_sent(conn, "Sortie longue 1 h 20", "course", day(4).isoformat())  # partie, le calendrier pas encore relu
+        garmin_calendar(conn, (TODAY, "Foulée Coach - Footing 45 min"), (day(2), "Foulée Coach - Seuil 3 × 8 min"),
+                        (day(2), "Gainage"))
+        add_activity(conn, "garmin:1", TODAY, name="Saint-Aubin - Foulée Coach - Footing 45 min")
+        plan = calendrier.plan(conn, TODAY, day(5))
+        assert [(p["titre"], p["origine"], p["statut"], p.get("sur_montre", False)) for p in plan] == [
+            ("Footing 45 min (plan)", "plan", "fait", True), ("Seuil 3 × 8 min (plan)", "plan", "a_venir", True),
+            ("Gainage", "garmin", "a_venir", True), ("Sortie longue 1 h 20 (plan)", "plan", "a_venir", True)]
+        assert calendrier.tally(plan)["prevues"] == 4 and calendrier.tally(plan)["manquees"] == 0
 
 
 # --------------------------------------------------------------- l'interface

@@ -58,8 +58,10 @@ function dayCell(day, sid) {
   const planned = day.prevu.map((p) => {
     const cls = p.source === "coach" ? "coach" : "";
     const state = p.statut === "fait" ? "done-plan" : p.statut === "manque" ? "miss" : "next";
-    return `<div class="co-pl ${cls} ${state}" title="${F.escape(`${p.source === "coach" ? "Proposée par toi" : "Son plan"} : ${p.titre}`)}">
-      ${p.statut === "fait" ? icon("check") : ""}${F.escape(p.titre)}<small>${p.source === "coach" ? "proposée" : "son plan"}${p.statut === "manque" ? " · manquée" : ""}</small></div>`;
+    // la case est étroite : le reste est dans la légende, dessous
+    const tags = [p.source === "coach" ? "par toi" : "", p.statut === "manque" ? "manquée" : ""].filter(Boolean).join(" · ");
+    return `<div class="co-pl ${cls} ${state}" title="${F.escape(`${p.source === "coach" ? "Proposée par toi" : "De son calendrier"} : ${p.titre}`)}">
+      ${p.statut === "fait" ? icon("check") : ""}${F.escape(p.titre)}${tags ? `<small>${tags}</small>` : ""}</div>`;
   }).join("");
   const done = day.fait.map((s) => `<a class="co-pl done" href="#/coach/eleve/${sid}/seance/${encodeURIComponent(s.cle)}">${F.escape(s.nom || s.sport_label || "Séance")}
       <small>${F.escape([km(s.distance_m), dur(s.duree_s)].filter(Boolean).join(" · "))}</small></a>`).join("");
@@ -176,7 +178,7 @@ export async function renderStudent(ctx, sid) {
         ${week.lundi !== thisMonday ? `<a class="btn btn-ghost btn-small" href="#/coach/eleve/${sid}">Cette semaine</a>` : ""}
         <a class="btn btn-ghost btn-small" href="#/coach/eleve/${sid}?semaine=${next}" title="Semaine suivante">${icon("right")}</a></div></div>
       <div class="co-week">${week.jours.map((d) => dayCell(d, sid)).join("")}</div>
-      <div class="co-legend"><span class="co-pl done">fait</span><span class="co-pl coach next">proposée par toi</span><span class="co-pl next">son plan</span><span class="co-pl miss">manquée</span></div></section>`;
+      <div class="co-legend"><span class="co-pl done">fait</span><span class="co-pl coach next">proposée par toi</span><span class="co-pl next">de son calendrier</span><span class="co-pl miss">manquée</span></div></section>`;
   const recues = card(`${icon("activity")}Séances reçues <span class="co-count">${received.length}</span>`, received.length
     ? `${received.slice(0, RECENT).join("")}${hidden > 0 ? `<div data-rest hidden>${received.slice(RECENT).join("")}</div>
       <button type="button" class="btn btn-small" style="margin-top:12px" data-more>${hidden > 1 ? `Voir les ${hidden} autres` : "Voir l'autre"}</button>` : ""}`
