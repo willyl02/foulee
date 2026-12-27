@@ -47,8 +47,9 @@ console.log(p.items().join(""), p.S.sel, p.S.pret.jour, location.hash, sent[1]);
 
 def test_an_unsaved_route_is_not_lost_without_a_word(tmp_path):
     assert _module(tmp_path, PAGE + """
-for (const [manuel, answer] of [[{ kept: null }, false], [{ kept: null }, true], [{ kept: { nom: "Le lac" }, change: true }, false], [{ kept: { nom: "Le lac" } }, false]]) {
-  const p = page({ manuel }, { answer });
+const mine = { source: "main", kept: null };                      // tracé à la main, puis poussé de la tête par un autre
+for (const [manuel, answer, props = []] of [[{ kept: null }, false], [{ kept: null }, true], [{ kept: { nom: "Le lac" }, change: true }, false], [{ kept: { nom: "Le lac" } }, false], [null, false, [{ kept: null }, mine]]]) {
+  const p = page({ manuel, props }, { answer });
   await p.close();
   console.log(asked.length ? asked[0][0] + " " + asked[0][1] : "sans question", "→", p.items().length, sent.length, said.map((x) => `${x.text} ${x.geste[0]}`).join());
 }
@@ -56,7 +57,8 @@ for (const [manuel, answer] of [[{ kept: null }, false], [{ kept: null }, true],
         "Fermer sans enregistrer ? Ce tracé n'est pas dans « Mes parcours » : il sera perdu. → 1 0 ",
         "Fermer sans enregistrer ? Ce tracé n'est pas dans « Mes parcours » : il sera perdu. → 0 0 1 parcours fermé. Le remettre",
         "Fermer sans enregistrer ? Ce que tu as changé dans « Le lac » sera perdu. → 1 0 ",
-        "sans question → 0 0 1 parcours fermé. Le remettre"]
+        "sans question → 0 0 1 parcours fermé. Le remettre",
+        "Fermer sans enregistrer ? Ce tracé n'est pas dans « Mes parcours » : il sera perdu. → 2 0"]
 
 
 def test_closing_while_searching_or_with_nothing_found(tmp_path):
@@ -79,7 +81,8 @@ console.log(before, said[0].gone);
 
 
 # ------------------------------------------------------------------ retoucher : tirer le tracé vers une autre route
-# Leaflet, réduit à ce que le traceur en demande ; et le serveur, qui relie deux points tout droit en passant par le milieu
+# Leaflet, réduit à ce que le traceur en demande ; et le serveur, qui relie deux points tout droit en passant par le milieu, ou
+# refait un tracé tiré à 150 m de chaque côté de la main
 TRACER = """
 const layer = () => ({ addTo() { return this; }, remove() {}, clearLayers() { return this; }, on() { return this; }, setLatLngs() {}, setStyle(s) { Object.assign(this, s); }, setLatLng() {} });
 const held = new Set(["la carte glisse", "le texte se sélectionne", "une image se tire"]);
@@ -91,33 +94,63 @@ const classes = new Set(); const heard = {};
 document.addEventListener = (what, f) => { heard[what] = f; };     // lâché n'importe où dans la page
 const map = { on: (what, f) => { heard[what] = f; }, off() {}, dragging: { enable: () => held.add("la carte glisse"), disable: () => held.delete("la carte glisse") },
   getContainer: () => ({ classList: { add: (...x) => x.forEach((y) => classes.add(y)), remove: (...x) => x.forEach((y) => classes.delete(y)) } }) };
+const { metres } = await import("./js/parcours-outils.js");
 const asked = []; let wrong = null;
+const leg = (points) => ({ points, sol: "r".repeat(points.length - 1), traits: "B".repeat(points.length - 1) });
 globalThis.fetch = async (path, { body }) => {
-  const { troncons } = JSON.parse(body); asked.push(troncons);
-  const leg = ({ de, vers }) => ({ points: [[...de, 100], [(de[0] + vers[0]) / 2, (de[1] + vers[1]) / 2, 110], [...vers, 120]], sol: "rr", traits: "BB" });
-  return { ok: true, status: 200, json: async () => ({ troncons: troncons.map((t) => (wrong ? { erreur: wrong } : leg(t))) }) };
+  const ask = JSON.parse(body); asked.push(ask);
+  if (ask.troncons) return { ok: true, status: 200, json: async () => ({ troncons: ask.troncons.map(({ de, vers }) => (wrong ? { erreur: wrong } : leg([[...de, 100], [(de[0] + vers[0]) / 2, (de[1] + vers[1]) / 2, 110], [...vers, 120]]))) }) };
+  const { avant, apres, vers } = ask; const hand = avant ? avant.points[avant.points.length - 1] : apres.points[0];
+  const far = (side) => side.points.filter((p) => metres(p, hand) > 150);
+  return { ok: true, status: 200, json: async () => (wrong ? { erreur: wrong } : { avant: avant && leg([...far(avant), [...vers, 120]]), apres: apres && leg([[...vers, 120], ...far(apres)]) }) };
 };
 const { Tracer } = await import("./js/parcours-tracer.js");
+const { grab, spot } = await import("./js/parcours-tirer.js");
 const said = [];
 const tracer = (points) => { const t = new Tracer({ map }, { toast: (x) => said.push(x) }); t.load(points, "c".repeat(points.length - 1), "A".repeat(points.length - 1)); return t; };
 const at = (x, y) => [49 + y / 1112, 3 + x / 729.5, 100];  // x et y en centaines de mètres
 const line = [at(0, 0), at(0, 4), at(0, 8), at(0, 12), at(0, 16)];
 const where = (p) => [(p[1] - 3) * 729.5, (p[0] - 49) * 1112].map((v) => Math.round(v * 10) / 10 || 0).join(",");
+const show = (points) => points.map(where).join(" ");
+const pull = (t, from, to) => { const hand = t.take(from.slice(0, 2)); hand.go(to.slice(0, 2)); hand.drop(to.slice(0, 2)); return t.queue; };
 """
 
 
 def test_pulling_the_route_bends_only_the_piece_pulled(tmp_path):
     assert _module(tmp_path, TRACER + """
+const t = tracer(line); const beyond = t.legs[1];
+console.log(show(t.stops), t.legs.length);
+await pull(t, at(0, 5), at(3, 4));
+console.log(show(t.stops), t.trace().sol, t.legs[2] === beyond);  // au-delà du repère, c'est le même tronçon : rien n'a bougé
+const { avant, apres } = asked[asked.length - 1];
+console.log(show(avant.points), "|", show(apres.points));         // et le serveur a de quoi choisir où l'ancien tracé reprend
+t.undo(); await t.queue;
+console.log(show(t.stops), t.trace().sol);
+""").splitlines() == ["0,0 0,8 0,16 2", "0,0 3,4 0,8 0,16 rrcc true", "0,0 0,4 0,5 | 0,5 0,8 0,12 0,16", "0,0 0,8 0,16 cccc"]
+
+
+def test_a_mark_nobody_asked_for_does_not_hold_the_route(tmp_path):
+    """Un point est posé d'office tous les kilomètres environ : tiré juste à côté, le tracé devait y repasser."""
+    assert _module(tmp_path, TRACER + """
 const t = tracer(line);
-console.log(t.stops.map(where).join(" "), t.legs.length);
-await t.run(() => t.bend(t.nearest(at(0.1, 5)).k, at(3, 4).slice(0, 2)));
-console.log(t.stops.map(where).join(" "), t.trace().sol, asked[0].map((x) => where(x.de) + ">" + where(x.vers)).join(" "));
-await t.run(() => t.move(1, at(-3, 4).slice(0, 2)));            // un point posé se déplace : ses deux tronçons, et eux seuls
-console.log(t.stops.map(where).join(" "), asked[1].length);
-t.undo(); t.undo(); await t.queue;
-console.log(t.stops.map(where).join(" "), t.trace().sol);
-""").splitlines() == [
-        "0,0 0,8 0,16 2", "0,0 3,4 0,8 0,16 rrrrcc 0,0>3,4 3,4>0,8", "0,0 -3,4 0,8 0,16 2", "0,0 0,8 0,16 cccc"]
+await pull(t, at(0, 7.5), at(3, 8));
+console.log(show(t.stops), "|", show(t.trace().points));
+const mine = tracer(line); await mine.run(() => mine.insert(at(0, 8)));   // le même, touché : il est voulu, on y passe
+await pull(mine, at(0, 7.5), at(3, 8));
+console.log(show(mine.stops), "|", asked[asked.length - 1].apres.points.length);
+""").splitlines() == ["0,0 3,8 0,16 | 0,0 0,4 3,8 0,12 0,16", "0,0 3,8 0,8 0,16 | 2"]
+
+
+def test_removing_a_point_puts_back_what_was_there(tmp_path):
+    """Avant, le bout d'avant et d'après se refaisaient au plus court : la proposition ne revenait pas."""
+    assert _module(tmp_path, TRACER + """
+const t = tracer(line); const before = show(t.trace().points);
+await pull(t, at(0, 7.5), at(3, 8));
+await t.run(() => t.move(t.stops[1], at(-3, 9).slice(0, 2)));     // déplacé encore : c'est toujours le même point
+console.log(show(t.stops), t.stops.length);
+await t.run(() => t.remove(1));
+console.log(show(t.stops), show(t.trace().points) === before, t.trace().sol, asked.some((x) => x.troncons));
+""").splitlines() == ["0,0 -3,9 0,16 3", "0,0 0,8 0,16 true cccc false"]
 
 
 def test_the_route_follows_the_hand(tmp_path):
@@ -126,51 +159,67 @@ def test_the_route_follows_the_hand(tmp_path):
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const t = tracer(line); let drawn = 0; t.onChange = () => { drawn += 1; };
 const event = (p, x = 0) => ({ latlng: { lat: p[0], lng: p[1] }, containerPoint: { x, distanceTo: (o) => Math.abs(x - o.x) }, originalEvent: { button: 0 } });
-t.pull(event(at(0, 5)));
+const start = event(at(0, 5)); let opened = 0;
+grab(map, start, () => { opened += 1; return t.take(spot(start)); });
 heard.mousemove(event(at(0.1, 5), 3));
-console.log(classes.has("pc-tire"), asked.length);               // trois pixels : ce n'est pas encore tirer
+console.log(classes.has("pc-tire"), asked.length, opened);       // trois pixels : ce n'est pas encore tirer
 for (let k = 1; k <= 20; k += 1) heard.mousemove(event(at(k / 5, 5), 10 * k));
 await wait(250);
-console.log(classes.has("pc-tire"), asked.length, where(asked[asked.length - 1][0].vers), Math.round(drawn > 0), t.stops.length, t.legs.length, held.size);
-const { points } = t.trace();                                    // la distance affichée est déjà celle du nouveau tracé
-console.log(points.map(where).join(" "));
+console.log(classes.has("pc-tire"), asked.length, where(asked[asked.length - 1].vers), Math.round(drawn > 0), t.stops.length, t.legs.length, held.size, opened);
+console.log(show(t.trace().points));                             // la distance affichée est déjà celle du nouveau tracé
 heard.mouseup({}); await t.queue;                                // sur la barre du bas : c'est lâché, au dernier endroit de la carte
-console.log(classes.has("pc-tire"), t.live, t.stops.map(where).join(" "), t.su, held.size);
-""").splitlines() == [
-        "false 0", "true 2 4,5 1 3 2 0", "0,0 2,2.5 4,5 2,6.5 0,8 0,12 0,16", "false null 0,0 4,5 0,8 0,16 true 3"]
+console.log(classes.has("pc-tire"), t.live, show(t.stops), t.su, held.size);
+""").splitlines() == ["false 0 0", "true 2 4,5 1 3 2 0 1", "0,0 4,5 0,8 0,12 0,16", "false null 0,0 4,5 0,8 0,16 true 3"]
+
+
+def test_a_proposal_is_pulled_without_opening_the_retouch_first(tmp_path):
+    """La main était là, et c'est la carte qui glissait : sur une proposition, le tracé ne savait que se laisser toucher."""
+    assert _module(tmp_path, TRACER + """
+const { Carte } = await import("./js/parcours-carte.js");
+const heardBy = (telephone) => {
+  globalThis.matchMedia = () => ({ matches: !telephone });
+  const lines = []; L.polyline = (points, style) => { const l = layer(); l.on = (what) => { (l.hears ||= []).push(what); return l; }; l.style = style; lines.push(l); return l; };
+  Carte.prototype.route.call({ layers: { choisi: layer() }, follow() {}, arrows() {}, map }, { points: line }, "--gr-red", () => {}, () => {});
+  const hit = lines.find((l) => l.hears); return `${hit.hears.join()} ${hit.style.weight}`;
+};
+console.log(heardBy(false)); console.log(heardBy(true));          // au doigt, la carte doit continuer de glisser
+let opened = 0; const press = { originalEvent: { button: 0 }, containerPoint: { distanceTo: () => 0 } };
+grab(map, press, () => { opened += 1; }); heard.mouseup({});      // un simple clic : « Ne plus passer ici » s'en occupe
+grab(map, { ...press, originalEvent: { button: 2 } }, () => { opened += 1; });
+console.log(opened, held.size);
+""").splitlines() == ["click,mousedown,mousemove,mouseout 16", "click 24", "0 3"]
 
 
 def test_where_no_way_goes_the_route_stays(tmp_path):
     assert _module(tmp_path, TRACER + """
 const t = tracer(line); wrong = "Aucun chemin ne relie ces deux points : essaie en ligne droite.";
-await t.run(() => t.bend(0, at(3, 4).slice(0, 2)));
-console.log(t.stops.map(where).join(" "), t.trace().sol, said.join());
-""").splitlines() == ["0,0 0,8 0,16 cccc Aucun chemin ne relie ces deux points : essaie en ligne droite."]
+await pull(t, at(0, 5), at(3, 4));
+console.log(show(t.stops), t.trace().sol, said.join(), t.canUndo);
+""").splitlines() == ["0,0 0,8 0,16 cccc Aucun chemin ne relie ces deux points : essaie en ligne droite. false"]
+
+
+def test_a_straight_line_is_pulled_whole(tmp_path):
+    """Tout droit, là où la carte ne connaît rien : il n'y a pas d'ancien tracé à recoudre."""
+    assert _module(tmp_path, TRACER + """
+const t = tracer([at(0, 0), at(0, 5)]); t.droit = true;
+await t.run(() => t.add(at(0, 10).slice(0, 2)));
+await pull(t, at(0, 8), at(3, 8));
+const { troncons } = asked[asked.length - 1];
+console.log(show(t.stops), troncons.map((x) => `${where(x.de)}>${where(x.vers)} ${x.droit}`).join(" "), t.legs.map((l) => l.droit).join());
+""").splitlines() == ["0,0 0,5 3,8 0,10 0,5>3,8 true 3,8>0,10 true false,true,true"]
 
 
 def test_a_point_falls_where_the_route_was_touched(tmp_path):
     """Sur une longue ligne droite, le point sautait au virage le plus proche, parfois à 300 m du clic."""
     assert _module(tmp_path, TRACER + """
 const t = tracer(line);
-console.log(t.insert(at(0.1, 5.5)), t.stops.map(where).join(" "), t.sel, t.legs.map((l) => l.sol + l.points.length).join(" "));
-console.log(t.insert(at(0, 8.1)), t.sel);                        // tout contre un point posé : on le choisit
+console.log(t.insert(at(0.1, 5.5)), show(t.stops), t.sel, t.legs.map((l) => l.sol + l.points.length).join(" "));
+console.log(t.insert(at(0, 5.6)), t.sel);                        // tout contre un point posé : on le choisit
 const { split, onto } = await import("./js/parcours-outils.js");
 // le carrefour qui finissait le segment reste au bout du second morceau
 const halves = split({ points: [at(0, 0), at(0, 10)], sol: "r", traits: "h" }, onto([at(0, 0), at(0, 10)], at(1, 4)));
 console.log(halves.map((l) => `${l.sol}${l.traits}${l.points.length}`).join(" "), halves[1].points[0][2]);
-""").splitlines() == ["true 0,0 0,5.5 0,8 0,16 1 cc3 c2 cc3", "false 2", "rB2 rh2 100"]
-
-
-def test_a_small_hook_is_a_slip_of_the_hand(tmp_path):
-    """Lâché un peu après le carrefour, le tracé allait jusque-là et en revenait."""
-    assert _module(tmp_path, TRACER + """
-const { unhook } = await import("./js/parcours-outils.js");
-const leg = (...points) => ({ points, sol: "r".repeat(points.length - 1), traits: "B".repeat(points.length - 1) });
-const show = ([a, b]) => `${a.points.map(where).join(" ")} | ${b.points.map(where).join(" ")} | ${a.sol}${b.sol} ${a.traits.length + b.traits.length}`;
-console.log(show(unhook(leg(at(0, 0), at(0, 5), at(0.5, 5)), leg(at(0.5, 5), at(0, 5), at(0, 9)))));
-console.log(show(unhook(leg(at(0, 0), at(0, 5), at(2, 5)), leg(at(2, 5), at(0, 5), at(0, 9)))));     // 200 m : il y va exprès
-console.log(show(unhook(leg(at(0, 0), at(0, 5)), leg(at(0, 5), at(0, 9)))));
-""").splitlines() == ["0,0 0,5 | 0,5 0,9 | rr 2", "0,0 0,5 2,5 | 2,5 0,5 0,9 | rrrr 4", "0,0 0,5 | 0,5 0,9 | rr 2"]
+""").splitlines() == ["true 0,0 0,5.5 0,8 0,16 1 cc3 c2 cc3", "false 1", "rB2 rh2 100"]
 
 
 # ------------------------------------------------------------------ « Explorer » : plus j'y passe, plus c'est foncé

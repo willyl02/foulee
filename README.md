@@ -565,6 +565,10 @@ zone du coureur. La conception et le plan sont dans `docs/superpowers/`. Propos�
   sortie, posé sur la carte par bouts de 250 m) et `passages.py` (les sorties qui ont suivi un parcours gardé). Une sortie se compare
   aux parcours gardés dès que sa trace arrive ; `enligne.find_runs` rattrape le reste toutes les dix minutes, par petits bouts. La
   semaine, le calendrier, la journée et la séance disent ainsi quel parcours a été suivi (`passages.suivis`).
+- *Tirer un tracé* (`tracer.pull`, `parcours-tirer.js`) : pris à la souris, sur une proposition ou en pleine retouche, il passe par la
+  route qu'on lui montre, et suit la main en direct. Seul ce qui l'entoure est refait : 400 m de chaque côté, puis trois fois plus
+  loin tant que le tracé ferait un aller-retour ; l'ancien reprend dès que le nouveau le retrouve. Refait d'un point posé à l'autre,
+  il changeait une fois sur cinq là où l'on n'avait rien touché.
 - *Les alentours* (`alentours.py`, `explorer.py`) : l'eau, les points de vue, les chemins et les vignes, demandés à un serveur
   Overpass par carreaux de 0,05°, gardés 90 jours dans `/var/lib/foulee/alentours` et communs à tous les comptes. D'abord
   Private.coffee, puis dresel.systems : overpass-api.de est réservé à la communauté OpenStreetMap. Une autre adresse se met dans

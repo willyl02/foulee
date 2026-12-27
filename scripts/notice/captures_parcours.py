@@ -256,7 +256,7 @@ def desktop(browser):
     if want("parcours-tracer"):
         pull(page)
         box = page.locator(".pc-scene").bounding_box()
-        clip(page, "parcours-tracer", box["x"], box["y"], box["x"] + box["width"], box["y"] + 0.84 * box["height"])     # la main tient toujours le tracé
+        clip(page, "parcours-tracer", box["x"], box["y"] + 0.16 * box["height"], box["x"] + box["width"], box["y"] + box["height"])     # la main tient toujours le tracé
         page.mouse.up()
         page.wait_for_timeout(900)
         page.click("[data-t=quit]")

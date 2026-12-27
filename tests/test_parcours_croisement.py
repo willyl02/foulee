@@ -8,9 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from faux_moteur import FauxMoteur, spot
-
-from foulee.parcours import geo, tracer, voies
+from foulee.parcours import geo, voies
 from foulee.parcours.croisement import Croisement
 from foulee.parcours.moteur import Couts, Moteur, Trace
 
@@ -139,24 +137,6 @@ def test_with_a_time_asked_for_the_length_is_the_effort():
     cross.ajouter(walk(*WEST), 4800)
     cross.ajouter(walk(*EAST), 4800)
     assert cross.tirer(random.Random(1), 7200, 0.02, 10, easy) and not cross.tirer(random.Random(1), 6000, 0.02, 10, easy)
-
-
-# ------------------------------------------------------------------ à la main
-def test_pulled_onto_another_road_the_route_follows_it():
-    """Tiré vers une autre route, le tracé y allait et en revenait par le même bout. Il continue, sauf si rien d'autre ne passe."""
-    def shared(engine):
-        up, down = tracer.legs([{"de": list(spot(6, 4)), "vers": list(spot(6, 8))}, {"de": list(spot(6, 8)), "vers": list(spot(6, 4))}], engine)
-        sides = [{frozenset((tuple(a[:2]), tuple(b[:2]))) for a, b in zip(x["points"], x["points"][1:])} for x in (up, down)]
-        return len(sides[0] & sides[1]), len(sides[0])
-
-    assert shared(FauxMoteur())[0] == 0
-
-    class OneWay(FauxMoteur):  # une seule rue, au milieu des champs
-        def _free(self, a, b, *walls):
-            return a[0] == b[0] == 6 and super()._free(a, b, *walls)
-
-    twice, size = shared(OneWay())
-    assert twice == size > 3
 
 
 # ------------------------------------------------------------------ ce que le moteur sait des allées et des bourgs

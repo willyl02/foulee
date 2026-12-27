@@ -19,8 +19,8 @@ INFOS = ("source", "course", "blocs")   # d'où il vient ; la course dont c'est 
 TRAIL = 0.5                  # plus de la moitié en chemin : du trail
 
 
-def read_trace(raw: Any) -> Trace:
-    """Le tracé qu'envoie la page, contrôlé point par point."""
+def read_trace(raw: Any, least: float = 100) -> Trace:
+    """Le tracé qu'envoie la page, contrôlé point par point. ``least`` : un bout de tracé peut être plus court qu'un parcours."""
     wrong = ParcoursError("Ce parcours est illisible : recharge la page et recommence.")
     points, sol, traits = (raw.get("points"), raw.get("sol"), raw.get("traits") or "") if isinstance(raw, dict) else (None,) * 3
     if not isinstance(points, list) or not isinstance(sol, str) or not 2 <= len(points) <= MAX_POINTS \
@@ -38,7 +38,7 @@ def read_trace(raw: Any) -> Trace:
     except (TypeError, ValueError, IndexError):
         raise wrong from None
     trace = Trace(out, sol, traits)
-    if not 100 <= trace.mesures()["distance_m"] <= 200_000:
+    if not least <= trace.mesures()["distance_m"] <= 200_000:
         raise ParcoursError("Un parcours fait entre 100 m et 200 km.")
     return trace
 

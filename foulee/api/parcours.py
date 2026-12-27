@@ -131,6 +131,17 @@ def install(ctx: Contexte) -> None:
         except ParcoursError as exc:
             raise HTTPException(400, str(exc)) from None
 
+    @app.post("/api/parcours/tirer")
+    def parcours_pull(payload: dict = Body(...)) -> dict:
+        """Le tracé pris par la main et tiré vers une autre route : seul ce qui est près d'elle change."""
+        engine = moteur.actuel()
+        try:
+            return tracer.pull(payload, engine)
+        except MoteurArrete as exc:
+            raise HTTPException(503, str(exc)) from None
+        except ParcoursError as exc:
+            raise HTTPException(400, str(exc)) from None
+
     @app.get("/api/parcours/conditions")
     def parcours_conditions(lat: float | None = None, lon: float | None = None, jour: str = "", heure: int | None = None,
                             minutes: int | None = None) -> dict:

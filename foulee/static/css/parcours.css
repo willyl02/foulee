@@ -84,10 +84,13 @@ button.pc-champ:hover { border-color: var(--base); }
 /* ------------------------------------------------------------------- carte */
 .pc-scene { position: relative; min-width: 0; min-height: 0; }
 .pc-map { position: absolute; inset: 0; z-index: 0; background: var(--surface-2); }
-.pc-vise, .pc-trace { cursor: crosshair; }
+/* un toucher de la carte y pose quelque chose (« .pc-map » : Leaflet, chargé après, remettait sa main ouverte) */
+.pc-map.pc-vise, .pc-map.pc-pose { cursor: crosshair; }
 /* à la main : une main sur le tracé, il se prend ; fermée tant qu'on le tire */
 .pc-trace .leaflet-interactive { cursor: pointer; }
 .pc-tire, .pc-tire .leaflet-interactive { cursor: grabbing; }
+/* ce qui flotte sur la carte n'arrête pas la main qui tire */
+.pc-tire ~ * { pointer-events: none; }
 :root[data-theme="dark"] .pc-map .leaflet-tile-pane { filter: brightness(.82) saturate(.85); }
 .pc-pt { border-radius: 50%; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); background: #fff; border: 2px solid #15201b; }
 .pc-pt.depart { background: #15201b; border: 3px solid #fff; }
@@ -96,6 +99,8 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-pt.pose { background: #fff; border: 4px solid var(--gr-red); }
 .pc-pt.curseur { background: var(--s1); border: 3px solid #fff; }
 .pc-pt.poignee { background: #fff; border: 3px solid var(--gr-red); box-shadow: 0 0 0 5px color-mix(in srgb, var(--gr-red) 26%, transparent); }
+/* un repère posé d'office, plus discret qu'un point voulu */
+.pc-pt.repere { border-width: 3px; opacity: .85; }
 /* le point se voit petit et se prend large : un doigt n'est pas précis */
 .pc-pt.pose::before { content: ""; position: absolute; inset: -11px; border-radius: 50%; }
 .pc-pt.choisi { outline: 3px solid var(--s4); outline-offset: 1px; }
@@ -148,6 +153,10 @@ button.pc-champ:hover { border-color: var(--base); }
 .pc-outils select { padding: 4px 8px; min-height: 32px; font-size: 13.5px; }
 .pc-outils [aria-pressed="true"].btn { background: var(--btn-ink); color: var(--btn-text); }
 .pc-fin { margin-left: auto; display: flex; gap: 6px; }
+@media (min-width: 901px) {
+  /* à la main, les outils prennent la place des propositions : rien de ce qu'on regardait sur la carte ne se cache dessous */
+  .pc-trace ~ .pc-barre { top: auto; bottom: 26px; right: 62px; }
+}
 
 /* ------------------------------------------------------- le parcours choisi */
 .pc-fiche { position: absolute; z-index: 4; left: 14px; top: 14px; width: 312px; padding: 14px 16px; border-radius: 13px; background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 10px; max-height: calc(100% - 28px); overflow-y: auto; }

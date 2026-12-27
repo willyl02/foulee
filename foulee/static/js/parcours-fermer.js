@@ -5,6 +5,12 @@ import * as F from "./format.js";
 
 const SHOWN = ["manuel", "props", "sel", "constat", "pret", "mais", "decouvre"];  // tout ce qui décrit les parcours montrés
 
+/** Ce qu'on perdrait d'un tracé pas enregistré ; vide : rien. */
+export const unsaved = (item) => (!item || (item.kept && !item.change) ? ""
+  : item.kept ? `Ce que tu as changé dans « ${item.kept.nom} » sera perdu.` : "Ce tracé n'est pas dans « Mes parcours » : il sera perdu.");
+/** Fait à la main et pas enregistré : du travail, qui ne se perd ni dans une recherche, ni sans qu'on le dise. */
+export const handmade = (item) => item?.source === "main" && Boolean(unsaved(item));
+
 /** ``ctx`` : { S, toast, ask, alive, items, clear, drawMap, redraw, show, frame } de la page. Rend le geste de fermer, et
  *  ``forget`` : la carte montre autre chose, il n'y a plus rien à remettre. */
 export function fermer({ S, toast, ask, alive, items, clear, drawMap, redraw, show, frame }) {
@@ -14,15 +20,12 @@ export function fermer({ S, toast, ask, alive, items, clear, drawMap, redraw, sh
   const forget = () => { back?.remove(); back = null; };
 
   async function close() {
-    const mine = S.manuel;
-    if (mine && (!mine.kept || mine.change)) {
-      const lost = mine.kept ? `Ce que tu as changé dans « ${mine.kept.nom} » sera perdu.` : "Ce tracé n'est pas dans « Mes parcours » : il sera perdu.";
-      if (!await ask("Fermer sans enregistrer ?", lost, "Fermer", "Le garder") || !alive()) return;
-    }
+    const text = unsaved(S.manuel) || unsaved(S.props.find(handmade));
+    if (text && (!await ask("Fermer sans enregistrer ?", text, "Fermer", "Le garder") || !alive())) return;
     const n = items().length; const from = location.hash;
     const before = Object.fromEntries(SHOWN.map((key) => [key, S[key]]));
     const found = before.props.length > 0 || Boolean(before.constat);
-    S.manuel = null; clear();
+    S.manuel = null; clear(true);
     // « Encore » est en route : ce qu'il rapporte doit encore savoir de quoi il est la suite
     if (S.search) Object.assign(S, { pret: before.pret, mais: before.mais, decouvre: before.decouvre });
     drawMap(); redraw();

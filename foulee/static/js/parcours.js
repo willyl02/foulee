@@ -4,15 +4,17 @@
 import * as api from "./api.js";
 import { confirm, openDialog } from "./editor.js";
 import * as F from "./format.js";
+import { guard } from "./garde.js";
 import { icon, retour } from "./icons.js";
 import { Carte, CHALEUR, circle, inside } from "./parcours-carte.js";
 import { allures, fichier, passages } from "./parcours-course.js";
 import { formOf, kept as keptWishes, request } from "./parcours-demande.js";
-import { fermer } from "./parcours-fermer.js";
+import { fermer, handmade, unsaved } from "./parcours-fermer.js";
 import { garder } from "./parcours-garder.js";
 import { renderMesParcours } from "./parcours-mes.js";
 import { along, dplus, drawProfile, effort, ground, km, leJour, LIEUX, mesurer, minutes, pct, shape } from "./parcours-outils.js";
 import { panneau } from "./parcours-panneau.js";
+import { grab, spot } from "./parcours-tirer.js";
 import { Tracer } from "./parcours-tracer.js";
 import { zoneEditor } from "./parcours-zones.js";
 
@@ -104,7 +106,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       if (key === "depart") { f.depart = p; f.depart_nom = "Point sur la carte"; } else if (key === "arrivee") { f.arrivee = p; f.arrivee_nom = "Point sur la carte"; } else f.passages[Number(key.split("-")[1])] = p;
       drawPanel(); drawMap();
     });
-    carte.routes(items(), S.sel, (i) => select(i), touchRoute, Boolean(S.voies));
+    carte.routes(items(), S.sel, { onPick: select, onTouch: touchRoute, onPull: pullRoute, alone: Boolean(S.voies) });
   }
 
   // =============================================================== les alentours
@@ -166,7 +168,8 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   function frame() {
     const item = current();
     const wide = !phone();
-    if (item) carte.fit(item.points, wide ? [40, 40, 40, 340] : [70, 24, 30, 24]);
+    // à la main, la fiche n'est plus à gauche : les outils sont en bas, sur la carte ou dessous
+    if (item) carte.fit(item.points, S.tracer ? [40, 40, wide ? 150 : 40, 40] : wide ? [40, 40, 40, 340] : [70, 24, 30, 24]);
     else if (S.zone?.contour) carte.fit(S.zone.contour);
     else if (f.depart) carte.map.setView(f.depart, 13);
   }
@@ -188,6 +191,9 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     });
   }
 
+  /** Tirer le parcours choisi, c'est le retoucher : la retouche s'ouvre dès que la main part, et prend la suite du geste. */
+  function pullRoute(e) { grab(carte.map, e, () => { trace(current(), true); return S.tracer.take(spot(e)); }); }
+
   function select(i) {
     const n = items().length;
     if (!n) return;
@@ -197,7 +203,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
   // =============================================================== les réglages
   const ctx = {
-    S, data, toast, say, phone, pace, distance, alive: () => alive, drawMap: () => drawMap(), frame: () => frame(), clear: () => clear(),
+    S, data, toast, say, phone, pace, distance, alive: () => alive, drawMap: () => drawMap(), frame: () => frame(), clear,
     search: () => search(), importer: () => importer(), redraw: () => { drawSheet(); drawStrip(); drawPanel(); },
     kept: (item, k) => keeper.kept(item, k), like: (item, name) => like(item, name), ready: (which) => ready(which), trace: () => trace(), editZone: (z) => editZone(z), aim: (key) => aim(key), avoided: () => avoided(),
     look: (p) => carte.map.setView(p, 14), center: () => { const c = carte.map.getCenter(); return [c.lat, c.lng]; },
@@ -218,6 +224,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
   function aim(key) {
     S.cancel?.();
+    if (S.tracer) { stopTrace(true); drawMap(); drawStrip(); }  // sinon le même toucher poserait aussi un point du tracé
     show("carte");
     sheet.hidden = true;
     const names = { depart: "ton départ", arrivee: "ton arrivée", passage: "le lieu où passer" };
@@ -244,7 +251,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
   // =============================================================== la zone
   function editZone(zone) {
-    S.cancel?.(); stopTrace(); forget();
+    S.cancel?.(); stopTrace(true); forget();
     show("carte"); root.classList.add("pc-edite");
     carte.routes([], 0); carte.points({}); carte.zone(null, [], data.evites); drawLayers();
     sheet.hidden = true;
@@ -275,16 +282,17 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   }
 
   // =============================================================== la recherche
-  function clear() { S.props = []; S.constat = null; S.sel = 0; S.pret = null; S.mais = null; S.decouvre = false; forget(); carte.map.closePopup(); drawSheet(); drawStrip(); }
+  /** Plus de propositions ; ``all`` : ni ce que j'ai tracé à la main sans l'enregistrer. */
+  function clear(all = false) { S.props = all ? [] : S.props.filter(handmade); S.constat = null; S.sel = 0; S.pret = null; S.mais = null; S.decouvre = false; forget(); carte.map.closePopup(); drawSheet(); drawStrip(); }
 
   /** Les parcours préparés la veille, avec les réglages qui les ont faits : « Encore » en cherche d'autres du même genre. */
   async function ready({ jour, seance }, n = 0) {
-    S.cancel?.(); stopTrace();
+    S.cancel?.(); stopTrace(true);
     try {
       const found = await api.get(`/api/parcours/prets/${encodeURIComponent(jour)}`, { seance: seance || "" }, { fresh: true });
       if (!alive) return;
       settings.adopt(found.reglages, data.seances.findIndex((s) => s.cle === found.seance));
-      if (S.manuel && !S.manuel.change) S.manuel = null;
+      if (!unsaved(S.manuel)) S.manuel = null;
       state = { ...found, en_cours: false };
       show("carte"); receive();
       S.pret = { jour, seance: found.seance };
@@ -296,7 +304,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   /** ``discover`` : « un parcours qui en découvre », les chemins jamais courus d'abord. */
   async function search(again = false, discover = again === true && S.decouvre) {
     if (S.search) return;
-    S.cancel?.(); stopTrace();
+    S.cancel?.(); stopTrace(true);
     if (!S.zone) { if (f.depart) { toast("D'abord ta zone : tes parcours resteront dedans."); editZone(null); } else toast("Dis d'abord d'où tu pars : la zone se dessinera autour.", { error: true }); return; }
     if (!f.depart) { toast("Choisis d'abord ton point de départ.", { error: true }); return; }
     if (f.ab && !f.arrivee) { toast("Choisis ton arrivée, ou reviens à une boucle.", { error: true }); return; }
@@ -332,15 +340,21 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     f.dplus_m = F.isNum(m.dplus) ? Math.round((m.dplus / m.distance_m) * f.distance_m / 10) * 10 : null;
     f.part_chemin = Math.round(m.chemin * 20) / 20; f.terrain = m.chemin > 0.65 ? "trail" : m.chemin > 0.3 ? "mixte" : "route";
     f.chemins = m.sentier > 0.2 && m.sentier > m.chemin / 2 ? "sentiers" : "tous";
-    S.seance = null; S.plus = true; S.manuel = null;
+    S.seance = null; S.plus = true; lead(null);
     toast(`Réglé comme ${name ? `« ${name} »` : "ce parcours"} : ${pct(f.part_chemin)} de chemin${f.dplus_m == null ? "" : `, ${f.dplus_m} m de D+ pour ${km(f.distance_m)}`}.`);
     drawPanel(); search();
+  }
+
+  /** ``item`` prend la tête. Celui qui l'avait, s'il n'est pas enregistré, reste à côté ; sauf si c'est lui qu'on a retouché (``from``). */
+  function lead(item, from = null) {
+    if (S.manuel !== from && unsaved(S.manuel)) S.props = [...S.props, S.manuel];
+    S.manuel = item; S.sel = 0;
   }
 
   /** Un tracé venu d'ailleurs prend la tête, pas encore enregistré. */
   function adopt(found) {
     clear();
-    S.manuel = { ...found, fraicheur: null, kept: null }; S.sel = 0;
+    lead({ ...found, fraicheur: null, kept: null });
     show("carte"); drawMap(); drawSheet(); drawStrip(); frame();
     const lost = found.mesures.inconnu;
     toast(lost > 0.3 ? `Tracé prêt. La carte ne reconnaît pas ${pct(lost)} de ses chemins : là, le sol reste inconnu.` : "Tracé prêt : enregistre-le s'il te plaît.");
@@ -375,12 +389,13 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     forget();
     if (state.propositions.length || state.constat?.quoi !== "fini") {
       const kin = Boolean(state.propositions[0]?.origine);  // des variantes : le parcours de départ reste en tête
-      S.props = kin && S.manuel ? state.propositions.slice(1) : state.propositions;
-      if (!kin && S.manuel?.kept && !S.manuel.change) S.manuel = null;  // enregistré, il se retrouve ; sinon il reste là, en tête
+      S.props = [...(kin && S.manuel ? state.propositions.slice(1) : state.propositions), ...S.props.filter(handmade)];
+      if (!kin && !unsaved(S.manuel)) S.manuel = null;  // enregistré, il se retrouve ; sinon il reste là, en tête
       S.sel = (kin || S.manuel) && items().length > 1 ? 1 : 0;
     }
     S.constat = state.constat;
-    drawMap(); drawSheet(); drawStrip(); frame();
+    drawMap(); drawSheet(); drawStrip();
+    if (!S.tracer) frame();  // en train de retoucher : la carte ne bouge pas sous la main
   }
 
   // =============================================================== les propositions
@@ -404,7 +419,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
     strip.hidden = !list.length && !S.constat;
     root.classList.toggle("pc-vide", strip.hidden);
     if (strip.hidden) { carte.map.invalidateSize(); return; }
-    const n = S.props.length;
+    const n = S.props.filter((p) => p.source !== "main").length;
     strip.innerHTML = `${verdict()}
       <div class="pc-ligne pc-tete"><b>${n && S.mais ? kin(n - (S.props[0].origine ? 1 : 0)) : n ? `${n} proposition${n > 1 ? "s" : ""} dans ta zone` : list.length ? "Mon tracé" : "Pas de proposition"}</b><span class="pc-ligne">${n ? `<button type="button" class="btn btn-small" data-encore ${S.search ? "disabled" : ""}>${icon("sync")}Encore</button>` : ""}<button type="button" class="btn btn-small" data-fermer title="Ne garder que la carte">${icon("close")}Fermer</button></span></div>
       <div class="pc-cartes">${list.map((p, i) => `<button type="button" class="pc-carte" data-i="${i}" aria-pressed="${i === S.sel}">
@@ -515,13 +530,27 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
   });
 
   // =============================================================== à la main
-  function stopTrace() { if (!S.tracer) return; S.tracer.stop(); S.tracer = null; root.classList.remove("pc-edite"); bar.hidden = true; drawLayers(); }
+  /** La retouche s'arrête. ``keep`` : ce qu'elle a changé prend la tête, c'est « Terminer » ; et une recherche lancée au milieu
+   *  d'une retouche ne la perd pas. */
+  function stopTrace(keep = false) {
+    const t = S.tracer;
+    if (!t) return;
+    if (keep && t.canUndo && t.legs.length) {
+      const { points, sol, traits } = t.trace(); const { item } = t;
+      lead({ points, sol, traits, mesures: mesurer(points, sol, traits), fraicheur: null, source: "main", kept: item?.kept || null, change: Boolean(item?.kept) }, item);
+    }
+    t.stop(); S.tracer = null; root.classList.remove("pc-edite"); bar.hidden = true; drawLayers();
+  }
 
-  function trace(item = null) {
-    S.cancel?.(); stopTrace(); forget();
-    show("carte"); root.classList.add("pc-edite"); sheet.hidden = true;
+  /** Tracer à la main, ou retoucher ``item``. ``held`` : la main le tient déjà (il a été tiré sur la proposition). */
+  function trace(item = null, held = false) {
+    S.cancel?.(); stopTrace(true); forget(); carte.map.closePopup();
+    show("carte");
+    const still = held || Boolean(item && carte.near(item.points));  // on en regardait un bout de près : on y reste
+    root.classList.add("pc-edite"); sheet.hidden = true;
+    carte.map.invalidateSize({ pan: !still });  // les propositions laissent leur place à la carte, qui ne doit pas glisser sous la main
     carte.routes([], 0); carte.points({});
-    const t = S.tracer = new Tracer(carte, { toast, onChange: () => drawBar(), onSelect: () => drawBar() });
+    const t = S.tracer = new Tracer(carte, { toast, item, onChange: () => drawBar(), onSelect: () => drawBar() });
     $(".pc-resume").hidden = $(".pc-vers-mes").hidden = true; drawLayers();
     const drawBar = () => {
       if (S.tracer !== t) return;
@@ -540,15 +569,17 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
       const b = e.target.closest("[data-t]"); if (!b || S.tracer !== t) return;
       const what = b.dataset.t;
       if (what === "undo") t.undo(); else if (what === "redo") t.redo(); else if (what === "droit") { t.droit = !t.droit; drawBar(); if (t.droit) toast("Le prochain point se relie tout droit : pour un chemin que la carte ne connaît pas."); } else if (what === "remove") t.run(() => t.remove(t.sel)); else if (what === "home") t.run(() => t.home()); else if (what === "back") t.run(() => t.back()); else if (what === "reverse") t.run(() => t.reverse());
-      else if (what === "quit") { stopTrace(); drawMap(); drawSheet(); frame(); if (phone() && !items().length) show("reglages"); } else if (what === "done") {
-        const { points, sol, traits } = t.trace();
-        S.manuel = { points, sol, traits, mesures: mesurer(points, sol, traits), fraicheur: null, source: "main", kept: item?.kept || null, change: Boolean(item?.kept) };
-        stopTrace(); S.sel = 0; drawMap(); drawSheet(); drawStrip(); frame();
-      }
+      else if (what === "quit") { stopTrace(); drawMap(); drawSheet(); frame(); if (phone() && !items().length) show("reglages"); } else if (what === "done") { stopTrace(true); drawMap(); drawSheet(); drawStrip(); frame(); }
     };
-    if (item) { t.load(item.points, item.sol, item.traits); frame(); }
+    if (item) { t.load(item.points, item.sol, item.traits); if (!still) frame(); }
     drawBar();
   }
+
+  // une retouche en cours ou pas enregistrée se perd en changeant de page : on le demande avant
+  guard(() => {
+    const texte = unsaved(S.tracer?.canUndo ? { kept: S.tracer.item?.kept, change: true } : items().find(handmade));
+    return texte && { titre: "Partir sans enregistrer ?", texte, ok: "Partir" };
+  });
 
   // =============================================================== l'ouverture
   drawPanel(); drawMap(); drawStrip(); frame(); around();

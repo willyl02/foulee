@@ -39,16 +39,19 @@ export function split(leg, { i, t, q }) {
     { ...leg, points: [q, ...leg.points.slice(i + 1)], sol: leg.sol.slice(i), traits: leg.traits.slice(i) }];
 }
 
-const SPUR = 60;  // mètres
-/** Deux tronçons qui se suivent, sans le petit crochet qui les relie : lâché un peu après le carrefour, ou devant une allée, le
- *  tracé y allait et en revenait. Plus long, c'est voulu : on y va. */
-export function unhook(first, second) {
-  const [a, b] = [first.points, second.points];
-  let n = 0; let size = 0;
-  while (n + 1 < Math.min(a.length, b.length) && metres(a[a.length - 2 - n], b[n + 1]) < 1.5) { size += metres(b[n], b[n + 1]); n += 1; }
-  if (!n || size > SPUR || n + 1 >= Math.min(a.length, b.length)) return [first, second];
-  const cut = (leg, from, to) => ({ ...leg, points: leg.points.slice(from, to + 1), sol: leg.sol.slice(from, to), traits: leg.traits.slice(from, to) });
-  return [cut(first, 0, a.length - 1 - n), cut(second, n, b.length - 1)];
+export const length = (points) => points.reduce((sum, p, n) => (n ? sum + metres(points[n - 1], p) : 0), 0);
+
+/** Des tronçons qui se suivent, d'un seul tenant ; là où ils ne se touchent pas, un bout tout droit, au sol inconnu. */
+export function join(legs) {
+  const points = []; let sol = ""; let traits = "";
+  legs.forEach((leg) => {
+    const joined = points.length && metres(points[points.length - 1], leg.points[0]) < 1.5;
+    if (points.length && !joined) { sol += "i"; traits += "A"; }
+    points.push(...(joined ? leg.points.slice(1) : leg.points));
+    sol += leg.sol; traits += leg.traits;
+  });
+  // un parcours gardé d'avant n'a pas de traits : on ne les connaît alors pas pour le tout
+  return { points, sol, traits: traits.length === sol.length ? traits : "" };
 }
 
 export function climb(alts) {

@@ -2,6 +2,7 @@
 // corriger un contour. Leaflet, comme la carte d'une séance.
 import { icon } from "./icons.js";
 import { between, LIEUX } from "./parcours-outils.js";
+import { dot, handle, mouse, spot } from "./parcours-tirer.js";
 import { TILES } from "./tiles-activity.js";
 
 const WORLD = [[-85, -360], [85, -360], [85, 360], [-85, 360]];
@@ -11,7 +12,6 @@ const css = (name) => getComputedStyle(document.documentElement).getPropertyValu
 export const CHALEUR = ["#ff9d4d", "#fb7a2a", "#ee5519", "#d63313", "#ab1c12", "#760f12", "#40070d"];
 /** La nuance de ``times`` passages, quand le chemin le plus couru l'a été ``most`` fois. En doublements : de 1 à 2 fois, ça se voit. */
 export const shade = (times, most) => Math.round((Math.log2(Math.max(1, times)) / Math.log2(Math.max(4, most))) * (CHALEUR.length - 1));
-const dot = (cls, size, html = "") => L.divIcon({ className: `pc-pt ${cls}`, iconSize: [size, size], html });
 
 export class Carte {
   constructor(el, fond) {
@@ -96,30 +96,31 @@ export class Carte {
     add(depart, "depart", 20, "Départ", "depart");
   }
 
-  /** Les propositions en pâle, celle choisie en rouge par-dessus. ``onPick(i)`` : une autre a été touchée ; ``alone`` : la
-   *  choisie seulement, et en bleu (sur « Explorer », l'orange et le rouge disent déjà où l'on passe). */
-  routes(list, sel, onPick, onTouch, alone = false) {
+  /** Les propositions en pâle, celle choisie en rouge par-dessus. ``onPick(i)`` : une autre a été touchée ; ``onTouch(p)`` et
+   *  ``onPull(e)`` : la choisie, touchée ou prise à la souris ; ``alone`` : la choisie seulement, et en bleu (sur
+   *  « Explorer », l'orange et le rouge disent déjà où l'on passe). */
+  routes(list, sel, { onPick, onTouch, onPull, alone = false } = {}) {
     const pale = this.layers.pales.clearLayers();
     list.forEach((r, i) => {
       if (i === sel || alone) return;
       const line = L.polyline(r.points, { color: css("--s1"), weight: 4, opacity: 0.34, lineJoin: "round" }).addTo(pale);
-      line.on("click", (e) => { L.DomEvent.stop(e); onPick?.(i); });
+      line.on("click", (e) => { L.DomEvent.stop(e); onPick(i); });
       line.on("mouseover", () => line.setStyle({ opacity: 0.8 }));
       line.on("mouseout", () => line.setStyle({ opacity: 0.34 }));
     });
-    this.route(list[sel], onTouch, alone ? "--s1" : "--gr-red");
+    this.route(list[sel], alone ? "--s1" : "--gr-red", onTouch, onPull);
   }
 
-  route(r, onTouch, color = "--gr-red") {
+  route(r, color, onTouch, onPull) {
     const g = this.layers.choisi.clearLayers();
     this.follow(null);
     if (!r?.points?.length) return;
     L.polyline(r.points, { color: "#fff", weight: 8, opacity: 0.9, lineJoin: "round", interactive: false }).addTo(g);
     L.polyline(r.points, { color: css(color), weight: 4, lineJoin: "round", interactive: false }).addTo(g);
-    if (onTouch) {  // une ligne invisible et large par-dessus : le doigt n'est pas précis au pixel
-      L.polyline(r.points, { color: "#000", opacity: 0, weight: 24 }).addTo(g)
-        .on("click", (e) => { L.DomEvent.stop(e); onTouch([e.latlng.lat, e.latlng.lng]); });
-    }
+    // une ligne invisible par-dessus, large pour le doigt ; la souris vise mieux, et doit pouvoir déplacer la carte juste à côté
+    const line = L.polyline(r.points, { color: "#000", opacity: 0, weight: mouse() ? 16 : 24 }).addTo(g);
+    line.on("click", (e) => { L.DomEvent.stop(e); onTouch(spot(e)); });
+    if (mouse()) { line.on("mousedown", onPull); handle(this.map, line, g); }
     // les efforts de la séance, par-dessus : on voit d'emblée où ça accélère
     (r.calage?.blocs || []).forEach(([from, to]) => L.polyline(between(r.points, from, to), { color: css("--s4"), weight: 7, lineJoin: "round", interactive: false }).addTo(g));
     this.arrows(r.points, g);
@@ -142,6 +143,12 @@ export class Carte {
     else this.cursor.setLatLng(p);
   }
 
+  /** En regarde-t-on un bout de près ? Ni le tracé tout entier, ni ailleurs. */
+  near(points) {
+    const view = this.map.getBounds();
+    return points.some((p) => view.contains(p)) && !points.every((p) => view.contains(p));
+  }
+
   fit(points, pad = [30, 30, 30, 30]) {
     if (!points?.length) return;
     this.map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [pad[3], pad[0]], paddingBottomRight: [pad[1], pad[2]], maxZoom: 16 });
@@ -152,7 +159,7 @@ export class Carte {
     const el = this.map.getContainer();
     el.classList.add("pc-vise");
     const done = () => { el.classList.remove("pc-vise"); this.map.off("click", hit); };
-    const hit = (e) => { done(); callback([e.latlng.lat, e.latlng.lng]); };
+    const hit = (e) => { done(); callback(spot(e)); };
     this.map.on("click", hit);
     return done;
   }
@@ -170,12 +177,12 @@ export class Carte {
       if (pts.length > 1) pts.forEach((_, i) => {
         if (pts.length === 2 && i) return;
         const h = L.marker(middle(i), { icon: dot("milieu", 26), draggable: true, title: "Tirer pour ajouter un coin", keyboard: false }).addTo(g);
-        h.on("drag", (e) => { poly.setLatLngs([...pts.slice(0, i + 1), [e.latlng.lat, e.latlng.lng], ...pts.slice(i + 1)]); });
+        h.on("drag", (e) => { poly.setLatLngs([...pts.slice(0, i + 1), spot(e), ...pts.slice(i + 1)]); });
         h.on("dragend", () => { const x = h.getLatLng(); pts.splice(i + 1, 0, [x.lat, x.lng]); sel = i + 1; changed(); });
       });
       pts.forEach((p, i) => {
         const m = L.marker(p, { icon: dot(`coin${i === sel ? " choisi" : ""}`, 30), draggable: true, title: "Coin de la zone : tire-le" }).addTo(g);
-        m.on("drag", (e) => { pts[i] = [e.latlng.lat, e.latlng.lng]; poly.setLatLngs(pts); });
+        m.on("drag", (e) => { pts[i] = spot(e); poly.setLatLngs(pts); });
         m.on("dragend", () => { sel = i; changed(); });
         m.on("click", (e) => { L.DomEvent.stop(e); sel = sel === i ? -1 : i; draw(); onCorner?.(sel); });
       });
