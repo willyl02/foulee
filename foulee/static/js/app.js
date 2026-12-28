@@ -1406,14 +1406,16 @@ async function refreshConn() {
   if ((lastOk && lastOk !== before) || state.refreshPending) quietRefresh();
 }
 
-/** Bilan d'une synchro, source par source (Garmin, Withings, Strava, calendrier), dans un seul message. */
+/** Bilan d'une synchro, source par source (Garmin, COROS, Withings, Strava, calendrier), dans un seul message. */
 function syncToast(sources) {
-  const { garmin: g, withings: w, strava: s, calendrier: c } = sources;
-  const several = [g, w, s, c].filter(Boolean).length > 1;
+  const { garmin: g, coros: o, withings: w, strava: s, calendrier: c } = sources;
+  const several = [g, o, w, s, c].filter(Boolean).length > 1;
   const done = [];
   const failed = [];
   if (g?.erreur) failed.push(several ? `Garmin : ${g.erreur}` : g.erreur);
   else if (g) done.push(`${F.count(g.seances_nouvelles || 0, "nouvelle séance", "nouvelles séances")}${g.fit ? `, ${F.count(g.fit, "fichier")} FIT${g.restent ? ` (encore ${F.int(g.restent)} à reprendre)` : ""}` : ""}${g.erreurs?.length ? `, ${F.count(g.erreurs.length, "alerte")} dans le journal` : ""}`);
+  if (o?.erreur) failed.push(several ? `COROS : ${o.erreur}` : o.erreur);
+  else if (o) done.push(`${several ? "COROS : " : ""}${F.count(o.seances || 0, "nouvelle séance", "nouvelles séances")}${o.fichiers ? `, ${F.count(o.fichiers, "fichier")}` : ""}${o.erreurs?.length ? `, ${F.count(o.erreurs.length, "alerte")} (${o.erreurs[0]})` : ""}`);
   if (w?.erreur) failed.push(several ? `Withings : ${w.erreur}` : w.erreur);
   else if (w) done.push(`mesures Withings à jour${w.erreurs?.length ? ` (${F.count(w.erreurs.length, "alerte")} dans le journal)` : ""}`);
   if (s?.erreur) failed.push(several ? `Strava : ${s.erreur}` : s.erreur);

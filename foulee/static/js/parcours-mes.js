@@ -64,7 +64,8 @@ export async function renderMesParcours(page, { toast }) {
     const p = list.find((x) => x.id === b.closest("[data-id]")?.dataset.id); if (!p) return;
     try {
       if ("etoile" in b.dataset) { const kept = await api.put(`/api/parcours/mes/${p.id}`, { favori: !p.favori }); p.favori = kept.favori; draw(); } else if ("supprimer" in b.dataset) {
-        const ok = await E.confirm("Supprimer ce parcours ?", `« ${p.nom} » quittera ta liste${p.date_prevue ? ", ton calendrier" : ""}${p.envoi ? " et ta montre" : ""}.`, "Supprimer");
+        const stays = p.envoi?.marque === "coros";  // COROS ne laisse pas Foulée le retirer
+        const ok = await E.confirm("Supprimer ce parcours ?", `« ${p.nom} » quittera ta liste${p.date_prevue ? `${p.envoi && !stays ? "," : " et"} ton calendrier` : ""}${p.envoi && !stays ? " et ta montre" : ""}.${stays ? " Dans ton appli COROS, il reste : supprime-le là-bas si tu n'en veux plus." : ""}`, "Supprimer");
         if (!ok) return;
         await api.del(`/api/parcours/mes/${p.id}`); list = list.filter((x) => x !== p); draw(); toast("Parcours supprimé.");
       }

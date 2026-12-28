@@ -228,12 +228,12 @@ def _multi(conn: sqlite3.Connection, kind: str, day: str) -> None:
     db.put_daily(conn, day, values)
 
 
-def hrv_trend(conn: sqlite3.Connection, day: str) -> dict[str, float | None]:
+def hrv_trend(conn: sqlite3.Connection, day: str, source: str = SOURCE) -> dict[str, float | None]:
     """Moyenne 7 jours, zone habituelle (quartiles des 21 dernières nuits) et statut de la VFC, calculés par Foulée
-    (l'API officielle ne donne que la nuit)."""
+    (l'API officielle ne donne que la nuit). Une montre à la fois : deux marques ne mesurent pas pareil."""
     end = date.fromisoformat(day)
     rows = conn.execute("SELECT date, value FROM daily WHERE metric = 'hrv_night' AND source = ? AND date > ? "
-                        "AND date <= ?", (SOURCE, (end - timedelta(days=21)).isoformat(), day)).fetchall()
+                        "AND date <= ?", (source, (end - timedelta(days=21)).isoformat(), day)).fetchall()
     nights = {row["date"]: row["value"] for row in rows}
     week = [v for d, v in nights.items() if d > (end - timedelta(days=7)).isoformat()]
     values: dict[str, float | None] = {"hrv_week": round(statistics.fmean(week)) if len(week) >= 3 else None,

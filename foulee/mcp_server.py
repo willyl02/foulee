@@ -161,7 +161,7 @@ def statut() -> dict[str, Any]:
     """État du hub : dernière synchro, période couverte, volumes, réglages utiles (VMA, objectif, FC)."""
     with db.session() as conn:
         settings = db.get_settings(conn)
-        first = conn.execute("SELECT MIN(date) AS a, MAX(date) AS b FROM daily WHERE source = 'garmin'").fetchone()
+        first = conn.execute("SELECT MIN(date) AS a, MAX(date) AS b FROM daily WHERE source IN ('garmin', 'coros')").fetchone()
         acts = conn.execute("SELECT COUNT(*) AS n, MIN(date) AS a, MAX(date) AS b FROM activities").fetchone()
         return {
             "version": __version__,

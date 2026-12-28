@@ -3,6 +3,7 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { brandOf } from "./marques.js";
 import { SPORT_ICON } from "./tiles-agenda.js";
 import { thumbHTML } from "./renfo-anim.js";
 import { ask } from "./fenetres.js";
@@ -77,6 +78,9 @@ export function dayLabel(iso, { year = false } = {}) {
   return F.dateLong(iso, { year }).replace(/^./, (c) => c.toLowerCase());
 }
 
+/** « pour demain », « pour le jeudi 31 décembre ». */
+export const forDay = (iso) => { const day = dayLabel(iso); return /\d/.test(day) ? `pour le ${day}` : `pour ${day}`; };
+
 export const PROP_STATUS = {
   fait: { label: "Faite", cls: "good", icon: "check" },
   manque: { label: "Manquée", cls: "red", icon: "close" },
@@ -92,6 +96,10 @@ export function statusChip(statut) {
 /** Pourquoi les zones de la montre manquent : Garmin ne les donne qu'avec la clé API personnelle, jamais à la synchro
  *  d'une montre reliée. « Lance une synchro » ne les aurait jamais fait venir. */
 export function watchZonesMissing(boot, { inSettings = false } = {}) {
+  if (boot.en_ligne?.montre === "coros" && !boot.en_ligne.garmin?.relie) {
+    return `COROS ne donne pas à Foulée les zones réglées sur ta montre. ${inSettings ? "Choisis « Réglées dans Foulée » ; pour avoir les mêmes, recopie tes bornes à la main."
+      : `Foulée calcule les siennes ; pour avoir les mêmes, recopie tes bornes dans <a href="#/reglages?section=zones-fc">les Réglages</a>.`}`;
+  }
   if (boot.cle) return "Garmin n'a pas encore donné tes zones : lance une synchro.";
   const key = boot.en_ligne?.fonctions?.cle_garmin === false ? "" : ` (<a href="#/reglages?section=cle">Réglages → Connexions</a>)`;
   return `Foulée ne connaît pas les zones réglées sur ta montre : Garmin ne les donne qu'avec ta clé d'API personnelle${key}. ${inSettings
@@ -103,9 +111,12 @@ export function watchZonesMissing(boot, { inSettings = false } = {}) {
 export function watchLine(montre, name) {
   if (!montre?.disponible) return "";
   const first = F.escape(name ? name.split(" ")[0] : "ton élève");
-  if (!montre.relie) return `<p class="hint" style="margin:8px 0 0">${icon("watch")} La montre Garmin ${F.de(first)}${first} n'est pas reliée : ça se fait de son côté, dans « Mon coach » (bouton « Envoyer sur ma montre »). D'ici là, il reste le fichier .fit.</p>`;
-  if (!montre.coach_peut_envoyer) return `<p class="hint" style="margin:8px 0 0">${icon("watch")} Montre Garmin reliée, mais ${first} préfère que tu ne lui envoies rien directement.</p>`;
-  return `<p class="hint" style="margin:8px 0 0">${icon("watch")} Montre Garmin reliée : le bouton montre envoie la séance dans son calendrier Garmin, avec ses allures.</p>`;
+  const { cle, nom: brand } = brandOf(montre);
+  const coros = cle === "coros";
+  if (!montre.relie) return `<p class="hint" style="margin:8px 0 0">${icon("watch")} ${coros ? `La montre COROS ${F.de(first)}${first} ne donne plus accès à Foulée : à relier de nouveau de son côté (Réglages → Connexions).`
+    : `La montre Garmin ${F.de(first)}${first} n'est pas reliée : ça se fait de son côté, dans « Mon coach » (bouton « Envoyer sur ma montre »). D'ici là, il reste le fichier .fit.`}</p>`;
+  if (!montre.coach_peut_envoyer) return `<p class="hint" style="margin:8px 0 0">${icon("watch")} Montre ${brand} reliée, mais ${first} préfère que tu ne lui envoies rien directement.</p>`;
+  return `<p class="hint" style="margin:8px 0 0">${icon("watch")} Montre ${brand} reliée : le bouton montre envoie la séance dans son calendrier ${brand}, avec ses allures.${coros ? " COROS ne prend pas encore le renfo, et une séance supprimée ici y reste, marquée « Annulée »." : ""}</p>`;
 }
 
 /** Les séances proposées : celles à venir d'abord, la plus proche en tête ; les passées, ou déjà faites, à part. */

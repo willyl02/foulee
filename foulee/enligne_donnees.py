@@ -58,7 +58,7 @@ ABOUT = {
     "Mon compte.txt": "ce que Foulée sait de ton compte",
     "Coach/": "les séances que tu as proposées, tes modèles et tes plans",
     f"{FIT}/": "les fichiers enregistrés par ta montre (.fit), avec les courbes et le tracé GPS",
-    f"{RAW}/": "les réponses de Garmin et de Withings, telles quelles",
+    f"{RAW}/": "les réponses de Garmin, de COROS et de Withings, telles quelles",
 }
 
 File = tuple[str, "bytes | Path | Callable[[], Iterable[bytes]]"]
@@ -241,7 +241,8 @@ def _space(conn: sqlite3.Connection) -> Iterator[File]:
 
 def _fits(conn: sqlite3.Connection) -> list[tuple[sqlite3.Row, Path]]:
     """Les fichiers de la montre, d'après le dossier : une séance reçue sans son résumé y a déjà le sien."""
-    known = {row["source_id"]: row for row in conn.execute("SELECT source_id, date, name FROM activities WHERE source = 'garmin'")}
+    known = {f"coros-{row['source_id']}" if row["source"] == "coros" else row["source_id"]: row
+             for row in conn.execute("SELECT source, source_id, date, name FROM activities WHERE source IN ('garmin', 'coros')")}
     return [(known.get(path.stem), path) for path in sorted(config.fit_dir().glob("*.fit"))]
 
 

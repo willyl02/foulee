@@ -1,7 +1,7 @@
 // L'Atelier : je compose mes séances moi-même, avec ou sans coach. Course et sports d'endurance en blocs (comme
 // un coach les propose), renfo exercice par exercice ; des séances toutes faites pour partir de quelque chose, mes
 // séances gardées (reprendre, modifier, enregistrer sous un autre nom), mes séances de renfo faites à reprendre ;
-// et l'envoi sur la montre, à la date choisie (calendrier Garmin Connect, par le relais du club) ou en .fit.
+// et l'envoi sur la montre, à la date choisie (calendrier Garmin Connect ou COROS, par le relais du club) ou en .fit.
 // En course, le nom s'écrit d'après les blocs (seance-titre.js) et la boîte à outils les pose d'un clic (seance-outils.js).
 // Pour un coach (« Proposer une séance » → Renfo), la même page compose une séance de renfo pour ses élèves : « Pour
 // qui » en tête, « Ce que l'élève verra » à droite, la même bibliothèque que pour soi, et « Envoyer à … ».
@@ -22,6 +22,7 @@ import { beam, headline, targetLabel } from "./tiles-renfo.js";
 import { ask, askText } from "./fenetres.js";
 import { keepFocus } from "./focus.js";
 import { guard, release } from "./garde.js";
+import { brandOf, myBrand } from "./marques.js";
 import { fleches, historique } from "./seance-historique.js";
 import { chooser, naming } from "./seance-nom.js";
 import { boite, BRIQUES, ecouter } from "./seance-outils.js";
@@ -38,8 +39,11 @@ function download({ blob, name }) {
   setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 1000);
 }
 
+/** Ce qu'une COROS ne prend pas : aucune application ne peut encore y poser une séance de ces sports. */
+const NOT_ON_COROS = { renfo: "de renfo", natation: "de natation", cardio: "de cardio", souplesse: "de souplesse" };
+
 /** Une séance pas encore gardée a déjà son numéro : renvoyée le même jour, corrigée ou renommée, elle remplace la première
- *  chez Garmin au lieu de s'y ajouter. Gardée, elle le garde. */
+ *  chez Garmin (ou COROS) au lieu de s'y ajouter. Gardée, elle le garde. */
 const draftId = () => `brouillon-${Math.random().toString(36).slice(2, 10)}`;
 /** Une préférence de ce navigateur ; sans mémoire (navigation privée), la valeur d'office. */
 const recall = (key, fallback) => { try { return localStorage.getItem(`atelier.${key}`) ?? fallback; } catch { return fallback; } };
@@ -83,6 +87,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     page.innerHTML = `<div class="at"><p class="error">${F.escape(err.message)}</p></div>`;
     return;
   }
+  const watch = myBrand(boot);
   const pending = pour ? null : takePending();  // une séance proposée par la tuile « exercices pour rééquilibrer »
   let conf = data.renfo_reglages || {};
   const levelSeries = (data.niveaux || []).find((n) => n.cle === conf.niveau)?.series || 3;
@@ -185,6 +190,22 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   }
 
   // ------------------------------------------------------------ éditeur (colonne du milieu)
+  /** L'envoi, en bas du formulaire. Une COROS n'a ni renfo ni fichier à copier par câble : ses boutons ne sont pas là. */
+  function sendHTML(course) {
+    const coros = watch.cle === "coros";
+    const refused = coros && NOT_ON_COROS[course ? S.course.sport : "renfo"];
+    const how = refused ? `COROS ne laisse pas encore une application créer une séance ${refused} : garde-la ici, et lance ta montre dans le mode de ton choix.`
+      : data.montre ? `Elle arrive dans ton ${watch.agenda} au jour choisi ; ${watch.arrive}.`
+        : data.relie ? "Un compte coach n'envoie pas de séance sur sa propre montre : le fichier .fit, à copier dans le dossier GARMIN\\NewFiles de ta montre branchée en USB."
+          : `Pour l'envoyer directement dans ton calendrier Garmin, relie ce profil au relais Foulée, même sans coach : <a href="#/reglages?section=coach">Réglages → Coach et élèves → « Sans coach »</a>. Sinon, le fichier .fit, à copier dans le dossier GARMIN\\NewFiles de ta montre branchée en USB.`;
+    return `<div class="at-send">
+        <label class="field"><span>${refused ? "Date de la séance" : "Date sur la montre"}</span><input type="date" data-date value="${S.date[S.tab]}" min="${today}"></label>
+        ${data.montre && !refused ? `<button type="button" class="btn btn-primary" data-watch>${icon("watch")}Envoyer sur ma montre</button>` : ""}
+        ${coros ? "" : `<button type="button" class="btn" data-fit>${icon("download")}Fichier .fit</button>`}
+      </div>
+      <p class="hint at-send-hint">${how}</p>`;
+  }
+
   function actionsHTML(course) {
     const current = course ? S.course : S.renfo;
     const mine = (course ? data.seances : data.renfo).some((s) => s.id === current.id);
@@ -205,16 +226,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
           <button type="button" class="btn btn-ghost btn-danger" data-drop>${icon("trash")}Supprimer</button>` : ""}
         ${course ? "" : `<button type="button" class="btn btn-ghost" data-print title="La fiche de la séance, avec les dessins : à imprimer, ou « Enregistrer au format PDF » dans la fenêtre d'impression">${icon("print")}Fiche à imprimer</button>`}
       </div>
-      <div class="at-send">
-        <label class="field"><span>Date sur la montre</span><input type="date" data-date value="${S.date[S.tab]}" min="${today}"></label>
-        ${data.montre ? `<button type="button" class="btn btn-primary" data-watch>${icon("watch")}Envoyer sur ma montre</button>` : ""}
-        <button type="button" class="btn" data-fit>${icon("download")}Fichier .fit</button>
-      </div>
-      <p class="hint at-send-hint">${data.montre
-        ? "Elle arrive dans ton calendrier Garmin Connect au jour choisi ; ta montre la récupère à sa synchro."
-        : data.relie
-          ? "Un compte coach n'envoie pas de séance sur sa propre montre : le fichier .fit, à copier dans le dossier GARMIN\\NewFiles de ta montre branchée en USB."
-          : `Pour l'envoyer directement dans ton calendrier Garmin, relie ce profil au relais Foulée, même sans coach : <a href="#/reglages?section=coach">Réglages → Coach et élèves → « Sans coach »</a>. Sinon, le fichier .fit, à copier dans le dossier GARMIN\\NewFiles de ta montre branchée en USB.`}</p>
+      <div data-send>${sendHTML(course)}</div>
       <p class="at-link" data-link ${S.link ? "" : "hidden"}>${S.link || ""}</p>
     </div>`;
   }
@@ -240,7 +252,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         <label class="field"><span>Nom</span><input type="text" data-f="titre" maxlength="80" value="${F.escape(s.titre)}" placeholder="ex. Renfo arrière"></label>
         <div class="rs-list" data-list></div>
         <div class="rs-add">${CAT ? `<button type="button" class="btn" data-xp-toggle aria-expanded="${S.xp.open}">${icon("plus")}Ajouter un exercice</button>
-            <span class="hint">${CAT.exercices.length} exercices, de la base de Garmin : ta montre les affiche.</span>`
+            <span class="hint">${CAT.exercices.length} exercices, de la base de Garmin${watch.cle === "coros" ? "." : " : ta montre les affiche."}</span>`
           : `<select data-add aria-label="Ajouter un exercice"><option value="">Ajouter un exercice…</option>
           ${data.bibliotheque.map((f) => `<optgroup label="${F.escape(`${f.nom} (${f.chaine})`)}">${f.exercices.map((e) => `<option value="${F.escape(e.nom)}">${F.escape(`${e.nom} · ${e.dosage}${e.materiel_ok === false ? " · matériel : " + e.materiel : ""}`)}</option>`).join("")}</optgroup>`).join("")}
           <option value="__libre">Un autre exercice (à écrire)</option></select>`}</div>
@@ -608,7 +620,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   }
 
   // ------------------------------------------------------------ aperçu (colonne de droite)
-  /** Le nom et le commentaire que Garmin Connect montrera, demandés au serveur : c'est lui qui les écrit en envoyant. */
+  /** Le nom et le commentaire que Garmin Connect (ou COROS) montrera, demandés au serveur : c'est lui qui les écrit en envoyant. */
   const garmin = { shown: null, timer: null, asked: 0 };
   function drawGarmin() {
     const box = $("[data-chez-garmin]");
@@ -616,16 +628,16 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const show = () => {
       const seen = $("[data-chez-garmin]");
       if (!seen || !garmin.shown) return;
-      const { nom: name, commentaire } = garmin.shown;
-      seen.innerHTML = name ? `<div class="co-prevcard at-comment"><b>${F.escape(name)}</b><p>${F.escape(commentaire)}</p></div>
-        <p class="hint">Son calendrier ne montre que le nom : le détail est dans le commentaire, à l'ouverture de la séance.</p>` : `<p class="hint">Compose ta séance : tu verras ici ce que Garmin en montrera.</p>`;
+      const { nom: name, commentaire, refus: refused } = garmin.shown;
+      seen.innerHTML = refused ? `<p class="hint">${F.escape(refused)}</p>` : name ? `<div class="co-prevcard at-comment"><b>${F.escape(name)}</b><p>${F.escape(commentaire)}</p></div>
+        <p class="hint">Son calendrier ne montre que le nom : le détail est dans le commentaire, à l'ouverture de la séance.</p>` : `<p class="hint">Compose ta séance : tu verras ici ce que ${watch.nom} en montrera.</p>`;
     };
     show();
     clearTimeout(garmin.timer);
     const asked = ++garmin.asked;
     garmin.timer = setTimeout(async () => {
       try {
-        const answer = await api.post("/api/atelier/apercu", { seance: S.course });
+        const answer = await api.post("/api/atelier/apercu", { seance: S.course, ...(watch.cle === "coros" ? { marque: "coros" } : {}) });
         if (asked === garmin.asked) { garmin.shown = answer; show(); }   // une réponse en retard n'efface pas la dernière
       } catch { /* sans réseau : le dernier aperçu reste */ }
     }, garmin.shown ? 300 : 0);
@@ -654,7 +666,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
           <div class="at-sketch">${sketchSVG(s.blocs, { vma: data.vma, height: 34 })}</div>
           ${blocksHtml(s.blocs, vma)}${s.consigne ? `<p class="co-consigne">« ${F.escape(s.consigne)} »</p>` : ""}</div>
         <p class="hint">${!vmaFor(s.sport, true) ? "Pas d'allure au kilomètre pour ce sport : ta montre rappelle le pourcentage, ou surveille ta zone de FC." : vma ? `Allures calculées sur ta VMA de ${F.dec1(data.vma)} km/h (Réglages → Moi) : sur la montre, une fourchette de ± 3 %.` : "Donne ta VMA dans Réglages → Moi pour voir les allures."}</p></section>
-        ${data.montre ? `<section class="coach-card at-garmin"><h2>${icon("calendar")}Dans ton calendrier Garmin</h2><div data-chez-garmin></div></section>` : ""}`;
+        ${data.montre ? `<section class="coach-card at-garmin"><h2>${icon("calendar")}Dans ton calendrier ${watch.nom}</h2><div data-chez-garmin></div></section>` : ""}`;
       drawGarmin();
       $("[data-total]") && ($("[data-total]").textContent = t.minutes ? `Durée totale : ${F.duration(t.minutes * 60, { short: true })}${t.km ? ` · environ ${F.dec1(t.km)} km` : ""}` : "");
       return;
@@ -709,11 +721,11 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     box.innerHTML = `<h2>${icon("club")}Pour qui</h2>
       ${students.length ? `${!edit && levels.length ? `<div class="co-levels-pick"><span>Cocher un groupe :</span>${levels.map((g) => `<button type="button" class="lv-pick lv-${F.escape(g.couleur || "gris")}" data-level-pick="${g.id}">${F.escape(g.nom)}<small>${students.filter((x) => x.niveau?.id === g.id).length}</small></button>`).join("")}</div>` : ""}
         <div class="co-pick">${students.map((x) => `<label class="co-pickone${edit ? " locked" : ""}"><input type="checkbox" value="${x.id}" ${who.eleves.has(x.id) ? "checked" : ""} ${edit ? "disabled" : ""}>
-          ${avatar(x.nom, { size: "sm" })}<span>${F.escape(x.nom)}${x.montre?.relie && x.montre.coach_peut_envoyer ? `<i class="co-watchmini" title="Montre Garmin reliée">${icon("watch")}</i>` : ""}<small>${x.niveau ? F.escape(x.niveau.nom) : "sans groupe"}</small></span></label>`).join("")}</div>
+          ${avatar(x.nom, { size: "sm" })}<span>${F.escape(x.nom)}${x.montre?.relie && x.montre.coach_peut_envoyer ? `<i class="co-watchmini" title="Montre reliée">${icon("watch")}</i>` : ""}<small>${x.niveau ? F.escape(x.niveau.nom) : "sans groupe"}</small></span></label>`).join("")}</div>
         <div class="at-who-foot">
           <label class="field"><span>Date de la séance</span><input type="date" data-who-date value="${who.date}"></label>
           ${!edit && students.length > 1 ? `<span class="at-who-all"><button type="button" class="btn btn-ghost btn-small" data-who-all>Tout le groupe</button><button type="button" class="btn btn-ghost btn-small" data-who-none>Personne</button></span>` : ""}
-          ${watchers.length && !edit?.montre ? `<label class="co-check"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi sur leur montre Garmin (élèves qui l'ont reliée : ${F.escape(watchers.map((w) => w.nom.split(" ")[0]).join(", "))})</span></label>` : ""}
+          ${watchers.length && !edit?.montre ? `<label class="co-check"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi sur leur montre (élèves qui l'ont reliée : ${F.escape(watchers.map((w) => w.nom.split(" ")[0]).join(", "))})</span></label>` : ""}
           ${edit?.montre ? `<p class="hint">${icon("watch")} Déjà sur sa montre : elle y sera remplacée par la version modifiée.</p>` : ""}
         </div>` : `<p class="co-empty">Ton groupe est vide : <a href="#/coach">invite un élève</a> d'abord.</p>`}`;
     const sync = () => {
@@ -908,14 +920,16 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       if (res.envoi) {
         settled();
         S.link = null;
-        const when = F.dateLong(res.envoi.date, { weekday: true });
+        const when = F.dateLong(res.envoi.date, { weekday: true }).toLowerCase();
         // « confirme » : Foulée a relu la planification chez Garmin (true), ne l'y a pas trouvée (false), ne sait pas
-        if (res.envoi.confirme === false) toast(`Garmin a accepté « ${s.titre} », mais ne la montre pas au ${when}. Recharge ton calendrier Garmin Connect dans une minute ; si elle n'y est pas, renvoie-la.`, { error: true });
+        if (res.envoi.marque === "coros") toast(`« ${s.titre} » ${res.envoi.remplace ? "remplace celle déjà envoyée" : "est dans ton calendrier COROS"} pour le ${when} : ${watch.geste}.`);
+        else if (res.envoi.confirme === false) toast(`Garmin a accepté « ${s.titre} », mais ne la montre pas au ${when}. Recharge ton calendrier Garmin Connect dans une minute ; si elle n'y est pas, renvoie-la.`, { error: true });
         else if (res.envoi.remplace) toast(`« ${s.titre} » remplace celle déjà envoyée pour le ${when} : synchronise ta montre.`);
         else toast(res.envoi.confirme ? `Garmin confirme : « ${s.titre} » est planifiée le ${when}. Synchronise ta montre.`
           : `« ${s.titre} » est envoyée à Garmin pour le ${when} : recharge ton calendrier Garmin Connect, puis synchronise ta montre.`);
       } else if (res.a_relier) {
-        S.link = `${icon("watch")}<span>${F.escape(res.raison || "Relie d'abord ton compte Garmin Connect (une seule fois) :")} <a href="${F.escape(res.adresse)}" target="_blank" rel="noopener">ouvrir Garmin Connect</a>, accepte, puis renvoie la séance.</span>`;
+        const where = brandOf(res);
+        S.link = `${icon("watch")}<span>${F.escape(res.raison || `Relie d'abord ton ${where.compte} (une seule fois) :`)} <a href="${F.escape(res.adresse)}" target="_blank" rel="noopener">ouvrir ${where.site}</a>, accepte, puis renvoie la séance.</span>`;
         const link = $("[data-link]");
         link.hidden = false;
         link.innerHTML = S.link;
@@ -932,19 +946,29 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     } catch (err) { toast(err.message, { error: true }); }
   }
 
+  function wireSend(box) {
+    box.querySelector("[data-watch]")?.addEventListener("click", (e) => toWatch(e.currentTarget));
+    box.querySelector("[data-fit]")?.addEventListener("click", toFit);
+    box.querySelector("[data-date]")?.addEventListener("change", (e) => { S.date[S.tab] = e.target.value; if (S.tab === "renfo") drawSide(); });
+  }
+
   function wireEdit() {
     const box = $("[data-edit]");
     box.querySelector("[data-save]").addEventListener("click", () => save(false));
     box.querySelector("[data-save-as]")?.addEventListener("click", () => save(true));
     box.querySelector("[data-drop]")?.addEventListener("click", () => drop());
-    box.querySelector("[data-watch]")?.addEventListener("click", (e) => toWatch(e.currentTarget));
-    box.querySelector("[data-fit]")?.addEventListener("click", toFit);
     box.querySelector("[data-print]")?.addEventListener("click", printSheet);
-    box.querySelector("[data-date]")?.addEventListener("change", (e) => { S.date[S.tab] = e.target.value; if (S.tab === "renfo") drawSide(); });
+    wireSend(box);
     (S.tab === "course" ? ["consigne"] : ["titre", "consigne"]).forEach((k) => box.querySelector(`[data-f="${k}"]`).addEventListener("input", () => { read(); drawSide(); }));
     if (S.tab === "course") {
       ecouter(box, { blocs: () => { readRun(); return S.course.blocs; }, poser: (blocs) => { S.course.blocs = blocs; drawBlocks(); } });
-      box.querySelector('[data-f="sport"]').addEventListener("change", () => { readRun(); drawSide(); });
+      box.querySelector('[data-f="sport"]').addEventListener("change", () => {
+        readRun();
+        const send = box.querySelector("[data-send]");         // une COROS prend la course, pas la natation
+        send.innerHTML = sendHTML(true);
+        wireSend(send);
+        drawSide();
+      });
       return;
     }
     const list = box.querySelector("[data-list]");

@@ -21,7 +21,7 @@ from typing import Any
 
 from .. import metrics, renfo, renfo_catalogue, renfo_seances, workout_fit
 from .. import appariement
-from . import garmin, notifs
+from . import garmin, montres, notifs
 from .store import RelayError, local_now, now
 
 KEEP_DAYS = 28                 # le relais ne garde que 4 semaines de séances
@@ -544,18 +544,18 @@ def update_proposal(conn: sqlite3.Connection, coach_id: int, proposal_id: int, p
     day, title, sport, content = _clean_proposal(payload)
     conn.execute("UPDATE propositions SET date = ?, titre = ?, sport = ?, contenu = ?, modifie_le = ? WHERE id = ?",
                  (day, title, sport, json.dumps(content, ensure_ascii=False), now(), proposal_id))
-    garmin.follow_update(conn, proposal_id)  # déjà sur la montre : renvoyée telle que modifiée
+    montres.follow_update(conn, proposal_id)  # déjà sur la montre : renvoyée telle que modifiée
     item = _proposal_dict(conn.execute("SELECT * FROM propositions WHERE id = ?", (proposal_id,)).fetchone())
     if max(item["date"], row["date"]) >= _today().isoformat():  # une séance passée qu'on range : pas de quoi prévenir
         notifs.proposal_event(conn, "seance_modifiee", item)
-    garmin.decorate(conn, item["eleve_id"], [item])
+    montres.decorate(conn, item["eleve_id"], [item])
     return item
 
 
 def delete_proposal(conn: sqlite3.Connection, coach_id: int, proposal_id: int) -> bool:
     row = conn.execute("SELECT * FROM propositions WHERE id = ? AND coach_id = ?", (proposal_id, coach_id)).fetchone()
     if row:
-        garmin.withdraw(conn, proposal_id)  # et hors du calendrier Garmin de l'élève
+        montres.withdraw(conn, proposal_id)  # et hors du calendrier de sa montre
         if row["date"] >= _today().isoformat():
             notifs.proposal_event(conn, "seance_annulee", _proposal_dict(row))
     return conn.execute("DELETE FROM propositions WHERE id = ? AND coach_id = ?",
@@ -571,7 +571,7 @@ def proposals(conn: sqlite3.Connection, student_id: int, start: date, end: date,
     if content is not None:
         _with_status(items, content.get("seances") or [], content.get("plan") or [],
                      (content.get("profil") or {}).get("vma_kmh"), content.get("liens_coach"))
-    garmin.decorate(conn, student_id, items)  # déjà envoyée sur sa montre ?
+    montres.decorate(conn, student_id, items)  # déjà envoyée sur sa montre ?
     return items
 
 
@@ -1083,7 +1083,7 @@ def overview(conn: sqlite3.Connection, coach: sqlite3.Row) -> list[dict]:
             "semaine": tally(days), "bande": strip(days, today), "charge_7j": round(load7) if sessions else None,
             **view, "prepa_suivi": prep_follow(conn, row["id"], content, today) if view["prepa"] else None,
             "seances_28j": len(sessions), "objectif": goal, "non_lus": unread,
-            "montre": garmin.student_flags(conn, row["id"]),
+            "montre": montres.student_flags(conn, row["id"]),
             "prochain": _next_goal(goal, content["profil"], today),
             "renfo": {k: balance[k] for k in ("ratio_texte", "zone", "verdict", "seances")}
             if (balance := renfo_balance(sessions, today)) and balance["zone"] != "vide" else None,
@@ -1134,7 +1134,7 @@ def student_page(conn: sqlite3.Connection, coach: sqlite3.Row, student_id: int, 
             "renfo": renfo_balance(sessions, today),
             "suivi": coach_view(conn, coach["id"], student_id, content["profil"].get("vma_kmh")),
             "niveaux": levels(conn, coach["id"]),
-            "montre": {**garmin.student_flags(conn, student_id), "disponible": garmin.configured()}}
+            "montre": {**(watch := montres.student_flags(conn, student_id)), "disponible": "marque" in watch or garmin.configured()}}
 
 
 def _next_goal(goal: dict | None, profile: dict, today: date) -> dict | None:
@@ -1189,7 +1189,7 @@ def my_page(conn: sqlite3.Connection, student: sqlite3.Row) -> dict:
             "mois": month(conn, student["id"], content, today),
             "objectifs": [g for g in [_clean_goal(content["profil"]["objectif"]) if content["profil"].get("objectif")
                                       else None, *(content["profil"].get("objectifs") or [])] if g and g.get("date")],
-            "montre": garmin.status(conn, student)}
+            "montre": montres.status(conn, student)}
 
 
 def last_activity(conn: sqlite3.Connection, account: sqlite3.Row) -> str:

@@ -3,9 +3,9 @@
 Une seule synchro à la fois (verrou), quelle que soit son origine : bouton de
 l'interface, tâche planifiée Windows ou demande à Claude.
 
-Les sources sont déclarées dans ``SOURCES`` (Garmin, Withings, Strava, calendrier : une entrée ici et un
+Les sources sont déclarées dans ``SOURCES`` (Garmin, COROS, Withings, Strava, calendrier : une entrée ici et un
 module à côté de ``garmin/``). Garmin est de la partie dès qu'une clé est enregistrée (ou quand
-rien d'autre n'est branché) ; Withings et Strava quand leur compte est connecté (Réglages) ; le
+rien d'autre n'est branché) ; COROS, Withings et Strava quand leur compte est connecté (Réglages) ; le
 calendrier d'entraînement quand son lien est enregistré.
 """
 
@@ -20,6 +20,7 @@ from datetime import date, datetime
 from typing import Callable
 
 from . import calendrier, config, db, vault
+from .coros import sync as coros_sync
 from .garmin import sync as garmin_sync
 from .strava import client as strava_client
 from .strava import sync as strava_sync
@@ -31,14 +32,15 @@ Progress = Callable[[str, float | None], None]
 
 SOURCES = {
     "garmin": garmin_sync.run,
+    "coros": coros_sync.run,
     "withings": withings_sync.run,
     "strava": strava_sync.run,
     "calendrier": calendrier.run,
 }
-LABELS = {"garmin": "Garmin", "withings": "Withings", "strava": "Strava", "calendrier": "Calendrier"}
-SETTINGS_SECTIONS = {"garmin": "cle", "withings": "withings", "strava": "strava",  # où la réparer dans les Réglages
+LABELS = {"garmin": "Garmin", "coros": "COROS", "withings": "Withings", "strava": "Strava", "calendrier": "Calendrier"}
+SETTINGS_SECTIONS = {"garmin": "cle", "coros": "coros", "withings": "withings", "strava": "strava",  # où la réparer dans les Réglages
                      "calendrier": "calendrier"}
-DATA_SOURCES = ("garmin", "withings", "strava")  # le calendrier ne donne que des séances prévues
+DATA_SOURCES = ("garmin", "coros", "withings", "strava")  # le calendrier ne donne que des séances prévues
 
 # Synchro automatique (Réglages → Synchro et calculs) : un délai par source, en minutes. 3 heures est un bon
 # compromis ; en dessous de 30 minutes on solliciterait Garmin et Withings pour rien, au-delà de 12 heures
@@ -57,12 +59,21 @@ WATCH_EVERY = 20 * 60
 WATCH_DAYS = 2
 
 
+def coros_connected() -> bool:
+    """L'espace courant a-t-il une montre COROS ? (en ligne seulement : la liaison est sur le relais)"""
+    from .relais import coros
+
+    return coros.connected()
+
+
 def active_sources() -> list[str]:
-    """Les sources de la synchro du profil courant : Garmin s'il a une clé, Withings et Strava si leur compte est
+    """Les sources de la synchro du profil courant : Garmin s'il a une clé, COROS, Withings et Strava si leur compte est
     connecté, le calendrier si son lien est enregistré. Sans aucune source de données, Garmin quand même : sa
     synchro dit qu'il manque la clé."""
     off = disabled_sources() if disabled_sources else set()
     names = ["garmin"] if vault.has_key() and "garmin" not in off else []
+    if coros_connected():
+        names.append("coros")
     if withings_client.connected() and "withings" not in off:
         names.append("withings")
     if strava_client.connected():
@@ -80,11 +91,11 @@ def key_ready(conn) -> bool:
 
 
 def can_sync() -> bool:
-    """Le profil courant a-t-il de quoi synchroniser : une clé Garmin, un compte Withings ou Strava connecté, ou le
-    lien d'un calendrier d'entraînement ?"""
+    """Le profil courant a-t-il de quoi synchroniser : une clé Garmin, un compte COROS, Withings ou Strava connecté, ou
+    le lien d'un calendrier d'entraînement ?"""
     off = disabled_sources() if disabled_sources else set()
     return bool((vault.has_key() and "garmin" not in off) or (withings_client.connected() and "withings" not in off)
-                or strava_client.connected() or (calendrier.linked() and "calendrier" not in off))
+                or strava_client.connected() or (calendrier.linked() and "calendrier" not in off) or coros_connected())
 
 
 class SyncBusy(Exception):
@@ -216,7 +227,7 @@ def run(*, since: date | None = None, fit_days: int | None = None, with_fit: boo
     return {"statut": status, "debut": started, "fin": finished, "sources": results}
 
 
-REFUSAL_KEYS = {"garmin": KEY_REFUSED, "withings": withings_sync.REFUSED, "strava": strava_sync.REFUSED,
+REFUSAL_KEYS = {"garmin": KEY_REFUSED, "coros": coros_sync.REFUSED, "withings": withings_sync.REFUSED, "strava": strava_sync.REFUSED,
                 "calendrier": calendrier.REFUSED}
 
 
@@ -308,8 +319,8 @@ def due_sources(conn, now: float | None = None) -> list[str]:
     """Les sources du profil courant dont la synchro automatique est due, d'après le délai choisi pour chacune
     et l'heure de sa dernière synchro réussie (journal des synchros).
 
-    Rien avant le premier import (il se décide sur la page d'accueil), sauf le calendrier ; rien pour une clé ou
-    un accès refusés (il faut passer par les Réglages), et pas plus d'un essai par demi-heure après un échec."""
+    Rien avant le premier import (il se décide sur la page d'accueil), sauf le calendrier et la montre COROS, qu'on
+    vient de relier pour ça ; rien pour une clé ou un accès refusés (il faut passer par les Réglages), et pas plus d'un essai par demi-heure après un échec."""
     from .strava import vue as strava_vue
     from .withings import vue as withings_vue  # (import tardif : withings.vue importe les vues)
 
@@ -321,9 +332,9 @@ def due_sources(conn, now: float | None = None) -> list[str]:
     history = _history(conn)
     due = []
     for name in active_sources():
-        if last_sync is None and name != "calendrier":
+        if last_sync is None and name not in ("calendrier", "coros"):
             continue
-        refusal = {"garmin": key_refused, "withings": withings_vue.refused, "strava": strava_vue.refused,
+        refusal = {"garmin": key_refused, "coros": coros_sync.refused, "withings": withings_vue.refused, "strava": strava_vue.refused,
                    "calendrier": calendrier.refused}.get(name)
         if name == "garmin" and not vault.has_key() or (refusal and refusal(conn)):
             continue
@@ -402,6 +413,23 @@ def watch_check(now: float | None = None) -> list[str]:
         return ["garmin"]
 
 
+def watch_coros(now: float | None = None) -> list[str]:
+    """La même veille, chez COROS, qui n'envoie rien de lui-même : ["coros"] s'il y a du neuf. En journée seulement."""
+    now = time.time() if now is None else now
+    if not 6 <= datetime.fromtimestamp(now).hour < 23 or config.is_demo() or not coros_connected():
+        return []
+    with db.session() as conn:
+        try:
+            last = float(db.get_meta(conn, "coros_veille") or 0)
+        except ValueError:
+            last = 0.0
+        if now - last < WATCH_EVERY - 30 or db.get_meta(conn, "last_sync") is None or coros_sync.refused(conn):
+            return []
+        db.set_meta(conn, "coros_veille", str(now))
+        conn.commit()
+        return ["coros"] if coros_sync.something_new(conn) else []
+
+
 def _history(conn, limit: int = 120) -> list[tuple[str, dict]]:
     """Les dernières synchros, de la plus récente à la plus ancienne : (fin, résultat de chaque source)."""
     out = []
@@ -433,12 +461,14 @@ def connections(conn) -> list[dict]:
         names.append("withings")
     if strava_cache.path().exists() if demo else (strava_client.connected() or strava_vue.refused(conn)):
         names.append("strava")
+    if not demo and (coros_connected() or coros_sync.refused(conn)):
+        names.insert(0, "coros")
     if demo or vault.has_key() or key_refused(conn) or not names:
         names.insert(0, "garmin")
     if calendrier.status(conn)["lie"] if demo else calendrier.linked():
         names.append("calendrier")
     history = [] if demo else _history(conn)
-    refusals = {"garmin": key_refused, "withings": withings_vue.refused, "strava": strava_vue.refused,
+    refusals = {"garmin": key_refused, "coros": coros_sync.refused, "withings": withings_vue.refused, "strava": strava_vue.refused,
                 "calendrier": calendrier.refused}
     out = []
     for name in names:
@@ -457,6 +487,7 @@ def connections(conn) -> list[dict]:
             item.update(etat="ko", texte="Aucune clé API Garmin : la synchro est en pause.", bloque=True)
         elif refusal:
             text = {"garmin": "Garmin refuse ta clé API : la synchro est en pause.",
+                    "coros": "COROS n'accepte plus l'accès de Foulée : relie ton compte à nouveau.",
                     "withings": "Withings n'accepte plus l'accès de Foulée : reconnecte ton compte.",
                     "strava": "Strava n'accepte plus l'accès de Foulée : reconnecte ton compte.",
                     "calendrier": "Le lien du calendrier ne répond plus (publication annulée ?) : colle le nouveau "

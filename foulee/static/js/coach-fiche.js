@@ -22,11 +22,11 @@ function shareSummary(accord) {
   return items.length ? items.join(", ") : "rien";
 }
 
-function zonesCard(list, profil, accord, name, folded) {
+function zonesCard(list, profil, accord, name, folded, coros) {
   if (!accord?.zones) return "";
   const title = `${icon("heart")}Zones cardio`;
   if (!list?.length) {
-    return card(title, `<p class="co-empty">${F.escape(name)} partage ses zones, mais Garmin ne les a pas données : il faut pour ça sa clé d'API Garmin (chez ${F.escape(name.split(" ")[0])} : Réglages → Connexions).</p>`, { folded });
+    return card(title, `<p class="co-empty">${F.escape(name)} partage ses zones, mais ${coros ? "COROS ne donne pas à Foulée celles de sa montre." : `Garmin ne les a pas données : il faut pour ça sa clé d'API Garmin (chez ${F.escape(name.split(" ")[0])} : Réglages → Connexions).`}</p>`, { folded });
   }
   return card(`${title} <span class="co-sub">réglages Garmin Connect</span>`, zoneProfilesHTML(list, { fcMax: profil?.fc_max }), { cls: "co-zones", folded });
 }
@@ -126,7 +126,7 @@ function proposalRow(p, sid, canWatch) {
   return `<div class="co-prop"><div><b>${F.escape(p.titre)}</b><span>${F.escape(dayLabel(p.date))}${p.sport_label ? ` · ${F.escape(p.sport_label)}` : ""}</span></div>
     ${statusChip(p.statut)}<span class="co-prop-tools">${p.montre ? `<i class="co-watchmark${p.montre.a_jour ? "" : " warn"}" title="${p.montre.a_jour ? `Sur sa montre (${p.montre.par === "coach" ? "envoyée par toi" : "envoyée par lui"}, ${F.escape(F.relative(p.montre.envoye_le))})` : F.escape(p.montre.erreur || "À renvoyer")}">${icon("watch")}</i>` : ""}
     ${p.seance ? `<a class="co-mini" href="#/coach/eleve/${sid}/seance/${encodeURIComponent(p.seance.cle)}" title="Voir la séance faite">${icon("right")}</a>` : ""}
-    ${canWatch && open ? `<button type="button" class="co-mini" data-watch="${p.id}" title="${p.montre ? "La renvoyer sur sa montre" : "L'envoyer sur sa montre (calendrier Garmin Connect)"}">${icon("watch")}</button>` : ""}
+    ${canWatch && open ? `<button type="button" class="co-mini" data-watch="${p.id}" title="${p.montre ? "La renvoyer sur sa montre" : "L'envoyer sur sa montre"}">${icon("watch")}</button>` : ""}
     <a class="co-mini" href="/api/coach/eleves/${sid}/seances/${p.id}.fit" download title="Le fichier pour sa montre (.fit), avec ses allures">${icon("download")}</a>
     <a class="co-mini" href="#/coach/proposer?id=${p.id}&eleve=${sid}" title="Modifier">${icon("edit")}</a>
     <button type="button" class="co-mini" data-drop="${p.id}" title="Supprimer">${icon("trash")}</button></span></div>`;
@@ -193,7 +193,7 @@ export async function renderStudent(ctx, sid) {
       <dt>Durée</dt><dd>${t.duree_s ? dur(t.duree_s) : "–"}</dd><dt>Charge</dt><dd>${t.charge ? F.int(t.charge) : "–"}</dd></dl>`, { folded: narrow });
   const objectif = goalCard(data, plan, sid);
   const renfo = renfoCard(data.renfo, sid, data.accord, narrow);
-  const zones = zonesCard(data.zones_fc, data.profil, data.accord, e.nom, narrow);
+  const zones = zonesCard(data.zones_fc, data.profil, data.accord, e.nom, narrow, data.montre?.marque === "coros");
   // Ce qu'un coach regarde d'abord, puis ce qu'il ouvre au besoin. Sur téléphone, la fiche faisait huit écrans : les
   // séances d'il y a un mois avant l'objectif, et la forme tout en bas.
   const layout = narrow

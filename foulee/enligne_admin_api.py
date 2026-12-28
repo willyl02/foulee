@@ -223,6 +223,7 @@ def install(app: FastAPI) -> None:
         me_ = _admin(request)
         with store.session() as conn:
             links = {r["compte_id"]: r for r in conn.execute("SELECT compte_id, donnees FROM garmin_liens")}
+            coros = {r["compte_id"] for r in conn.execute("SELECT compte_id FROM coros_liens")}
             waiting = {r["compte_id"] for r in conn.execute(
                 "SELECT compte_id FROM accords_parentaux WHERE accepte_le IS NULL")}
             leaving = {r["compte_id"]: r["efface_le"][:10] for r in conn.execute("SELECT compte_id, efface_le FROM departs")}
@@ -230,7 +231,7 @@ def install(app: FastAPI) -> None:
             for row in conn.execute("SELECT * FROM comptes ORDER BY role, nom COLLATE NOCASE").fetchall():
                 item = store.account_dict(row, conn)
                 link = links.get(row["id"])
-                item.update({"garmin": link is not None, "donnees": bool(link and link["donnees"]),
+                item.update({"garmin": link is not None, "donnees": bool(link and link["donnees"]), "coros": row["id"] in coros,
                              "parent_en_attente": row["id"] in waiting, "moi": row["id"] == me_["id"],
                              "ancien_coach": store.previous_coach(row), "efface_le": leaving.get(row["id"])})
                 accounts.append(item)

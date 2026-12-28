@@ -73,6 +73,15 @@ def isolated(tmp_path, monkeypatch):
         raise AssertionError("Appel au vrai Garmin pendant les tests")
 
     monkeypatch.setattr(relay_garmin, "transport", no_garmin)
+    # Les montres COROS : jamais le vrai serveur (test_coros et test_relais_coros branchent un faux)
+    from foulee.coros import client as coros_client
+    from foulee.relais import coros as relay_coros
+
+    def no_coros(*args, **kwargs):
+        raise AssertionError("Appel au vrai COROS pendant les tests")
+
+    monkeypatch.setattr(coros_client, "transport", no_coros)
+    monkeypatch.setattr(relay_coros, "on_linked", None)
     # La copie des sauvegardes : jamais le vrai Google (test_drive branche un faux)
     from foulee.relais import drive
 

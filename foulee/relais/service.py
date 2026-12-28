@@ -15,7 +15,8 @@ et relue avec ses valeurs par défaut (un réglage absent ou illisible reprend l
 - Nouveautés en test (la bêta légère) : chacune fermée, à l'administrateur seul, aux testeurs ou ouverte à tous. Testeur : chaque
   compte le choisit dans ses Réglages (« Version bêta »), l'administrateur le voit et peut le changer ; il l'est
   toujours lui-même. Une nouveauté validée passe dans les fonctions (le connecteur
-  Claude, claude_en_ligne.py, le 30 novembre 2026 ; les parcours, dossier parcours/, le 25 décembre). En test : aucune.
+  Claude, claude_en_ligne.py, le 30 novembre 2026 ; les parcours, dossier parcours/, le 25 décembre). En test : les
+  montres COROS (coros.py).
 - Annonce du club : un bandeau en haut de l'Accueil de tous, jusqu'à une date.
 - Maintenance : seul l'administrateur entre ; les autres voient un message (la réception Garmin continue).
 """
@@ -37,7 +38,7 @@ from urllib.parse import urlsplit
 KEY = "service"
 SHARED = ("partenaire", "sites_externes", "club", "logos")   # ce que « Diffuser » peut envoyer
 FEATURES = ("cle_garmin", "withings", "calendrier", "claude", "parcours")  # fonctions que l'administrateur peut retirer
-PREVIEWS: tuple[str, ...] = ()                               # nouveautés en test, et à qui elles sont ouvertes
+PREVIEWS: tuple[str, ...] = ("coros",)                       # nouveautés en test, et à qui elles sont ouvertes
 PREVIEW_LEVELS = ("non", "admin", "testeurs", "tous")
 SYNC_FLOOR = (30, 720)                                       # délai minimal choisi : de 30 minutes à 12 heures
 CODE_DAYS = (1, 30)
@@ -61,6 +62,7 @@ DEFAULTS: dict[str, Any] = {
     "message_maintenance": "",
     "claude": True,
     "parcours": True,     # à l'essai, c'était « admin », « testeurs »… : une telle valeur, encore en base, est ignorée
+    "coros": "admin",     # montres COROS : à l'administrateur d'abord, puis aux testeurs, puis à tous
     "canal": "",          # version du serveur : "beta", "stable", ou "" (celle de /etc/default/foulee)
 }
 CHANNELS = ("beta", "stable")
@@ -278,7 +280,7 @@ FEATURE_PATHS = {
     "calendrier": ("/api/calendrier",),
     "parcours": ("/api/parcours",),
 }
-PREVIEW_PATHS: dict[str, tuple[str, ...]] = {}                # … et celles d'une nouveauté pas encore ouverte à ce compte
+PREVIEW_PATHS: dict[str, tuple[str, ...]] = {"coros": ("/api/en-ligne/coros",)}   # … et celles d'une nouveauté pas encore ouverte
 FEATURE_SOURCES = {"cle_garmin": "garmin", "withings": "withings", "calendrier": "calendrier"}
 
 

@@ -105,6 +105,15 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         ("sudo foulee relais garmin rejouer IDENTIFIANT", "Ranger à nouveau ses données reçues",
          "Remet dans son espace ce que la file d'attente garde, après un souci."),
     ]),
+    ("Montres COROS", "En test. COROS n'a pas d'appli à enregistrer : Foulée s'y inscrit seule, chaque membre donne son accord.", [
+        ("sudo foulee relais coros tester", "Le serveur joint-il COROS ?",
+         "À faire une fois, avant de relier le premier compte. Ne demande aucun compte."),
+        ("sudo foulee relais coros verifier IDENTIFIANT", "Ce que COROS répond pour un compte",
+         "Quand une donnée n'arrive pas : ce que Foulée comprend, et le reste avec les chiffres et les noms masqués. À copier tel quel."),
+        ("sudo foulee relais coros relire IDENTIFIANT", "Relire les réponses déjà reçues",
+         "Après une mise à jour qui corrige une lecture. Rien n'est redemandé à COROS."),
+        ("sudo foulee relais coros", "Qui a relié une montre COROS", ""),
+    ]),
     ("Parcours", "Le moteur qui calcule les chemins de la page « Parcours » : BRouter, un programme à part, avec les cartes "
      "d'OpenStreetMap. Sans lui, tout le reste de Foulée marche.", [
         ("sudo bash {ROOT}/scripts/installer-parcours.sh", "L'installer, ou le mettre à jour",

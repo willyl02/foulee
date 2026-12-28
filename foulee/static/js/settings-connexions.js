@@ -5,6 +5,7 @@ import { watchPanel } from "./en-ligne.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { deleteAccount, downloadData } from "./mon-compte.js";
+import { corosPanel } from "./montre-coros.js";
 import { calendarPanel } from "./settings-calendrier.js";
 import { withingsPanel } from "./settings-withings.js";
 
@@ -23,6 +24,15 @@ const SERVICES = [
       return ["ok", seen ? `Reliée, dernières données ${ago(seen)}.` : "Reliée. Tes données arrivent à la prochaine synchro de ta montre."];
     },
     ouvrir: (box, boot, ctx) => watchPanel(box, { toast: ctx.toast, onChange: ctx.onChange, guide: !boot.en_ligne?.garmin?.relie }) },
+  { id: "coros", nom: "Montre COROS", icone: "watch", nouveaute: "coros", mots: "relier délier PACE APEX VERTIX DURA séances sommeil VFC calendrier appli COROS",
+    etat(boot) {
+      const c = boot.en_ligne?.coros || {};
+      if (!c.relie) return ["off", "Pas reliée. Tes séances, ton sommeil et ton calendrier COROS arrivent ; tes séances partent dessus.", "Relier"];
+      if (c.refus) return ["warn", "COROS n'accepte plus l'accès de Foulée : relie ton compte de nouveau."];
+      const seen = last(boot, "coros");
+      return ["ok", seen ? `Reliée, lue ${ago(seen)}.` : "Reliée. Tes séances arrivent, les plus récentes d'abord."];
+    },
+    ouvrir: (box, boot, ctx) => corosPanel(box, boot, { toast: ctx.toast, onChange: ctx.onChange, startSync: ctx.startSync }) },
   { id: "calendrier", nom: "Calendrier d'entraînement", icone: "calendar", fonction: "calendrier", mots: "lien de publication iCal webcal Google Agenda Garmin Connect séances prévues courses",
     etat(boot) {
       const c = boot.calendrier || {};
@@ -74,9 +84,11 @@ function accountSection(boot) {
       <button class="btn btn-ghost btn-small btn-danger" type="button" data-delete-account>${icon("trash")}Supprimer mon compte</button></div></section>`;
 }
 
-/** Les cartes, repliées. ``on(nom)`` : l'administrateur du club propose-t-il ce service ? */
+/** Les cartes, repliées. ``on(nom)`` : l'administrateur du club propose-t-il ce service ? Une nouveauté en test ne se montre
+ *  qu'à ceux à qui elle est ouverte. */
 export function connectionSections(boot, on) {
-  return accountSection(boot) + SERVICES.filter((s) => !s.fonction || on(s.fonction)).map((s) => `<section data-section="${s.id}" class="svc" data-service="${s.id}" data-mots="${F.escape(s.mots)}">
+  const open = (s) => (!s.fonction || on(s.fonction)) && (!s.nouveaute || boot.en_ligne?.nouveautes?.[s.nouveaute]);
+  return accountSection(boot) + SERVICES.filter(open).map((s) => `<section data-section="${s.id}" class="svc" data-service="${s.id}" data-mots="${F.escape(s.mots)}">
       <div class="svc-head"><span class="svc-icon">${icon(s.icone)}</span>
         <div class="svc-text"><h2>${s.nom}</h2><p class="svc-state" data-state></p></div>
         <div class="svc-actions"><button class="btn btn-small" type="button" data-toggle aria-expanded="false" aria-controls="svc-${s.id}"></button></div></div>
@@ -98,11 +110,11 @@ export function wireConnections(root, boot, { toast, startSync, refresh, keyPane
     const open = button.getAttribute("aria-expanded") === "true";
     card.querySelector("[data-state]").innerHTML = `<i class="conn-dot ${DOT[tone]}" aria-hidden="true"></i><span>${text}</span>`;
     button.textContent = open ? "Fermer" : action;
-    // un seul bouton plein : ce qui est en panne, et la montre, sans qui rien n'arrive
-    button.classList.toggle("btn-primary", !open && (tone === "warn" || (tone === "off" && card.dataset.service === "montre")));
+    // un seul bouton plein : ce qui est en panne, et la montre, sans qui rien n'arrive (une COROS reliée suffit)
+    button.classList.toggle("btn-primary", !open && (tone === "warn" || (tone === "off" && card.dataset.service === "montre" && !now.en_ligne?.montre)));
     button.setAttribute("aria-label", `${open ? "Fermer" : action} : ${card.querySelector("h2").textContent}`);
   });
-  const onChange = async () => { now = (await refresh?.()) || now; paint(); };
+  const onChange = async () => { now = (await refresh?.()) || now; paint(); return now; };
   const toggle = (card, open) => {
     const panel = card.querySelector("[data-panel]");
     card.querySelector("[data-toggle]").setAttribute("aria-expanded", String(open));

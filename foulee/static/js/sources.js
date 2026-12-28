@@ -1,4 +1,4 @@
-// D'où viennent les chiffres : « Garmin », « Strava (Wahoo ELEMNT BOLT) », « Withings »…
+// D'où viennent les chiffres : « Garmin », « COROS », « Strava (Wahoo ELEMNT BOLT) », « Withings »…
 // Affiché à côté du titre de chaque tuile (les règles de Garmin demandent sa mention près du titre, et celles de
 // Strava une mention de Garmin pour les séances venues d'une montre Garmin).
 
@@ -15,7 +15,7 @@ export function mergeSources(...lists) {
       found.set(s.cle, entry);
     }
   }
-  const order = ["garmin", "strava", "withings"];
+  const order = ["garmin", "coros", "strava", "withings"];
   return [...found.values()]
     .sort((a, b) => (order.indexOf(a.cle) + 1 || 9) - (order.indexOf(b.cle) + 1 || 9))
     .map((s) => ({ ...s, appareils: [...s.appareils] }));
@@ -23,7 +23,7 @@ export function mergeSources(...lists) {
 
 /** Sources des séances d'une liste (chaque séance porte sa source et, pour Strava, son appareil). */
 export function rowSources(rows) {
-  const names = { garmin: "Garmin", strava: "Strava", withings: "Withings" };
+  const names = { garmin: "Garmin", coros: "COROS", strava: "Strava", withings: "Withings" };
   return mergeSources((rows || []).filter((a) => a?.source).map((a) => ({
     cle: a.source, nom: names[a.source] || a.source, appareils: a.source !== "garmin" && a.appareil ? [a.appareil] : [],
   })));

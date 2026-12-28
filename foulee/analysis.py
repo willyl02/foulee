@@ -83,9 +83,14 @@ def _meta_json(conn: sqlite3.Connection, key: str) -> dict | None:
 
 
 def garmin_profile(conn: sqlite3.Connection) -> dict:
-    """Ce que Garmin dit du profil : zones FC de la montre, seuil lactique, VO2max (relus à chaque synchro)."""
-    return {"zones_fc": _meta_json(conn, "garmin_hr_zones"), "profil": _meta_json(conn, "garmin_profil"),
+    """Ce que la montre dit du profil : ses zones FC (Garmin seulement), son seuil et sa VO2max (relus à chaque synchro)."""
+    return {"zones_fc": _meta_json(conn, "garmin_hr_zones"), "profil": watch_profile(conn) or None,
             "profils": garmin_zone_profiles(conn)}
+
+
+def watch_profile(conn: sqlite3.Connection) -> dict:
+    """Le seuil et la VO2max que donne la montre : la COROS si le membre en a une (c'est la dernière venue), sinon la Garmin."""
+    return _meta_json(conn, "coros_profil") or _meta_json(conn, "garmin_profil") or {}
 
 
 def _garmin_zones_raw(conn: sqlite3.Connection) -> Any:
@@ -107,7 +112,7 @@ def garmin_zone_profiles(conn: sqlite3.Connection) -> list[dict]:
 def hr_profile(conn: sqlite3.Connection, settings: dict) -> dict:
     """FC max, FC de repos, zones FC (selon la méthode choisie) et zones d'allure utilisées dans les calculs."""
     garmin = _meta_json(conn, "garmin_hr_zones")
-    profile = _meta_json(conn, "garmin_profil") or {}
+    profile = watch_profile(conn)
     config = settings.get("zones_fc") if isinstance(settings.get("zones_fc"), dict) else {}
     watch = config.get("methode") == "garmin"
     if watch and config.get("profil_garmin"):  # le profil de la montre choisi dans les réglages
@@ -238,6 +243,43 @@ def trimp_from_streams(streams: dict, hr_rest: float, hr_max: float, coef: float
         total += (dt / 60) * reserve * 0.64 * math.exp(coef * reserve)
         seen = True
     return round(total, 1) if seen else None
+
+
+BEST_DISTANCES = (1000, 1609, 5000, 10000, 21097, 42195)
+TOO_FAST, JUMP = 7.6, 10.0           # m/s : plus vite que le record du monde du kilomètre ; entre deux relevés, le GPS a sauté
+
+
+def _best_over(points: list[tuple[float, float]], meters: float) -> float | None:
+    """Le temps le plus court pour couvrir ``meters`` sans s'arrêter de compter. ``points`` : (secondes, mètres)."""
+    best, tail = None, 0
+    for head, (end, far) in enumerate(points):
+        while tail + 1 < head and far - points[tail + 1][1] >= meters:
+            tail += 1
+        t0, d0 = points[tail]
+        if far - d0 < meters:
+            continue
+        t1, d1 = points[tail + 1]
+        start = t0 + (t1 - t0) * (far - meters - d0) / (d1 - d0) if d1 > d0 else t0   # il est parti entre deux relevés
+        if end - start > meters / TOO_FAST and (best is None or end - start < best):
+            best = end - start
+    return best
+
+
+def best_efforts(streams: dict) -> dict[int, float]:
+    """Le meilleur temps sur chaque distance de record, lu dans les courbes. Garmin le mesure lui-même ; COROS ne le dit pas."""
+    parts: list[list[tuple[float, float]]] = [[]]
+    for t, d in zip(streams.get("t") or [], streams.get("dist") or []):
+        if t is None or d is None:
+            continue
+        if parts[-1] and d - parts[-1][-1][1] > JUMP * max(1.0, t - parts[-1][-1][0]):
+            parts.append([])                         # on n'a pas couru ce bout-là : rien ne se compte par-dessus
+        parts[-1].append((t, d))
+    found = {}
+    for meters in BEST_DISTANCES:
+        times = [x for x in (_best_over(part, meters) for part in parts) if x is not None]
+        if times:
+            found[meters] = round(min(times), 1)
+    return found
 
 
 def trimp_from_summary(duration_s: float | None, avg_hr: float | None, hr_rest: float, hr_max: float,
@@ -396,7 +438,7 @@ def update_activity_derived(conn: sqlite3.Connection, activity_id: str, settings
         trimp = trimp_from_summary(row["duration_s"], row["avg_hr"], hrp["rest"], hrp["max"], coef)
     pace_zones = None
     if streams and row["sport"] in metrics.RUNNING_SPORTS:
-        bounds = (hrp.get("allure") or pace_profile(settings, _meta_json(conn, "garmin_profil")))["vitesses"]
+        bounds = (hrp.get("allure") or pace_profile(settings, watch_profile(conn)))["vitesses"]
         pz = pace_zone_seconds(streams, bounds) if bounds else None
         pace_zones = json.dumps(pz) if pz else None
     # Zones FC : celles comptées par la montre si l'on suit les zones Garmin, sinon recalculées
@@ -682,7 +724,7 @@ def daily_values(conn: sqlite3.Connection, key: str, start: date, end: date) -> 
 #  Sources des données (mention sur chaque tuile)
 # ======================================================================
 
-SOURCE_NAMES = {"garmin": "Garmin", "strava": "Strava", "withings": "Withings"}
+SOURCE_NAMES = {"garmin": "Garmin", "coros": "COROS", "strava": "Strava", "withings": "Withings"}
 CALC_LOOKBACK = 42  # la charge chronique tient compte des six semaines d'avant
 
 
@@ -1675,13 +1717,20 @@ def day_form(conn: sqlite3.Connection, day: date | None, settings: dict) -> dict
     score, when = _latest(conn, "sleep_score", day)
     if score is not None:
         state = "bon" if score >= 80 else "moyen" if score >= 60 else "alerte"
-        add("sleep_score", score, when, state, "Garmin : 80 et plus = bon", "",
+        brand = conn.execute("SELECT source FROM daily WHERE metric = 'sleep_score' AND date = ? LIMIT 1", (when,)).fetchone()["source"]
+        add("sleep_score", score, when, state, "Garmin : 80 et plus = bon" if brand == "garmin" else "repère : 80 et plus", "",
             _graph(conn, "sleep_score", when, 14, "barres", seuil=80, min=0, max=100, legende="14 nuits, repère à 80"))
     battery, when = _latest(conn, "bb_wake", day)
     if battery is not None:
         state = "bon" if battery >= 70 else "moyen" if battery >= 40 else "alerte"
         add("bb_wake", battery, when, state, "70 et plus = bien rechargé", "",
             _graph(conn, "bb_wake", when, 14, "barres", seuil=70, min=0, max=100, legende="14 réveils, repère à 70"))
+    else:                                            # une COROS n'a pas de Body Battery : elle dit où en est la récupération
+        rested, when = _latest(conn, "co_recup", day)
+        if rested is not None:
+            state = "bon" if rested >= 70 else "moyen" if rested >= 40 else "alerte"
+            add("co_recup", rested, when, state, "70 et plus = bien récupéré", "",
+                _graph(conn, "co_recup", when, 14, "barres", seuil=70, min=0, max=100, legende="14 jours, repère à 70"))
     tsb, when = _latest(conn, "tsb", day, 0)
     if tsb is not None:
         state = "bon" if tsb > -10 else "moyen" if tsb >= -30 else "alerte"

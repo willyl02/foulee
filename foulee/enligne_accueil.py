@@ -9,7 +9,7 @@ import sqlite3
 import threading
 
 from . import analysis, calendrier, coach, db, vault
-from .relais import club, espaces, garmin, service, store
+from .relais import club, espaces, garmin, montres, service, store
 
 log = logging.getLogger("foulee.enligne")
 
@@ -53,18 +53,20 @@ def todo(relay: sqlite3.Connection, account: sqlite3.Row, conn: sqlite3.Connecti
     settings = db.get_settings(conn)
     saved = {r["key"] for r in conn.execute("SELECT key FROM settings")}
     watch = garmin.status(relay, account)
-    if account["role"] == "coach" and without_watch(conn, watch):
+    other = montres.brand(relay, account["id"]) == "coros"   # sa montre COROS donne tout, calendrier compris : rien à relier de plus
+    if account["role"] == "coach" and without_watch(conn, watch) and not other:
         return []  # il ne court pas avec Foulée : rien à compléter pour lui, tant qu'il ne relie pas de montre
     vma = analysis.vma_of(settings)
     missing = {
         "coach": account["role"] == "solo" and not account["coach_demande"],
         "partage": account["role"] == "eleve" and club.get_accord(relay, account["id"]) is None,
-        "montre": bool(watch.get("disponible")) and not watch.get("relie"),
+        "montre": bool(watch.get("disponible")) and not watch.get("relie") and not other,
         "donnees": bool(watch.get("disponible")) and bool(watch.get("relie")) and not watch.get("donnees"),
         "vma": vma is None or vma == OLD_VMA,
-        "calendrier": service.enabled(features, "calendrier") and not calendrier.linked(),
+        "calendrier": service.enabled(features, "calendrier") and not calendrier.linked() and not other,
         "objectif": not (settings.get("objectif") or {}).get("nom"),
-        "historique": service.enabled(features, "cle_garmin") and not settings.get("historique_depuis") and not vault.has_key(),
+        "historique": service.enabled(features, "cle_garmin") and not settings.get("historique_depuis") and not vault.has_key()
+        and not other,
         "horaires": not saved & {"horaires", "postes"},  # « postes » : l'ancien réglage
     }
     done = set(hidden(conn))

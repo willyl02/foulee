@@ -391,7 +391,9 @@ export const postes = {
     const color = (id) => F.shiftColor(id, ctx.settings, P);
     ctx.sub(`${groups.map((g) => `${d.jours[g.id]} j ${g.nom.toLowerCase()}`).join(", ")}${d.jours_ouvres_seulement ? ", jours travaillés" : ""}`);
     const two = groups.length === 2;
-    const rows = d.metriques.map((m) => {
+    // une mesure que la montre ne donne jamais (la Body Battery d'une COROS) n'a rien à comparer : sa ligne part
+    const known = d.metriques.filter((m) => groups.some((g) => F.isNum(m.groupes[g.id].moyenne)));
+    const rows = (known.length ? known : d.metriques).map((m) => {
       const meta = ctx.meta(m.metric);
       const stats = groups.map((g) => m.groupes[g.id]);
       const has = stats.filter((st) => F.isNum(st.moyenne));

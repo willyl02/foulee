@@ -17,6 +17,7 @@ import { formOf, request } from "./parcours-demande.js";
 import { fermer, handmade, losses, unsaved } from "./parcours-fermer.js";
 import { facts } from "./parcours-fiche.js";
 import { garder } from "./parcours-garder.js";
+import { myBrand } from "./marques.js";
 import { renderMesParcours } from "./parcours-mes.js";
 import { drawProfile, km, leJour, minutes, pct } from "./parcours-outils.js";
 import { panneau } from "./parcours-panneau.js";
@@ -238,7 +239,7 @@ export async function renderParcours(page, boot, { toast, params = new URLSearch
 
   // =============================================================== les réglages
   const ctx = {
-    S, data, toast, say, phone, pace, distance, alive: () => alive, drawMap: () => drawMap(), frame: () => frame(), clear,
+    S, data, marque: myBrand(boot), toast, say, phone, pace, distance, alive: () => alive, drawMap: () => drawMap(), frame: () => frame(), clear,
     search: () => search(), importer: () => importer(), redraw: () => { drawSheet(); drawStrip(); drawPanel(); },
     kept: (item, k) => keeper.kept(item, k), like: (item, name) => like(item, name), ready: (which) => ready(which), trace: () => trace(), editZone: (z) => editZone(z), aim: (key) => aim(key), avoided: () => avoided(),
     look: (p) => carte.map.setView(p, 14), center: () => { const c = carte.map.getCenter(); return [c.lat, c.lng]; },

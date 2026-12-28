@@ -7,6 +7,7 @@ import { alone, keyState, stepsHTML } from "./etapes.js";
 import * as F from "./format.js";
 import { sessionHTML, wireAnalysis } from "./fractions.js";
 import { icon } from "./icons.js";
+import { brandOf, myBrand } from "./marques.js";
 import { km, pct, shape } from "./parcours-outils.js";
 import { sketchSVG } from "./sketch.js";
 import { zoneTableHTML } from "./zone-table.js";
@@ -81,10 +82,10 @@ const readyHTML = (day, found) => (found ? `<div class="sj-prets"><b>${found.par
   `<a href="#/parcours?${F.escape(new URLSearchParams({ pret: day, seance: found.cle, n: i }).toString())}">${shape(r.forme, 46)}<span><b>${km(r.distance_m)}</b>${F.isNum(r.dplus) ? `<small>${F.int(r.dplus)} m D+</small>` : ""}<small>${pct(r.chemin)} chemin</small></span></a>`).join("")}</div></div>` : "");
 
 /** D'où vient une séance prévue (calendrier.plan) : « ton plan » n'est vrai que pour un plan fait dans Foulée. */
-const FROM = { coach: "de ton coach", plan: "de ton plan", parcours: "ton parcours", garmin: "de ton calendrier Garmin", agenda: "de ton agenda" };
+const FROM = { coach: "de ton coach", plan: "de ton plan", parcours: "ton parcours", garmin: "de ton calendrier Garmin", coros: "de ton calendrier COROS", agenda: "de ton agenda" };
 export const whence = (p) => (p.type === "course" ? "ta course" : FROM[p.origine] || "");
 
-export function plannedCard(p, vma, day) {
+export function plannedCard(p, vma, day, watch = brandOf(p.origine)) {
   const race = p.type === "course";
   const goal = (race && p.objectif) || {};  // sa distance, le temps visé et l'allure à tenir : ce qu'on cherche le matin d'une course
   return `<article class="sj-plan${p.statut === "fait" ? " done" : ""}">
@@ -97,8 +98,8 @@ export function plannedCard(p, vma, day) {
     ${p.parcours ? `<a class="btn btn-small sj-parcours" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : readyHTML(day, p.prets)}
     ${p.statut !== "fait" && !race && (p.coach_id || p.sur_montre) ? `<div class="inline-actions">${p.coach_id
       ? `<button class="btn btn-small btn-primary" type="button" data-watch="${p.coach_id}">${icon("watch")}Envoyer sur ma montre</button>
-         <a class="btn btn-small btn-ghost" href="/api/coach/seances/${p.coach_id}.fit" download>${icon("download")}Fichier .fit</a>`
-      : `<span class="sj-note">${icon("watch")}Ta montre la reçoit à la synchro.</span>`}</div>` : ""}
+         ${watch.cle === "coros" ? "" : `<a class="btn btn-small btn-ghost" href="/api/coach/seances/${p.coach_id}.fit" download>${icon("download")}Fichier .fit</a>`}`
+      : `<span class="sj-note">${icon("watch")}${watch.recue}</span>`}</div>` : ""}
   </article>`;
 }
 
@@ -170,11 +171,11 @@ function quietHTML(d, ctx, weather) {
 function beforeHTML(d, ctx, weather) {
   const c = d.conseil;
   // « Synchronise ta montre pour le verdict du jour » ne dit rien à qui n'en a pas reliée
-  const watch = !ctx.boot.en_ligne || ctx.boot.en_ligne.garmin?.relie;
+  const watch = !ctx.boot.en_ligne || ctx.boot.en_ligne.montre || ctx.boot.en_ligne.garmin?.relie;
   const todo = d.prevues.filter((p) => p.statut !== "fait");
   return `${c.niveau || watch ? verdictHTML(c, c.niveau && !ctx.viewHas("forme") ? F.escape(d.forme?.resume || "") : "") : ""}
     <div class="sj-cols">
-      <section class="sj-col"><h3>Prévu aujourd'hui</h3>${todo.map((p) => plannedCard(p, d.vma, d.date)).join("")}</section>
+      <section class="sj-col"><h3>Prévu aujourd'hui</h3>${todo.map((p) => plannedCard(p, d.vma, d.date, myBrand(ctx.boot))).join("")}</section>
       ${weather ? `<section class="sj-col" data-weather-box><h3>Quand courir</h3><div data-weather><p class="hint">Lecture de la météo…</p></div></section>` : ""}
     </div>`;
 }
@@ -225,7 +226,7 @@ export const jour = {
     body.innerHTML = `<div class="sj is-${moment}">${moment === "rien" ? quietHTML(d, ctx, weather)
       : moment === "avant" ? `${beforeHTML(d, ctx, weather)}${done ? `<section class="sj-after"><h3>Déjà fait aujourd'hui</h3>${done}</section>` : ""}`
         : `${d.conseil.niveau === "fait" ? verdictHTML(d.conseil, nextText(d.prochaine, ctx.viewWith("agenda"))) : ""}${done}${
-          d.prevues.filter((x) => !seen.has(x.seance_id)).map((x) => plannedCard(x, d.vma, d.date)).join("")}`}</div>`;
+          d.prevues.filter((x) => !seen.has(x.seance_id)).map((x) => plannedCard(x, d.vma, d.date, myBrand(ctx.boot))).join("")}`}</div>`;
     body.classList.remove("scroll");
     followHeight();
 
@@ -259,8 +260,8 @@ export const jour = {
         const res = await api.post(`/api/coach/seances/${btn.dataset.watch}/montre`, {});
         if (res.a_relier && res.adresse) {
           window.open(res.adresse, "_blank", "noopener");
-          ctx.toast("Relie ton compte Garmin dans la fenêtre ouverte, puis renvoie la séance.");
-        } else ctx.toast("Séance envoyée : synchronise ta montre.");
+          ctx.toast(`Relie ton ${brandOf(res).compte} dans la fenêtre ouverte, puis renvoie la séance.`);
+        } else ctx.toast(`Séance envoyée : ${brandOf(res.envoi).geste}.`);
       } catch (err) { ctx.toast(err.message, { error: true }); }
       btn.disabled = false;
     }));

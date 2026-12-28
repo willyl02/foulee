@@ -444,7 +444,7 @@ def unlink(conn: sqlite3.Connection, account_id: int) -> None:
             log.info("Retrait chez Garmin impossible pour %s : %s", account_id, exc)
     forget(conn, account_id)
     conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))  # délier = ne plus rien garder
-    espaces.erase(account_id)
+    erase_data(conn, account_id)
     log.info("Compte %s délié de Garmin", account_id)
 
 
@@ -688,6 +688,15 @@ def set_data_consent(conn: sqlite3.Connection, account_id: int, accepted: bool) 
     conn.execute("UPDATE garmin_liens SET donnees = ? WHERE compte_id = ?", (int(accepted), account_id))
     if not accepted:
         conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))
+        erase_data(conn, account_id)
+
+
+def erase_data(conn: sqlite3.Connection, account_id: int) -> None:
+    """Garmin ne doit plus rien laisser. Sans autre montre, c'est tout l'espace ; à qui a aussi une montre COROS, on ne prend que ce
+    qui vient de Garmin : le reste ne lui appartient pas."""
+    if conn.execute("SELECT 1 FROM coros_liens WHERE compte_id = ?", (account_id,)).fetchone():
+        espaces.erase_source(account_id, "garmin")
+    else:
         espaces.erase(account_id)
 
 
@@ -713,10 +722,8 @@ def student_send(conn: sqlite3.Connection, student: sqlite3.Row, proposal_id: in
         raise GarminError(str(exc)) from None
 
 
-def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict) -> dict:
-    """Une séance que l'élève s'est composée lui-même (dans l'Atelier : son renfo, son fractionné…) : dans son
-    calendrier Garmin, à sa date, les % de VMA en allures calculées sur la VMA qu'il envoie (« vma_kmh »). Elle n'est
-    pas gardée sur le relais ; renvoyée pour le même jour (même séance, ou même nom), elle remplace la précédente."""
+def personal_item(payload: Any) -> tuple[dict, str, float | None]:
+    """Une séance composée par le membre, contrôlée : (la séance, son jour, sa VMA). Une date passée devient aujourd'hui."""
     from . import club
 
     if not isinstance(payload, dict):
@@ -734,16 +741,24 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
     except store.RelayError as exc:
         raise GarminError(str(exc)) from None
     today = store.local_now().date().isoformat()
-    day = club._day(payload.get("date")) or today
-    day = max(day, today)
-    if link_row(conn, account["id"]) is None:
-        return {"a_relier": True, "adresse": authorize_url(conn, account["id"])}
+    day = max(club._day(payload.get("date")) or today, today)
     try:
         vma = float(payload.get("vma_kmh") or 0)
     except (TypeError, ValueError):
         vma = 0.0
+    return item, day, vma if 8 <= vma <= 30 else None
+
+
+def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict) -> dict:
+    """Une séance que l'élève s'est composée lui-même (dans l'Atelier : son renfo, son fractionné…) : dans son
+    calendrier Garmin, à sa date, les % de VMA en allures calculées sur la VMA qu'il envoie (« vma_kmh »). Elle n'est
+    pas gardée sur le relais ; renvoyée pour le même jour (même séance, ou même nom), elle remplace la précédente."""
+    item, day, vma = personal_item(payload)
+    title = item["titre"]
+    if link_row(conn, account["id"]) is None:
+        return {"a_relier": True, "adresse": authorize_url(conn, account["id"])}
     try:
-        status, data = _create(conn, account["id"], item, vma if 8 <= vma <= 30 else None)
+        status, data = _create(conn, account["id"], item, vma)
     except WorkoutError as exc:
         raise GarminError(str(exc)) from None
     except NeedLink as need:

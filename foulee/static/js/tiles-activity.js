@@ -74,7 +74,7 @@ function traceSVG(streams, p) {
 
 /** « Garmin », « Strava (Wahoo ELEMNT BOLT) », « Strava · Garmin Forerunner 965 » : d'où vient la séance. */
 function sessionSource(a) {
-  return sourceText([{ cle: a.source, nom: { garmin: "Garmin", strava: "Strava" }[a.source] || a.source, appareils: a.appareil ? [a.appareil] : [] }]);
+  return sourceText([{ cle: a.source, nom: { garmin: "Garmin", coros: "COROS", strava: "Strava" }[a.source] || a.source, appareils: a.appareil ? [a.appareil] : [] }]);
 }
 
 /** Le lien « View on Strava » (texte exigé par Strava, en gras et en orange Strava). */

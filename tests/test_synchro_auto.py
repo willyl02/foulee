@@ -53,11 +53,11 @@ def rhythm(**minutes) -> None:
 
 
 def test_intervals_are_bounded():
-    assert sync.intervals({}) == {"garmin": 180, "withings": 180, "strava": 180, "calendrier": 180}  # 3 heures par défaut
+    assert sync.intervals({}) == {"garmin": 180, "coros": 180, "withings": 180, "strava": 180, "calendrier": 180}  # 3 heures par défaut
     assert sync.intervals({"synchro_auto": {"garmin": 5, "withings": 5000}}) == \
-        {"garmin": 30, "withings": 720, "strava": 180, "calendrier": 180}
+        {"garmin": 30, "coros": 180, "withings": 720, "strava": 180, "calendrier": 180}
     assert sync.intervals({"synchro_auto": {"garmin": "vite", "withings": None}})["garmin"] == 180
-    assert sync.intervals({"synchro_auto": "toutes les heures"}) == {"garmin": 180, "withings": 180, "strava": 180, "calendrier": 180}
+    assert sync.intervals({"synchro_auto": "toutes les heures"}) == sync.intervals({})
 
 
 def test_setting_is_checked():

@@ -917,6 +917,10 @@ def cmd_relais(args: argparse.Namespace) -> int:
         return _relay_garmin(args)
     if action == "email":
         return _relay_email(args)
+    if action == "coros":
+        from . import cli_coros
+
+        return cli_coros.run(args.identifiant, args.valeur, _say)
     if action == "drive":
         from . import cli_drive
 
@@ -1111,7 +1115,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("relais", help="le relais du club (coach et élèves) : le lancer, gérer ses comptes")
     p.add_argument("action", choices=["serveur", "admin", "coach", "comptes", "groupes", "mot-de-passe", "desactiver",
-                                      "reactiver", "supprimer", "code-admin", "garmin", "email", "drive", "basculer-eleve"],
+                                      "reactiver", "supprimer", "code-admin", "garmin", "coros", "email", "drive", "basculer-eleve"],
                    help="serveur : lancer le relais ; admin / coach : créer un compte coach ; comptes : la liste ; "
                         "groupes : chaque coach et ses élèves ; "
                         "mot-de-passe, desactiver, reactiver, supprimer : sur un compte (identifiant) ; "
@@ -1122,6 +1126,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "IDENTIFIANT » : ce qu'il a permis chez Garmin ; « garmin planning IDENTIFIANT » : les séances que "
                         "Garmin a planifiées pour lui ; « garmin rejouer IDENTIFIANT » : ranger à nouveau "
                         "dans son espace ce que la file garde) ; "
+                        "coros : les montres COROS (« coros tester » : le serveur joint-il COROS ? ; « coros verifier "
+                        "IDENTIFIANT » : ce que COROS répond pour ce compte, et ce que Foulée en comprend, chiffres masqués ; "
+                        "« coros relire IDENTIFIANT » : relire les réponses déjà reçues) ; "
                         "email : le service d'envoi d'e-mails (« email tester ADRESSE », « email retirer ») ; "
                         "drive : l'accès au Google Drive où part la copie chiffrée de chaque nuit (« drive verifier » : la "
                         "dernière s'ouvre-t-elle ? ; « drive restaurer » : en reprendre une partie, ou tout) ; "

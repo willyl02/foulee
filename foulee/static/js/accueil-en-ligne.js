@@ -3,6 +3,7 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { corosOpen } from "./marques.js";
 
 const alone = (step) => `#/mise-en-route?seule=${step}`;
 const TODO = {
@@ -52,8 +53,9 @@ function coachBanner(state) {
     <button class="btn btn-ghost" type="button" data-coach-cancel>Annuler</button></div>`;
 }
 
-function row(item) {
-  const [glyph, title, why, href, action] = TODO[item.id];
+function row(item, both) {
+  const [glyph, name, why, href, action] = TODO[item.id];
+  const title = both && item.id === "montre" ? "Relie ta montre" : name;  // une Garmin ou une COROS : l'étape demande laquelle
   if (item.a_confirmer) {
     return `<li class="todo-ask">${icon(glyph)}<span><b>Ta VMA est bien de ${F.dec1(item.a_confirmer).replace(/,0$/, "")} km/h ?</b><small>C'était la valeur par défaut de Foulée. Elle règle toutes tes allures.</small></span>
       <span class="todo-act"><button class="btn btn-small" type="button" data-todo-hide="vma">Oui</button><a class="btn btn-small" href="${href}">Non, la corriger</a></span></li>`;
@@ -63,13 +65,13 @@ function row(item) {
       <button class="btn btn-ghost btn-small icon-btn" type="button" data-todo-hide="${item.id}" title="Ça ne me concerne pas" aria-label="Ça ne me concerne pas : ${title}">${icon("close")}</button></span></li>`;
 }
 
-function todoCard(list) {
+function todoCard(list, both) {
   const items = (list || []).filter((item) => TODO[item.id]);
   if (!items.length) return "";
   const rest = items.slice(FIRST);
   return `<section class="todo only-home" aria-label="À compléter"><h2>À compléter <span>${items.length}</span></h2>
-    <ul>${items.slice(0, FIRST).map(row).join("")}</ul>
-    ${rest.length ? `<details><summary>Voir ${rest.length > 1 ? `les ${rest.length} autres` : "l'autre"}</summary><ul>${rest.map(row).join("")}</ul></details>` : ""}</section>`;
+    <ul>${items.slice(0, FIRST).map((item) => row(item, both)).join("")}</ul>
+    ${rest.length ? `<details><summary>Voir ${rest.length > 1 ? `les ${rest.length} autres` : "l'autre"}</summary><ul>${rest.map((item) => row(item, both)).join("")}</ul></details>` : ""}</section>`;
 }
 
 /** Une réponse à « Un bug, une idée ? » : sur téléphone, la bulle et sa pastille sont derrière le menu. */
@@ -83,7 +85,7 @@ const dayOffer = (boot) => (boot.seance_du_jour_a_proposer ? `<div class="demo-s
 
 /** Ce que l'accueil dit de l'inscription, des réponses reçues, et ce qu'il propose (HTML). */
 export function homeNews(boot) {
-  return coachBanner(boot.en_ligne?.coach) + answerBanner(boot.en_ligne?.retours?.non_lus) + dayOffer(boot) + todoCard(boot.en_ligne?.a_completer);
+  return coachBanner(boot.en_ligne?.coach) + answerBanner(boot.en_ligne?.retours?.non_lus) + dayOffer(boot) + todoCard(boot.en_ligne?.a_completer, corosOpen(boot));
 }
 
 /** Le rappel de la montre est déjà dans la liste de l'accueil ? */
@@ -91,7 +93,7 @@ export const listsWatch = (boot) => (boot.en_ligne?.a_completer || []).some((ite
 
 /** Un coach sans montre reliée ni données à lui : Foulée s'ouvre sur « Mes élèves », pas sur un tableau de bord vide. */
 export const opensOnStudents = (boot, empty) =>
-  Boolean(boot.en_ligne) && boot.coach?.role === "coach" && !boot.en_ligne.garmin?.relie && empty;
+  Boolean(boot.en_ligne) && boot.coach?.role === "coach" && !boot.en_ligne.montre && !boot.en_ligne.garmin?.relie && empty;
 
 /** Branche les boutons ; ``refresh`` relit l'état du serveur et redessine les bandeaux et le menu, ``redraw`` la page. */
 export function wireHomeNews(box, { toast, refresh, redraw }) {

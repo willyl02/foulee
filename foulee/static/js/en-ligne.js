@@ -6,11 +6,13 @@ import { homeNews, listsWatch, wireHomeNews } from "./accueil-en-ligne.js";
 import { WATCH_STEPS, tutorial, wireTutorials } from "./tuto.js";
 import { icon } from "./icons.js";
 import { ask, askErase } from "./fenetres.js";
+import { corosOpen } from "./marques.js";
 
 export const isOnline = (boot) => boot?.machine === "en_ligne";
 
-/** Ce que « Synchroniser » relirait : la clé Garmin, Withings, un calendrier à soi. La montre, elle, envoie toute seule. */
-export const canSync = (boot) => !isOnline(boot) || Boolean(boot.cle || boot.withings?.connecte || boot.calendrier?.a_lien);
+/** Ce que « Synchroniser » relirait : la montre COROS, la clé Garmin, Withings, un calendrier à soi. Une montre Garmin, elle,
+ *  envoie toute seule. */
+export const canSync = (boot) => !isOnline(boot) || Boolean(boot.cle || boot.en_ligne?.coros?.relie || boot.withings?.connecte || boot.calendrier?.a_lien);
 
 /** Quand les dernières données sont arrivées : la dernière synchro, ou le dernier envoi de la montre. */
 export const lastData = (boot) => [boot.synchro?.derniere_reussie, (boot.connexions || []).find((c) => c.cle === "garmin" && c.pousse)?.derniere_reussie]
@@ -56,6 +58,11 @@ function watchStrip(boot, empty) {
   const go = (text) => `<a class="btn btn-ghost" href="#/reglages?section=montre">${text}</a>`;
   const strip = (kind, text, action) => `<div class="demo-strip${kind ? ` ${kind}` : ""}">${icon(kind === "alert" ? "warning" : "info")}<span>${text}</span>${action || ""}</div>`;
   const close = (item) => `<button class="btn btn-ghost icon-btn" type="button" data-todo-hide="${item}" title="Fermer pour de bon" aria-label="Fermer pour de bon">${icon("close")}</button>`;
+  if (boot.en_ligne?.montre === "coros") {  // sa montre est une COROS : rien à lui demander du côté de Garmin
+    const mine = `<a class="btn btn-ghost" href="#/reglages?section=coros">Ma montre COROS</a>`;
+    if (boot.en_ligne.coros?.refus) return strip("alert", "COROS n'accepte plus l'accès de Foulée : tes séances n'arrivent plus. Relie ton compte de nouveau.", mine);
+    return empty ? strip("", "C'est prêt : tes séances et tes nuits COROS arrivent, les plus récentes d'abord. Compte quelques minutes.", mine) : "";
+  }
   if (!g.disponible) return strip("alert", "La liaison avec Garmin n'est pas encore branchée sur ce serveur.");
   // l'accueil le dit déjà dans « À compléter » : ce bandeau-là est pour les autres pages. Écarté ici ou là-bas, le
   // rappel ne revient nulle part.
@@ -63,7 +70,9 @@ function watchStrip(boot, empty) {
     if (!listsWatch(boot)) return "";
     return g.relie
       ? strip("not-home two-acts", "Ta montre est reliée : autorise la réception de tes données pour les voir ici.", go("Autoriser") + close("donnees"))
-      : strip("not-home two-acts", "Relie ta montre Garmin : tes données arriveront à chaque synchro.", go("Relier ma montre") + close("montre"));
+      : corosOpen(boot)
+        ? strip("not-home two-acts", "Relie ta montre, Garmin ou COROS : tes données arriveront toutes seules.", `<a class="btn btn-ghost" href="#/mise-en-route?seule=montre">Relier ma montre</a>${close("montre")}`)
+        : strip("not-home two-acts", "Relie ta montre Garmin : tes données arriveront à chaque synchro.", go("Relier ma montre") + close("montre"));
   }
   if (empty) return strip("", "C'est prêt : tes données arriveront à la prochaine synchro de ta montre (appli Garmin Connect ouverte).");
   return "";

@@ -641,7 +641,8 @@ def send_my_plan_week(conn: sqlite3.Connection, plan_id: int, num: int, watch: b
                 errors.append(f"{item['titre']} : {exc}")
                 continue
             if answer.get("a_relier"):
-                return {"a_relier": True, "adresse": answer.get("adresse"), "raison": answer.get("raison")}
+                return {"a_relier": True, "adresse": answer.get("adresse"), "raison": answer.get("raison"),
+                        **({"marque": answer["marque"]} if answer.get("marque") else {})}
             sent_watch += 1
 
     res = _authed(conn, "POST", f"/api/v1/plans/{int(plan_id)}/semaines/{int(num)}/envoi", {})

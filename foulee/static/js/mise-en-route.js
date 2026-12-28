@@ -8,6 +8,8 @@ import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { appIconSVG } from "./logos.js";
 import { setOnboardingReturn, watchPanel } from "./en-ligne.js";
+import { corosOpen } from "./marques.js";
+import { corosPanel } from "./montre-coros.js";
 import { scheduleEditor } from "./settings-schedule.js";
 import { keyPanel } from "./system.js";
 import { installPanel } from "./installer.js";
@@ -37,10 +39,11 @@ const WORDS = ["", "Une petite étape", "Deux petites étapes", "Trois petites �
 
 export function renderOnboarding(page, boot, { toast, params, onDone, refreshBoot }) {
   // Un compte coach n'a pas l'étape « Ton coach » ; le calendrier peut être retiré par l'administrateur du club
+  const named = (s) => (s.id === "montre" && corosOpen(boot) ? { ...s, titre: "Ta montre" } : s);
   const steps = STEPS.filter((s) => (s.id !== "calendrier" || boot.en_ligne?.fonctions?.calendrier !== false)
-    && (s.id !== "coach" || boot.coach?.role !== "coach"));
+    && (s.id !== "coach" || boot.coach?.role !== "coach")).map(named);
   setOnboardingReturn(null);
-  const only = ALONE.find((s) => s.id === params.get("seule"));
+  const only = ALONE.map(named).find((s) => s.id === params.get("seule"));
   if (only) { renderAlone(page, boot, only, { toast, onDone, refreshBoot }); return; }
 
   let index = 0;
@@ -75,7 +78,9 @@ export function renderOnboarding(page, boot, { toast, params, onDone, refreshBoo
         </div>
       </div></div>`;
     const body = page.querySelector("[data-body]");
-    const save = BODIES[step.id](body, { boot, toast, refreshBoot, steps, finish, title: page.querySelector("[data-title]"),
+    // une COROS apporte son calendrier : l'étape de celui de Garmin Connect n'a plus lieu d'être
+    const drop = (id) => { const at = steps.findIndex((s) => s.id === id); if (at > index) steps.splice(at, 1); };
+    const save = BODIES[step.id](body, { boot, toast, refreshBoot, steps, finish, drop, title: page.querySelector("[data-title]"),
       next: () => { index += 1; show(); } }) || (async () => true);
     page.querySelector("[data-next]")?.addEventListener("click", async (e) => {
       const button = e.currentTarget;
@@ -116,9 +121,9 @@ function renderAlone(page, boot, step, { toast, onDone, refreshBoot }) {
 }
 
 /** Le premier écran d'un coach : sans montre Garmin, il n'a rien à régler pour lui-même. « Mes élèves » l'attend. */
-function coachWelcome(body, name, { toast, next, finish, refreshBoot }) {
+function coachWelcome(body, name, { boot, toast, next, finish, refreshBoot }) {
   body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}Tes élèves, leurs séances et leurs messages sont dans « Mes élèves ».</p>
-    <h2 class="mer-sub">Et toi, as-tu une montre Garmin ?</h2>
+    <h2 class="mer-sub">${corosOpen(boot) ? "Et toi, as-tu une montre Garmin ou COROS ?" : "Et toi, as-tu une montre Garmin ?"}</h2>
     <p class="hint">Foulée peut aussi suivre tes propres séances, ta forme et ton objectif. C'est facultatif, et tes élèves n'en voient rien.</p>
     <div class="inline-actions"><button class="btn btn-primary" type="button" data-watch="1">${icon("watch")}Oui, je la relie</button>
       <button class="btn" type="button" data-watch="0">${icon("club")}Non, ouvrir « Mes élèves »</button></div>
@@ -136,12 +141,12 @@ function coachWelcome(body, name, { toast, next, finish, refreshBoot }) {
 const BODIES = {
   bienvenue(body, { boot, toast, steps, next, finish, refreshBoot }) {
     const name = boot.en_ligne?.compte?.nom?.split(" ")[0] || "";
-    if (boot.coach?.role === "coach") { coachWelcome(body, name, { toast, next, finish, refreshBoot }); return null; }
+    if (boot.coach?.role === "coach") { coachWelcome(body, name, { boot, toast, next, finish, refreshBoot }); return null; }
     const mine = boot.coach?.role === "eleve" ? boot.coach?.coach : null;
     body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}${mine ? `Tu es dans le groupe ${F.de(mine)}<b>${F.escape(mine)}</b>. ` : ""}${WORDS[steps.length - 2]}, et Foulée est à toi.</p>
       <ul class="mer-plan">
         <li>${icon("club")}<span><b>Ton coach</b> : ${mine ? "ce que tu partages avec lui." : "qui te suit au club, et ce que tu partages avec lui."}</span></li>
-        <li>${icon("watch")}<span><b>Ta montre</b> : deux clics chez Garmin, guidés en images.</span></li>
+        <li>${icon("watch")}<span><b>Ta montre</b> : ${corosOpen(boot) ? "Garmin ou COROS, deux clics sur leur site." : "deux clics chez Garmin, guidés en images."}</span></li>
         <li>${icon("user")}<span><b>Toi</b> : ta VMA, pour tes allures. Tu ne la connais pas ? Foulée l'estime.</span></li>
         ${boot.en_ligne?.fonctions?.calendrier === false ? "" : `<li>${icon("calendar")}<span><b>Ton calendrier</b> : si tu te sers de celui de Garmin Connect.</span></li>`}
         <li>${icon("flag")}<span><b>Ton objectif</b> : ta prochaine course, si tu en as une.</span></li>
@@ -149,13 +154,29 @@ const BODIES = {
       <p class="hint">Compte 5 minutes. Tu peux passer une étape : elle t'attendra sur ton accueil.</p>`;
   },
 
-  montre(body, { toast, refreshBoot }) {
-    body.innerHTML = `<p class="mer-lead">Relie ta montre une fois : Garmin enverra ensuite tes séances, ton sommeil et ta forme à chaque synchro, sans rien faire.</p>
+  montre(body, { boot, toast, refreshBoot, drop }) {
+    const both = corosOpen(boot);
+    let coros = both && boot.en_ligne?.montre === "coros";
+    const garminPart = `<p class="mer-lead">Relie ta montre une fois : Garmin enverra ensuite tes séances, ton sommeil et ta forme à chaque synchro, sans rien faire.</p>
       <p class="hint">La page de Garmin s'ouvre dans un nouvel onglet ; les captures ci-dessous montrent quoi y faire. De retour ici, coche « Recevoir mes données Garmin » : c'est ton accord pour que tes données arrivent dans Foulée.</p>
       <div data-watch></div>`;
-    watchPanel(body.querySelector("[data-watch]"), { toast, onChange: refreshBoot, guide: true });
+    const paint = () => {
+      body.innerHTML = `${both ? `<div class="segmented mer-yesno" role="group" aria-label="La marque de ta montre">
+          <button type="button" data-brand="0" aria-pressed="${!coros}">J'ai une Garmin</button>
+          <button type="button" data-brand="1" aria-pressed="${coros}">J'ai une COROS</button></div>` : ""}
+        ${coros ? "<div data-watch></div>" : garminPart}`;
+      const box = body.querySelector("[data-watch]");
+      if (coros) corosPanel(box, boot, { toast, onChange: refreshBoot });
+      else watchPanel(box, { toast, onChange: refreshBoot, guide: true });
+      body.querySelectorAll("[data-brand]").forEach((b) => b.addEventListener("click", () => { coros = b.dataset.brand === "1"; paint(); }));
+    };
+    paint();
     return async () => {  // « Suivant » sans montre reliée : l'étape reste à faire (récapitulatif)
-      try { return (await api.get("/api/en-ligne/moi", null, { fresh: true })).garmin?.relie ? true : "rien"; } catch (e) { return "rien"; }
+      try {
+        const mine = await api.get("/api/en-ligne/moi", null, { fresh: true });
+        if (mine.coros?.relie && !mine.garmin?.relie) drop?.("calendrier");
+        return mine.garmin?.relie || mine.coros?.relie ? true : "rien";
+      } catch (e) { return "rien"; }
     };
   },
 

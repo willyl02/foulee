@@ -152,7 +152,7 @@ export function renderSettings(page, boot, { onSaved, onProfile, refreshBoot, to
         <dl class="about">
           <dt>Version</dt><dd>Foulée ${F.escape(boot.version)}${boot.demo ? " (mode démo)" : ""}</dd>
           <dt>Installation</dt><dd>${{ exe: "application Windows (Foulee-Setup.exe)", serveur: "serveur", dev: "dossier décompressé (installation manuelle)", en_ligne: "Foulée en ligne (rien d'installé sur cet appareil)" }[boot.installation] || F.escape(boot.installation)}</dd>
-          <dt>${boot.machine === "en_ligne" ? "Données Garmin" : "Clé API Garmin"}</dt><dd>${boot.machine === "en_ligne" ? "Envoyées par Garmin à chaque synchro de ta montre" : boot.demo ? "Inutile en mode démo" : boot.cle ? (boot.machine === "serveur" ? "Enregistrée sur le serveur" : "Enregistrée sur ce PC") : "Absente : ajoute-la dans la rubrique « Clé API Garmin »"}</dd>
+          <dt>${boot.machine === "en_ligne" ? "Tes données" : "Clé API Garmin"}</dt><dd>${boot.machine === "en_ligne" ? [boot.en_ligne?.montre !== "coros" || boot.en_ligne?.garmin?.relie ? "envoyées par Garmin à chaque synchro de ta montre" : "", boot.en_ligne?.coros?.relie ? "lues chez COROS au fil de la journée" : ""].filter(Boolean).join(", et ") : boot.demo ? "Inutile en mode démo" : boot.cle ? (boot.machine === "serveur" ? "Enregistrée sur le serveur" : "Enregistrée sur ce PC") : "Absente : ajoute-la dans la rubrique « Clé API Garmin »"}</dd>
           ${boot.dossier_donnees ? `<dt>Données</dt><dd>${F.escape(boot.dossier_donnees)}</dd>` : ""}
           <dt>Contenu</dt><dd>${F.int(boot.volumes.activities)} séances, ${F.int(boot.volumes.daily)} valeurs quotidiennes, ${F.int(boot.volumes.streams)} séances avec courbes</dd>
           <dt>Depuis le</dt><dd>${boot.premiere_date ? F.dateLong(boot.premiere_date, { year: true }) : "–"}</dd>
@@ -296,16 +296,18 @@ function rhythmSelect(name, label, minutes) {
     `<option value="${v}" ${v === chosen ? "selected" : ""}>${cap(every(v))}${v === DEFAULT_RHYTHM ? " (conseillé)" : ""}</option>`).join("")}</select></label>`;
 }
 
-/** Un délai par source branchée (Garmin, Withings, Strava), avec le conseil des 3 heures. */
+/** Un délai par source branchée (Garmin, COROS, Withings, Strava), avec le conseil des 3 heures. */
 function syncRhythm(s, boot) {
   const chosen = s.synchro_auto || {};
   const online = boot.machine === "en_ligne";
   if (!canSync(boot)) return `<p class="computed info">${icon("info")}<span>Rien à régler ici : ta montre envoie ses données toute seule, à chacune de ses synchros.</span></p>`;
+  const coros = Boolean(boot.en_ligne?.coros?.relie);
   const where = online || boot.machine === "serveur" ? "sur le serveur, jour et nuit" : "sur ce PC, tant que Foulée est ouvert (son icône près de l'horloge)";
   return `<h3>Synchro automatique</h3>
-    <p class="intro">Foulée récupère tout seul tes nouvelles données, au rythme choisi pour chaque source : ${where}.${online ? " Ce que Garmin envoie de ta montre n'attend pas ce délai." : ""}</p>
+    <p class="intro">Foulée récupère tout seul tes nouvelles données, au rythme choisi pour chaque source : ${where}.${online && boot.en_ligne?.garmin?.relie ? " Ce que Garmin envoie de ta montre n'attend pas ce délai." : ""}${coros ? " Une nouvelle séance COROS non plus : Foulée regarde toutes les 20 minutes, de 6 h à 23 h." : ""}</p>
     <div class="form-grid rhythm-grid">
       ${boot.cle || (!online && !(boot.withings?.connecte || boot.strava?.connecte)) ? rhythmSelect("synchro_garmin", "Garmin", chosen.garmin) : ""}
+      ${coros ? rhythmSelect("synchro_coros", "COROS", chosen.coros) : ""}
       ${boot.withings?.connecte ? rhythmSelect("synchro_withings", "Withings", chosen.withings) : ""}
       ${boot.strava?.connecte && !boot.demo ? rhythmSelect("synchro_strava", "Strava", chosen.strava) : ""}
       ${(online ? boot.calendrier?.a_lien : boot.calendrier?.lie) && !boot.demo ? rhythmSelect("synchro_calendrier", "Calendrier", chosen.calendrier) : ""}
@@ -316,7 +318,7 @@ function syncRhythm(s, boot) {
 
 function syncRhythmValue(form, s) {
   const out = { ...(s.synchro_auto || {}) };
-  for (const name of ["garmin", "withings", "strava", "calendrier"]) {
+  for (const name of ["garmin", "coros", "withings", "strava", "calendrier"]) {
     const value = form.elements[`synchro_${name}`]?.value;
     if (value) out[name] = Number(value);
   }

@@ -569,7 +569,7 @@ def _end(event: dict) -> str | None:
 
 # les séances venues du coach (coach:ID), celles de mon plan d'entraînement (plan:…) et mes parcours prévus
 # (parcours:ID) : pas celles du calendrier relié, qu'une relecture remplace
-OURS = ("coach:", "plan:", "parcours:")
+OURS = ("coach:", "plan:", "parcours:", "coros:")   # celles du calendrier COROS ont leur propre lecture (coros/sync.py)
 TO_THE_WATCH = ("coach", "plan")   # celles que Foulée envoie sur la montre : le calendrier Garmin les rend, sous le même nom
 NOT_COACH = " AND ".join(f"COALESCE(uid, '') NOT LIKE '{prefix}%'" for prefix in OURS)
 INSERT = ("INSERT INTO calendar_events(date, start_local, end_local, all_day, title, description, location, kind, "
@@ -874,8 +874,10 @@ def feed_info(conn: sqlite3.Connection) -> dict:
 
 def source(conn: sqlite3.Connection) -> dict:
     """Mention de la source, à côté du titre des tuiles."""
-    return {"cle": "calendrier", "nom": "Calendrier Garmin" if feed_info(conn).get("garmin") else "Agenda",
-            "appareils": []}
+    name = "Calendrier Garmin" if feed_info(conn).get("garmin") else "Agenda"
+    if not feed_info(conn) and conn.execute("SELECT 1 FROM calendar_events WHERE uid LIKE 'coros:%' LIMIT 1").fetchone():
+        name = "Calendrier COROS"
+    return {"cle": "calendrier", "nom": name, "appareils": []}
 
 
 # --------------------------------------------------------- prévu et fait
@@ -1005,8 +1007,8 @@ def _from_garmin(workout: dict, vma: float | None, running: bool = True) -> esqu
 
 
 def _origin(uid: str | None, garmin: bool) -> str:
-    """D'où vient une séance prévue : « coach », « plan » (un plan fait dans Foulée), « parcours », sinon le calendrier
-    relié, « garmin » ou « agenda »."""
+    """D'où vient une séance prévue : « coach », « plan » (un plan fait dans Foulée), « parcours », « coros », sinon le
+    calendrier relié, « garmin » ou « agenda »."""
     return next((prefix[:-1] for prefix in OURS if (uid or "").startswith(prefix)), "garmin" if garmin else "agenda")
 
 
@@ -1137,7 +1139,7 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
             item["retirable"] = True
         if (row["uid"] or "").startswith("parcours:"):
             item["sortie"] = True                    # créée par un parcours : à moi seul (coach.snapshot)
-        if row["kind"] == "seance" and (item["origine"] == "garmin" or item["origine"] == "plan" and (
+        if row["kind"] == "seance" and (item["origine"] in ("garmin", "coros") or item["origine"] == "plan" and (
                 from_garmin and row["id"] in came_back or any(
                     appariement.same_session(row["title"], row["date"], x["titre"], x.get("date") or "") for x in sent))):
             item["sur_montre"] = True                # la montre la reçoit à la synchro : rien à envoyer

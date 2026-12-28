@@ -424,9 +424,10 @@ def install(ctx: Contexte) -> None:
 
     @app.get("/api/records")
     def get_records(start: str | None = None, end: str | None = None, sport: str | None = "pied") -> dict:
-        with db.session(readonly=True) as conn:  # records : ceux que Garmin a mesurés
+        with db.session(readonly=True) as conn:  # ceux que Garmin a mesurés, ou lus dans les courbes des séances COROS
             data = analysis.records(conn, _day(start), _day(end), None if sport in (None, "", "tous") else sport)
-        data["sources"] = [{"cle": "garmin", "nom": "Garmin", "appareils": []}]
+            seen = {r["source"] for r in conn.execute("SELECT DISTINCT source FROM activities WHERE extra LIKE '%best_%'")} or {"garmin"}
+        data["sources"] = [{"cle": k, "nom": name, "appareils": []} for k, name in analysis.SOURCE_NAMES.items() if k in seen]
         return data
 
     @app.get("/api/renfo")

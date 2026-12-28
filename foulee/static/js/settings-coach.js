@@ -71,7 +71,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
     </div>`;
 
   // Sans coach : le compte sert à envoyer les séances de l'Atelier sur la montre, rien d'autre
-  const soloLinked = (a) => `<p class="computed ok">${icon("check")}<span>Sans coach : <b>${F.escape(a.nom)}</b> (identifiant <code>${F.escape(a.identifiant)}</code>). Les séances de l'Atelier partent dans ton calendrier Garmin Connect, au jour choisi. Rien d'autre n'est partagé.</span></p>
+  const soloLinked = (a) => `<p class="computed ok">${icon("check")}<span>Sans coach : <b>${F.escape(a.nom)}</b> (identifiant <code>${F.escape(a.identifiant)}</code>). Les séances de l'Atelier partent dans le calendrier de ta montre, au jour choisi. Rien d'autre n'est partagé.</span></p>
       <div class="co-solo-watch" data-watch-state><p class="hint">Lecture du lien avec Garmin…</p></div>
       <div class="inline-actions">
         <a class="btn" href="#/atelier">${icon("atelier")}Ouvrir l'Atelier</a>
@@ -258,6 +258,11 @@ export async function coachPanel(box, boot, { toast, onChange }) {
       if (!watch) return;
       try {
         const g = await api.get("/api/coach/garmin", null, { fresh: true });
+        if (g.marque === "coros") {  // la COROS a sa carte à elle, dans les Connexions
+          watch.innerHTML = `<p class="computed ${g.relie ? "ok" : "warn"}">${icon("watch")}<span>${g.relie ? "Montre COROS reliée : tes séances partent dans ton calendrier COROS." : "COROS n'accepte plus l'accès de Foulée."}</span></p>
+             <div class="inline-actions"><a class="btn btn-ghost btn-small" href="#/reglages?section=coros">${g.relie ? "Gérer ma montre" : "Relier de nouveau"}</a></div>`;
+          return;
+        }
         watch.innerHTML = g.relie
           ? `<p class="computed ok">${icon("watch")}<span>Montre Garmin reliée${g.relie_le ? ` depuis le ${F.escape(F.dateLong(g.relie_le.slice(0, 10), { weekday: false }))}` : ""}.</span></p>
              <div class="inline-actions"><button class="btn btn-ghost btn-small" type="button" data-link-garmin="change">${icon("sync")}Changer de compte Garmin</button><button class="btn btn-ghost btn-small" type="button" data-unlink>${icon("close")}Délier ma montre</button></div>`
