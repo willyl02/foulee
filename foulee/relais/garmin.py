@@ -16,7 +16,8 @@ Le parcours d'un élève :
 
 Le coach peut aussi l'envoyer pour l'élève, si celui-ci l'a permis (c'est le réglage par défaut une fois
 relié). Une séance renvoyée remplace la précédente ; une séance supprimée par le coach disparaît du calendrier
-Garmin. Délier (ou quitter le groupe) retire l'autorisation chez Garmin et efface les jetons du relais.
+Garmin. Délier (ou supprimer son compte) retire l'autorisation chez Garmin et efface les jetons du relais. Ce qui est déjà
+arrivé reste au membre : l'effacer se demande à part, une montre déliée par erreur se relie sans avoir rien perdu.
 """
 
 from __future__ import annotations
@@ -437,30 +438,30 @@ def forget(conn: sqlite3.Connection, account_id: int) -> None:
     conn.execute("DELETE FROM garmin_parcours WHERE compte_id = ?", (account_id,))
 
 
-def unlink(conn: sqlite3.Connection, account_id: int) -> None:
-    """Délier : l'autorisation est retirée chez Garmin (si Garmin répond), et les jetons effacés du relais."""
+def unlink(conn: sqlite3.Connection, account_id: int, *, erase: bool = False) -> None:
+    """Délier : l'autorisation est retirée chez Garmin (si Garmin répond), et les jetons effacés du relais. Ce qui est déjà dans
+    Foulée y reste, sauf si le membre demande de l'effacer aussi (``erase``) ; il peut le demander après coup, montre déliée."""
     row = link_row(conn, account_id)
-    if row is None:
-        return
-    tokens = _open(row["jetons"])
-    if tokens and configured():
-        try:
-            access = _access(conn, account_id)
-            _user_api("DELETE", "registration", access)
-        except (GarminError, NeedLink) as exc:
-            log.info("Retrait chez Garmin impossible pour %s : %s", account_id, exc)
-    forget(conn, account_id)
-    conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))  # délier = ne plus rien garder
-    erase_data(conn, account_id)
-    log.info("Compte %s délié de Garmin", account_id)
+    if row is not None:
+        if _open(row["jetons"]) and configured():
+            try:
+                _user_api("DELETE", "registration", _access(conn, account_id))
+            except (GarminError, NeedLink) as exc:
+                log.info("Retrait chez Garmin impossible pour %s : %s", account_id, exc)
+        forget(conn, account_id)
+        log.info("Compte %s délié de Garmin", account_id)
+    if erase:
+        espaces.erase_source(conn, account_id, "garmin")
 
 
-def unlink_all(conn: sqlite3.Connection, account_id: int) -> None:
-    """Avant d'effacer un compte (et, pour un coach, ses élèves) : chacun est délié de Garmin."""
-    ids = [account_id] + [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE coach_id = ?", (account_id,))]
-    for linked in ids:
-        if link_row(conn, linked) is not None:
-            unlink(conn, linked)
+def is_over(conn: sqlite3.Connection, account_id: int) -> bool:
+    """Garmin annonce la fin d'une liaison. Son avis part aussi quand on délie depuis Foulée, et peut arriver une fois la montre
+    reliée de nouveau : on lui demande si l'autorisation d'aujourd'hui tient encore. Sans réponse claire, on croit l'avis."""
+    try:
+        status, data = _user_api("GET", "permissions", _access(conn, account_id))
+    except (GarminError, NeedLink):
+        return True
+    return status >= 400 or not permissions_list(data)
 
 
 # ---------------------------------------------------------------------- envoi
@@ -687,24 +688,14 @@ def check_permissions(conn: sqlite3.Connection, account_id: int) -> list[str]:
     return granted
 
 
-def set_data_consent(conn: sqlite3.Connection, account_id: int, accepted: bool) -> None:
+def set_data_consent(conn: sqlite3.Connection, account_id: int, accepted: bool, *, erase: bool = False) -> None:
     """« Recevoir mes données Garmin » (désactivé par défaut) : sans cet accord, ce que Garmin pousse pour le coureur
-    est jeté à l'arrivée. Le retirer efface tout ce qui avait été reçu."""
+    est jeté à l'arrivée. Le retirer n'emporte ce qui est déjà là que s'il le demande (``erase``)."""
     if link_row(conn, account_id) is None:
         raise store.RelayError("Relie d'abord ton compte Garmin Connect.")
     conn.execute("UPDATE garmin_liens SET donnees = ? WHERE compte_id = ?", (int(accepted), account_id))
-    if not accepted:
-        conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))
-        erase_data(conn, account_id)
-
-
-def erase_data(conn: sqlite3.Connection, account_id: int) -> None:
-    """Garmin ne doit plus rien laisser. Sans autre montre, c'est tout l'espace ; à qui a aussi une montre COROS, on ne prend que ce
-    qui vient de Garmin : le reste ne lui appartient pas."""
-    if conn.execute("SELECT 1 FROM coros_liens WHERE compte_id = ?", (account_id,)).fetchone():
-        espaces.erase_source(account_id, "garmin")
-    else:
-        espaces.erase(account_id)
+    if erase and not accepted:
+        espaces.erase_source(conn, account_id, "garmin")
 
 
 def student_send(conn: sqlite3.Connection, student: sqlite3.Row, proposal_id: int, vma: Any) -> dict:

@@ -46,8 +46,8 @@ def _overview(say) -> int:
     with store.session() as conn:
         rows = conn.execute("SELECT c.identifiant, l.relie_le, l.refus_le FROM coros_liens l JOIN comptes c ON c.id = l.compte_id "
                             "ORDER BY c.identifiant").fetchall()
-        level = coros.service.get(conn)[coros.FEATURE]
-    opened = {"non": "fermées", "admin": "ouvertes à l'administrateur seul", "testeurs": "ouvertes aux testeurs", "tous": "ouvertes à tous"}[level]
+        offered = coros.service.enabled(coros.service.get(conn), coros.FEATURE)
+    opened = "ouvertes à tous" if offered else "retirées par l'administrateur"
     say(f"Montres COROS : {opened} (Administration → Nouveautés en test).")
     if not rows:
         say("Aucun compte relié pour l'instant.")

@@ -61,7 +61,7 @@ def _shut(conn: sqlite3.Connection, account: sqlite3.Row, until: str, keep_sessi
     coach = conn.execute("SELECT nom FROM comptes WHERE id = ?", (account["coach_id"],)).fetchone() if account["coach_id"] else None
     conn.execute("INSERT INTO departs(compte_id, ferme_le, efface_le, role, coach_id, coach_nom) VALUES (?,?,?,?,?,?)",
                  (account["id"], store.now(), until, account["role"], account["coach_id"], coach["nom"] if coach else None))
-    if account["role"] == "solo":
+    if not account["coach_id"]:
         store.cancel_coach_request(conn, account["id"])
     # sans coach le temps d'y réfléchir : son coach ne le voit plus, sans que rien de leur travail ne s'efface
     conn.execute("UPDATE comptes SET actif = 0, coach_id = NULL, role = CASE role WHEN 'eleve' THEN 'solo' ELSE role END WHERE id = ?",
@@ -131,7 +131,7 @@ def keep(conn: sqlite3.Connection, account_id: int) -> None:
     answer = {"accepte": False, "retire": True, "parti": True, "nom": was["coach_nom"], "le": store.now()}
     conn.execute("UPDATE comptes SET actif = 1, role = ?, coach_id = ?, coach_reponse = ? WHERE id = ?",
                  ("solo" if lost and was["role"] == "eleve" else was["role"], coach["id"] if coach else None,
-                  json.dumps(answer, ensure_ascii=False) if lost and was["role"] == "eleve" else None, account_id))
+                  json.dumps(answer, ensure_ascii=False) if lost else None, account_id))
     conn.execute("DELETE FROM departs WHERE compte_id = ?", (account_id,))
     _write_to(conn, account_id, "Foulée : ton compte est rouvert",
               "Tu as choisi de garder ton compte : il ne s'effacera pas, et tu y retrouves tout.\n\n"

@@ -37,7 +37,7 @@ def test_a_student_a_coach_and_a_lone_runner_each_have_their_third_button(tmp_pa
     ]""")
     assert [[t["label"] for t in tabs] for tabs in out] == [
         ["Accueil", "Calendrier", "Mon coach"], ["Accueil", "Calendrier", "Mes élèves"],
-        ["Accueil", "Calendrier", "Parcours"], ["Accueil", "Calendrier", "Plans"]]
+        ["Accueil", "Calendrier", "Parcours"], ["Accueil", "Calendrier", "Mes plans"]]
     assert out[0][0]["href"] == "#/vue/accueil" and out[0][2]["href"] == "#/coach" and out[2][2]["href"] == "#/parcours"
     assert out[0][2]["icon"] == "user" and out[1][2]["icon"] == "club"      # les icônes du menu
     assert out[0][2]["unread"] and not out[2][2].get("unread")              # la pastille des messages : sur le coach
@@ -55,7 +55,7 @@ def test_without_a_calendar_view_the_second_button_is_training(tmp_path):
     ]""")
     names = [[t["label"] for t in tabs] for tabs in out]
     assert names == [["Accueil", "Entraînement", "Parcours"], ["Accueil", "Ma semaine", "Parcours"],
-                     ["Mon tableau", "Séance", "Parcours"], ["Accueil", "Parcours"], ["Plans"]]
+                     ["Mon tableau", "Séance", "Parcours"], ["Accueil", "Parcours"], ["Mes plans"]]
 
 
 @node

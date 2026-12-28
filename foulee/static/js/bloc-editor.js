@@ -3,7 +3,7 @@
 // séances à moi) ; les séances toutes faites sont dans seances-types.js, la boîte à outils dans seance-outils.js.
 import * as F from "./format.js";
 import { icon } from "./icons.js";
-import { GENRES } from "./coach-ui.js";
+import { amount, GENRES } from "./coach-ui.js";
 
 export const SPORTS = [["course", "Course à pied"], ["trail", "Trail"], ["velo", "Vélo"], ["natation", "Natation"], ["renfo", "Renforcement"],
   ["cardio", "Cardio / HIIT"], ["souplesse", "Souplesse / yoga"], ["marche", "Marche"], ["autre", "Autre"]];
@@ -25,6 +25,11 @@ function capped(el, most) {
 const num = (v) => { const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : null; };
 const show = (n) => (n == null ? "" : String(Math.round(n * 100) / 100).replace(".", ","));
 
+/** « 200 m », « 3 min », « 30/30 » : le nom qu'un bloc tire de sa dose. La montre l'affiche : quand la dose change, il la suit. */
+const seconds = (min) => Math.round((min || 0) * 60);
+const doseName = (b, like) => (/^\d+\/\d+$/.test(like) && b.duree_min < 1 && b.recup_min < 1 ? `${seconds(b.duree_min)}/${seconds(b.recup_min)}`
+  : b.distance_m ? `${b.distance_m} m` : b.duree_min ? amount(b.duree_min) : "");
+
 export function blockForm(b, i, n) {
   const genre = GENRES[b.genre] || GENRES.corps;
   const qtyUnit = b.libre ? "lap" : b.distance_m ? (b.distance_m >= 1000 && b.distance_m % 100 === 0 ? "km" : "m") : (b.duree_min && b.duree_min < 1 ? "s" : "min");
@@ -32,7 +37,8 @@ export function blockForm(b, i, n) {
   const effort = b.pct_vma ? "vma" : b.zone_fc ? "fc" : "aucune";
   const restUnit = b.recup_libre ? "lap" : b.recup_min && b.recup_min < 1 ? "s" : "min";
   const rest = restUnit === "s" ? Math.round(b.recup_min * 60) : b.recup_min;
-  return `<div class="co-bform" data-block="${i}" style="--genre:${genre.color}">
+  const suit = b.nom && doseName(b, b.nom) === b.nom ? b.nom : "";
+  return `<div class="co-bform" data-block="${i}" data-suit="${F.escape(suit)}" style="--genre:${genre.color}">
     <div class="co-brow">
       <select data-k="genre" aria-label="Type de bloc">${Object.entries(GENRES).map(([k, g]) => `<option value="${k}" ${k === (b.genre || "corps") ? "selected" : ""}>${g.label}</option>`).join("")}</select>
       <input data-k="nom" type="text" maxlength="60" value="${F.escape(b.nom || "")}" placeholder="Nom du bloc" aria-label="Nom du bloc">
@@ -82,5 +88,7 @@ export function readBlock(el, old) {
   else if (b.repetitions > 1 && !el.querySelector('[data-k="rest"]') && old?.recup_min) b.recup_min = old.recup_min;
   if (b.repetitions > 1 && (v("recup_texte").trim() || (!el.querySelector('[data-k="recup_texte"]') && old?.recup_texte))) b.recup_texte = v("recup_texte").trim() || old.recup_texte;
   if (v("note").trim()) b.note = v("note").trim();
+  const next = el.dataset.suit && el.dataset.suit === b.nom && doseName(b, b.nom);
+  if (next) b.nom = el.dataset.suit = el.querySelector('[data-k="nom"]').value = next;
   return b;
 }

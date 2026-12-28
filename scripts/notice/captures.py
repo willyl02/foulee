@@ -208,6 +208,9 @@ with sync_playwright() as p:
         shot(page, "coach-fiche")
     for route, name, wait in (("#/coach/proposer", "coach-proposer", 3500), ("#/coach/reglages", "coach-reglages", 3500)):
         go(page, APP + "/" + route, wait)
+        if name == "coach-proposer":                # sans élève choisi, « Les allures de chacun » reste vide
+            page.click("[data-all]")
+            page.wait_for_timeout(800)
         shot(page, name)
     ctx.close()
 

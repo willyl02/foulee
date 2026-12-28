@@ -128,7 +128,7 @@ def light(conn: sqlite3.Connection) -> dict | None:
 
 
 def student_side(conn: sqlite3.Connection) -> bool:
-    """Ce profil a-t-il un coach ? Un élève, ou l'administrateur coach à double casquette (aussi élève d'un coach)."""
+    """Ce profil a-t-il un coach ? Un élève, ou un coach qui en a un aussi (la double casquette)."""
     info = status(conn)
     account = info.get("compte") or {}
     return bool(info.get("relie")) and (account.get("role") == "eleve" or bool(account.get("double")))
@@ -288,7 +288,7 @@ def attach(conn: sqlite3.Connection, code: str) -> dict:
 
 
 def join_double(conn: sqlite3.Connection, code: str) -> dict:
-    """L'administrateur coach devient aussi l'élève d'un coach (son code d'invitation) : la double casquette."""
+    """Un coach devient aussi l'élève d'un coach (son code d'invitation) : la double casquette."""
     data = _authed(conn, "POST", "/api/v1/moi/double", {"code": code})
     db.set_meta(conn, META_ACCOUNT, json.dumps(_public(data["compte"]), ensure_ascii=False))
     conn.commit()

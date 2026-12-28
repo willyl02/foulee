@@ -18,7 +18,7 @@ const garmin = brandOf(), coros = brandOf("coros");
 console.log(brandOf(null).nom, brandOf({ relie: true }).nom, brandOf({ marque: "coros" }).nom, brandOf("garmin").nom, brandOf("agenda").nom);
 console.log(myBrand({}).nom, myBrand({ en_ligne: { montre: null } }).nom, myBrand({ en_ligne: { montre: "coros" } }).nom);
 console.log(Object.keys(garmin).sort().join() === Object.keys(coros).sort().join(), Object.values(coros).some((text) => /garmin|synchronise/i.test(text)));
-console.log(corosOpen({}), corosOpen({ en_ligne: { nouveautes: { coros: false } } }), corosOpen({ en_ligne: { nouveautes: { coros: true } } }));
+console.log(corosOpen({}), corosOpen({ en_ligne: { fonctions: { coros: false } } }), corosOpen({ en_ligne: { fonctions: { coros: true } } }));
 """).splitlines() == ["Garmin Garmin COROS Garmin Garmin", "Garmin Garmin COROS", "true false", "false false true"]
 
 
@@ -42,20 +42,20 @@ console.log(/^Montre COROS reliée : .* calendrier COROS, avec ses allures\\. .*
         "true true true"]
 
 
-def test_the_card_stays_hidden_until_it_is_open(tmp_path):
-    """Une nouveauté en test ne se montre qu'à ceux à qui elle est ouverte ; et une COROS reliée suffit pour synchroniser, sans que
+def test_the_card_goes_when_the_club_takes_it_away(tmp_path):
+    """Proposée à tous, sauf si l'administrateur la retire ; et une COROS reliée suffit pour synchroniser, sans que
     Foulée réclame une Garmin."""
     assert _module(tmp_path, """
 const { connectionSections, serviceState } = await import("./js/settings-connexions.js");
 const { canSync, onlineStrip } = await import("./js/en-ligne.js");
 const boot = (en_ligne) => ({ machine: "en_ligne", connexions: [], en_ligne: { compte: { nom: "Sam", identifiant: "sam", role: "solo" }, garmin: { disponible: true }, a_completer: [{ id: "montre" }], ...en_ligne } });
-const shown = (b) => connectionSections(b, () => true).includes("Montre COROS");
-console.log(shown(boot({})), shown(boot({ nouveautes: { coros: false } })), shown(boot({ nouveautes: { coros: true } })));
-const linked = boot({ montre: "coros", coros: { relie: true }, nouveautes: { coros: true }, a_completer: [] });
+const shown = (b) => connectionSections(b, (name) => b.en_ligne.fonctions?.[name] !== false).includes("Montre COROS");
+console.log(shown(boot({})), shown(boot({ fonctions: { coros: false } })), shown(boot({ fonctions: { coros: true } })));
+const linked = boot({ montre: "coros", coros: { relie: true }, fonctions: { coros: true }, a_completer: [] });
 console.log(canSync(boot({})), canSync(linked), onlineStrip(linked, false) === "", /COROS arrivent/.test(onlineStrip(linked, true)), /Relie ta montre/.test(onlineStrip(boot({}), false)));
 const refused = boot({ montre: "coros", coros: { relie: true, refus: "2026-12-28 10:00:00" }, a_completer: [] });
 console.log(serviceState("coros", linked).tone, serviceState("coros", refused).tone, serviceState("coros", boot({})).action, /n'accepte plus/.test(onlineStrip(refused, false)));
-""").splitlines() == ["false false true", "false true true true true", "ok warn Relier true"]
+""").splitlines() == ["true false true", "false true true true true", "ok warn Relier true"]
 
 
 def test_the_setup_follows_his_watch(tmp_path):
@@ -64,7 +64,7 @@ def test_the_setup_follows_his_watch(tmp_path):
     assert _module(tmp_path, """
 const { stepsFor } = await import("./js/mise-en-route.js");
 const { pastBrand, watchOf, brandCards } = await import("./js/quelle-montre.js");
-const boot = (en_ligne = {}, role = "solo") => ({ coach: { role }, en_ligne: { nouveautes: { coros: true }, fonctions: {}, garmin: {}, reponses: {}, ...en_ligne } });
+const boot = (en_ligne = {}, role = "solo") => ({ coach: { role }, en_ligne: { fonctions: { coros: true }, garmin: {}, reponses: {}, ...en_ligne } });
 const say = (...a) => console.log(stepsFor(...a).slice(1, -1).map((s) => s.id).join(" "));
 say(boot(), null, true);
 say(boot(), null);
@@ -72,10 +72,10 @@ say(boot(), "garmin");
 say(boot(), "coros");
 say(boot({ garmin: { relie: true } }), "coros");
 say(boot({}, "coach"), "autre");
-say(boot({ nouveautes: {} }), "garmin");
-say(boot({ fonctions: { cle_garmin: false } }), "coros");
+say(boot({ fonctions: {} }), "garmin");
+say(boot({ fonctions: { coros: true, cle_garmin: false } }), "coros");
 console.log(watchOf(boot()), watchOf(boot({ reponses: { montre: "coros" } })), watchOf(boot({ montre: "garmin", reponses: { montre: "coros" } })), pastBrand(boot(), "autre"));
-console.log(["garmin", "coros", "autre"].map((x) => brandCards(boot(), { chosen: "coros" }).includes(`data-brand="${x}" aria-pressed="${x === "coros"}"`)).join(), brandCards(boot({ nouveautes: {} })).includes("coros"));
+console.log(["garmin", "coros", "autre"].map((x) => brandCards(boot(), { chosen: "coros" }).includes(`data-brand="${x}" aria-pressed="${x === "coros"}"`)).join(), brandCards(boot({ fonctions: {} })).includes("coros"));
 """).splitlines() == [
         "coach montre historique coureur calendrier objectif", "coach montre coureur calendrier objectif",
         "coach montre historique coureur calendrier objectif", "coach montre historique coureur objectif",
@@ -87,7 +87,7 @@ def test_a_watch_of_the_past_is_said_as_such(tmp_path):
     assert _module(tmp_path, """
 const { serviceState } = await import("./js/settings-connexions.js");
 const { canSync, onlineStrip } = await import("./js/en-ligne.js");
-const boot = (en_ligne) => ({ machine: "en_ligne", connexions: [], en_ligne: { compte: {}, nouveautes: { coros: true }, garmin: { disponible: true }, a_completer: [], ...en_ligne } });
+const boot = (en_ligne) => ({ machine: "en_ligne", connexions: [], en_ligne: { compte: {}, fonctions: { coros: true }, garmin: { disponible: true }, a_completer: [], ...en_ligne } });
 const past = (fini) => boot({ coros: { relie: true, historique: true, fini } });
 console.log(serviceState("coros", past(false)).text, "/", serviceState("coros", past(true)).text, canSync(past(false)), canSync(past(true)));
 const home = (...a_completer) => onlineStrip(boot({ a_completer }), true).replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ");
@@ -107,6 +107,25 @@ say("Ta Garmin et ta COROS.", "Garmin");
 say("connect.garmin.com, le dossier GARMIN\\\\NewFiles, un garminophile, Garmins");
 say("« Garmin » ?");
 """).splitlines() == ['[[3,"Garmin"],[16,"COROS"]]', '[[16,"COROS"]]', "[]", '[[2,"Garmin"]]']
+
+
+def test_no_logo_in_what_someone_wrote(tmp_path):
+    """Un compte nommé « William (COROS) » portait un logo au milieu de son nom. Un nom, un titre, un message : tels qu'on les a écrits ;
+    le nom d'une source ou d'un calendrier vient de Foulée, il garde le sien."""
+    assert _module(tmp_path, """
+const { cuts, listen, written } = await import("./js/logos-marques.js");
+const say = (text) => console.log(cuts(text).map(([, name]) => name).join() || "rien");
+listen({ compte: { nom: "Sam (COROS)" }, sources: [{ nom: "COROS" }], calendrier: { nom: "Calendrier COROS" },
+  fil: [{ texte: "Salut !\\nMa Garmin est morte" }], label: "Récupération (COROS)" });
+say("Bonjour Sam\u00a0(COROS)");
+say("Ma Garmin est morte");
+say("COROS");
+say("Calendrier COROS");
+say("Récupération (COROS)");
+say("Sam (COROS) : relie ta COROS");                  // dans la même phrase, celui de Foulée garde le sien
+written("Test COROS du soir");
+say("Test COROS du soir");
+""").splitlines() == ["rien", "rien", "COROS", "COROS", "COROS", "COROS", "rien"]
 
 
 def test_the_logos_are_where_the_styles_look_for_them():

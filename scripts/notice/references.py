@@ -1,14 +1,16 @@
-"""Les tableaux de référence de la notice, tirés du code : les tuiles et leurs réglages, les métriques, les exercices,
-le matériel… Rien n'y est recopié à la main : la notice dit toujours ce que fait la version qu'elle accompagne.
+"""Les tableaux de référence de la notice et des guides, tirés du code : les tuiles et leurs réglages, les métriques, les exercices,
+le matériel, les séances de l'Atelier… Rien n'y est recopié à la main : le PDF dit toujours ce que fait la version qu'il accompagne.
 
-    uv run --frozen python scripts/notice/references.py     → un objet JSON {nom: HTML}
+    uv run --frozen python scripts/notice/references.py [NOM…]     → un objet JSON {nom: HTML} (tous ceux de la notice, sinon)
 
 pdf.py l'appelle quand une page contient « {{REF:nom}} ».
 """
 
 import json
 import re
+import subprocess
 import sys
+from functools import cache
 from html import escape
 from itertools import groupby
 from pathlib import Path
@@ -219,8 +221,77 @@ def methodes() -> str:
         f"<tr><td>{fr(name)}</td><td>{easy}{NB}% facile</td><td>{fr(text)}</td></tr>" for name, easy, text in plan_course.METHODS.values()) + "</table>"
 
 
+# ------------------------------------------------------------------ les guides : l'Atelier, lu dans son propre code (il faut Node.js)
+ATELIER_JS = """
+globalThis.document = { addEventListener() {}, documentElement: { dataset: {} }, querySelector: () => null };
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+globalThis.location = { hash: "" };
+const js = (name) => import(process.argv[1] + name);
+const { FAMILLES } = await js("seances-types.js"), { BOITE, BRIQUES, add } = await js("seance-outils.js"), { technique } = await js("seance-titre.js");
+const { hard } = await js("seance-titre.js"), { sketchSVG } = await js("sketch.js"), { totalMinutes } = await js("coach-ui.js"), { duration } = await js("format.js");
+const VMA = 15.2;                                             // celle du coureur des captures
+const minutes = (blocs) => totalMinutes(blocs, VMA).minutes;
+const dit = (blocs) => ({ duree: duration(minutes(blocs) * 60, { short: true }), minutes: minutes(blocs), dessin: sketchSVG(blocs, { vma: VMA, height: 24 }), nom: technique(blocs) });
+const outil = (cle) => BOITE.flatMap((g) => g.outils).find((o) => o.cle === cle).nom;
+let blocs = [BRIQUES.echauffement, BRIQUES.calme];               // ce que pose « Nouvelle » (atelier.js)
+const effort = () => (blocs.some(hard) ? blocs.findIndex(hard) : 1);
+const pas = (nom) => ({ outil: nom, avant: minutes(blocs.slice(0, effort())), ...dit(blocs) });
+const clics = [pas("Nouvelle"), ...["vma-30", "series", "gammes", "ld"].map((cle) => { blocs = add(blocs, cle).blocs; return pas(outil(cle)); })];
+let seuil = [BRIQUES.seuil];
+for (const cle of ["echauffement", "gammes", "ld", "calme"]) seuil = add(seuil, cle).blocs;
+console.log(JSON.stringify({ outils: BOITE.flatMap((g) => g.outils).length, clics, seuil: dit(seuil),
+  familles: FAMILLES.map((f) => ({ cle: f.cle, groupes: f.groupes.map((g) => ({ nom: g.nom, seances: g.seances.map((s) => ({ titre: s.titre, consigne: s.consigne, ...dit(s.blocs) })) })) })) }));
+"""
+
+
+@cache
+def atelier() -> dict:
+    """Ce que donnent la boîte à outils et les séances toutes faites, par le code même de l'Atelier."""
+    where = (ROOT / "foulee/static/js").as_uri() + "/"
+    out = subprocess.run(["node", "--input-type=module", "-e", ATELIER_JS, where], check=True, capture_output=True, text=True)
+    return json.loads(out.stdout)
+
+
+def _seances(cle: str) -> str:
+    def carte(s: dict) -> str:
+        return (f'<div class="card seance"><h3>{fr(s["titre"])}<span>{fr(s["duree"])}</span></h3>{s["dessin"]}<p>{fr(s["consigne"])}</p></div>')
+
+    famille = next(f for f in atelier()["familles"] if f["cle"] == cle)
+    return "".join((f"<h3 class=\"genre\">{fr(g['nom'])}</h3>" if g["nom"] else "")
+                   + f'<div class="seances">{"".join(carte(s) for s in g["seances"])}</div>' for g in famille["groupes"])
+
+
+def seances_endurance() -> str:
+    return _seances("endurance")
+
+
+def seances_qualite() -> str:
+    return _seances("qualite")
+
+
+def nb_outils() -> str:
+    return str(atelier()["outils"])
+
+
+def clics() -> str:
+    """Une séance de VMA, un outil après l'autre : le dessin grandit autour des 30/30, qui ne bougent pas."""
+    steps = atelier()["clics"]
+    whole, lead = steps[-1]["minutes"], steps[-1]["avant"]
+    rows = "".join(
+        f'<tr><td><span class="outil">{fr(s["outil"])}</span></td><td><div class="echelle" style="margin-left:{(lead - s["avant"]) / whole * 100:.2f}%;'
+        f'width:{s["minutes"] / whole * 100:.2f}%">{s["dessin"]}</div><small>{fr(s["nom"])}</small></td><td>{fr(s["duree"])}</td></tr>' for s in steps)
+    return f'<table class="clics">{rows}</table>'
+
+
+def dessin_seuil() -> str:
+    return atelier()["seuil"]["dessin"]
+
+
 ALL = [tuiles, metriques, nb_metriques, conseilles, modeles_renfo, objectifs_renfo, materiel, eviter, familles, cibles,
        catalogue, nb_exercices, allures, avantages, plans, phases, methodes]
 
+GUIDES = [seances_endurance, seances_qualite, nb_outils, clics, dessin_seuil]
+
 if __name__ == "__main__":
-    print(json.dumps({f.__name__: f() for f in ALL}, ensure_ascii=False))
+    known = {f.__name__: f for f in ALL + GUIDES}
+    print(json.dumps({name: known[name]() for name in sys.argv[1:] or [f.__name__ for f in ALL]}, ensure_ascii=False))

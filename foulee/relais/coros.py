@@ -11,7 +11,7 @@ Le pendant de ``garmin.py``, par l'accès que COROS ouvre à toute application (
 Les jetons sont chiffrés comme ceux de Garmin, dans la base du relais. Celle-ci n'est jamais tenue pendant qu'on attend COROS :
 une transaction ouverte ferait attendre tous les autres membres.
 
-Nouveauté en test : ``service.PREVIEWS`` dit à qui elle est ouverte.
+Ouverte à tous les comptes ; l'administrateur peut la retirer (``service.FEATURES``).
 """
 
 from __future__ import annotations
@@ -98,9 +98,9 @@ def usable(row: sqlite3.Row | None) -> bool:
 
 
 def is_open(conn: sqlite3.Connection, account_id: int) -> bool:
-    """La nouveauté est-elle ouverte à ce compte ?"""
-    row = conn.execute("SELECT admin, testeur FROM comptes WHERE id = ?", (account_id,)).fetchone()
-    return row is not None and service.open_to(service.get(conn), FEATURE, {"admin": bool(row["admin"]), "testeur": bool(row["testeur"])})
+    """Le compte existe, et l'administrateur propose les montres COROS."""
+    row = conn.execute("SELECT 1 FROM comptes WHERE id = ?", (account_id,)).fetchone()
+    return row is not None and service.enabled(service.get(conn), FEATURE)
 
 
 def _account_of_space() -> int | None:
@@ -361,7 +361,7 @@ def unlink(conn: sqlite3.Connection, account_id: int, *, erase: bool = False) ->
     if row is not None:
         log.info("Compte %s délié de COROS", account_id)
     if erase:
-        espaces.erase_source(account_id, "coros")
+        espaces.erase_source(conn, account_id, "coros")
     _in_space(account_id, _leave)
 
 

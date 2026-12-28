@@ -311,8 +311,11 @@ def pills(account: dict, items: list[dict]) -> list[dict]:
         garmin_item.update(etat="attente", bloque=True,
                            texte="Montre reliée : autorise la réception de tes données (Réglages → Connexions).")
     elif not keyed:
+        with db.session(readonly=True) as conn:
+            before = conn.execute("SELECT 1 FROM activities WHERE source = 'garmin' LIMIT 1").fetchone()
         garmin_item.update(etat="ko", bloque=True,
-                           texte="Montre pas encore reliée : relie-la dans Réglages → Connexions.")
+                           texte="Montre non reliée : tes séances d'avant sont toujours là, les nouvelles n'arrivent plus. Relie-la dans "
+                                 "Réglages → Connexions." if before else "Montre pas encore reliée : relie-la dans Réglages → Connexions.")
     return out
 
 
@@ -342,10 +345,7 @@ def _cookie(response, token: str) -> None:
 
 
 # Les nouveautés en test de la carte du même nom (relais/service.py, PREVIEWS) : (titre, explication)
-PREVIEW_LABELS: dict[str, tuple[str, str]] = {
-    "coros": ("Montres COROS", "Relier une montre COROS comme une Garmin : séances, sommeil et VFC, calendrier d'entraînement, "
-                               "envoi des séances et des parcours. Fermée, la synchro COROS de ceux qui l'ont reliée s'arrête."),
-}
+PREVIEW_LABELS: dict[str, tuple[str, str]] = {}
 
 
 def features(settings: dict, account: dict) -> dict[str, bool]:

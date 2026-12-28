@@ -1,5 +1,7 @@
 // Page d'administration, rubrique « Sécurité » : où part le code demandé sur un appareil nouveau, et les appareils retenus.
 // API : /api/en-ligne/admin/acces (enligne_admin_code.py).
+import { listen } from "./logos-marques.js";
+
 const box = document.querySelector("#acces");
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const say = (text, ok) => window.say(text, ok);
@@ -10,7 +12,7 @@ async function call(method, url) {
   window.askCode(res);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || res.statusText);
-  return data;
+  return listen(data);
 }
 
 function paint({ adresse, autre, appareils }) {

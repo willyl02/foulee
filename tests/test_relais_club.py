@@ -358,10 +358,10 @@ def test_coach_makes_his_own_plan(relay):
     assert tuned.status_code == 200 and tuned.json()["plan"]["eleve_id"] == sophie_id
 
 
-def test_admin_coach_is_also_a_student(relay):
-    """L'administrateur coach a la double casquette : élève d'un autre coach (son code d'invitation) sur le même
-    compte. Côté élève (routes d'élève, ou « casquette=eleve »), il partage et reçoit ses séances ; côté coach, il
-    garde son groupe. Seul l'administrateur y a droit ; il en sort sans perdre son compte, même si l'autre coach part."""
+def test_a_coach_is_also_a_student(relay):
+    """Un coach a la double casquette : élève d'un autre coach (son code d'invitation) sur le même compte. Côté élève
+    (routes d'élève, ou « casquette=eleve »), il partage et reçoit ses séances ; côté coach, il garde son groupe. Il en
+    sort sans perdre son compte, même si l'autre coach part."""
     sophie = token(relay, "sophie")
     lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
     with store.session() as conn:
@@ -370,13 +370,15 @@ def test_admin_coach_is_also_a_student(relay):
     sophie_id = relay.get("/api/v1/moi", headers=sophie).json()["compte"]["id"]
     assert relay.get("/api/v1/moi/coach", headers=sophie).status_code == 403  # pas encore d'autre coach
     code = relay.post("/api/v1/invitations", headers=marc).json()["invitation"]["code"]
-    assert relay.post("/api/v1/moi/double", headers=marc, json={"code": code}).status_code == 403  # pas admin
+    assert relay.post("/api/v1/moi/double", headers=marc, json={"code": code}).status_code == 400  # son propre code
     own = relay.post("/api/v1/invitations", headers=sophie).json()["invitation"]["code"]
     assert relay.post("/api/v1/moi/double", headers=sophie, json={"code": own}).status_code == 400
     done = relay.post("/api/v1/moi/double", headers=sophie, json={"code": code})
     assert done.status_code == 200, done.text
     me = relay.get("/api/v1/moi", headers=sophie).json()["compte"]
     assert me["role"] == "coach" and me["double"] and me["coach"]["nom"] == "Marc T."
+    again = relay.post("/api/v1/invitations", headers=marc).json()["invitation"]["code"]
+    assert relay.post("/api/v1/moi/double", headers=sophie, json={"code": again}).status_code == 400  # un coach à la fois
     # côté coach : son groupe, sans elle ; chez Marc : elle, comme une élève
     assert [e["id"] for e in relay.get("/api/v1/eleves", headers=sophie).json()["eleves"]] == [lucas_id]
     assert [e["id"] for e in relay.get("/api/v1/eleves", headers=marc).json()["eleves"]] == [sophie_id]

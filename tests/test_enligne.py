@@ -7,7 +7,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from foulee import db, enligne_admin_code, web
+from foulee import config, db, enligne_admin_code, web
 from foulee.enligne import COOKIE, create_online_app
 from foulee.relais import courriel, espaces, garmin, hotes, notifs, store
 from foulee.relais.app import create_relay_app
@@ -615,14 +615,18 @@ def test_several_accounts_in_one_browser_switch_like_local_profiles(server):
 
 
 def test_the_notice_downloads_from_the_site_and_the_app(server):
+    guides = [f"/guide-{name}.pdf" for name in ("eleve", "coach", "atelier", "parcours", "coros")]
     for host in ("foulee.test", "www.foulee.test", "app.foulee.test"):
-        for path in ("/notice.pdf", "/presentation.pdf", "/guide-eleve.pdf", "/guide-coach.pdf"):
+        for path in ("/notice.pdf", "/presentation.pdf", *guides):
             res = browser(server, host).get(path)                       # sans compte, même en maintenance
             assert res.status_code == 200 and res.headers["content-type"] == "application/pdf", (host, path)
             assert res.content.startswith(b"%PDF") and "inline" in res.headers["content-disposition"]
     assert "/notice.pdf" in browser(server, "foulee.test").get("/").text
     assert "/presentation.pdf" in browser(server, "foulee.test").get("/").text
-    assert all(f"/guide-{who}.pdf" in browser(server, "foulee.test").get("/").text for who in ("eleve", "coach"))
+    home = browser(server, "foulee.test").get("/").text
+    assert all(path in home for path in guides)
+    said = {name: re.findall(r"guide-[a-z]+", (config.STATIC_DIR / "js" / name).read_text(encoding="utf-8")) for name in ("faq.js", "montre-coros.js")}
+    assert [f"/{name}.pdf" for name in dict.fromkeys(said["faq.js"])] == guides and said["montre-coros.js"] == ["guide-coros"]
     assert "/notice.pdf" in browser(server).get("/connexion").text
 
 

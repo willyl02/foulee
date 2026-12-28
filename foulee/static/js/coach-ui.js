@@ -8,7 +8,7 @@ import { SPORT_ICON } from "./tiles-agenda.js";
 import { thumbHTML } from "./renfo-anim.js";
 import { ask } from "./fenetres.js";
 
-// L'administrateur à double casquette (coach, et élève d'un autre coach) : ses pages « Mon coach » passent par la
+// La double casquette (coach, et élève d'un autre coach) : ses pages « Mon coach » passent par la
 // passerelle côté élève (/api/coach/re/), ses pages « Mes élèves » par la passerelle habituelle.
 let R = "/api/coach/r/";
 let doubleHat = false;
@@ -173,7 +173,7 @@ export const GENRES = {
 };
 
 /** 45 s · 1 min 30 · 10 min : « 1,5 min » ne se lit pas sur une montre. */
-function amount(minutes) {
+export function amount(minutes) {
   const s = Math.round(minutes * 60);
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${String(s % 60).padStart(2, "0")}` : ""}`;
 }

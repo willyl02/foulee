@@ -18,7 +18,7 @@ export function shortcuts({ views = [], coach = null, parcours = false }) {
   const tabs = [home, second].filter(Boolean).map((v) => ({ view: v.id, href: `#/vue/${encodeURIComponent(v.id)}`, icon: v.icon, label: v.name }));
   if (coach) tabs.push({ href: "#/coach", icon: coach.role === "coach" ? "club" : "user", label: coachPageLabel(coach), unread: true });
   else if (parcours) tabs.push({ href: "#/parcours", icon: "map", label: "Parcours" });
-  else tabs.push({ href: "#/plans", icon: "flag", label: "Plans" });
+  else tabs.push({ href: "#/plans", icon: "flag", label: "Mes plans" });
   return tabs;
 }
 

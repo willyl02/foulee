@@ -11,12 +11,13 @@ les coureurs d'un club et leurs coachs.
 | T'en servir | [app.foulee-coach.com](https://app.foulee-coach.com), avec un code de ton coach ou du club |
 | Comprendre un écran, un réglage, un calcul | [la notice](https://www.foulee-coach.com/notice.pdf) (PDF) : tout y est |
 | Commencer vite | [le guide de l'élève](https://www.foulee-coach.com/guide-eleve.pdf), [le guide du coach](https://www.foulee-coach.com/guide-coach.pdf) |
+| Composer une séance, trouver où courir, relier une COROS | [le guide de l'Atelier](https://www.foulee-coach.com/guide-atelier.pdf), [le guide de Parcours](https://www.foulee-coach.com/guide-parcours.pdf), [les montres COROS](https://www.foulee-coach.com/guide-coros.pdf) |
 | Présenter Foulée au club | [la présentation](https://www.foulee-coach.com/presentation.pdf) |
 | Faire tourner le serveur | plus bas : [Le serveur du club](#le-serveur-du-club) |
 | Changer le code | plus bas : [Faire évoluer Foulée](#faire-évoluer-foulée), et `CLAUDE.md` |
 | La version à installer (Windows, Mac, serveur à la maison) | [tout en bas](#la-version-installée-plus-suivie) : elle n'est plus suivie depuis la 0.8.6 |
 
-## Les nouveautés de la 1.1.0 (décembre 2026)
+## Les nouveautés de la 1.1 (décembre 2026)
 
 L'essentiel, avec celles de la 1.0.0 et de la 0.9.0, sorties la même semaine ; le reste est dans l'[historique des versions](CHANGELOG.md).
 
@@ -30,8 +31,8 @@ L'essentiel, avec celles de la 1.0.0 et de la 0.9.0, sorties la même semaine ; 
 - **Des parcours** : des boucles faites pour ta séance, dans la zone que tu dessines, avec les chemins que tu n'as
   pas pris depuis longtemps. Un endroit ne te plaît pas ? Attrape le tracé et tire-le ailleurs. Et « Explorer » pose toutes tes
   sorties sur une seule carte de chaleur.
-- **« Quelle montre as-tu ? »** : la mise en route commence par là, et te ramène à la même étape une fois ton compte relié. Les
-  montres COROS sont en test, pour quelques comptes.
+- **« Quelle montre as-tu ? »** : la mise en route commence par là, et te ramène à la même étape une fois ton compte relié. Garmin,
+  ou COROS (tout neuf).
 - **« À voir d'abord »**, pour les coachs : qui a besoin d'eux passe devant, avec la raison.
 - **Ta semaine, le dimanche**, en cinq lignes par e-mail.
 - **« Télécharger mes données »** et **« Supprimer mon compte »**, sans rien demander à personne.
@@ -319,7 +320,7 @@ compte choisit lui-même la bêta (Réglages → Application → Version bêta, 
 voit ce choix (colonne « Version » de la liste des comptes), peut le changer, et l'est toujours. L'interface lit
 `en_ligne.nouveautes` dans `/api/bootstrap`. La **version du serveur** (bêta ou stable) se choisit aussi dans `/admin`
 (carte « Bêta ») : écrite dans `DONNEES/canal-maj`, elle passe avant `FOULEE_CANAL` pour la mise à jour automatique. Une nouveauté validée rejoint les fonctions proposées en ligne (comme le
-connecteur Claude, le 30 novembre 2026, et les parcours, le 25 décembre) ; en test pour l'instant : les montres COROS.
+connecteur Claude, le 30 novembre 2026, les parcours, le 25 décembre, et les montres COROS, le 28) ; rien en test pour l'instant.
 
 **Le connecteur Claude en ligne** (`foulee/claude_en_ligne.py`, proposé à tous, retirable dans `/admin`) : les outils du connecteur de
 Claude Desktop, servis en MCP sur `https://app.<domaine>/mcp`, chacun sur l'espace du seul compte qui a autorisé
@@ -346,8 +347,11 @@ icône sur le bureau.
 **Recevoir les données Garmin** (pour la version en ligne) : Garmin pousse les résumés des
 coureurs reliés (journée, sommeil, stress, VFC, mesures, séances et fichiers FIT) sur `/garmin/push/…` du relais.
 Le relais répond tout de suite, puis ne garde que ce qui concerne un coureur qui l'a accepté (« Recevoir mes
-données Garmin », désactivé par défaut) ; c'est chiffré, remplacé quand Garmin renvoie une version plus complète,
-et effacé quand le coureur retire son accord, délie sa montre ou se déconnecte chez Garmin. Sur la machine du
+données Garmin », désactivé par défaut) ; c'est chiffré, et remplacé quand Garmin renvoie une version plus complète.
+Quand le coureur retire son accord, délie sa montre ou se déconnecte chez Garmin, plus rien n'arrive ; ce qu'il a déjà
+reste dans son espace. L'effacer se demande à part, tout de suite ou plus tard (`static/js/delier.js` : il faut taper
+EFFACER ; `espaces.erase_source` : seulement ce qui vient de cette montre). Garmin annonce la fin d'une liaison par un avis,
+qui peut arriver après qu'on l'a refaite : `garmin.is_over` lui demande si l'autorisation tient encore. Sur la machine du
 relais, `sudo foulee relais garmin recus` compte ce qui est arrivé (jamais le contenu). Seul Garmin doit pouvoir
 écrire sur ces adresses : une règle de pare-feu Cloudflare les réserve à ses plages d'adresses
 (`FOULEE_GARMIN_PUSH_IPS` ajoute le même filtre dans le relais).
@@ -444,7 +448,7 @@ si elle passe sous la cible ou si elles ne laissent pas la place à la sortie lo
 toujours la plus longue de la semaine, avec blocs à l'allure de course en spécifique (semi, marathon), footings plafonnés, échauffements raccourcis sous 25 km par semaine (ou quand la semaine manque de place) ; options : côtes (`cotes` : `non`, `foncier`, `souvent` = côtes longues une semaine de charge sur trois en développement et spécifique), fractions sur piste (`lieu` : `piste` → répétitions à la distance, temps de la répétition et au tour en note), gammes et lignes droites à l'échauffement (`gammes`), titres techniques (`titres` : « 20' + gammes + 3 LD / 5 × 1000 (95 %) r2' / 10' »), blocs propres à chaque phase (`_quality_kinds` : foncier côtes ou fartlek + VMA courte/tempo/seuil, développement VMA longue + VMA courte ou seuil, spécifique allure + soutien, affûtage allure + VMA courte ; variantes dans un bloc : 30/30 ↔ 45/45, VMA longue 3 puis 4 min ; résumé `blocs` affiché au clic sur une phase), jours du renfo (`renfo.jours`, autant que de séances au plus), courses secondaires (`courses` : nom, date, distance, `mode` fond/seance/tranquille, `avant` rien/jours/semaine, `recup_jours` ; `race_defaults`, `_race_calendar`, `_apply_races` : la course remplace la séance de son jour, une qualité si la semaine en a deux ou la sortie longue si tranquille, jours calmes avant et après, renfo évité ; `_race_warnings`), durée des blocs (`foncier_semaines`, `developpement_semaines`, le spécifique prend le reste ; défaut : le spécifique à sa durée conseillée `SPEC_WEEKS`, foncier et développement se partagent le reste ; `blocks_advice` → `resume.blocs_semaines`, `blocs_conseil`, `blocs_alertes`), volume visé d'abord (`priorite` : `volume` → `_fit_volume` retire la seconde qualité puis des footings, une semaine allégée jusqu'à une sortie tranquille, la sortie longue reprend le manque ; `seances` → toutes gardées, plancher signalé), volumes à la main (`volumes` : {lundi: km}, on tire le haut d'une colonne du graphique, ou une pastille − / + au clic ; chaque semaine porte `volume_vise`, `volume_calcule`, `manuel`, `retirees`, `alertes` — écarts à un plan classique, `_drift`), récupération après la course (`recup_apres` : semaines `recup`, jours sans courir puis footings qui remontent, sans qualité ; 1, 1, 2, 3 semaines pour 5 km, 10 km, semi, marathon) et un avertissement quand les séances les plus courtes dépassent le volume visé (plancher) ; sous chaque curseur, son effet réel dans le plan (`resume` : `progression_pct`, `decharge_km`, `course_semaine_km`…), renfo (`renfo_catalogue.suggest`, ou un rappel). Le relais
 garde les plans (`plans`, `relais/plans.py`, routes `/api/v1/plans…`) et envoie une semaine en séances proposées ;
 recalculer garde les semaines envoyées. Une séance se glisse vers un autre jour de sa semaine (`deplacements` dans les
-paramètres, gardés quand on recalcule). Le coureur (élève ou compte sans coach) a aussi ses plans : « Plans » dans la
+paramètres, gardés quand on recalcule). Le coureur (élève ou compte sans coach) a aussi ses plans : « Mes plans » dans la
 colonne de gauche (`#/plans`, `renderMyPlans`), à partir de son objectif ; sa semaine envoyée va dans son calendrier
 (`uid` « plan:… », `coach.send_my_plan_week`) et sur sa montre s'il le coche. Le coach voit les plans de ses élèves
 (« fait par l'élève ») et peut les ajuster ; l'élève lit ceux de son coach. Un coach court aussi : « Mes plans » dans
@@ -455,9 +459,10 @@ déliaison acceptent les comptes coach ; `/envoyer` reste aux élèves. Un seul 
 
 ### Les deux casquettes, et le suivi du renfo
 
-**Double casquette (administrateur)** : l'administrateur du relais, coach, peut aussi être l'élève d'un autre coach sur
-le même compte (pour déboguer et essayer les deux côtés). Réglages → Coach et élèves → « Aussi élève d'un coach », avec
-un code d'invitation élève de ce coach (`POST /api/v1/moi/double`, `DELETE` pour en sortir ; `store.is_double`).
+**Double casquette** : un coach peut aussi être l'élève d'un autre coach, sur le même compte. Réglages → Coach et élèves →
+« As-tu, toi aussi, un coach ? » : il le choisit dans la liste (la même demande qu'un coureur sans coach, `store.ask_coach`),
+ou entre un code d'invitation élève (`POST /api/v1/moi/double`, `DELETE` pour en sortir ; `store.is_double`). Dans
+l'administration, il est coach de ses élèves et élève de son coach, dans la liste comme dans l'organigramme.
 Le compte reste `coach` et garde son groupe ; son `coach_id` désigne son coach (un compte coach n'en a pas d'autre). Les
 routes d'élève le voient en élève, les autres en coach, sauf avec `?casquette=eleve` (passerelle `/api/coach/re/…`
 de Foulée). Dans l'interface, « Mon coach » (`#/moncoach`) s'ajoute à « Mes élèves » ; les pages d'un seul côté
@@ -524,8 +529,7 @@ n'a pas d'animation plutôt qu'une fausse : 10 exercices.
   Garmin ne répond pas). Une séance envoyée qui ne se voit pas : `sudo foulee relais garmin planning IDENTIFIANT`
   liste ce que Garmin a planifié d'hier à dans 14 jours. Si la séance y est mais pas dans Garmin Connect, le compte est
   relié à un autre compte Garmin (« Foulée » manque alors dans les applications connectées de Garmin Connect) :
-  « Changer de compte Garmin » (Réglages → Connexions → Montre Garmin) refait la liaison sans rien effacer, alors que
-  « Délier » efface tout l'espace du compte (la page de confidentialité le promet) : il faut taper EFFACER.
+  « Changer de compte Garmin » (Réglages → Connexions → Montre Garmin) refait la liaison. Ni lui ni « Délier » n'effacent rien.
 - *À éviter* (`renfo.AVOID` : sauts, genoux, dos, épaules, poignets, sol, rotation ; `AVOID_RULES` les lit dans la
   catégorie et le nom) et exercices écartés un par un (`exclus`) : retirés des propositions, de « Remplacer » et du
   catalogue (une case les remontre).
@@ -607,10 +611,11 @@ zone du coureur. La conception et le plan sont dans `docs/superpowers/`. Propos�
 - *Montre* (`relais/garmin_parcours.py`) : par la Courses API de Garmin, à activer sur l'appli du portail développeur ; chaque
   membre donne son accord (« Courses ») sur la page de Garmin. Un parcours renvoyé remplace le précédent.
 
-### Les montres COROS (nouveauté en test)
+### Les montres COROS
 
-Un membre peut relier une montre COROS comme une Garmin : Réglages → Connexions → « Montre COROS ». Ouverte à l'administrateur
-seul pour l'instant ; `/admin` → Bêta et version → « Nouveautés en test » l'ouvre aux testeurs, puis à tous.
+Un membre peut relier une montre COROS comme une Garmin : Réglages → Connexions → « Montre COROS ». Ouvertes à
+tous depuis le 28 décembre 2026 ; `/admin` → Fonctions → « Montres COROS » les retire. Ce qui marche et ce qui manque :
+[le guide des montres COROS](https://www.foulee-coach.com/guide-coros.pdf).
 
 **Rien à demander à COROS.** Depuis septembre 2026, il ouvre le même accès à toutes les applications ([Build on COROS
 MCP](https://support.coros.com/hc/en-us/articles/53181619102996-Build-on-COROS-MCP)) : Foulée s'y inscrit tout seul au premier
@@ -628,7 +633,7 @@ renouvelés par la synchro) sont chiffrés dans `relais.db` comme ceux de Garmin
   laisse pas retirer une séance envoyée : supprimée dans Foulée, elle y reste sous le nom « Annulée : … ». Une séance de l'Atelier
   se voit tout de suite dans le calendrier de Foulée ; renvoyée le même jour elle se corrige, un autre jour elle s'y ajoute.
 - **Deux montres à la fois**, le temps d'en changer : les données se suivent, une sortie enregistrée par les deux ne compte qu'une
-  fois, et le membre choisit où partent ses séances. Ne délie pas la Garmin : ce qu'elle a envoyé serait effacé.
+  fois, et le membre choisit où partent ses séances. Délier l'ancienne ne fait pas perdre ce qu'elle a apporté.
 - **Une COROS d'avant sa Garmin** (`coros.PAST`) se relie juste pour ses anciennes séances : deux ans, à compter de la dernière, même
   rangée depuis des mois. Ni ses nuits, ni son calendrier ; ses séances prévues partent toujours sur la Garmin, et une fois tout lu
   Foulée ne retourne plus chez COROS. « En faire ma montre » (Réglages → Connexions) la reprend comme une montre entière.
@@ -745,10 +750,13 @@ part des mêmes captures : `docs/presentation-acct/presentation.html`, puis
 **Le site** (`foulee/site/`, servi par `foulee/vitrine.py`) : des pages HTML sans script. Ses trois téléphones viennent de la même
 démonstration : `scripts/notice/captures_site.py DEMO foulee/site/images`.
 
-**Les guides de l'élève et du coach** (`docs/guides/guide-eleve.html`, `guide-coach.html`, mise en page commune
-`guide.css`) prennent les mêmes captures et partent sur le site en `/guide-eleve.pdf` et `/guide-coach.pdf` :
+**Les guides** (`docs/guides/`, mise en page commune `guide.css`) prennent les mêmes captures : ceux de l'élève, du coach, de
+l'Atelier, de Parcours et des montres COROS. Chacun part sur le site et dans l'appli à son adresse (`/guide-eleve.pdf`,
+`/guide-atelier.pdf`… : `vitrine.GUIDES`) :
 `scripts/notice/pdf.py docs/guides/guide-eleve.html CAPTURES foulee/site/guide-eleve-foulee-en-ligne.pdf
---pied="Foulée en ligne · guide de l'élève"` (et `guide-coach`, « guide du coach »).
+--pied="Foulée en ligne · guide de l'élève"`. Les séances toutes faites et leurs dessins viennent du code de l'Atelier
+(`references.py`, avec Node.js). Celui des montres COROS a ses captures à lui (`FOULEE_COROS=1` pour la démonstration, puis
+`scripts/notice/captures_coros.py`).
 
 ```
 foulee/

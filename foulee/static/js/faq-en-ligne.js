@@ -52,7 +52,7 @@ export const EN_LIGNE = {
 
   "coach-principe": { r: () => `<p>Chacun a son compte et son espace. Le coach voit seulement ce que chaque élève choisit de partager, sur les 4 dernières semaines ; l'élève reçoit ses séances dans son calendrier et sur sa montre, et vous vous écrivez dans « Messages ». L'élève rejoint son coach avec son code d'invitation, ou en le choisissant dans la liste ; le coach accepte alors sa demande.</p>` },
   "coach-envoi": { q: "Quand mon coach voit-il mes nouvelles séances ?", r: () => `<p>Après chaque synchro, quand tu changes ce que tu partages, et quand tu ouvres « Mon coach » si le dernier envoi date de plus de 10 minutes. « Envoyer maintenant » le fait à la demande. Chaque envoi remplace le précédent : jamais plus de 4 semaines.</p>` },
-  "coach-montre-securite": { r: () => `<p>Recevoir ce que ta montre mesure (séances, journée, sommeil…), si tu coches « Recevoir mes données Garmin », et déposer des séances dans ton calendrier Garmin Connect. Tu te connectes chez Garmin, sur le site de Garmin : Foulée ne voit jamais ton mot de passe, et ton autorisation est gardée chiffrée.</p><p>Dans « Mon coach », tu choisis si ton coach peut envoyer lui-même ses séances sur ta montre. « Délier ma montre » (${lien("montre", "Réglages → Connexions")}) retire l'autorisation et efface les données que Garmin a envoyées.</p>` },
+  "coach-montre-securite": { r: () => `<p>Recevoir ce que ta montre mesure (séances, journée, sommeil…), si tu coches « Recevoir mes données Garmin », et déposer des séances dans ton calendrier Garmin Connect. Tu te connectes chez Garmin, sur le site de Garmin : Foulée ne voit jamais ton mot de passe, et ton autorisation est gardée chiffrée.</p><p>Dans « Mon coach », tu choisis si ton coach peut envoyer lui-même ses séances sur ta montre. « Délier ma montre » (${lien("montre", "Réglages → Connexions")}) retire l'autorisation, chez Garmin aussi ; ce qui est déjà dans Foulée y reste, sauf si tu demandes de l'effacer.</p>` },
   "coach-montre-relais": null,
   "coach-notifications": { q: "Être averti sur mon téléphone d'une séance ou d'un message ?", r: () => `<p>Oui, sans autre appli : ${lien("notifications", "Réglages → Club et coach → Notifications")}, puis <b>« M'avertir sur ce téléphone »</b>. Le téléphone demande l'autorisation, un essai arrive, c'est fini. Toucher une notification ouvre la séance ou le message. Ça marche aussi sur un ordinateur.</p><p><b>Sur iPhone</b>, Apple demande que Foulée soit d'abord sur l'écran d'accueil : dans Safari, Partager → « Sur l'écran d'accueil ». Ouvre-le ensuite depuis son icône.</p><p>Élève : quand ton coach t'envoie une séance, la modifie ou l'annule, et quand il t'écrit. Coach : quand un élève t'écrit, ou demande à te rejoindre. Pendant tes <b>heures calmes</b> (de 22 h à 7 h au départ), tout attend leur fin. « Afficher le détail » décoché, elle dit seulement « Ton coach te propose une séance ».</p><p>Tu préfères l'e-mail ? Il se règle au même endroit, avec les mêmes choix. Et pour recevoir ta semaine chaque dimanche soir, coche « Le récap du dimanche ». L'appli ntfy reste possible.</p>` },
   "coach-notifications-perdues": { r: () => `<p>Ouvre d'abord Foulée : un iPhone surtout perd parfois son abonnement tout seul, et Foulée le reprend en s'ouvrant. Puis ${lien("notifications", "Réglages → Club et coach → Notifications")} : la carte dit ce qui coince (les notifications sont bloquées, l'abonnement s'est perdu), et « Envoyer un essai » le vérifie.</p><p>Regarde aussi tes heures calmes et les cases « Me prévenir quand ». Tu t'es déconnecté, ou tu as changé de mot de passe ? L'appareil est resté muet exprès : touche de nouveau « M'avertir ».</p>` },
@@ -82,6 +82,14 @@ export const EN_LIGNE = {
   "vie-privee-export": { r: () => `<p>Tes réglages (VMA, FC, objectif, horaires, zones…), tes vues et ta photo si tu la joins. Jamais ta clé Garmin, ni un mot de passe, ni le lien de ton calendrier.</p>` },
 };
 
+// Les questions que la version installée n'a pas, par thème
+const EN_PLUS = { synchro: [
+  { id: "deliee", q: "J'ai délié ma montre par erreur : ai-je tout perdu ?", r: () => `<p>Non : délier coupe la liaison, rien d'autre. Tes séances, tes nuits et tes mesures sont toujours là. Relie ta montre dans ${lien("montre", "Réglages → Connexions")}, coche de nouveau « Recevoir mes données Garmin », et la suite arrive.</p><p>Garmin n'envoie pas ce que tu as couru entre les deux. Si tu as enregistré une clé Garmin, la synchro le récupère.</p>` },
+  { id: "effacer", q: "Comment effacer ce que ma montre a envoyé ?", r: () => `<p>Dans ${lien("montre", "Réglages → Connexions")}, « Délier ma montre », puis coche « Effacer aussi ce qui vient de ma montre ». Tu peux aussi le faire plus tard : une fois déliée, sa carte garde un bouton « L'effacer de Foulée ».</p><p>Il faut taper EFFACER, parce que ça ne se défait pas. Seul ce qui vient de cette montre s'en va ; tes parcours, ton plan, tes objectifs et tes réglages restent. Dans Garmin Connect, rien ne change.</p>` },
+], coach: [
+  { id: "aussi-eleve", q: "Je suis coach : puis-je avoir un coach, moi aussi ?", r: () => `<p>Oui. ${lien("coach", "Réglages → Coach et élèves")}, « As-tu, toi aussi, un coach ? » : Oui. Choisis-le dans la liste, ou entre son code. « Mon coach » s'ajoute à « Mes élèves » dans la colonne ; ton groupe ne change pas, et tes élèves n'en voient rien.</p>` },
+] };
+
 // « Parcours » : ses questions n'apparaissent qu'à ceux qui ont la page (l'administrateur peut la retirer)
 const PARCOURS = { id: "parcours", titre: "Parcours", icone: "map", questions: [
   { id: "comment", q: "Comment trouver un parcours ?", r: () => `<p>Dans <a href="#/parcours">Parcours</a>, choisis une séance de ton calendrier, ou une distance et un terrain, puis «&nbsp;Proposer des parcours&nbsp;». Les boucles partent de chez toi et ne sortent jamais de ta zone, dessinée d'après tes sorties : tu peux la corriger.</p>` },
@@ -101,7 +109,7 @@ export function adapte(faq, online, boot) {
   const more = boot?.en_ligne?.fonctions?.parcours ? [PARCOURS] : [];
   const at = faq.findIndex((cat) => cat.id === "entrainement") + 1;
   return [...faq.slice(0, at), ...more, ...faq.slice(at)].map((cat) => ({ ...cat, titre: TITRES[cat.id] || cat.titre,
-    questions: cat.questions.flatMap((item) => {
+    questions: [...cat.questions, ...(EN_PLUS[cat.id] || [])].flatMap((item) => {
       const other = EN_LIGNE[`${cat.id}-${item.id}`];
       if (other === undefined) return [item];
       if (other === null) return [];

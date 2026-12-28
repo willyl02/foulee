@@ -27,7 +27,7 @@ def server_state() -> dict:
             "total": count("SELECT COUNT(*) FROM comptes"),
             "actifs": count("SELECT COUNT(*) FROM comptes WHERE actif = 1"),
             "coachs": count("SELECT COUNT(*) FROM comptes WHERE role = 'coach'"),
-            "eleves": count("SELECT COUNT(*) FROM comptes WHERE role = 'eleve'"),
+            "eleves": count("SELECT COUNT(*) FROM comptes WHERE role != 'solo' AND coach_id IS NOT NULL"),   # un coach peut l'être aussi
             "a_valider": count("SELECT COUNT(*) FROM comptes WHERE a_valider = 1"),
             "parents": count("SELECT COUNT(*) FROM accords_parentaux WHERE accepte_le IS NULL"),
             "endormis": count("SELECT COUNT(*) FROM comptes WHERE COALESCE(derniere_connexion, cree_le) < ?", six_months),
@@ -117,6 +117,15 @@ const days = (n) => `${n} jour${n > 1 ? "s" : ""}`;
 const dateOnly = (iso) => new Date(iso.slice(0, 10) + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 const day = (iso) => iso ? new Date(iso.replace(" ", "T")).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "jamais";
 let state = null;
+// Un coach peut avoir un coach, lui aussi : ses deux rôles se disent l'un après l'autre
+const studentsOf = (c) => state.comptes.filter((x) => x.role !== "solo" && x.coach?.identifiant === c.identifiant);
+const shortList = (names) => names.length > 3 ? `de ${names.length} élèves` : names.map(of).join(names.length === 2 ? " et " : ", ").replace(/, (?=[^,]*$)/, " et ");
+function rolesOf(c) {
+  const line = (role, hint) => `${role}${hint ? ` <span class="hint" data-sans-logo>${hint}</span>` : ""}`;
+  const his = c.coach ? line("élève", of(c.coach.nom)) : "";
+  if (c.role === "coach") { const group = studentsOf(c); return line("coach", group.length ? shortList(group.map((x) => x.nom)) : "") + (his ? `<br>${his}` : ""); }
+  return c.role === "solo" ? "sans coach" : his || "élève";
+}
 function paintService(sv) {
   $$("[data-svc]").forEach((el) => {
     const key = el.dataset.svc;
@@ -172,8 +181,8 @@ async function load() {
     <button class="small danger" data-drop="${esc(c.code)}">Annuler</button></div></td></tr>`).join("")
     : `<tr><td colspan="4" class="hint">Aucun code en attente.</td></tr>`;
   paintGeneral(state.code_general);
-  $("#comptes").innerHTML = state.comptes.map((c) => `<tr id="compte-${c.id}"><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
-    <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br> <span class="hint">${of(c.coach.nom)}</span>` : ""}</td>
+  $("#comptes").innerHTML = state.comptes.map((c) => `<tr id="compte-${c.id}"><td><b data-sans-logo>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
+    <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${rolesOf(c)}</td>
     <td>${c.actif ? '<span class="chip good">actif</span>' : c.efface_le ? `<span class="chip warn" title="Supprimé par son membre, qui peut encore le garder en se reconnectant">s'efface le ${esc(dateOnly(c.efface_le))}</span>` : c.a_valider ? '<span class="chip warn">à valider</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}${c.a_valider && c.parent_en_attente ? '<br><span class="chip warn">accord parental attendu</span>' : ""}</td>
     <td${c.garmin || c.coros ? "" : ' class="none"'}>${c.garmin ? `<span class="chip good">montre reliée</span>${c.donnees ? ' <span class="chip good">données reçues</span>' : ""}` : ""}${c.coros ? ` <span class="chip good">COROS reliée</span>` : ""}${c.garmin || c.coros ? "" : '<span class="hint">—</span>'}</td>
     <td>${c.admin ? '<span class="chip good">bêta</span><br><span class="hint">toujours</span>' : c.testeur ? '<span class="chip good">bêta</span>' : '<span class="hint">stable</span>'}</td>
@@ -187,29 +196,31 @@ async function load() {
   paintOrg(state.comptes);
   paintCommandAccounts(state.comptes);
 }
-// L'organigramme : chaque coach et ses élèves ; les coureurs sans coach à part
+// L'organigramme : chaque coach et ses élèves ; les coureurs sans coach à part. Un coach qui a un coach y est deux fois : en tête
+// de son groupe, et parmi les élèves de son coach
 function paintOrg(list) {
   const coachs = list.filter((c) => c.role === "coach");
   const kids = new Map(coachs.map((c) => [c.identifiant, []]));
   const alone = [];
   list.forEach((c) => {
-    if (c.role === "eleve" && kids.has(c.coach?.identifiant)) kids.get(c.coach.identifiant).push(c);
+    if (c.role !== "solo" && kids.has(c.coach?.identifiant)) kids.get(c.coach.identifiant).push(c);
     else if (c.role !== "coach") alone.push(c);
   });
   const status = (c) => c.actif ? ["on", "actif"] : c.efface_le ? ["wait", `s'efface le ${dateOnly(c.efface_le)}`] : (c.a_valider || c.parent_en_attente) ? ["wait", c.a_valider ? "à valider" : "accord parental attendu"] : ["off", "bloqué"];
   const node = (c, kind) => {
     const [cls, label] = status(c);
+    const also = c.role !== "coach" || !c.coach ? "" : kind === "kid" ? "et coach" : `et élève ${of(c.coach.nom)}`;
     const tags = [c.admin ? '<span class="chip warn">admin</span>' : "", c.testeur || c.admin ? '<span class="chip good">bêta</span>' : "",
       c.garmin ? `<span class="chip good" title="${c.donnees ? "montre reliée, données reçues" : "montre reliée"}">montre</span>` : "",
       c.coros ? `<span class="chip good" title="montre COROS reliée">COROS</span>` : ""].join("");
-    return `<button type="button" class="node ${kind} ${cls}" data-goto="${c.id}" title="${esc(label)} · dernière connexion : ${esc(day(c.derniere_connexion))}">
-      <i class="dot"></i><span><b>${esc(c.nom)}</b><small>${esc(c.identifiant)}${c.moi ? " · toi" : ""}</small>${tags ? `<em>${tags}</em>` : ""}</span></button>`;
+    return `<button type="button" class="node ${kind}${kind === "kid" && c.role === "coach" ? " twice" : ""} ${cls}" data-goto="${c.id}" title="${esc(label)} · dernière connexion : ${esc(day(c.derniere_connexion))}">
+      <i class="dot"></i><span><b data-sans-logo>${esc(c.nom)}</b><small>${esc(c.identifiant)}${c.moi ? " · toi" : ""}</small>${also ? `<small class="also" data-sans-logo>${also}</small>` : ""}${tags ? `<em>${tags}</em>` : ""}</span></button>`;
   };
   const column = (head, members, empty) => `<div class="org-col">${head}
     ${members.length ? `<div class="org-kids">${members.map((k) => node(k, "kid")).join("")}</div>` : `<p class="hint org-empty">${empty}</p>`}</div>`;
   const cols = coachs.map((c) => column(node(c, "coach"), kids.get(c.identifiant), "Aucun élève pour l'instant."));
   if (alone.length) cols.push(column('<div class="node group"><span><b>Sans coach</b><small>coureurs qui n\\'ont pas encore choisi</small></span></div>', alone, ""));
-  const students = list.filter((c) => c.role === "eleve").length;
+  const students = list.filter((c) => c.role !== "solo" && c.coach).length;
   $("#org").innerHTML = `<div class="org-tree"><div class="org-root"><b>Foulée</b><small>${coachs.length} coach${coachs.length > 1 ? "s" : ""} · ${students} élève${students > 1 ? "s" : ""}${alone.length ? ` · ${alone.length} sans coach` : ""}</small></div>
     <div class="org-cols ${cols.length === 1 ? "single" : ""}">${cols.join("")}</div></div>`;
 }
@@ -299,7 +310,7 @@ document.addEventListener("click", async (e) => {
       if (!wanted) return;
       await call("PUT", `/api/en-ligne/admin/comptes/${c.id}`, wanted); say(`${c.nom} est de nouveau un compte d'élève.`, true);
     }
-    else if (b.dataset.role) { if (!confirm("En faire un compte coach ? Il quitte son groupe. Une erreur ? « Repasser élève » le remet comme avant, pendant une semaine.")) return; await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.role}`, { role: "coach" }); say("C'est un compte coach.", true); }
+    else if (b.dataset.role) { if (!confirm("En faire un compte coach ? Il quitte son groupe ; il pourra reprendre un coach, dans ses Réglages. Une erreur ? « Repasser élève » le remet comme avant, pendant une semaine.")) return; await call("PUT", `/api/en-ligne/admin/comptes/${b.dataset.role}`, { role: "coach" }); say("C'est un compte coach.", true); }
     else if (b.dataset.password) { if (!confirm("Lui donner un nouveau mot de passe ? Ses sessions se ferment.")) return; const r = await call("POST", `/api/en-ligne/admin/comptes/${b.dataset.password}/mot-de-passe`);
       showOnce(state.comptes.find((c) => String(c.id) === b.dataset.password)?.nom || "", r.mot_de_passe); }
     else if (b.dataset.delete) { if (!confirm(`Supprimer le compte de ${b.dataset.name} et tout ce qu'il contient ? C'est définitif.`)) return; await call("DELETE", `/api/en-ligne/admin/comptes/${b.dataset.delete}`); say("Compte supprimé.", true); }
@@ -391,6 +402,8 @@ tr.flash td { animation: flash 1.6s ease-out; }
 .node .chip { font-size: 11px; padding: 0 6px; }
 .node.coach { border-color: #3a4743; background: var(--surface); box-shadow: inset 3px 0 0 var(--good); }
 .node.group { border-style: dashed; cursor: default; background: transparent; justify-content: center; text-align: center; }
+.node small.also { color: var(--ink-2); }
+.node.twice { border-style: dashed; }
 .node .dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; flex: none; background: var(--good); }
 .node.wait .dot { background: var(--warn); } .node.off .dot { background: var(--bad); } .node.off b { color: var(--muted); }
 .org-kids { display: flex; flex-direction: column; gap: 8px; margin-left: 20px; padding: 8px 0 0 18px; }
@@ -708,6 +721,7 @@ Chacun peut le fermer ; une nouvelle annonce réapparaît.</p>
 {_switch("calendrier", "Calendrier d'entraînement", "Le calendrier Garmin Connect (ou un agenda) de chacun, relu à chaque synchro.")}
 {_switch("claude", "Le connecteur Claude", "Claude (claude.ai, l'appli de bureau, le téléphone) lit les données Foulée de ceux qui l'autorisent, compte par compte. Retiré : plus aucune connexion de Claude ne passe.")}
 {_switch("parcours", "Parcours", "Des boucles faites pour la séance de chacun, dans sa zone, à garder et à courir. Son moteur s'installe sur le serveur (rubrique « Commandes »). Retiré : la page disparaît, ce que chacun a gardé reste.")}
+{_switch("coros", "Montres COROS", "Relier une montre COROS comme une Garmin : séances, sommeil et VFC, calendrier, envoi des séances et des parcours. Retirées : leur synchro s'arrête, ce qui est arrivé reste.")}
 </div>
 <p class="hint">Une fonction retirée disparaît des Réglages et de la mise en route de tous ; les montres continuent
 d'envoyer leurs données.</p></div>

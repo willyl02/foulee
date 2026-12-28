@@ -652,9 +652,9 @@ def account_dict(row: sqlite3.Row, conn: sqlite3.Connection | None = None) -> di
 
 
 def is_double(row) -> bool:
-    """L'administrateur coach qui est aussi l'élève d'un coach : « Mes élèves » et « Mon coach » sur un seul compte
-    (pour déboguer et essayer les deux côtés). Un compte coach n'a de coach_id que dans ce cas."""
-    return row["role"] == "coach" and bool(row["admin"]) and bool(row["coach_id"])
+    """Un coach qui a lui-même un coach (la double casquette) : « Mes élèves » et « Mon coach » sur un seul compte. Un
+    compte coach n'a de coach_id que dans ce cas."""
+    return row["role"] == "coach" and bool(row["coach_id"])
 
 
 def as_student(row) -> dict:
@@ -663,14 +663,16 @@ def as_student(row) -> dict:
 
 
 def join_as_student(conn: sqlite3.Connection, account_id: int, code: str) -> dict:
-    """L'administrateur coach rejoint le groupe d'un autre coach avec un code d'invitation élève de ce coach."""
+    """Un coach rejoint aussi le groupe d'un autre coach, avec un code d'invitation élève de celui-ci."""
+    if conn.execute("SELECT coach_id FROM comptes WHERE id = ?", (account_id,)).fetchone()["coach_id"]:
+        raise RelayError("Tu as déjà un coach : quitte son groupe d'abord.")
     row = _invitation(conn, code)
     if row["role"] != "eleve":
         raise RelayError("Il faut un code d'invitation élève, donné par le coach que tu veux rejoindre.")
     if row["coach_id"] == account_id:
         raise RelayError("Ce code est le tien : demande-le au coach que tu veux rejoindre.")
-    conn.execute("UPDATE comptes SET coach_id = ? WHERE id = ? AND role = 'coach' AND admin = 1",
-                 (row["coach_id"], account_id))
+    cancel_coach_request(conn, account_id)      # ce qu'il demandait à un autre ne tient plus
+    conn.execute("UPDATE comptes SET coach_id = ? WHERE id = ? AND role = 'coach'", (row["coach_id"], account_id))
     conn.execute("UPDATE invitations SET utilisee_par = ?, utilisee_le = ? WHERE code = ?", (account_id, now(), row["code"]))
     return account_dict(conn.execute("SELECT * FROM comptes WHERE id = ?", (account_id,)).fetchone(), conn)
 
@@ -731,7 +733,7 @@ def _forget_work(conn: sqlite3.Connection, student_id: int) -> None:
 
 def leave_coach(conn: sqlite3.Connection, account_id: int, *, removed: bool = False, gone: bool = False) -> None:
     """Il n'a plus de coach, son compte reste : un élève devient un compte sans coach (son espace, sa montre, ses
-    propres plans ne bougent pas), un administrateur à double casquette reste coach. Ce qu'il partageait, les séances et
+    propres plans ne bougent pas), un coach qui avait un coach reste coach. Ce qu'il partageait, les séances et
     les plans de son ancien coach et leurs conversations sont effacés. ``removed`` : c'est le coach qui le retire (``gone`` :
     il a quitté Foulée) ; son accueil le lui dit."""
     row = conn.execute("SELECT c.role, c.coach_id, k.nom AS coach FROM comptes c LEFT JOIN comptes k ON k.id = c.coach_id "
@@ -741,7 +743,7 @@ def leave_coach(conn: sqlite3.Connection, account_id: int, *, removed: bool = Fa
     _forget_sharing(conn, account_id)
     _forget_work(conn, account_id)
     answer = json.dumps({"accepte": False, "retire": True, **({"parti": True} if gone else {}), "nom": row["coach"], "le": now()},
-                        ensure_ascii=False) if removed and row["role"] == "eleve" else None
+                        ensure_ascii=False) if removed else None
     conn.execute("UPDATE comptes SET role = CASE role WHEN 'eleve' THEN 'solo' ELSE role END, coach_id = NULL, "
                  "coach_demande = NULL, coach_demande_le = NULL, coach_relance_le = NULL, coach_reponse = ? WHERE id = ?",
                  (answer, account_id))
@@ -796,7 +798,7 @@ def demote(conn: sqlite3.Connection, account_id: int, *, coach_id: int | None, h
     group = [r["id"] for r in conn.execute("SELECT id FROM comptes WHERE coach_id = ? AND role != 'solo'", (account_id,))]
     followed = []
     for student in group:
-        # l'administrateur à double casquette peut être l'un d'eux : il ne devient pas son propre élève
+        # un coach qui a un coach peut être l'un d'eux : il ne devient pas son propre élève
         if heir is None or heir["id"] == student:
             leave_coach(conn, student, removed=True)
         else:
@@ -895,7 +897,7 @@ def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
     for student in conn.execute("SELECT id FROM comptes WHERE coach_id = ?", (account_id,)).fetchall():
         leave_coach(conn, student["id"], removed=True, gone=True)
     conn.execute("UPDATE comptes SET ancien_coach = NULL WHERE ancien_coach = ?", (account_id,))
-    garmin.unlink_all(conn, account_id)
+    garmin.unlink(conn, account_id)
     coros.unlink(conn, account_id)
     espaces.erase(account_id)  # sa base Foulée sur le serveur, s'il en avait une
     enligne_retours.erase(account_id)  # les captures jointes à ses messages
@@ -1131,12 +1133,13 @@ def coaches(conn: sqlite3.Connection) -> list[dict]:
 
 
 def coach_choice(conn: sqlite3.Connection, account_id: int) -> dict:
-    """Pour la mise en route : son coach s'il en a un, sa demande en attente, sinon la liste des coachs."""
+    """Pour la mise en route et les réglages : son coach s'il en a un, sa demande en attente, sinon la liste des coachs. Un coach
+    peut en avoir un aussi : n'importe lequel, sauf lui."""
     row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account_id,)).fetchone()
     if row is None:
         raise RelayError("Compte introuvable.")
     mine = conn.execute("SELECT id, nom FROM comptes WHERE id = ?", (row["coach_id"],)).fetchone() \
-        if row["role"] == "eleve" and row["coach_id"] else None
+        if row["role"] != "solo" and row["coach_id"] else None
     asked = conn.execute("SELECT id, nom FROM comptes WHERE id = ? AND role = 'coach' AND actif = 1",
                          (row["coach_demande"],)).fetchone() if row["coach_demande"] and not mine else None
     try:
@@ -1146,7 +1149,7 @@ def coach_choice(conn: sqlite3.Connection, account_id: int) -> dict:
     return {"role": row["role"], "mon_coach": dict(mine) if mine else None,
             "demande": {**dict(asked), "le": row["coach_demande_le"], "relancable": _can_remind(row)} if asked else None,
             "reponse": answer,
-            "coachs": [] if row["role"] == "coach" or mine else coaches(conn)}
+            "coachs": [] if mine else [c for c in coaches(conn) if c["id"] != account_id]}
 
 
 def _can_remind(row: sqlite3.Row) -> bool:
@@ -1175,8 +1178,6 @@ def seen_answer(conn: sqlite3.Connection, account_id: int) -> None:
 def ask_coach(conn: sqlite3.Connection, account_id: int, coach_id: int) -> dict:
     """Demande à rejoindre le groupe d'un coach ; il l'accepte (ou non) dans « Mes élèves »."""
     choice = coach_choice(conn, account_id)
-    if choice["role"] == "coach":
-        raise RelayError("Un compte coach ne rejoint pas le groupe d'un autre coach.")
     if choice["mon_coach"]:
         raise RelayError("Tu as déjà un coach.")
     target = next((c for c in choice["coachs"] if c["id"] == coach_id), None)
@@ -1189,7 +1190,8 @@ def ask_coach(conn: sqlite3.Connection, account_id: int, coach_id: int) -> dict:
 
 def cancel_coach_request(conn: sqlite3.Connection, account_id: int) -> None:
     """La demande s'arrête, avec ce qu'il avait choisi de partager : l'accord valait pour ce coach-là."""
-    conn.execute("DELETE FROM accords WHERE eleve_id = (SELECT id FROM comptes WHERE id = ? AND role = 'solo')", (account_id,))
+    conn.execute("DELETE FROM accords WHERE eleve_id = (SELECT id FROM comptes WHERE id = ? AND role != 'eleve' "
+                 "AND coach_id IS NULL)", (account_id,))
     conn.execute("UPDATE comptes SET coach_demande = NULL, coach_demande_le = NULL, coach_relance_le = NULL, "
                  "coach_reponse = NULL WHERE id = ?", (account_id,))
 
@@ -1197,20 +1199,20 @@ def cancel_coach_request(conn: sqlite3.Connection, account_id: int) -> None:
 def coach_requests(conn: sqlite3.Connection, coach_id: int) -> list[dict]:
     """Les coureurs qui demandent à rejoindre ce coach (« Mes élèves »)."""
     rows = conn.execute("SELECT id, nom, identifiant, coach_demande_le FROM comptes WHERE coach_demande = ? AND actif = 1 "
-                        "AND role = 'solo' ORDER BY coach_demande_le", (coach_id,))
+                        "AND role != 'eleve' AND coach_id IS NULL ORDER BY coach_demande_le", (coach_id,))
     return [{"id": r["id"], "nom": r["nom"], "identifiant": r["identifiant"], "le": r["coach_demande_le"]} for r in rows]
 
 
 def answer_coach_request(conn: sqlite3.Connection, coach_id: int, student_id: int, accept: bool) -> dict:
-    """Le coach accepte (le coureur devient son élève) ou refuse la demande."""
-    # « solo » : un coureur qui a rejoint un autre coach entre-temps ne se prend plus
-    row = conn.execute("SELECT * FROM comptes WHERE id = ? AND coach_demande = ? AND role = 'solo'",
+    """Le coach accepte (le coureur devient son élève ; un coach reste coach, et le devient aussi) ou refuse la demande."""
+    # sans coach : un coureur qui en a rejoint un autre entre-temps ne se prend plus
+    row = conn.execute("SELECT * FROM comptes WHERE id = ? AND coach_demande = ? AND role != 'eleve' AND coach_id IS NULL",
                        (student_id, coach_id)).fetchone()
     if row is None:
         raise RelayError("Cette demande n'existe plus.")
     if accept:
-        conn.execute("UPDATE comptes SET role = 'eleve', coach_id = ?, coach_demande = NULL, coach_demande_le = NULL, "
-                     "coach_relance_le = NULL WHERE id = ?", (coach_id, student_id))
+        conn.execute("UPDATE comptes SET role = CASE role WHEN 'coach' THEN 'coach' ELSE 'eleve' END, coach_id = ?, "
+                     "coach_demande = NULL, coach_demande_le = NULL, coach_relance_le = NULL WHERE id = ?", (coach_id, student_id))
     else:
         cancel_coach_request(conn, student_id)
     coach = conn.execute("SELECT nom FROM comptes WHERE id = ?", (coach_id,)).fetchone()["nom"]

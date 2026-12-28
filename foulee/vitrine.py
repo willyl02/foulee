@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Res
 from . import __version__, config, francais, retours
 
 SITE_DIR = Path(__file__).with_name("site")
-UPDATED = "26 décembre 2026"
+UPDATED = "28 décembre 2026"
 PAGES = {"/": "index.html", "/confidentialite": "confidentialite.html", "/conditions": "conditions.html"}
 LOGO = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#182020"/>'
         '<rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5" height="5.5" '
@@ -53,8 +53,9 @@ def render(name: str) -> str:
 NOTICE = SITE_DIR / "notice-foulee-en-ligne.pdf"
 PRESENTATION = SITE_DIR / "presentation-foulee-acct.pdf"
 # Les guides (docs/guides, construits par scripts/notice/pdf.py) : adresse publique -> (fichier, nom à l'enregistrement)
-GUIDES = {"/guide-eleve.pdf": (SITE_DIR / "guide-eleve-foulee-en-ligne.pdf", "Foulée en ligne, guide de l'élève.pdf"),
-          "/guide-coach.pdf": (SITE_DIR / "guide-coach-foulee-en-ligne.pdf", "Foulée en ligne, guide du coach.pdf")}
+GUIDES = {f"/guide-{key}.pdf": (SITE_DIR / f"guide-{key}-foulee-en-ligne.pdf", f"Foulée en ligne, {name}.pdf") for key, name in (
+    ("eleve", "guide de l'élève"), ("coach", "guide du coach"), ("atelier", "guide de l'Atelier"), ("parcours", "guide de Parcours"),
+    ("coros", "guide des montres COROS"))}
 
 
 def _pdf(path: Path, name: str) -> FileResponse:
@@ -73,10 +74,15 @@ def presentation_response() -> FileResponse:
     return _pdf(PRESENTATION, "Foulée, présentation pour les membres de l'ACCT.pdf")
 
 
-def guide_response(path: str) -> FileResponse:
-    """Le guide de l'élève ou du coach."""
-    file, name = GUIDES[path]
-    return _pdf(file, name)
+def serve_guides(app: FastAPI) -> None:
+    """Chaque guide à son adresse, sur le site comme dans l'appli."""
+    def guide(path: str):
+        def answer() -> FileResponse:
+            return _pdf(*GUIDES[path])
+        return answer
+
+    for path in GUIDES:
+        app.get(path)(guide(path))
 
 
 def create_site_app() -> FastAPI:
@@ -127,13 +133,7 @@ def create_site_app() -> FastAPI:
     def presentation() -> FileResponse:
         return presentation_response()
 
-    @app.get("/guide-eleve.pdf")
-    def guide_student() -> FileResponse:
-        return guide_response("/guide-eleve.pdf")
-
-    @app.get("/guide-coach.pdf")
-    def guide_coach() -> FileResponse:
-        return guide_response("/guide-coach.pdf")
+    serve_guides(app)
 
     @app.get("/robots.txt", response_class=PlainTextResponse)
     def robots() -> str:

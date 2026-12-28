@@ -26,6 +26,11 @@ TILES = "http://127.0.0.1:8799"
 LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+def want(*names):
+    """Faut-il aller jusqu'à cette page ? Oui si l'une de ces captures est demandée."""
+    return not ONLY or any(name in ONLY for name in names)
+
+
 def tiles(route):
     """Le fond d'OpenStreetMap est remplacé par celui de la carte d'exemple (carte_demo.py), s'il tourne."""
     try:

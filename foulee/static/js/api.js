@@ -1,6 +1,8 @@
 // Accès à l'API locale de Foulée. Les requêtes qui modifient quelque chose
 // portent l'en-tête X-Foulee, exigé par le serveur.
 
+import { listen } from "./logos-marques.js";
+
 const cache = new Map();
 const CACHE_MS = 20000;
 let profileId = null;  // profil pour lequel la page est ouverte (vérifié par le serveur à chaque requête)
@@ -64,7 +66,7 @@ async function request(method, path, body) {
   }
   const response = await reach(path, options);
   if (!response.ok) throw await failure(response);
-  return response.status === 204 ? null : response.json();
+  return response.status === 204 ? null : listen(await response.json());
 }
 
 export function get(path, params, { fresh = false } = {}) {

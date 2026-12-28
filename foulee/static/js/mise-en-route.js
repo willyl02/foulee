@@ -159,7 +159,7 @@ function coachWelcome(body, name, { boot, toast, next, finish, refreshBoot, say 
     <h2 class="mer-sub">Et toi, quelle montre as-tu ?</h2>
     <p class="hint">Foulée peut aussi suivre tes propres séances, ta forme et ton objectif. C'est facultatif, et tes élèves n'en voient rien.</p>
     ${brandCards(boot, { other: "Je n'en relie pas : ouvrir « Mes élèves »" })}
-    <p class="hint">Tu changes d'avis quand tu veux : Réglages → Connexions → « Relancer la mise en route ».</p>`;
+    <p class="hint">Tu changes d'avis quand tu veux : Réglages → Connexions → « Relancer la mise en route ». Tu as un coach, toi aussi ? Dis-le dans Réglages → Coach et élèves.</p>`;
   body.querySelectorAll("[data-brand]").forEach((card) => card.addEventListener("click", async () => {
     const brand = card.dataset.brand;
     try { await say({ montre: brand }); } catch (err) { toast(err.message, { error: true }); return; }

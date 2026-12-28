@@ -35,7 +35,7 @@ def member(fake):
     garmin.save_app("11111111-2222-3333-4444-555555555555", "secret-de-test", "relais.foulee.test")
     with store.session() as conn:
         account = store.create_account(conn, ident="lucas", name="Lucas B.", password=PASSWORD, role="solo")["id"]
-        service.update(conn, {"coros": "tous"})
+        service.update(conn, {"coros": True})
     with espaces.using(account), db.session() as conn:
         db.set_setting(conn, "vma_kmh", 16.0)
     link(fake, account)

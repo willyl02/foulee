@@ -1,5 +1,6 @@
-// Les fenêtres de Foulée : une question, un texte à donner, un geste qui efface tout. Les mêmes partout, à la place de
-// celles du navigateur (« app.foulee-coach.com indique… »), qui ne disent ni ce qui se passe ni sur quoi on clique.
+// Les fenêtres de Foulée : une question, un texte à donner. Les mêmes partout, à la place de celles du navigateur
+// (« app.foulee-coach.com indique… »), qui ne disent ni ce qui se passe ni sur quoi on clique. (Délier une montre et effacer
+// ce qu'elle a laissé : delier.js.)
 import { escape } from "./format.js";
 
 /** Une fenêtre au-dessus de la page ; un clic à côté, Échap ou « Précédent » la ferment. */
@@ -47,25 +48,5 @@ export function askText(title, { text = "", value = "", okLabel = "Enregistrer",
     input.select();
     dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok" && input.value.trim() ? input.value.trim() : null));
-  });
-}
-
-/** Un geste qui efface tout l'espace en ligne : il faut taper EFFACER, un clic par erreur ne suffit pas. */
-export function askErase(question) {
-  const end = question.indexOf("? ");
-  const [title, rest] = end < 0 ? [question, ""] : [question.slice(0, end + 1), question.slice(end + 2)];
-  return new Promise((resolve) => {
-    const dialog = openDialog(`<form class="dlg dlg-ask" method="dialog">
-      <div class="dlg-head"><h2>${escape(title)}</h2>${rest ? `<p>${escape(rest)}</p>` : ""}</div>
-      <div class="dlg-body"><p class="dlg-erase"><b>Tout ton espace Foulée sera effacé</b> : séances, sommeil, vues, réglages, historique. Ça ne se défait pas.</p>
-        <label class="field"><span>Pour confirmer, tape EFFACER</span><input type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"></label></div>
-      <div class="dlg-foot"><button class="btn" value="cancel" type="button" data-cancel>Annuler</button><button class="btn btn-primary" value="ok" type="submit" disabled>Tout effacer</button></div>
-    </form>`);
-    const input = dialog.querySelector("input");
-    const ok = dialog.querySelector("[value='ok']");
-    input.focus();
-    input.addEventListener("input", () => { ok.disabled = input.value.trim().toUpperCase() !== "EFFACER"; });
-    dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"));
   });
 }

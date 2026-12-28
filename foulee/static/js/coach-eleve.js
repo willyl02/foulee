@@ -12,7 +12,8 @@ import {
 import { brandOf } from "./marques.js";
 import { goLink } from "./relier.js";
 import { clubLogoURL } from "./settings-club.js";
-import { ask, askErase } from "./fenetres.js";
+import { leaveGarmin } from "./delier.js";
+import { ask } from "./fenetres.js";
 
 const CHOICES = [
   ["seances", "Tes séances des 4 dernières semaines", "En résumé : date, sport, distance, durée, allure, FC, charge, effet d'entraînement, tours, renfo, ta description. Jamais celles venues de Strava."],
@@ -291,8 +292,8 @@ function bindWatch(ctx, page, data, first) {
   });
   page.querySelector("[data-watch-unlink]")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget; // après un await, e.currentTarget ne vaut plus rien
-    const text = "Délier ton compte Garmin ? Foulée perd le droit d'y déposer des séances (l'autorisation est aussi retirée chez Garmin). Les séances déjà envoyées restent dans ton calendrier Garmin.";
-    if (!(await (isOnline(ctx.boot) ? askErase(text) : ask(text, "Délier")))) return;  // en ligne, délier efface l'espace
+    if (isOnline(ctx.boot)) { if (await leaveGarmin(toast)) { ctx.refresh?.(); renderMyCoach(ctx); } return; }
+    if (!(await ask("Délier ton compte Garmin ? Foulée perd le droit d'y déposer des séances (l'autorisation est aussi retirée chez Garmin). Les séances déjà envoyées restent dans ton calendrier Garmin.", "Délier"))) return;
     btn.disabled = true;
     try { await api.del("/api/coach/garmin"); toast("Compte Garmin délié."); renderMyCoach(ctx); }
     catch (err) { toast(err.message, { error: true }); btn.disabled = false; }

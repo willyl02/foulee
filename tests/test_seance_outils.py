@@ -155,3 +155,41 @@ console.log(JSON.stringify([SPORTS.map(([k]) => k), SPORTS.map(([k]) => k).filte
 """)
     sports, paced, default = json.loads(out)
     assert set(paced) == workout_fit.PACE_SPORTS & set(sports) and default == 15
+
+
+FIELDS = """
+const { blockForm, readBlock } = await import("./js/bloc-editor.js");
+const { BRIQUES } = await import("./js/seance-outils.js");
+/** Un bloc à l'écran, sans navigateur : ses champs, et ce qu'on y tape. */
+function screen(block) {
+  const html = blockForm(block, 0, 1);
+  const input = (k) => new RegExp(`data-k="${k}"[^>]*? value="([^"]*)"`).exec(html)?.[1];
+  const chosen = (k) => new RegExp(`data-k="${k}"[^]*?<option value="(\\\\w+)" selected`).exec(html)?.[1];
+  const fields = {};
+  for (const k of ["nom", "repetitions", "qty", "pct_vma", "rest", "recup_texte", "note"]) if (input(k) !== undefined) fields[k] = { value: input(k) };
+  for (const k of ["genre", "unit", "effort", "restunit"]) fields[k] = { value: chosen(k) };
+  const el = { dataset: { suit: /data-suit="([^"]*)"/.exec(html)?.[1] ?? "" }, querySelector: (s) => fields[/data-k="(\\w+)"/.exec(s)[1]] ?? null };
+  let now = block;
+  return (k, ...values) => { for (const value of values) { fields[k].value = value; now = readBlock(el, now); } return `${now.nom} | ${fields.nom.value}`; };
+}
+"""
+
+
+def test_the_name_of_a_block_follows_its_size(tmp_path):
+    """« 200 m » corrigé en 300 m devient « 300 m » : ce nom s'affiche sur la montre. Un nom écrit à la main ne bouge plus."""
+    assert _module(tmp_path, FIELDS + """
+let type = screen(BRIQUES["vma-200"]);
+console.log(type("qty", "20", "2", "", "3", "30", "300"));   // chiffre par chiffre, en passant par un champ vide
+console.log(type("repetitions", "6"));
+type = screen(BRIQUES["vma-3min"]);
+console.log(type("qty", "2,5"));
+type = screen(BRIQUES["vma-30"]);
+console.log(type("qty", "45"), "/", type("rest", "15"));
+type = screen(BRIQUES["vma-200"]);
+console.log(type("nom", "Dans le virage"), "/", type("qty", "100"));
+type = screen(BRIQUES.seuil);
+console.log(type("qty", "12"));
+type = screen({ ...BRIQUES["vma-200"], distance_m: 300 });   // gardé avant : son nom ne dit pas sa taille, on n'y touche pas
+console.log(type("qty", "400"));
+""").splitlines() == ["300 m | 300 m", "300 m | 300 m", "2 min 30 | 2 min 30", "45/30 | 45/30 / 45/15 | 45/15",
+                      "Dans le virage | Dans le virage / Dans le virage | Dans le virage", "Seuil | Seuil", "200 m | 200 m"]

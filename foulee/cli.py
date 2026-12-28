@@ -802,14 +802,15 @@ def _relay_garmin_data(args: argparse.Namespace) -> int:
             _say("✓ Santé et activités autorisées : Garmin enverra ses données à chaque synchro.")
             return 0
         _say(f"« {ident} » : accord {'donné' if row['donnees'] else 'pas donné'} pour recevoir ses données Garmin.")
-        _say("Ne le change qu'à la demande du coureur : retirer l'accord efface ce qui a été reçu pour lui.")
+        _say("Ne le change qu'à la demande du coureur. Retirer l'accord arrête la réception ; ce qui est déjà arrivé reste dans "
+             "son espace, et lui seul l'efface, dans ses Réglages.")
         answer = _ask("Recevoir ses données Garmin ? (oui/non)", "oui" if row["donnees"] else "non").lower()
         if answer not in ("oui", "non"):
             _say("Réponds par oui ou par non.")
             return 1
         garmin.set_data_consent(conn, account["id"], answer == "oui")
     _say("✓ Accord donné : ses prochaines synchros arriveront sur le relais." if answer == "oui"
-         else "✓ Accord retiré : plus rien n'est gardé pour lui, et ce qui avait été reçu est effacé.")
+         else "✓ Accord retiré : plus rien n'arrive pour lui. Ce qu'il a déjà dans Foulée y reste.")
     return 0
 
 

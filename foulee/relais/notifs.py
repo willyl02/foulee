@@ -213,19 +213,22 @@ def page(conn: sqlite3.Connection, account: sqlite3.Row) -> dict:
     from .. import enligne_recap
 
     current = settings(conn, account["id"])
-    role, online = account["role"], enligne_recap.possible(account["id"])
+    role, online, double = account["role"], enligne_recap.possible(account["id"]), store.is_double(account)
+    writes = {"coach": "Un message d'un élève", "double": "Un message d'un élève, ou de ton coach"}
 
     def concerns(key: str, who: str) -> bool:
         if who in ("en_ligne", "admin"):
             return online and (who == "en_ligne" or bool(account["admin"]))
-        return key == "coach_reponse" if role == "solo" else who in ("tous", role)  # sans coach : la réponse à sa demande
+        if key == "coach_reponse":              # sans coach : la réponse à sa demande ; un coach peut en faire une aussi
+            return role != "coach" or double or bool(account["coach_demande"])
+        return role != "solo" and (who in ("tous", role) or (double and who == "eleve"))
 
     last = conn.execute("SELECT * FROM notifications_envois WHERE compte_id = ? ORDER BY id DESC LIMIT 1",
                         (account["id"],)).fetchone()
     pending = _pending(current)
     shown = {key: value for key, value in current.items() if key not in ("verification", "recap")}
     return {"reglages": shown,
-            "evenements": [{"cle": k, "libelle": label if role != "coach" or k != "message" else "Un message d'un élève"}
+            "evenements": [{"cle": k, "libelle": writes.get("double" if double else role, label) if k == "message" else label}
                            for k, (who, label) in EVENTS.items() if concerns(k, who)],
             "abonnement": f"{current['ntfy']['serveur']}/{current['ntfy']['sujet']}",
             "email_pret": courriel.ready(),

@@ -5,7 +5,8 @@ import * as F from "./format.js";
 import { homeNews, listsWatch, wireHomeNews } from "./accueil-en-ligne.js";
 import { WATCH_STEPS, tutorial, wireTutorials } from "./tuto.js";
 import { icon } from "./icons.js";
-import { ask, askErase } from "./fenetres.js";
+import { eraseGarmin, leaveGarmin, leftHTML, stopGarmin } from "./delier.js";
+import { ask } from "./fenetres.js";
 import { corosOpen } from "./marques.js";
 import { goLink, whenBack } from "./relier.js";
 
@@ -85,6 +86,7 @@ export const CHANGE_GARMIN = "Changer de compte Garmin ? Garmin va relier le com
 /** La montre Garmin du compte : relier, « Recevoir mes données Garmin », délier (Réglages et mise en route). ``retour`` : la page
  *  où Garmin ramène, si ce n'est pas celle de l'adresse. */
 export function watchPanel(box, { toast, onChange, guide = false, retour }) {
+  const changed = () => { paint(); onChange?.(); };
   const paint = async () => {
     let g;
     try { g = (await api.get("/api/en-ligne/moi", null, { fresh: true })).garmin || {}; } catch (err) {
@@ -94,7 +96,7 @@ export function watchPanel(box, { toast, onChange, guide = false, retour }) {
     if (!g.disponible) {
       box.innerHTML = `<p class="computed">${icon("info")}<span>La liaison avec Garmin n'est pas encore branchée sur ce serveur.</span></p>`;
     } else if (!g.relie) {
-      box.innerHTML = `<p>Tu te connectes à ton compte Garmin Connect, sur le site de Garmin, et tu cliques sur « Accepter » : Foulée se rouvre ici. Laisse toutes les cases cochées : elles permettent de recevoir tes activités et tes données de santé, et d'envoyer des séances sur ta montre.</p>
+      box.innerHTML = `${leftHTML("montre Garmin", g.reste, "La suite reprend dès que tu relies ta montre.")}<p>Tu te connectes à ton compte Garmin Connect, sur le site de Garmin, et tu cliques sur « Accepter » : Foulée se rouvre ici. Laisse toutes les cases cochées : elles permettent de recevoir tes activités et tes données de santé, et d'envoyer des séances sur ta montre.</p>
         <p class="hint">Au retour, coche « Recevoir mes données Garmin » : c'est ton accord pour qu'elles arrivent dans Foulée.</p>
         <div class="inline-actions"><button class="btn btn-primary" type="button" data-link>${icon("watch")}Relier ma montre Garmin</button>
         <button class="btn btn-ghost" type="button" data-refresh hidden>${icon("check")}J'ai accepté chez Garmin</button></div>
@@ -103,8 +105,8 @@ export function watchPanel(box, { toast, onChange, guide = false, retour }) {
     } else {
       box.innerHTML = `<p class="computed ok">${icon("watch")}<span>Montre Garmin reliée${g.relie_le ? ` depuis le ${F.escape(F.dateLong(g.relie_le.slice(0, 10), { weekday: false }))}` : ""}.</span></p>
         <label class="co-check ol-consent"><input type="checkbox" data-consent ${g.donnees ? "checked" : ""}>
-          <span><b>Recevoir mes données Garmin</b> : séances, journée, sommeil, fréquence cardiaque et VFC, poids… Ce sont des données de santé : elles ne servent qu'à ton tableau de bord (et à ce que tu choisis de partager avec ton coach), jamais à une IA ni à quelqu'un d'autre. Décocher efface tout ton espace Foulée.</span></label>
-        ${g.donnees ? `<p class="hint">${F.count(g.recus || 0, "envoi")} de Garmin ces 7 derniers jours. Tes données arrivent à chaque synchro de ta montre, à partir du jour où tu l'as reliée.</p>` : ""}
+          <span><b>Recevoir mes données Garmin</b> : séances, journée, sommeil, fréquence cardiaque et VFC, poids… Ce sont des données de santé : elles ne servent qu'à ton tableau de bord (et à ce que tu choisis de partager avec ton coach), jamais à une IA ni à quelqu'un d'autre. Si tu décoches, plus rien n'arrive ; ce qui est déjà là reste, sauf si tu demandes de l'effacer.</span></label>
+        ${g.donnees ? `<p class="hint">${F.count(g.recus || 0, "envoi")} de Garmin ces 7 derniers jours. Tes données arrivent à chaque synchro de ta montre, à partir du jour où tu l'as reliée.</p>` : leftHTML("montre Garmin", g.reste)}
         <div class="inline-actions"><button class="btn btn-ghost" type="button" data-link="change">${icon("sync")}Changer de compte Garmin</button>
         <button class="btn btn-ghost" type="button" data-refresh hidden>${icon("check")}J'ai accepté chez Garmin</button>
         <button class="btn btn-ghost" type="button" data-unlink>${icon("close")}Délier ma montre</button></div>
@@ -120,17 +122,15 @@ export function watchPanel(box, { toast, onChange, guide = false, retour }) {
         whenBack(box, async () => { const linked = await paint(); onChange?.(); return linked && !change; });
       } catch (err) { button.disabled = false; toast(err.message, { error: true }); }
     });
-    box.querySelector("[data-refresh]")?.addEventListener("click", () => { paint(); onChange?.(); });
+    box.querySelector("[data-refresh]")?.addEventListener("click", changed);
     box.querySelector("[data-consent]")?.addEventListener("change", async (e) => {
       const on = e.target.checked;
-      if (!on && !(await askErase("Ne plus recevoir tes données Garmin ?"))) { e.target.checked = true; return; }
-      try { await api.put("/api/en-ligne/garmin/donnees", { accepte: on }); toast(on ? "C'est noté : tes données arriveront à la prochaine synchro." : "Réception arrêtée, données effacées."); paint(); onChange?.(); }
-      catch (err) { e.target.checked = !on; toast(err.message, { error: true }); }
+      if (!on) { if (await stopGarmin(toast)) changed(); else e.target.checked = true; return; }
+      try { await api.put("/api/en-ligne/garmin/donnees", { accepte: true }); toast("C'est noté : tes données arriveront à la prochaine synchro."); changed(); }
+      catch (err) { e.target.checked = false; toast(err.message, { error: true }); }
     });
-    box.querySelector("[data-unlink]")?.addEventListener("click", async () => {
-      if (!(await askErase("Délier ta montre ? Garmin n'enverra plus rien. Pour relier un autre compte Garmin sans rien perdre, annule et choisis « Changer de compte Garmin »."))) return;
-      try { await api.del("/api/en-ligne/garmin"); toast("Montre déliée."); paint(); onChange?.(); } catch (err) { toast(err.message, { error: true }); }
-    });
+    box.querySelector("[data-unlink]")?.addEventListener("click", async () => { if (await leaveGarmin(toast)) changed(); });
+    box.querySelector("[data-erase-left]")?.addEventListener("click", async () => { if (await eraseGarmin(toast)) changed(); });
     return Boolean(g.relie);
   };
   paint();
