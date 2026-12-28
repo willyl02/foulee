@@ -6,12 +6,8 @@ vues, les objectifs, les Réglages.
 À lancer après captures.py, sur la même démo : ce script garde des séances dans l'Atelier et fait un plan à Camille.
 """
 
-from navigateur import APP, CHROMIUM, ERRORS, FRENCH, ONLY, OUT, context, go, home_on, page_of, shot
+from navigateur import APP, CHROMIUM, ERRORS, FRENCH, OUT, context, go, home_on, page_of, shot, want
 from playwright.sync_api import sync_playwright
-
-
-def want(*names):
-    return not ONLY or any(n in ONLY for n in names)
 
 
 def quiet(page):
@@ -69,22 +65,22 @@ def atelier_course(page):
     quiet(page)
     part(page, "atelier-course", ".at", height=1000)
     part(page, "atelier-course-apercu", ".at-preview")
-    part(page, "atelier-envoi", ".at-actions")
+    part(page, "atelier-envoi", ".at-actions", height=400, pad=14)   # le bas d'une carte : un peu d'air autour du texte
     part(page, "atelier-garmin", ".at-garmin")
     page.click('[data-lib] [data-example="qualite:3:0"]')  # Seuil 3 × 10 min : trois blocs, un de chaque couleur
     page.wait_for_timeout(700)
     page.mouse.move(5, 5)
-    part(page, "atelier-course-bloc", ".co-bforms")
+    part(page, "atelier-course-bloc", ".co-bforms", height=900, pad=10)
     page.click('[data-outil="gammes"]')
     page.click('[data-outil="ld"]')
     page.click('[data-noms="technique"]')
     page.wait_for_timeout(1500)                            # l'éclat du nom qui vient de changer est passé
     page.mouse.move(5, 5)
-    part(page, "atelier-boite", "[data-boite]", height=600, pad=7)
-    part(page, "atelier-nom", ".sn", height=300, pad=7)
+    part(page, "atelier-boite", "[data-boite]", height=600, pad=14)
+    part(page, "atelier-nom", ".sn", height=300, pad=9)
     page.hover('[data-outil="ppg"]')
     page.wait_for_timeout(700)                             # l'info-bulle s'ouvre quand la souris s'arrête
-    together(page, "atelier-bulle", ".so-rang:last-child", ".bulle")
+    together(page, "atelier-bulle", ".so-rang:last-child", ".bulle", pad=9)
     page.mouse.move(5, 5)
 
 
@@ -349,6 +345,14 @@ def settings(page):
             shot(page, name, element="dialog .dlg")
             page.keyboard.press("Escape")
             page.wait_for_timeout(400)
+    if want("delier-montre"):                         # la question, la case « Effacer aussi » cochée
+        go(page, APP + "/#/reglages?section=montre", 3000)
+        page.click("[data-unlink]")
+        page.check("dialog [data-erase]")
+        page.wait_for_timeout(500)
+        shot(page, "delier-montre", element="dialog .dlg")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(400)
 
 
 def coach(browser):

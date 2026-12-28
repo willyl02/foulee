@@ -9,7 +9,7 @@ groupe (Camille, avec 14 mois de données simulées, Hugo et Léna) et un compte
 adresses app.foulee.test, relais.foulee.test et foulee.test y mènent (« --host-resolver-rules » de Chromium).
 
 Avec FOULEE_PARCOURS=http://127.0.0.1:17779 (carte_demo.py doit tourner), la page « Parcours » s'ouvre à tous, et Camille
-habite et court à Saint-Aubin, le village inventé de la carte d'exemple.
+habite et court à Saint-Aubin, le village inventé de la carte d'exemple. Avec FOULEE_COROS=1, des montres COROS (demo_coros.py).
 """
 
 import bisect
@@ -353,6 +353,9 @@ if os.environ.get("FOULEE_PARCOURS"):
     seed_routes(runners["camille"]["id"])
 followed_session(runners["camille"]["id"])
 call("camille", "POST", "/api/coach/echange")              # sa coach la voit aussi
+if os.environ.get("FOULEE_COROS"):
+    from demo_coros import brancher
+    brancher({name: account["id"] for name, account in runners.items()})
 with open(os.path.join(OUT, "comptes.json"), "w", encoding="utf-8") as handle:
     json.dump({"port": PORT, "jetons": tokens, "appareil_admin": admin_device, "ids": {k: v["id"] for k, v in runners.items()},
                "code": signup_code}, handle)

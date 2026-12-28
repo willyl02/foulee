@@ -9,7 +9,7 @@ Les boucles proposées changent à chaque recherche : si celle de la grande imag
 
 import json
 
-from navigateur import APP, CHROMIUM, ERRORS, FRENCH, ONLY, OUT, context, go, page_of, shot
+from navigateur import APP, CHROMIUM, ERRORS, FRENCH, OUT, context, go, page_of, shot, want
 from playwright.sync_api import sync_playwright
 
 WIDE = {"width": 1500, "height": 1000}
@@ -17,10 +17,6 @@ WIDE = {"width": 1500, "height": 1000}
 
 def opened(browser, **options):
     return page_of(context(browser, "camille", **options))
-
-
-def want(*names):
-    return not ONLY or any(name in ONLY for name in names)
 
 
 def quiet(page):

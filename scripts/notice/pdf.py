@@ -60,8 +60,8 @@ def expand(html: str) -> str:
     if "{{CHAPITRES}}" in html:
         parts = sorted((source.parent / "chapitres").glob("*.html"))
         html = html.replace("{{CHAPITRES}}", "\n".join(p.read_text(encoding="utf-8") for p in parts))
-    if "{{REF:" in html:
-        out = subprocess.run(["uv", "run", "--frozen", "python", "scripts/notice/references.py"], cwd=ROOT, check=True,
+    if names := sorted(set(re.findall(r"\{\{REF:(\w+)\}\}", html))):
+        out = subprocess.run(["uv", "run", "--frozen", "python", "scripts/notice/references.py", *names], cwd=ROOT, check=True,
                              capture_output=True, text=True).stdout
         tables = json.loads(out)
         html = re.sub(r"\{\{REF:(\w+)\}\}", lambda m: tables[m[1]], html)

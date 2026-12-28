@@ -11,6 +11,7 @@ les coureurs d'un club et leurs coachs.
 | T'en servir | [app.foulee-coach.com](https://app.foulee-coach.com), avec un code de ton coach ou du club |
 | Comprendre un écran, un réglage, un calcul | [la notice](https://www.foulee-coach.com/notice.pdf) (PDF) : tout y est |
 | Commencer vite | [le guide de l'élève](https://www.foulee-coach.com/guide-eleve.pdf), [le guide du coach](https://www.foulee-coach.com/guide-coach.pdf) |
+| Composer une séance, trouver où courir | [le guide de l'Atelier](https://www.foulee-coach.com/guide-atelier.pdf), [le guide de Parcours](https://www.foulee-coach.com/guide-parcours.pdf) |
 | Présenter Foulée au club | [la présentation](https://www.foulee-coach.com/presentation.pdf) |
 | Faire tourner le serveur | plus bas : [Le serveur du club](#le-serveur-du-club) |
 | Changer le code | plus bas : [Faire évoluer Foulée](#faire-évoluer-foulée), et `CLAUDE.md` |
@@ -612,7 +613,8 @@ zone du coureur. La conception et le plan sont dans `docs/superpowers/`. Propos�
 ### Les montres COROS (nouveauté en test)
 
 Un membre peut relier une montre COROS comme une Garmin : Réglages → Connexions → « Montre COROS ». Ouverte à l'administrateur
-seul pour l'instant ; `/admin` → Bêta et version → « Nouveautés en test » l'ouvre aux testeurs, puis à tous.
+seul pour l'instant ; `/admin` → Bêta et version → « Nouveautés en test » l'ouvre aux testeurs, puis à tous. À donner à qui
+l'essaie : [le guide des montres COROS](https://www.foulee-coach.com/guide-coros.pdf).
 
 **Rien à demander à COROS.** Depuis septembre 2026, il ouvre le même accès à toutes les applications ([Build on COROS
 MCP](https://support.coros.com/hc/en-us/articles/53181619102996-Build-on-COROS-MCP)) : Foulée s'y inscrit tout seul au premier
@@ -747,10 +749,13 @@ part des mêmes captures : `docs/presentation-acct/presentation.html`, puis
 **Le site** (`foulee/site/`, servi par `foulee/vitrine.py`) : des pages HTML sans script. Ses trois téléphones viennent de la même
 démonstration : `scripts/notice/captures_site.py DEMO foulee/site/images`.
 
-**Les guides de l'élève et du coach** (`docs/guides/guide-eleve.html`, `guide-coach.html`, mise en page commune
-`guide.css`) prennent les mêmes captures et partent sur le site en `/guide-eleve.pdf` et `/guide-coach.pdf` :
+**Les guides** (`docs/guides/`, mise en page commune `guide.css`) prennent les mêmes captures : ceux de l'élève, du coach, de
+l'Atelier, de Parcours et des montres COROS. Chacun part sur le site et dans l'appli à son adresse (`/guide-eleve.pdf`,
+`/guide-atelier.pdf`… : `vitrine.GUIDES`) :
 `scripts/notice/pdf.py docs/guides/guide-eleve.html CAPTURES foulee/site/guide-eleve-foulee-en-ligne.pdf
---pied="Foulée en ligne · guide de l'élève"` (et `guide-coach`, « guide du coach »).
+--pied="Foulée en ligne · guide de l'élève"`. Les séances toutes faites et leurs dessins viennent du code de l'Atelier
+(`references.py`, avec Node.js). Celui des montres COROS a ses captures à lui (`FOULEE_COROS=1` pour la démonstration, puis
+`scripts/notice/captures_coros.py`) ; tant qu'elles sont en test, rien n'y mène sur le site.
 
 ```
 foulee/

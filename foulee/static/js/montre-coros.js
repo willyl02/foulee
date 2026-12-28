@@ -12,6 +12,9 @@ const POLL = 2500;  // pendant une lecture, la carte suit où elle en est
 
 const line = (tone, text) => `<p class="computed${tone ? ` ${tone}` : ""}">${icon({ ok: "check", warn: "warning" }[tone] || "info")}<span>${text}</span></p>`;
 
+/** Tant qu'elles sont en test, c'est ici qu'on trouve leur guide : le site n'en parle pas. */
+const GUIDE = `<li>${icon("help")}<span><b>C'est en test</b> : <a href="/guide-coros.pdf" target="_blank" rel="noopener">le guide des montres COROS</a> (PDF) dit ce qui marche déjà, et ce qui manque.</span></li>`;
+
 const ACCEPTED = `<button class="btn btn-ghost" type="button" data-refresh hidden>${icon("check")}J'ai accepté chez COROS</button>`;
 
 /** Pas encore reliée, juste pour ses anciennes séances : une COROS d'avant sa Garmin. */
@@ -44,6 +47,7 @@ function unlinkedHTML(c) {
       <li>${icon("download")}<span><b>Ce qui arrive</b> : tes séances avec leur trace et leurs courbes, ton sommeil, ta VFC, ta récupération et ton calendrier COROS.</span></li>
       <li>${icon("watch")}<span><b>Ce qui part</b> : tes séances de course, de trail et de vélo dans ton calendrier COROS, tes parcours dans ton appli. COROS ne prend pas encore le renfo.</span></li>
       <li>${icon("lock")}<span><b>Pour toi</b> : ce sont des données de santé. Elles ne servent qu'à ton tableau de bord (et à ce que tu choisis de partager avec ton coach), jamais à une IA ni à quelqu'un d'autre. En reliant ta montre, tu acceptes que Foulée les reçoive.</span></li>
+      ${GUIDE}
     </ul>
     ${c.garmin ? line("", "<b>Ton historique Garmin reste là.</b> Tes séances COROS s'ajoutent à la suite, et tu peux garder ta Garmin reliée ou la délier.") : ""}
     <div class="inline-actions"><button class="btn btn-primary" type="button" data-link>${icon("watch")}Relier ma montre COROS</button>
@@ -79,6 +83,7 @@ function linkedHTML(c, boot) {
       <li>${icon("download")}<span><b>Après ta séance</b>, ouvre l'appli COROS : la montre lui passe la séance, et Foulée va la chercher dans les 20 minutes, de 6 h à 23 h.</span></li>
       <li>${icon("watch")}<span><b>Avant ta séance</b>, ouvre-la aussi : c'est elle qui met tes séances envoyées sur ta montre.</span></li>
       <li>${icon("trash")}<span><b>Une séance supprimée ici</b> reste chez COROS sous le nom « Annulée : … » : il ne laisse pas Foulée la retirer. Supprime-la dans l'appli COROS.</span></li>
+      ${GUIDE}
     </ul>`;
 }
 

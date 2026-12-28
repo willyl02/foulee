@@ -173,7 +173,7 @@ export const GENRES = {
 };
 
 /** 45 s · 1 min 30 · 10 min : « 1,5 min » ne se lit pas sur une montre. */
-function amount(minutes) {
+export function amount(minutes) {
   const s = Math.round(minutes * 60);
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${String(s % 60).padStart(2, "0")}` : ""}`;
 }

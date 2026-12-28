@@ -41,6 +41,7 @@ from . import (
     enligne_retours,
     saisie,
     vault,
+    vitrine,
     web,
 )
 from .enligne_admin import admin_page
@@ -752,27 +753,13 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
     # La notice (la même que sur le site) : ouverte à tous, même sans compte
     @app.get("/notice.pdf")
     def notice():
-        from .vitrine import notice_response
-
-        return notice_response()
+        return vitrine.notice_response()
 
     @app.get("/presentation.pdf")
     def presentation():
-        from .vitrine import presentation_response
+        return vitrine.presentation_response()
 
-        return presentation_response()
-
-    @app.get("/guide-eleve.pdf")
-    def guide_student():
-        from .vitrine import guide_response
-
-        return guide_response("/guide-eleve.pdf")
-
-    @app.get("/guide-coach.pdf")
-    def guide_coach():
-        from .vitrine import guide_response
-
-        return guide_response("/guide-coach.pdf")
+    vitrine.serve_guides(app)
 
     # Maintenance : seul l'administrateur entre (la réception Garmin, sur relais., continue)
     @app.middleware("http")
@@ -780,8 +767,7 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
         path = request.url.path
         if (not service_settings()["maintenance"] or path in ("/connexion", "/deconnexion", "/recap/arret")
                 or path.startswith(("/static/", "/polices/"))
-                or path in ("/manifest.webmanifest", "/sw.js", "/notice.pdf", "/presentation.pdf", "/guide-eleve.pdf",
-                            "/guide-coach.pdf")):
+                or path in ("/manifest.webmanifest", "/sw.js", "/notice.pdf", "/presentation.pdf", *vitrine.GUIDES)):
             return await call_next(request)
         account = account_of(request)
         if account is not None and account.get("admin"):
