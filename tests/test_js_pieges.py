@@ -125,6 +125,8 @@ def test_a_double_click_sends_once(tmp_path):
     """« Créer un code d'invitation » cliqué deux fois en faisait deux ; une séance type s'enregistrait en double. La
     même demande, encore en route ou à peine partie, rend la réponse de la première ; refusée, elle se refait."""
     script = tmp_path / "essai.mjs"
+    shutil.copy(JS / "logos-marques.js", tmp_path)
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     script.write_text((JS / "api.js").read_text(encoding="utf-8") + """
 let calls = 0, ok = true;
 globalThis.fetch = async () => { calls += 1; await new Promise((r) => setTimeout(r, 20));

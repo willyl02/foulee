@@ -56,7 +56,7 @@ function unlinkedHTML(c) {
 }
 
 function linkedHTML(c, boot) {
-  const student = boot.coach?.role === "eleve";
+  const student = boot.coach?.role === "eleve" || boot.coach?.double;
   const day = (iso) => F.escape(F.dateLong(iso.slice(0, 10), { weekday: false, year: true }));
   const rows = [
     c.montre ? ["Montre", F.escape(c.montre)] : null,

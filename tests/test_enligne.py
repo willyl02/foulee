@@ -627,7 +627,7 @@ def test_the_notice_downloads_from_the_site_and_the_app(server):
     assert all(path in home for path in guides[:4])
     assert "/guide-coros.pdf" not in home                                   # tant que les montres COROS sont en test : à qui on le donne
     said = {name: re.findall(r"guide-[a-z]+", (config.STATIC_DIR / "js" / name).read_text(encoding="utf-8")) for name in ("faq.js", "montre-coros.js")}
-    assert [f"/{name}.pdf" for name in said["faq.js"]] == guides[:4] and said["montre-coros.js"] == ["guide-coros"]
+    assert [f"/{name}.pdf" for name in dict.fromkeys(said["faq.js"])] == guides and said["montre-coros.js"] == ["guide-coros"]
     assert "/notice.pdf" in browser(server).get("/connexion").text
 
 

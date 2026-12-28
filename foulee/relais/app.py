@@ -136,7 +136,7 @@ def create_relay_app() -> FastAPI:
             raise HTTPException(401, "Session expirée ou fermée : reconnecte-toi.")
         account, fingerprint = found
         if store.is_double(account) and (role == "eleve" or request.query_params.get("casquette") == "eleve"):
-            # L'administrateur à double casquette, côté élève : la requête le voit en élève de son coach (ses
+            # Un coach qui a un coach (double casquette), côté élève : la requête le voit en élève de son coach (ses
             # séances proposées, son partage, ses fils). Côté coach (par défaut), il reste le coach de son groupe.
             return store.as_student(account), fingerprint
         if account["role"] == "solo":
@@ -288,16 +288,14 @@ def create_relay_app() -> FastAPI:
 
     @app.post("/api/v1/moi/double")
     def join_as_student(request: Request, payload: dict = Body(...)) -> dict:
-        """L'administrateur du relais, coach, devient aussi l'élève d'un coach (code d'invitation élève de ce coach) :
-        un seul compte, « Mes élèves » et « Mon coach ». Réservé à l'administrateur (débogage, essais)."""
+        """Un coach devient aussi l'élève d'un coach (code d'invitation élève de ce coach) : un seul compte, « Mes élèves »
+        et « Mon coach »."""
         with store.session() as conn:
             account, _ = current(request, conn, role="coach")
             # par compte, pas par adresse : en ligne, tous les membres arrivent de la machine elle-même
             keys = (f"code:{account['id']}",)
             if throttle.blocked(*keys):
                 raise HTTPException(429, "Trop d'essais : réessaie dans 15 minutes.")
-            if not account["admin"]:
-                raise HTTPException(403, "Réservé à l'administrateur du relais.")
             try:
                 done = store.join_as_student(conn, account["id"], str(payload.get("code") or ""))
             except store.RelayError as exc:

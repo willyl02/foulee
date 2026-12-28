@@ -94,7 +94,8 @@ const dayOffer = (boot) => (boot.seance_du_jour_a_proposer ? `<div class="demo-s
 
 /** Ce que l'accueil dit de l'inscription, des réponses reçues, et ce qu'il propose (HTML). */
 export function homeNews(boot) {
-  return coachBanner(boot.en_ligne?.coach) + answerBanner(boot.en_ligne?.retours?.non_lus) + dayOffer(boot) + todoCard(boot.en_ligne?.a_completer, corosOpen(boot));
+  const html = coachBanner(boot.en_ligne?.coach) + answerBanner(boot.en_ligne?.retours?.non_lus) + dayOffer(boot) + todoCard(boot.en_ligne?.a_completer, corosOpen(boot));
+  return boot.coach?.double ? html.replaceAll('href="#/coach', 'href="#/moncoach') : html;   // chez un coach, #/coach est « Mes élèves »
 }
 
 /** Le rappel de la montre est déjà dans la liste de l'accueil ? */

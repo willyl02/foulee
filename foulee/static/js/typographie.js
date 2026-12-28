@@ -2,7 +2,7 @@
 // ordinaires dans tout le code, ils laissaient un « ? » seul au début d'une ligne, ou « 12 » d'un côté et « km » de
 // l'autre. On les remplace dans ce qui s'affiche, une fois pour toutes, à mesure que la page se dessine. Au même passage, « Garmin »
 // et « COROS » reçoivent leur petit logo (logos-marques.js).
-import { markBrands } from "./logos-marques.js";
+import { markBrands, written } from "./logos-marques.js";
 
 const NB = "\u00a0";
 const SKIP = new Set(["SCRIPT", "STYLE", "TEXTAREA", "INPUT", "CODE", "PRE", "OPTION"]);
@@ -48,6 +48,8 @@ function tellCut(e) {
 
 /** À poser une fois, sur la page : ce qui y est, puis tout ce qui s'y ajoute (avant même d'être peint). */
 export function watchTypography(root = document.body) {
+  // ce qu'on tape se relit aussitôt ailleurs (le nom d'une séance, dans son aperçu) : avant que la page se redessine
+  document.addEventListener("input", (e) => { if (typeof e.target.value === "string") written(e.target.value); }, true);
   sweep(root);
   root.addEventListener("mouseover", tellCut, { passive: true });
   new MutationObserver((changes) => {

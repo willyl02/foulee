@@ -8,7 +8,7 @@ import { SPORT_ICON } from "./tiles-agenda.js";
 import { thumbHTML } from "./renfo-anim.js";
 import { ask } from "./fenetres.js";
 
-// L'administrateur à double casquette (coach, et élève d'un autre coach) : ses pages « Mon coach » passent par la
+// La double casquette (coach, et élève d'un autre coach) : ses pages « Mon coach » passent par la
 // passerelle côté élève (/api/coach/re/), ses pages « Mes élèves » par la passerelle habituelle.
 let R = "/api/coach/r/";
 let doubleHat = false;

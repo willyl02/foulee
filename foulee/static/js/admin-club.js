@@ -1,6 +1,8 @@
 // Page d'administration : « Réglages du club pour tous ». Ce que l'administrateur diffuse (application partenaire,
 // sites externes, club, logos), lesquels (sites et logos choisis un par un), comment (fusionner avec les réglages de
 // chacun, ou les remplacer) et à qui (tous les comptes, ou ceux choisis). API : /api/en-ligne/admin/club (enligne_admin_api.py).
+import { listen } from "./logos-marques.js";
+
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -11,7 +13,7 @@ async function call(method, url, body) {
   window.askCode(res);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || res.statusText);
-  return data;
+  return listen(data);
 }
 const count = (n, one, many = `${one}s`) => `${n} ${n >= 2 ? many : one}`;
 const say = (text, ok) => (typeof window.say === "function" ? window.say(text, ok) : alert(text));

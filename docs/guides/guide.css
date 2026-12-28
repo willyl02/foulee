@@ -113,3 +113,8 @@ td:first-child { font-weight: 600; white-space: nowrap; }
 .flow .fait { background: #eef6ea; border-color: #c4dfb8; } .flow .fait .k { background: #4f9a37; }
 .flow .ici { border-color: var(--red); box-shadow: inset 0 0 0 0.3mm var(--red); }
 .marques-note { margin-top: 8mm; font-size: 9pt; color: var(--muted); }
+
+/* L'Atelier renfo : trois colonnes d'écran côte à côte, et le tableau des séances toutes faites */
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; align-items: start; }
+.trio figure { margin: 2mm 0; }
+.ref { font-size: 9.3pt; } .ref td:first-child { white-space: normal; }

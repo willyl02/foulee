@@ -470,10 +470,10 @@ function renderNav() {
     + (isOnline(state.boot) && state.boot.en_ligne?.fonctions?.parcours ? `<a class="nav-item nav-parcours" href="#/parcours" ${location.hash.startsWith("#/parcours") ? 'aria-current="page"' : ""}>${icon("map")}<span>Parcours</span></a>` : "")
     // mes plans d'entraînement : élève, compte sans coach, et coach pour lui-même (ceux de ses élèves sont dans
     // « Mes élèves »)
-    + (coach || isOnline(state.boot) ? `<a class="nav-item nav-plans" href="#/plans" ${location.hash.startsWith("#/plans") ? 'aria-current="page"' : ""}>${icon("flag")}<span>${coach?.role === "coach" ? "Mes plans" : "Plans"}</span></a>` : "")
+    + (coach || isOnline(state.boot) ? `<a class="nav-item nav-plans" href="#/plans" ${location.hash.startsWith("#/plans") ? 'aria-current="page"' : ""}>${icon("flag")}<span>Mes plans</span></a>` : "")
     + (isOnline(state.boot) && state.boot.en_ligne?.compte?.admin ? `<a class="nav-item nav-admin" href="/admin${feedbackToRead() ? "#/retours" : ""}">${icon("settings")}<span>Administration</span>${feedbackToRead() ? `<span class="co-badge nav-badge" title="Des messages à lire">${feedbackToRead()}</span>` : ""}</a>` : "")
     + (coach ? `<a class="nav-item nav-coach" href="#/coach" ${location.hash.startsWith("#/coach") && !(coach.double && onStudentSide()) ? 'aria-current="page"' : ""}>${icon(coach.role === "coach" ? "club" : "user")}<span>${coachPageLabel(coach)}</span><span class="co-badge nav-badge" data-coach-unread ${coachUnread() ? "" : "hidden"}>${coachUnread()}</span></a>` : "")
-    // la double casquette (l'administrateur, aussi élève d'un coach) : « Mon coach » en plus de « Mes élèves »
+    // la double casquette (un coach, aussi élève d'un coach) : « Mon coach » en plus de « Mes élèves »
     + (coach?.double ? `<a class="nav-item nav-moncoach" href="#/moncoach" ${location.hash.startsWith("#/moncoach") || (location.hash.startsWith("#/coach") && onStudentSide()) ? 'aria-current="page"' : ""}>${icon("user")}<span>Mon coach</span><span class="co-badge nav-badge" data-mycoach-unread ${myCoachUnread() ? "" : "hidden"}>${myCoachUnread()}</span></a>` : "");
   nav.querySelectorAll("[data-id]").forEach((b) => {
     b.addEventListener("click", () => { location.hash = `#/vue/${encodeURIComponent(b.dataset.id)}`; closeMenu(); });
@@ -551,7 +551,7 @@ function wireNavDrag(item) {
 
 function isSettings() { return location.hash.startsWith("#/reglages"); }
 /** Une page qui n'est pas une vue : réglages, bienvenue, aide, retours. */
-function isOtherPage() { return /^#\/(reglages|bienvenue|mise-en-route|aide|retours|coach|atelier|parcours|plans|partenaire|site\/)/.test(location.hash); }
+function isOtherPage() { return /^#\/(reglages|bienvenue|mise-en-route|aide|retours|coach|moncoach|atelier|parcours|plans|partenaire|site\/)/.test(location.hash); }
 
 function markRailLinks(path) {
   [["#help-link", "/aide"], ["#feedback-link", "/retours"]].forEach(([selector, page]) => {

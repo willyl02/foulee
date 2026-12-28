@@ -86,6 +86,8 @@ export const EN_LIGNE = {
 const EN_PLUS = { synchro: [
   { id: "deliee", q: "J'ai délié ma montre par erreur : ai-je tout perdu ?", r: () => `<p>Non : délier coupe la liaison, rien d'autre. Tes séances, tes nuits et tes mesures sont toujours là. Relie ta montre dans ${lien("montre", "Réglages → Connexions")}, coche de nouveau « Recevoir mes données Garmin », et la suite arrive.</p><p>Garmin n'envoie pas ce que tu as couru entre les deux. Si tu as enregistré une clé Garmin, la synchro le récupère.</p>` },
   { id: "effacer", q: "Comment effacer ce que ma montre a envoyé ?", r: () => `<p>Dans ${lien("montre", "Réglages → Connexions")}, « Délier ma montre », puis coche « Effacer aussi ce qui vient de ma montre ». Tu peux aussi le faire plus tard : une fois déliée, sa carte garde un bouton « L'effacer de Foulée ».</p><p>Il faut taper EFFACER, parce que ça ne se défait pas. Seul ce qui vient de cette montre s'en va ; tes parcours, ton plan, tes objectifs et tes réglages restent. Dans Garmin Connect, rien ne change.</p>` },
+], coach: [
+  { id: "aussi-eleve", q: "Je suis coach : puis-je avoir un coach, moi aussi ?", r: () => `<p>Oui. ${lien("coach", "Réglages → Coach et élèves")}, « As-tu, toi aussi, un coach ? » : Oui. Choisis-le dans la liste, ou entre son code. « Mon coach » s'ajoute à « Mes élèves » dans la colonne ; ton groupe ne change pas, et tes élèves n'en voient rien.</p>` },
 ] };
 
 // « Parcours » : ses questions n'apparaissent qu'à ceux qui ont la page (l'administrateur peut la retirer)

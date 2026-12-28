@@ -157,7 +157,7 @@ export function pageName(hash, boot) {
   }
   const first = `/${path.split("/")[1] || ""}`;
   const coach = boot.coach?.role === "coach" ? "Mes élèves" : "Mon coach";
-  return { "/reglages": "Réglages", "/bienvenue": "page de bienvenue", "/aide": "Aide", "/atelier": "Atelier", "/plans": "Plans",
+  return { "/reglages": "Réglages", "/bienvenue": "page de bienvenue", "/aide": "Aide", "/atelier": "Atelier", "/plans": "Mes plans",
     "/parcours": "Parcours", "/coach": coach, "/moncoach": "Mon coach", "/mise-en-route": "mise en route", "/partenaire": "application partenaire",
     "/site": "site externe" }[first] || "première vue";
 }

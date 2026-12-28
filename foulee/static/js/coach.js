@@ -10,8 +10,8 @@
 //   #/coach/plans                 les plans d'entraînement vers un objectif ; ?eleve=<id> (nouveau), ?id=<id> (coach)
 //   #/coach/partage               ce que je partage avec mon coach (élève)
 //   #/coach/zones                 mes zones FC : celles de ma montre, celles de Foulée (élève)
-//   #/moncoach[/…]                l'administrateur à double casquette, côté élève : les mêmes pages que l'élève
-// La double casquette (l'administrateur coach, aussi élève d'un autre coach) : « Mes élèves » (#/coach) et
+//   #/moncoach[/…]                un coach qui a un coach, côté élève : les mêmes pages que l'élève
+// La double casquette (un coach, aussi élève d'un autre coach) : « Mes élèves » (#/coach) et
 // « Mon coach » (#/moncoach). Une page qui n'existe que d'un côté choisit le sien ; les messages gardent le côté où
 // l'on était (le fil du groupe de son coach, ou ceux de ses élèves).
 // Le relevé des nouveautés (toutes les minutes) met à jour le badge de la colonne et prévient d'un message.

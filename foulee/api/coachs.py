@@ -362,7 +362,7 @@ def install(ctx: Contexte) -> None:
 
     @app.api_route("/api/coach/re/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
     async def coach_proxy_student(path: str, request: Request) -> dict:
-        """La même passerelle, côté élève : l'administrateur à double casquette sur ses pages « Mon coach »."""
+        """La même passerelle, côté élève : un coach qui a un coach, sur ses pages « Mon coach »."""
         payload = None
         if request.method in ("POST", "PUT"):
             try:
@@ -375,7 +375,7 @@ def install(ctx: Contexte) -> None:
 
     @app.post("/api/coach/double")
     def coach_double(payload: dict = Body(...)) -> dict:
-        """L'administrateur coach rejoint aussi un coach, comme élève (code d'invitation de ce coach)."""
+        """Un coach rejoint aussi un coach, comme élève (code d'invitation de ce coach)."""
         return coach_call(lambda conn: coach.join_double(conn, str(payload.get("code") or "")))
 
     @app.delete("/api/coach/double")

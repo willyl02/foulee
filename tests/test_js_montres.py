@@ -109,6 +109,25 @@ say("« Garmin » ?");
 """).splitlines() == ['[[3,"Garmin"],[16,"COROS"]]', '[[16,"COROS"]]', "[]", '[[2,"Garmin"]]']
 
 
+def test_no_logo_in_what_someone_wrote(tmp_path):
+    """Un compte nommé « William (COROS) » portait un logo au milieu de son nom. Un nom, un titre, un message : tels qu'on les a écrits ;
+    le nom d'une source ou d'un calendrier vient de Foulée, il garde le sien."""
+    assert _module(tmp_path, """
+const { cuts, listen, written } = await import("./js/logos-marques.js");
+const say = (text) => console.log(cuts(text).map(([, name]) => name).join() || "rien");
+listen({ compte: { nom: "Sam (COROS)" }, sources: [{ nom: "COROS" }], calendrier: { nom: "Calendrier COROS" },
+  fil: [{ texte: "Salut !\\nMa Garmin est morte" }], label: "Récupération (COROS)" });
+say("Bonjour Sam\u00a0(COROS)");
+say("Ma Garmin est morte");
+say("COROS");
+say("Calendrier COROS");
+say("Récupération (COROS)");
+say("Sam (COROS) : relie ta COROS");                  // dans la même phrase, celui de Foulée garde le sien
+written("Test COROS du soir");
+say("Test COROS du soir");
+""").splitlines() == ["rien", "rien", "COROS", "COROS", "COROS", "COROS", "rien"]
+
+
 def test_the_logos_are_where_the_styles_look_for_them():
     """Un seul style et une image par marque, la petite et la grande ; chargés par Foulée et par la page d'administration."""
     static = JS.parent

@@ -76,7 +76,7 @@ const DOT = { ok: "is-ok", warn: "is-ko", off: "" };
 function accountSection(boot) {
   const me = boot.en_ligne?.compte || {};
   const site = F.escape(boot.en_ligne?.site || "");
-  const role = { coach: "coach", eleve: "élève", solo: "sans coach" }[me.role] || me.role;
+  const role = boot.coach?.double ? "coach, et élève d'un coach" : { coach: "coach", eleve: "élève", solo: "sans coach" }[me.role] || me.role;
   const link = (href, text, out = false) => `<a href="${href}"${out ? ' target="_blank" rel="noopener"' : ""}>${text}</a>`;
   return `<section data-section="en-ligne" class="svc"><div class="svc-head">
       <span class="svc-icon">${icon("user")}</span>

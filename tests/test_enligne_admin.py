@@ -9,7 +9,7 @@ from test_enligne import ADMIN, PASSWORD, account_id, browser, login
 
 from foulee import db, enligne, sync, vault
 from foulee.enligne import create_online_app
-from foulee.relais import espaces, garmin, hotes, service, store
+from foulee.relais import espaces, garmin, hotes, notifs, service, store
 from foulee.relais.app import create_relay_app
 from foulee.vitrine import create_site_app
 
@@ -189,6 +189,47 @@ def test_new_account_gets_only_the_shared_parts(server):
         assert db.get_meta(conn, "club_modele")
 
 
+def test_a_coach_has_a_coach_too(server):
+    """« As-tu, toi aussi, un coach ? » : Paul coache Léa et demande Simon. Accepté, il a « Mes élèves » et « Mon coach » ; la page
+    d'administration dit ses deux rôles ; il en sort coach, son groupe intact."""
+    with store.session() as conn:
+        paul = store.create_account(conn, ident="paul", name="Paul B.", password=PASSWORD, role="coach")
+        store.create_account(conn, ident="lea", name="Léa", password=PASSWORD, role="eleve", coach_id=paul["id"])
+    me = login(server, "paul")
+
+    def kinds():
+        with store.session() as conn:
+            row = conn.execute("SELECT * FROM comptes WHERE id = ?", (paul["id"],)).fetchone()
+            return {e["cle"] for e in notifs.page(conn, row)["evenements"]}
+
+    assert not kinds() & {"seance", "coach_reponse"}
+    asked = me.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id("simon"), "partage": {"seances": True}}).json()
+    assert asked["demande"]["nom"] == "Simon C."
+    assert me.get("/api/bootstrap").json()["coach"]["role"] == "coach"             # tant que Simon n'a pas répondu, rien ne change
+    relay = browser(server, "relais.foulee.test")
+    token = relay.post("/api/v1/connexion", json={"identifiant": "simon", "mot_de_passe": PASSWORD}).json()["jeton"]
+    auth = {"Authorization": f"Bearer {token}"}
+    assert [d["identifiant"] for d in relay.get("/api/v1/groupe", headers=auth).json()["demandes"]] == ["paul"]
+    assert relay.post(f"/api/v1/demandes/{paul['id']}", headers=auth).json()["accepte"] is True
+    boot = me.get("/api/bootstrap").json()
+    assert boot["coach"]["role"] == "coach" and boot["coach"]["double"] and boot["coach"]["coach"] == "Simon C."
+    assert boot["en_ligne"]["coach"]["reponse"]["accepte"] and "partage" not in {t["id"] for t in boot["en_ligne"]["a_completer"]}
+    assert me.get("/api/en-ligne/coachs").json()["mon_coach"]["nom"] == "Simon C."
+    assert {"seance", "coach_reponse", "demande", "message"} <= kinds()
+    assert paul["id"] in [e["id"] for e in relay.get("/api/v1/eleves", headers=auth).json()["eleves"]]
+    # l'administration : coach de Léa, et élève de Simon ; il compte dans les coachs et dans les élèves
+    state = login(server, ADMIN).get("/api/en-ligne/admin").json()
+    row = next(c for c in state["comptes"] if c["identifiant"] == "paul")
+    assert row["role"] == "coach" and row["coach"]["nom"] == "Simon C."
+    assert state["etat"]["comptes"]["eleves"] == sum(1 for c in state["comptes"] if c["role"] != "solo" and c.get("coach"))
+    # Simon le retire : Paul reste coach, Léa reste son élève, et son accueil lui dit
+    relay.delete(f"/api/v1/eleves/{paul['id']}", headers=auth)
+    boot = me.get("/api/bootstrap").json()
+    assert boot["coach"]["role"] == "coach" and not boot["coach"].get("double") and boot["en_ligne"]["coach"]["reponse"]["retire"]
+    with store.session() as conn:
+        assert [s["identifiant"] for s in store.students(conn, paul["id"])] == ["lea"]
+
+
 def test_first_login_asks_for_a_coach_who_accepts_in_his_group(server):
     from foulee import coach
 
@@ -225,8 +266,8 @@ def test_first_login_asks_for_a_coach_who_accepts_in_his_group(server):
     assert choice["mon_coach"]["nom"] == "Simon C." and choice["coachs"] == [] and choice["demande"] is None
     assert runner.post("/api/en-ligne/coachs/demande", json={"coach_id": account_id("paul")}).status_code == 400
     assert relay.get("/api/v1/groupe", headers=auth).json()["demandes"] == []
-    # un coach n'a pas de coach à choisir ; un refus efface la demande
-    assert login(server, "paul").get("/api/en-ligne/coachs").json()["coachs"] == []
+    # un coach peut avoir un coach, lui aussi : n'importe lequel, sauf lui ; un refus efface la demande
+    assert [c["nom"] for c in login(server, "paul").get("/api/en-ligne/coachs").json()["coachs"]] == ["Simon C."]
     with store.session() as conn:
         tom = store.create_account(conn, ident="tom", name="Tom", password=PASSWORD, role="solo")
         store.ask_coach(conn, tom["id"], account_id_in(conn, "simon"))

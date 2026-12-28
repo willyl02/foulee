@@ -26,6 +26,12 @@ export async function coachPanel(box, boot, { toast, onChange }) {
     return;
   }
   const where = boot.machine === "pc" ? "le PC" : "le serveur";
+  // Un coach a-t-il demandé à un autre coach de le suivre ? (Foulée en ligne)
+  let asked = null;
+  let wantsCoach = false;     // « Oui », pas encore de coach choisi
+  if (info.en_ligne && info.compte?.role === "coach" && !info.compte.double) {
+    asked = (await api.get("/api/en-ligne/coachs", null, { fresh: true }).catch(() => null))?.demande || null;
+  }
 
   const linked = () => {
     const a = info.compte;
@@ -43,23 +49,27 @@ export async function coachPanel(box, boot, { toast, onChange }) {
         ${a.role === "eleve" && info.en_ligne ? `<button class="btn btn-ghost btn-danger" type="button" data-leave-coach>${icon("close")}Quitter mon coach</button>` : ""}
       </div>
       ${a.role === "eleve" ? sameClub() : ""}
-      ${a.role === "coach" && a.admin ? doubleHat(a) : ""}
+      ${a.role === "coach" ? doubleHat(a) : ""}
       <div data-extra></div>
       <p class="hint" data-status aria-live="polite"></p>`;
   };
 
-  // La double casquette, réservée à l'administrateur : coach de son groupe et élève d'un autre coach, sur un seul
-  // compte (pour déboguer et essayer les deux côtés)
+  // La double casquette : coach de son groupe, et élève d'un autre coach, sur un seul compte
   const doubleHat = (a) => `<div class="co-double">
-      <h3>${icon("user")}Aussi élève d'un coach</h3>
+      <div class="co-aussi"><div><h3>${icon("user")}As-tu, toi aussi, un coach ?</h3>
+        <p class="hint">Si oui, « Mon coach » s'ajoute à « Mes élèves » dans la colonne de gauche. Ton groupe ne change pas, et tes élèves n'en voient rien.</p></div>
+        <div class="segmented" role="group" aria-label="As-tu, toi aussi, un coach ?">
+          <button type="button" data-aussi="1" aria-pressed="${Boolean(a.double || asked || wantsCoach)}">Oui</button>
+          <button type="button" data-aussi="0" aria-pressed="${!(a.double || asked || wantsCoach)}">Non</button></div></div>
       ${a.double
-        ? `<p class="computed ok">${icon("check")}<span>Tu es aussi l'élève ${F.de(a.coach?.nom)}<b>${F.escape(a.coach?.nom || "?")}</b> : « Mon coach » s'ajoute à « Mes élèves » dans la colonne de gauche.</span></p>
+        ? `<p class="computed ok">${icon("check")}<span>Tu es aussi l'élève ${F.de(a.coach?.nom)}<b>${F.escape(a.coach?.nom || "?")}</b>.</span></p>
           <div class="inline-actions"><a class="btn" href="#/moncoach">${icon("user")}Mon coach</a><a class="btn btn-ghost" href="#/moncoach/partage">${icon("edit")}Ce que je partage</a>
           <button class="btn btn-ghost" type="button" data-push>${icon("sync")}Envoyer maintenant</button>
           <button class="btn btn-ghost btn-danger" type="button" data-double-leave>${icon("close")}Quitter le groupe ${F.de(a.coach?.nom || "ton")}${F.escape((a.coach?.nom || "ton coach").split(" ")[0])}</button></div>
           ${sameClub()}`
-        : `<p class="hint">Réservé à l'administrateur : sur ce même compte, deviens l'élève d'un autre coach avec un code d'invitation élève qu'il te donne (ou que tu crées pour lui dans Administration). Tu gardes ton groupe ; « Mon coach » s'ajoute à la colonne de gauche.</p>
-          <div class="inline-actions"><button class="btn btn-ghost" type="button" data-double>${icon("club")}Rejoindre un coach</button></div>`}
+        : asked ? `<p class="computed">${icon("clock")}<span>Ta demande est partie chez <b>${F.escape(asked.nom)}</b>. Il doit encore l'accepter : ton accueil te dira sa réponse.</span></p>`
+          : wantsCoach ? `<div class="inline-actions">${info.en_ligne ? `<a class="btn btn-primary" href="#/mise-en-route?seule=coach">${icon("club")}Choisir mon coach</a>` : ""}
+            <button class="btn btn-ghost" type="button" data-double>${icon("lock")}J'ai son code d'invitation</button></div>` : ""}
     </div>`;
 
   // « Ton coach fait-il partie de ton club ? » : si oui, le logo du club s'affiche sur « Mon coach »
@@ -170,6 +180,19 @@ export async function coachPanel(box, boot, { toast, onChange }) {
       } catch (err) { status.textContent = err.message; }
       button.disabled = false;
     });
+    box.querySelectorAll("[data-aussi]").forEach((b) => b.addEventListener("click", async () => {
+      const yes = b.dataset.aussi === "1";
+      if (yes === (b.parentElement.querySelector('[data-aussi="1"]').getAttribute("aria-pressed") === "true")) return;
+      if (yes) { wantsCoach = true; render(); return; }
+      if (info.compte.double) { box.querySelector("[data-double-leave]").click(); return; }   // la même question que « Quitter le groupe »
+      if (asked) {
+        try { await api.del("/api/en-ligne/coachs/demande"); toast("Demande annulée."); } catch (err) { status.textContent = err.message; return; }
+        asked = null;
+        onChange?.();
+      }
+      wantsCoach = false;
+      render();
+    }));
     box.querySelector("[data-double]")?.addEventListener("click", () => {
       extra.innerHTML = `<form class="coach-form" data-double-form novalidate>
           <label class="field narrow"><span>Code d'invitation élève de ce coach</span><input type="text" name="code" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="ABCD-EFGH"></label>
@@ -194,6 +217,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
       try {
         info = await api.del("/api/coach/double");
         toast(`Tu n'es plus l'élève ${F.de(name)}${name}.`);
+        wantsCoach = false;
         render();
         onChange?.();
       } catch (err) { status.textContent = err.message; }

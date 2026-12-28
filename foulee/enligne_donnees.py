@@ -337,7 +337,7 @@ def _club(conn: sqlite3.Connection, account: sqlite3.Row) -> Iterator[File]:
 def _identity(conn: sqlite3.Connection, account: sqlite3.Row, linked: dict[str, bool]) -> bytes:
     me, choices = account["id"], notifs.settings(conn, account["id"])
     coach = conn.execute("SELECT nom FROM comptes WHERE id = ?", (account["coach_id"],)).fetchone() if account["coach_id"] else None
-    role = {"coach": "coach", "eleve": "élève", "solo": "sans coach"}[account["role"]]
+    role = "coach, et élève" if store.is_double(account) else {"coach": "coach", "eleve": "élève", "solo": "sans coach"}[account["role"]]
     mail, watch, accord = choices["email"], garmin.status(conn, account), club.get_accord(conn, me)
     parent = conn.execute("SELECT * FROM accords_parentaux WHERE compte_id = ?", (me,)).fetchone()
     shared = ", ".join(text for key, text in SHARED.items() if accord and accord.get(key)) or "rien"

@@ -86,12 +86,12 @@ def todo(relay: sqlite3.Connection, account: sqlite3.Row, conn: sqlite3.Connecti
     other = montres.brand(relay, account["id"]) == "coros"   # sa montre COROS donne tout, calendrier compris : rien à relier de plus
     said = answers(conn)
     past = "garmin" if other or said.get("montre") == "coros" else None   # une COROS au poignet : s'il a un passé ailleurs, il est chez Garmin
-    if account["role"] == "coach" and without_watch(conn, watch) and not other:
+    if account["role"] == "coach" and not store.is_double(account) and without_watch(conn, watch) and not other:
         return []  # il ne court pas avec Foulée : rien à compléter pour lui, tant qu'il ne relie pas de montre
     vma = analysis.vma_of(settings)
     missing = {
         "coach": account["role"] == "solo" and not account["coach_demande"],
-        "partage": account["role"] == "eleve" and club.get_accord(relay, account["id"]) is None,
+        "partage": (account["role"] == "eleve" or store.is_double(account)) and club.get_accord(relay, account["id"]) is None,
         "montre": bool(watch.get("disponible")) and not watch.get("relie") and not other,
         "donnees": bool(watch.get("disponible")) and bool(watch.get("relie")) and not watch.get("donnees"),
         "vma": vma is None or vma == OLD_VMA,

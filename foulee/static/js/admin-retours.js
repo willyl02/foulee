@@ -1,5 +1,7 @@
 // Page d'administration, rubrique « Retours » : ce que les membres écrivent dans « Un bug, une idée ? », avec leurs
 // captures. On répond ici, le membre lit la réponse dans Foulée. API : /api/en-ligne/admin/retours (enligne_retours.py).
+import { listen } from "./logos-marques.js";
+
 const box = document.querySelector("#retours-liste");
 const count = document.querySelector('[data-count-of="retours"]');
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -13,7 +15,7 @@ async function call(method, url, body) {
   window.askCode(res);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || res.statusText);
-  return data;
+  return listen(data);
 }
 
 let items = [];
