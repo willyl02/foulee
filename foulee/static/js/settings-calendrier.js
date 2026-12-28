@@ -1,5 +1,5 @@
 // Réglages → Calendrier : le lien de publication du calendrier d'entraînement (Garmin Connect, Google Agenda,
-// tout agenda iCal). Le lien donne le calendrier à quiconque le connaît : il se colle depuis la machine elle-même
+// tout agenda iCal). Celui d'une montre COROS vient avec elle, sans lien. Le lien donne le calendrier à quiconque le connaît : il se colle depuis la machine elle-même
 // ou par Tailscale, part dans le coffre, et ne revient jamais ici que masqué (« connect.garmin.com/…a1b2 »).
 import * as api from "./api.js";
 import * as F from "./format.js";
@@ -49,8 +49,16 @@ export async function calendarPanel(box, boot, { toast, onChange, guide = true }
     return;
   }
 
+  const see = () => (info.vue ? `<a class="btn" href="#/vue/${encodeURIComponent(info.vue)}">${icon("calendar")}Voir le calendrier</a>` : "");
+
+  /** Celui de COROS est lu avec la montre : il n'y a rien à coller. Un autre agenda peut s'y ajouter. */
+  const withWatch = () => `<p class="computed ok">${icon("check")}<span><b>Ton calendrier COROS est relié</b> : il est lu avec ta montre, et les séances que tu envoies depuis Foulée y sont. ${F.escape(summary(info))}</span></p>
+    ${see() ? `<div class="inline-actions">${see()}</div>` : ""}
+    <h3 class="coros-h">En ajouter un autre ?</h3>
+    <p class="hint">Seulement si tu en tiens un ailleurs : Garmin Connect, Google Agenda, celui de ton club… Il s'ajoutera à celui de COROS.</p>`;
+
   const form = (replacing) => `
-    ${replacing ? "" : howto(guide)}
+    ${replacing ? "" : howto(guide && !info.coros)}
     <div class="key-row">
       <input type="password" data-cal-input autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="https://… ou webcal://…" aria-label="Lien de publication du calendrier (iCal)">
       <button class="btn btn-ghost icon-btn" type="button" data-cal-show title="Afficher le lien" aria-label="Afficher le lien" aria-pressed="false">${icon("eye")}</button>
@@ -64,7 +72,7 @@ export async function calendarPanel(box, boot, { toast, onChange, guide = true }
     // Pas de lien à soi : le formulaire, même si les séances du coach remplissent déjà le calendrier (relais du club,
     // toujours le cas en ligne)
     if (!info.masque) {
-      const coach = info.coach
+      const coach = info.coros ? withWatch() : info.coach
         ? `<p class="computed info">${icon("calendar")}<span>Les séances de ton coach sont déjà dans ton calendrier. Relie aussi ton calendrier Garmin Connect pour y voir tes séances programmées et tes courses.</span></p>`
         : "";
       box.innerHTML = info.local ? coach + form(false)
@@ -81,12 +89,13 @@ export async function calendarPanel(box, boot, { toast, onChange, guide = true }
     box.innerHTML = `${state}
       ${race ? `<p class="computed info">${icon("flag")}<span>Prochaine course : <b>${F.escape(race.titre)}</b>, ${F.escape(F.dateLong(race.date, { year: true }).replace(/^./, (c) => c.toLowerCase()))}${race.heure ? ` à ${F.escape(hour(race.heure))}` : ""}${race.lieu ? `, ${F.escape(race.lieu)}` : ""} (${race.dans_jours === 0 ? "aujourd'hui" : `J−${race.dans_jours}`}).</span></p>` : ""}
       ${replacing ? form(true) : `<div class="inline-actions">
-        ${info.vue ? `<a class="btn" href="#/vue/${encodeURIComponent(info.vue)}">${icon("calendar")}Voir le calendrier</a>` : ""}
+        ${see()}
         <button class="btn" type="button" data-cal-refresh>${icon("sync")}Relire maintenant</button>
         ${info.local ? `<button class="btn btn-ghost" type="button" data-cal-replace>${icon("edit")}Remplacer le lien</button>
           <button class="btn btn-ghost btn-danger" type="button" data-cal-forget>${icon("trash")}Retirer le calendrier</button>` : ""}
         <span class="hint" data-cal-status aria-live="polite"></span>
       </div>
+      ${info.coros ? `<p class="hint">Celui de ta montre COROS est lu à part, avec elle.</p>` : ""}
       <p class="hint">Foulée relit le calendrier avec la synchro automatique (rythme réglable dans «&nbsp;Synchro et calculs&nbsp;»). Le calendrier publié par Garmin ne contient que l'avenir : Foulée garde lui-même les jours passés, pour te dire ce qui a été fait ou manqué.</p>`}`;
     wire();
   };

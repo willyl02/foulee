@@ -27,7 +27,7 @@ import { renderChooser, whoButton, wireWho } from "./users.js";
 import { renderWelcome } from "./welcome.js";
 import { mergeSources, rowSources, sourceText } from "./sources.js";
 import { connPills, wireConn } from "./connections.js";
-import { canSync, garminAttribution, isOnline, lastData, onboardingReturn, onlineStrip, wireStrip } from "./en-ligne.js";
+import { canSync, garminAttribution, isOnline, lastData, onlineStrip, wireStrip } from "./en-ligne.js";
 import { opensOnStudents } from "./accueil-en-ligne.js";
 import { renderOnboarding } from "./mise-en-route.js";
 import * as A from "./tiles-activity.js";
@@ -39,6 +39,7 @@ import * as O from "./goals.js";
 import * as H from "./tiles-home.js";
 import * as W from "./tiles-withings.js";
 import * as J from "./tiles-jour.js";
+import { tellLinked } from "./relier.js";
 import { watchTypography } from "./typographie.js";
 import { installBulles } from "./bulles.js";
 
@@ -136,6 +137,7 @@ async function start() {
   }
   state.days = Number(store("foulee-period")) || 90;
   setupChrome();
+  tellLinked(toast);  // de retour de chez Garmin ou COROS
   // « Une nouvelle version est disponible ! » en haut à droite (GitHub revérifié toutes les 3 heures)
   if (!isOnline(state.boot)) startUpdateAlert($("#update-alert"), () => state.boot);  // en ligne : le serveur se met à jour seul
   // Premier lancement (ni clé, ni données) : la page d'accueil guide pas à pas
@@ -398,6 +400,7 @@ async function refreshBoot() {
   renderStrip();
   renderNav();
   renderSyncLine();                     // « Synchroniser » apparaît avec la première source à relire
+  paintConn();                          // montre reliée, déliée, ou « pas de montre » : la pastille d'avant ne reste pas
 }
 
 // ======================================================================= thème
@@ -1289,7 +1292,6 @@ function showSettings(section = null) {
       toast("Vues d'origine restaurées.");
     },
   });
-  if (isOnline(state.boot)) $("#page .head")?.insertAdjacentHTML("afterend", onboardingReturn());
 }
 
 // ===================================================================== synchro
@@ -1374,7 +1376,8 @@ function connBusy() { return Boolean(state.syncPolling || state.boot.synchro?.en
 /** Les sources à montrer : à qui n'a pas de montre Garmin, une pastille « Garmin » rouge n'apprend rien. */
 function connList() {
   const list = state.boot.connexions || [];
-  return state.boot.en_ligne?.sans_montre ? list.filter((c) => c.cle !== "garmin" || !c.bloque) : list;
+  const absent = (c) => c.bloque && (c.cle === "garmin" || (c.cle === "coros" && !state.boot.en_ligne.coros?.relie));
+  return state.boot.en_ligne?.sans_montre ? list.filter((c) => !absent(c)) : list;
 }
 
 function connState() {
@@ -1406,14 +1409,16 @@ async function refreshConn() {
   if ((lastOk && lastOk !== before) || state.refreshPending) quietRefresh();
 }
 
-/** Bilan d'une synchro, source par source (Garmin, Withings, Strava, calendrier), dans un seul message. */
+/** Bilan d'une synchro, source par source (Garmin, COROS, Withings, Strava, calendrier), dans un seul message. */
 function syncToast(sources) {
-  const { garmin: g, withings: w, strava: s, calendrier: c } = sources;
-  const several = [g, w, s, c].filter(Boolean).length > 1;
+  const { garmin: g, coros: o, withings: w, strava: s, calendrier: c } = sources;
+  const several = [g, o, w, s, c].filter(Boolean).length > 1;
   const done = [];
   const failed = [];
   if (g?.erreur) failed.push(several ? `Garmin : ${g.erreur}` : g.erreur);
   else if (g) done.push(`${F.count(g.seances_nouvelles || 0, "nouvelle séance", "nouvelles séances")}${g.fit ? `, ${F.count(g.fit, "fichier")} FIT${g.restent ? ` (encore ${F.int(g.restent)} à reprendre)` : ""}` : ""}${g.erreurs?.length ? `, ${F.count(g.erreurs.length, "alerte")} dans le journal` : ""}`);
+  if (o?.erreur) failed.push(several ? `COROS : ${o.erreur}` : o.erreur);
+  else if (o) done.push(`${several ? "COROS : " : ""}${F.count(o.seances || 0, "nouvelle séance", "nouvelles séances")}${o.fichiers ? `, ${F.count(o.fichiers, "fichier")}` : ""}${o.erreurs?.length ? `, ${F.count(o.erreurs.length, "alerte")} (${o.erreurs[0]})` : ""}`);
   if (w?.erreur) failed.push(several ? `Withings : ${w.erreur}` : w.erreur);
   else if (w) done.push(`mesures Withings à jour${w.erreurs?.length ? ` (${F.count(w.erreurs.length, "alerte")} dans le journal)` : ""}`);
   if (s?.erreur) failed.push(several ? `Strava : ${s.erreur}` : s.erreur);

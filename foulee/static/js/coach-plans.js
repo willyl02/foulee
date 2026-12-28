@@ -11,6 +11,7 @@ import { icon, retour } from "./icons.js";
 import { avatar, blocksHtml, fail, loading, renfoHtml, rdel, rget, rpost, rput, watchSummary } from "./coach-ui.js";
 import { ask } from "./fenetres.js";
 import { guard } from "./garde.js";
+import { brandOf } from "./marques.js";
 
 const DISTANCES = [["5k", "5 km"], ["10k", "10 km"], ["semi", "Semi-marathon"], ["marathon", "Marathon"]];
 const KM = { "5k": 5, "10k": 10, semi: 21.1, marathon: 42.195 };
@@ -631,7 +632,7 @@ async function renderPlan(ctx, who) {
       <section class="coach-card"><h2>${icon("calendar")}Semaine par semaine</h2>
       ${readOnly ? "" : saved ? `<p class="hint">${icon("grip")}Glisse une séance par sa petite main vers un autre jour de sa semaine ; « Envoyer la semaine » quand elle te va.</p>`
         : `<p class="hint">${icon("info")}Enregistre le plan pour envoyer ses semaines dans ${coachMode ? `le calendrier ${F.de(first)}${F.escape(first)}` : "ton calendrier"}.</p>`}
-      ${!coachMode && !readOnly && saved ? `<label class="co-check pl-watch"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi les séances sur ma montre (calendrier Garmin Connect)</span></label>` : ""}
+      ${!coachMode && !readOnly && saved ? `<label class="co-check pl-watch"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi les séances sur ma montre</span></label>` : ""}
       <div class="pl-weeks">${plan.semaines.map(weekRow).join("")}</div></section>`;
   }
 
@@ -673,8 +674,9 @@ async function renderPlan(ctx, who) {
   /** La montre n'est pas (ou plus) reliée : où aller, sous la semaine qu'on voulait envoyer. */
   function linkFirst(num, res) {
     out.querySelector(".pl-link")?.remove();
-    out.querySelector(`[data-week-row="${num}"]`)?.insertAdjacentHTML("beforeend", `<p class="at-link pl-link" role="status">${icon("watch")}<span>${F.escape(res.raison || "Relie d'abord ton compte Garmin Connect (une seule fois) :")}
-      <a href="${F.escape(res.adresse || "")}" target="_blank" rel="noopener">ouvrir Garmin Connect</a>, accepte, puis renvoie la semaine. Ou décoche « Envoyer aussi les séances sur ma montre » : elle ira seulement dans ton calendrier.</span></p>`);
+    const brand = brandOf(res);
+    out.querySelector(`[data-week-row="${num}"]`)?.insertAdjacentHTML("beforeend", `<p class="at-link pl-link" role="status">${icon("watch")}<span>${F.escape(res.raison || `Relie d'abord ton ${brand.compte} (une seule fois) :`)}
+      <a href="${F.escape(res.adresse || "")}" target="_blank" rel="noopener">ouvrir ${brand.site}</a>, accepte, puis renvoie la semaine. Ou décoche « Envoyer aussi les séances sur ma montre » : elle ira seulement dans ton calendrier.</span></p>`);
   }
 
   async function sendWeek(button, num) {

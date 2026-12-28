@@ -92,6 +92,20 @@ def messages_of(data: bytes) -> dict:
     return decoder.read(enable_crc_check=False)[0]
 
 
+FIT_EPOCH = 631065600   # le 31 décembre 1989 : le zéro des horloges FIT
+
+
+def offset_of(messages: dict) -> int | None:
+    """Le décalage horaire du lieu, en secondes, quand la montre a noté l'heure locale de la séance (message « activity »)."""
+    for message in messages.get("activity_mesgs") or []:
+        stamp, there = message.get("timestamp"), message.get("local_timestamp")
+        if isinstance(stamp, datetime) and isinstance(there, (int, float)) and not isinstance(there, bool):
+            shift = round((there + FIT_EPOCH - stamp.timestamp()) / 900) * 900
+            if abs(shift) <= 14 * 3600:
+                return shift
+    return None
+
+
 def decode(data: bytes) -> dict:
     """Décode un FIT (octets bruts) en dictionnaire de courbes, tours, séries de renfo et résumé."""
     from . import renfo_series  # import tardif : il lit les nombres avec ce module
@@ -185,6 +199,7 @@ def decode(data: bytes) -> dict:
         "sub_sport": sub_sport,
         "vo2max": vo2max_of(messages, sport),
         "start_utc": start.strftime("%Y-%m-%d %H:%M:%S"),
+        "decalage_s": offset_of(messages),
         "streams": streams,
         "laps": laps,
         "sets": renfo_series.read(messages),

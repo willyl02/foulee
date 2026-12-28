@@ -893,6 +893,7 @@ details.token .key-row { margin-top: 6px; }
   .grid > .tile--postes, .grid > .tile--seance_zones { height: auto; }
   .grid > .tile--postes .tile-body.scroll, .grid > .tile--seance_zones .tile-body { overflow: visible; }
   .grid > .tile--derniere_seance { height: auto; }
+  .grid .tile-body > .tile-msg { position: static; min-height: max(56px, 100%); }  /* « Pas encore de… » : sans sa place à lui, il déborde d'une tuile à la hauteur de son contenu */
   .grid > .tile--calendrier { height: 250px; }
   .table .sport-tag { display: none; }
   .tile-head { flex-wrap: wrap; row-gap: 2px; }
@@ -3351,6 +3352,7 @@ details.co-foldcard > summary:focus-visible { outline: 2px solid var(--focus); o
 .at-comment > b { display: block; }
 .at-comment p { margin: 6px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); white-space: pre-line; overflow-wrap: anywhere; }
 .at-actions { display: grid; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hair); }
+.at-actions [data-send] { display: grid; gap: 10px; }
 .at-save, .at-send { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .at-send .field { margin: 0; width: 170px; }
 .at-send-hint { margin: 0 !important; }
@@ -3365,12 +3367,14 @@ details.co-foldcard > summary:focus-visible { outline: 2px solid var(--focus); o
   box-shadow: inset 0 0 0 1px var(--hair); font-size: 13px; }
 .at-muscles small { color: var(--muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 1400px) {
-  .at-grid { grid-template-columns: 260px minmax(0, 1fr); }
+  .at-grid { grid-template-columns: 260px minmax(0, 1fr); grid-template-rows: auto 1fr; }  /* la bibliothèque, plus longue, ne repousse pas l'aperçu */
+  .at-lib { grid-row: 1 / span 2; }
   .at-side { grid-column: 2; position: static; }
 }
 @media (max-width: 900px) {
   .at { padding: 14px 0 32px; }
-  .at-grid { grid-template-columns: minmax(0, 1fr); }
+  .at-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .at-lib { grid-row: auto; }
   .at-side { grid-column: auto; }
   /* une ligne par rangée, qui défile du doigt : le nom au-dessus et les blocs dessous restent à l'écran */
   .so-outils { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -18px; padding: 1px 18px; scroll-padding: 18px; }
@@ -3400,6 +3404,14 @@ details.co-foldcard > summary:focus-visible { outline: 2px solid var(--focus); o
   .svc-head { gap: 4px 12px; }
   .svc[data-section="en-ligne"] .svc-actions { grid-column: 1 / -1; justify-content: flex-start; margin-top: 10px; }
 }
+/* la montre COROS : ce qui arrive et ce qui part, où vont les séances, ce qu'il faut savoir */
+.coros-list { display: grid; gap: 8px; max-width: 78ch; margin: 10px 0 14px; padding: 0; list-style: none; font-size: 14.5px; line-height: 1.45; color: var(--ink-2); }
+.coros-list li { display: flex; align-items: flex-start; gap: 10px; }
+.coros-list svg { flex: none; width: 17px; height: 17px; margin-top: 2px; color: var(--muted); }
+.coros-list b { color: var(--ink); }
+.settings .coros-h { margin: 18px 0 8px; font-size: 15px; }
+.coros-acts { margin: 16px 0; }
+.coros-know { margin: 0; padding-top: 12px; border-top: 1px solid var(--hair); font-size: 14px; }
 .ol-sub { margin: 22px 0 8px; font-size: 16px; }
 .ol-consent { margin: 12px 0; }
 /* Mise en route (Foulée en ligne) : une étape à la fois */
@@ -3413,7 +3425,6 @@ details.co-foldcard > summary:focus-visible { outline: 2px solid var(--focus); o
 .mer-lead { font-size: 17px; margin: 0 0 12px; }
 .mer-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--hair); flex-wrap: wrap; }
 .mer-foot .inline-actions { margin: 0 0 0 auto; justify-content: flex-end; }
-.mer-back { margin: 0 0 16px; }
 
 /* Foulée en ligne : l'annonce du club (page d'administration), au-dessus des autres bandeaux */
 .demo-strip.club-news { border-left: 3px solid var(--gr-red); }
@@ -3498,6 +3509,19 @@ body:not(.is-home) .only-home, body.is-home .not-home { display: none; }
   .todo-ask .todo-act { margin-left: 30px; }
 }
 
+/* Mise en route : « Quelle montre as-tu ? », une carte par marque ; puis l'historique chez l'autre */
+.marques { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 600px; margin: 6px 0 20px; }
+.marque-carte { position: relative; padding: 8px; border: 1px solid var(--hair); border-radius: 18px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.marque-carte:hover { border-color: color-mix(in srgb, var(--ink) 30%, var(--hair)); }
+.marque-carte[aria-pressed="true"] { border-color: var(--good); box-shadow: inset 0 0 0 1px var(--good); }
+.marques.deux .marque-carte.autre { grid-column: 1 / -1; padding: 13px 16px; }
+.mer-past { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 20px; align-items: center; margin: 6px 0 18px; }
+.mer-past .mer-yesno { margin-bottom: 0; }
+@media (max-width: 620px) {
+  .marques .marque-plaque { height: 92px; padding: 14px; }
+  .mer-past { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .mer-past .marque-plaque { height: 84px; padding: 14px; }
+}
 /* Mise en route : « As-tu un coach ? » ; « Mes élèves » : les demandes pour rejoindre le groupe */
 .mer-yesno { margin: 4px 0 12px; }
 .mer-coachs { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin: 6px 0 10px; }

@@ -30,9 +30,7 @@ export const WATCH_STEPS = [
   { img: "montre-1-partage.png", titre: "Laisse tout activé",
     texte: `Après « Relier ma montre Garmin », Garmin ouvre sa page (connecte-toi si besoin). Laisse tous les interrupteurs activés <span class="tuto-n">1</span> : tes séances et ta santé arrivent dans Foulée, et les séances de l'Atelier ou de ton coach partent sur ta montre. Puis « Save » <span class="tuto-n">2</span>.<br><span class="hint">« Unverified app » : normal, Foulée est l'outil du club, pas une appli du commerce vérifiée par Garmin.</span>` },
   { img: "montre-2-accepter.png", titre: "Accepte",
-    texte: `Garmin te demande si tu acceptes de partager tes données avec Foulée : « Accepter » <span class="tuto-n">3</span>.` },
-  { img: "montre-3-relie.png", titre: "Reviens dans Foulée",
-    texte: `Cette page confirme la liaison : ferme-la et reviens sur l'onglet de Foulée, la suite s'affiche toute seule.` },
+    texte: `Garmin te demande si tu acceptes de partager tes données avec Foulée : « Accepter » <span class="tuto-n">3</span>. Foulée se rouvre tout seul, là où tu l'as laissé.` },
 ];
 
 /** Le lien de publication du calendrier Garmin Connect. */

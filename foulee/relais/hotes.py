@@ -45,6 +45,24 @@ def _header(scope: dict, wanted: bytes) -> str:
     return next((value.decode("latin-1") for name, value in scope.get("headers") or [] if name == wanted), "")
 
 
+# Une page de l'interface, comme l'écrit la barre d'adresse (« #/mise-en-route?seule=montre »), et rien d'autre
+_PLACE = re.compile(r"#/(?:[a-z0-9-]{1,40}(?:/[a-z0-9-]{1,40}){0,3})?"
+                    r"(?:\?[a-z_]{1,20}=[a-z0-9_-]{1,40}(?:&[a-z_]{1,20}=[a-z0-9_-]{1,40}){0,4})?")
+
+
+def place(raw) -> str | None:
+    """L'endroit de Foulée d'où l'on part relier sa montre, pour y revenir ensuite. Il vient du navigateur : tout ce qui n'est pas
+    une page de Foulée ramène à l'accueil, sinon un lien préparé par un autre pourrait emmener ailleurs. None : aucun endroit donné."""
+    if raw is None:
+        return None
+    return raw if isinstance(raw, str) and _PLACE.fullmatch(raw) else "#/"
+
+
+def linked(where: str, brand: str) -> str:
+    """Cette même page, avec le mot qui lui fait dire « c'est fait » (static/js/relier.js le lit, et l'enlève)."""
+    return f"/{where}{'&' if '?' in where else '?'}relie={brand}"
+
+
 def host_of(scope: dict) -> str:
     return _header(scope, b"host").split(":", 1)[0].strip().lower().rstrip(".")
 

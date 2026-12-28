@@ -10,7 +10,7 @@ from fastapi import HTTPException, Request
 
 from .enligne_club import apply_club, club_source
 from .enligne_pages import service_settings, site_url
-from .relais import espaces, garmin, presence, service, store
+from .relais import coros, espaces, garmin, montres, presence, service, store
 
 log = logging.getLogger("foulee.enligne")
 
@@ -133,7 +133,27 @@ def _space_id(profile_id: str) -> int | None:
 
 
 def device(conn) -> str:
-    """« Garmin Forerunner 970 » : la montre de la dernière séance (mention de la source exigée par Garmin)."""
+    """La montre dont on voit les données : « Garmin Forerunner 970 » (mention que Garmin exige), « COROS PACE 3 », ou les deux
+    pendant qu'on change de l'une à l'autre."""
+    from . import db, enligne_accueil
+    from .coros import sync as coros_sync
+
+    def seen(query: str) -> set[str]:
+        return {r["source"] for r in conn.execute(query)} & {"garmin", "coros"}   # une balance Withings n'est pas une montre
+
+    recent = seen("SELECT DISTINCT source FROM activities WHERE date >= date('now', '-60 day') "
+                  "UNION SELECT DISTINCT source FROM daily WHERE date >= date('now', '-60 day')")
+    if not recent:                                   # rien depuis deux mois : ses vues montrent encore ce qu'il a couru avant
+        recent = seen("SELECT DISTINCT source FROM activities")
+    if not recent:                                   # aucune donnée : la marque qu'il a dit avoir, rien s'il n'a ni l'une ni l'autre
+        return {"coros": "COROS", "autre": ""}.get(enligne_accueil.answers(conn).get("montre"), "Garmin")
+    if "coros" not in recent:
+        return _garmin_device(conn)
+    mine = db.get_meta(conn, coros_sync.DEVICE_KEY) or "COROS"
+    return f"{_garmin_device(conn)}, {mine}" if "garmin" in recent else mine
+
+
+def _garmin_device(conn) -> str:
     row = conn.execute("SELECT extra FROM activities WHERE source = 'garmin' AND extra LIKE '%appareil%' "
                        "AND extra NOT LIKE '%\"appareil\": \"unknown\"%' "
                        "ORDER BY start_local DESC LIMIT 1").fetchone()
@@ -219,6 +239,8 @@ def boot(account: dict, conn) -> dict:
     with store.session() as relay:
         row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
         watch = garmin.status(relay, row) if row else {}
+        other = coros.status(relay, row) if row else {}
+        brand = montres.brand(relay, account["id"]) if row else None
         settings = service_settings()
         choice = store.coach_choice(relay, account["id"]) if row else {}
         coach_state = {"demande": choice.get("demande"), "reponse": choice.get("reponse")}
@@ -231,9 +253,10 @@ def boot(account: dict, conn) -> dict:
         "utilisateur": {"id": account["profil"]["id"], "principal": False, "code": False, "claude": False},
         "strava": {"connecte": False, "appli": False, "refus": None, "seances": 0},  # Strava : version installée
         "en_ligne": {"compte": {k: account.get(k) for k in ("identifiant", "nom", "role", "admin")},
-                     "garmin": watch, "appareil": device(conn), "site": site_url("").rstrip("/"),
+                     "garmin": watch, "coros": other, "montre": brand, "appareil": device(conn), "site": site_url("").rstrip("/"),
                      "mise_en_route": db.get_meta(conn, "mise_en_route"),
                      "mise_en_route_etape": db.get_meta(conn, "mise_en_route_etape"),  # où il s'était arrêté
+                     "reponses": enligne_accueil.answers(conn),                        # sa montre, son historique ailleurs
                      "coach": coach_state, "a_completer": reminders,
                      "sans_montre": enligne_accueil.without_watch(conn, watch),
                      "retours": feedback,             # « Un bug, une idée ? » : les pastilles
@@ -257,9 +280,21 @@ def pills(account: dict, items: list[dict]) -> list[dict]:
     with store.session() as relay:
         row = relay.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
         watch = garmin.status(relay, row) if row else {}
+        brand = montres.brand(relay, account["id"]) if row else None
         sent = relay.execute("SELECT MAX(recu_le) FROM garmin_recus WHERE compte_id = ?", (account["id"],)).fetchone()[0]
+    from . import db, enligne_accueil
+
     out = [item for item in items if item.get("cle") != "strava"]
+    if brand is None and not watch.get("relie") and not any(c.get("cle") == "coros" for c in out):
+        with db.session(readonly=True) as conn:
+            expected = enligne_accueil.answers(conn).get("montre")
+        if expected == "coros":                      # sa montre, qu'il n'a pas encore reliée ; pas une Garmin qu'il n'a pas
+            missing = {"cle": "coros", "nom": "COROS", "reglages": "coros", "etat": "ko", "bloque": True, "derniere": None, "derniere_reussie": None,
+                       "erreur": None, "alertes": 0, "texte": "Montre pas encore reliée : relie-la dans Réglages → Connexions."}
+            return [missing, *[item for item in out if item.get("cle") != "garmin" or not item.get("bloque")]]
     garmin_item = next((item for item in out if item.get("cle") == "garmin"), None)
+    if brand == "coros" and not watch.get("relie"):   # une montre COROS, pas de Garmin : rien à lui réclamer de ce côté
+        return [item for item in out if item is not garmin_item or not item.get("bloque")]
     if garmin_item is None:
         garmin_item = {"cle": "garmin", "nom": "Garmin", "derniere": None, "derniere_reussie": None, "erreur": None,
                        "alertes": 0}
@@ -307,7 +342,10 @@ def _cookie(response, token: str) -> None:
 
 
 # Les nouveautés en test de la carte du même nom (relais/service.py, PREVIEWS) : (titre, explication)
-PREVIEW_LABELS: dict[str, tuple[str, str]] = {}
+PREVIEW_LABELS: dict[str, tuple[str, str]] = {
+    "coros": ("Montres COROS", "Relier une montre COROS comme une Garmin : séances, sommeil et VFC, calendrier d'entraînement, "
+                               "envoi des séances et des parcours. Fermée, la synchro COROS de ceux qui l'ont reliée s'arrête."),
+}
 
 
 def features(settings: dict, account: dict) -> dict[str, bool]:

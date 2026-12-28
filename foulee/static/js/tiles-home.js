@@ -342,7 +342,7 @@ export const records = {
   async render(body, p, ctx) {
     const { start, end, days } = ctx.period(p);
     const d = await ctx.get("/api/records", { start, end, sport: p.sport });
-    if (!d.records.length) return message(body, "Pas encore de meilleurs temps : Garmin les calcule pour chaque sortie de course.");
+    if (!d.records.length) return message(body, "Pas encore de meilleurs temps : ils arrivent avec tes sorties de course.");
     ctx.sub(`Sur ${days >= 365 ? `${Math.round(days / 365)} an${days >= 730 ? "s" : ""}` : `${days} jours`}, face à tes records`);
     body.classList.add("scroll");
     const cell = (r) => (r ? `<button type="button" class="rec" data-act="${F.escape(r.seance_id)}" title="${F.escape(r.seance_nom || "")}">
@@ -471,7 +471,10 @@ export const journee = {
       }
       if (!inner.isConnected) return;
       if (d.vide) {
-        inner.innerHTML = `<div class="tile-msg">${F.escape(d.message || "Pas de donnée pour ce jour.")}</div>`;
+        const online = ctx.boot.en_ligne;
+        const coros = online?.montre === "coros" && !online.garmin?.relie;
+        inner.innerHTML = `<div class="tile-msg">${F.escape(coros ? "COROS ne donne pas ta journée heure par heure : cette tuile ne sert qu'avec une montre Garmin." : d.message || "Pas de donnée pour ce jour.")}</div>`;
+        if (coros) ctx.hide?.();
         return;
       }
       const sub = body.querySelector("[data-sub]");

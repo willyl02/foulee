@@ -214,6 +214,47 @@ CREATE TABLE IF NOT EXISTS garmin_parcours (
     envoye_le  TEXT NOT NULL,
     PRIMARY KEY (compte_id, cle)
 );
+-- Montres COROS (coros.py) : la liaison de chaque membre (jetons chiffrés comme ceux de Garmin), les accords en cours, et ce
+-- que Foulée a posé dans leur calendrier. « cours » : la séance telle qu'envoyée, car COROS ne sait que corriger, pas retirer
+CREATE TABLE IF NOT EXISTS coros_liens (
+    compte_id           INTEGER PRIMARY KEY REFERENCES comptes(id) ON DELETE CASCADE,
+    jetons              TEXT NOT NULL,
+    relie_le            TEXT NOT NULL,
+    refus_le            TEXT,                      -- COROS n'accepte plus l'accès : à relier de nouveau
+    principale          INTEGER NOT NULL DEFAULT 1, -- à qui a aussi une montre Garmin : ses séances partent ici
+    coach_peut_envoyer  INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS coros_attentes (
+    etat            TEXT PRIMARY KEY,
+    compte_id       INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    verificateur    TEXT NOT NULL,
+    client_id       TEXT NOT NULL,
+    proposition_id  INTEGER,
+    vma_kmh         REAL,
+    cree_le         TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS coros_envois (
+    id              INTEGER PRIMARY KEY,
+    compte_id       INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    proposition_id  INTEGER UNIQUE REFERENCES propositions(id) ON DELETE CASCADE,  -- vide : envoyée depuis l'Atelier
+    cle             TEXT,                          -- l'identifiant de la séance de l'Atelier, s'il y en a un
+    titre           TEXT NOT NULL,
+    date            TEXT NOT NULL,
+    id_in_plan      TEXT NOT NULL,                 -- son numéro dans le calendrier COROS (trop long pour un nombre)
+    cours           TEXT NOT NULL,
+    envoye_le       TEXT NOT NULL,
+    par             TEXT NOT NULL,
+    version         TEXT,
+    vma_kmh         REAL,
+    erreur          TEXT
+);
+CREATE INDEX IF NOT EXISTS coros_envois_jour ON coros_envois(compte_id, date);
+CREATE TABLE IF NOT EXISTS coros_parcours (
+    compte_id  INTEGER NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    cle        TEXT NOT NULL,
+    envoye_le  TEXT NOT NULL,
+    PRIMARY KEY (compte_id, cle)
+);
 -- Ce que Garmin pousse (Health et Activity API, voir garmin_recus.py), pour les seuls comptes qui l'ont accepté
 -- (garmin_liens.donnees) : un résumé par clé, remplacé par sa version plus complète, chiffré comme les jetons
 -- Moins de 15 ans (version en ligne) : le compte reste fermé jusqu'à l'accord d'un parent, par un lien envoyé par e-mail
@@ -367,6 +408,10 @@ COLUMNS = [
     ("mots_de_passe_oublies", "demande", "TEXT"),                   # du jeton : une adresse, parfois deux comptes
     ("comptes", "ancien_coach", "INTEGER"),                         # celui d'avant « Passer coach », pour le défaire
     ("comptes", "coach_depuis", "TEXT"),                            # et depuis quand (previous_coach)
+    ("garmin_attentes", "retour", "TEXT"),                          # d'où il est parti relier sa montre : on l'y ramène (hotes.place)
+    ("coros_attentes", "retour", "TEXT"),
+    ("coros_attentes", "historique", "INTEGER NOT NULL DEFAULT 0"),  # relier juste pour ses anciennes séances (coros.PAST)
+    ("coros_liens", "historique", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 SCHEMA_VERSION = 1
@@ -844,13 +889,14 @@ def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
     """Efface le compte et tout ce qui s'y rattache (sessions, invitations, ce qu'il a partagé, ses conversations),
     délié d'abord de Garmin, chez Garmin aussi. Les élèves d'un coach gardent leur compte : ils n'ont plus de coach."""
     from .. import enligne_retours
-    from . import espaces, garmin
+    from . import coros, espaces, garmin
 
     # avant l'effacement : sinon la cascade de coach_id emporterait les comptes du groupe
     for student in conn.execute("SELECT id FROM comptes WHERE coach_id = ?", (account_id,)).fetchall():
         leave_coach(conn, student["id"], removed=True, gone=True)
     conn.execute("UPDATE comptes SET ancien_coach = NULL WHERE ancien_coach = ?", (account_id,))
     garmin.unlink_all(conn, account_id)
+    coros.unlink(conn, account_id)
     espaces.erase(account_id)  # sa base Foulée sur le serveur, s'il en avait une
     enligne_retours.erase(account_id)  # les captures jointes à ses messages
     conn.execute("DELETE FROM messages WHERE fil = ? OR fil LIKE ?", (f"eleve-{account_id}", f"seance-{account_id}-%"))

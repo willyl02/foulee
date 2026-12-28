@@ -139,16 +139,16 @@ export async function renderEditor(ctx) {
           <div class="co-pick" data-pick></div>
           <div class="inline-actions co-copy-from" style="margin:10px 0 0"><label class="field"><span>Repartir de la séance d'un autre groupe</span>
             <select data-copy-from><option value="">Choisir un groupe…</option></select></label></div>
-          ${watchers.length ? `<label class="co-check"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi sur leur montre Garmin (élèves qui l'ont reliée)</span></label>` : ""}
+          ${watchers.length ? `<label class="co-check"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi sur leur montre (élèves qui l'ont reliée)</span></label>` : ""}
           <p class="hint" style="margin:10px 0 0"><a href="#/coach/proposer">Une seule séance pour tous</a></p>
         </section>` : `<section class="coach-card"><h2>${icon("club")}Pour qui</h2>
           ${students.length ? `${!editId && levelList.length ? `<div class="co-levels-pick"><span>Cocher un groupe :</span>${levelList.map((g) => `<button type="button" class="lv-pick lv-${F.escape(g.couleur || "gris")}" data-level-pick="${g.id}" title="${F.escape(levelRange(g))}">${F.escape(g.nom)}<small>${students.filter((s) => s.niveau?.id === g.id).length}</small></button>`).join("")}</div>` : ""}
             <div class="co-pick" data-pick>${students.map((s) => `<label class="co-pickone${editId ? " locked" : ""}"><input type="checkbox" value="${s.id}" ${state.eleves.has(s.id) ? "checked" : ""} ${editId ? "disabled" : ""}>
-            ${avatar(s.nom, { size: "sm" })}<span>${F.escape(s.nom)}${s.montre?.relie && s.montre.coach_peut_envoyer ? `<i class="co-watchmini" title="Montre Garmin reliée">${icon("watch")}</i>` : ""}<small>${s.vma_kmh ? `VMA ${F.dec1(s.vma_kmh)}${s.vma_source === "test" ? " (test)" : ""}` : "VMA inconnue"}${s.niveau ? ` · ${F.escape(s.niveau.nom)}` : ""}</small></span></label>`).join("")}</div>
+            ${avatar(s.nom, { size: "sm" })}<span>${F.escape(s.nom)}${s.montre?.relie && s.montre.coach_peut_envoyer ? `<i class="co-watchmini" title="Montre reliée">${icon("watch")}</i>` : ""}<small>${s.vma_kmh ? `VMA ${F.dec1(s.vma_kmh)}${s.vma_source === "test" ? " (test)" : ""}` : "VMA inconnue"}${s.niveau ? ` · ${F.escape(s.niveau.nom)}` : ""}</small></span></label>`).join("")}</div>
             ${!editId && students.length > 1 ? `<div class="inline-actions" style="margin:8px 0 0"><button type="button" class="btn btn-ghost btn-small" data-all>Tout le groupe</button><button type="button" class="btn btn-ghost btn-small" data-none>Personne</button></div>` : ""}
             ${!editId && levelList.length >= 2 ? `<p class="hint" style="margin:10px 0 0">Une séance différente pour chaque groupe ? <a href="#/coach/proposer?mode=groupes&date=${state.date}">Une séance par groupe</a>, en un seul envoi.</p>` : ""}`
           : `<p class="co-empty">Ton groupe est vide : <a href="#/coach">invite un élève</a> d'abord.</p>`}
-          ${watchers.length && !editSent ? `<label class="co-check"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi sur leur montre Garmin (élèves qui l'ont reliée : ${F.escape(watchers.map((w) => w.nom.split(" ")[0]).join(", "))})</span></label>` : ""}
+          ${watchers.length && !editSent ? `<label class="co-check"><input type="checkbox" data-to-watch checked><span>${icon("watch")} Envoyer aussi sur leur montre (élèves qui l'ont reliée : ${F.escape(watchers.map((w) => w.nom.split(" ")[0]).join(", "))})</span></label>` : ""}
           ${editSent ? `<p class="hint" style="margin:8px 0 0">${icon("watch")} Déjà sur sa montre : elle y sera remplacée par la version modifiée.</p>` : ""}
         </section>`}
         <section class="coach-card" data-seance><div class="at-edit-h"><h2>${icon("edit")}La séance</h2>${fleches()}</div>
@@ -209,7 +209,7 @@ export async function renderEditor(ctx) {
     const box = $("[data-pick]");
     const members = students.filter((s) => s.niveau?.id === state.level.id);
     box.innerHTML = members.map((s) => `<label class="co-pickone"><input type="checkbox" value="${s.id}" ${state.eleves.has(s.id) ? "checked" : ""}>
-      ${avatar(s.nom, { size: "sm" })}<span>${F.escape(s.nom)}${s.montre?.relie && s.montre.coach_peut_envoyer ? `<i class="co-watchmini" title="Montre Garmin reliée">${icon("watch")}</i>` : ""}<small>${s.vma_kmh ? `VMA ${F.dec1(s.vma_kmh)}${s.vma_source === "test" ? " (test)" : ""}` : "VMA inconnue"}</small></span></label>`).join("")
+      ${avatar(s.nom, { size: "sm" })}<span>${F.escape(s.nom)}${s.montre?.relie && s.montre.coach_peut_envoyer ? `<i class="co-watchmini" title="Montre reliée">${icon("watch")}</i>` : ""}<small>${s.vma_kmh ? `VMA ${F.dec1(s.vma_kmh)}${s.vma_source === "test" ? " (test)" : ""}` : "VMA inconnue"}</small></span></label>`).join("")
       || `<p class="co-empty">Personne dans ce groupe.</p>`;
     box.querySelectorAll("input").forEach((input) => input.addEventListener("change", () => {
       if (input.checked) state.eleves.add(Number(input.value)); else state.eleves.delete(Number(input.value));

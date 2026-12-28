@@ -241,15 +241,28 @@ def install(ctx: Contexte) -> None:
         item["cle"] = payload["seance"].get("id")
         return coach_call(lambda conn: coach.garmin_personal(conn, {**item, "vma_kmh": db.get_settings(conn).get("vma_kmh")}))
 
+    def coros_preview(item: dict, vma: float | None) -> dict:
+        from ..coros import seance
+        from ..workout_fit import WorkoutError
+
+        try:
+            shown = seance.build(item, vma)
+        except WorkoutError as exc:                          # un sport que COROS ne prend pas : le dire avant l'envoi
+            return {"nom": "", "commentaire": "", "refus": str(exc)}
+        return {"nom": shown["courseName"], "commentaire": shown["courseDescription"]}
+
     @app.post("/api/atelier/apercu")
     def atelier_preview(payload: dict = Body(...)) -> dict:
-        """Le nom et le commentaire qu'aura la séance dans Garmin Connect, tels qu'ils partiraient."""
+        """Le nom et le commentaire qu'aura la séance dans Garmin Connect (ou chez COROS), tels qu'ils partiraient."""
         from .. import garmin_training
 
         with db.session(readonly=True) as conn:
             vma = db.get_settings(conn).get("vma_kmh")
         try:
-            shown = garmin_training.named(atelier.to_item(payload.get("seance")), vma)
+            item = atelier.to_item(payload.get("seance"))
+            if payload.get("marque") == "coros":
+                return coros_preview(item, vma)
+            shown = garmin_training.named(item, vma)
         except atelier.SessionError:                         # pas encore finie : rien à montrer
             return {"nom": "", "commentaire": ""}
         return {"nom": shown["workoutName"], "commentaire": shown["description"] or ""}

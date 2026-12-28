@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import __version__, saisie
 from ..francais import day_text, de
-from . import API_VERSION, club, departs, garmin, garmin_parcours, garmin_recus, notifs, plans, service, store
+from . import API_VERSION, club, departs, garmin, garmin_recus, hotes, montres, notifs, plans, service, store
 
 log = logging.getLogger("foulee.relais")
 
@@ -607,7 +607,7 @@ def create_relay_app() -> FastAPI:
         return run(request, lambda conn, me: {"non_lus": club.unread_total(conn, me),
                                               "repere": club.last_activity(conn, me)})
 
-    # ------------------------------------------------ séances sur la montre (Garmin)
+    # ------------------------------ séances sur la montre (Garmin, ou COROS : montres.py)
     def garmin_run(request: Request, action, *, role: str | None = None, solo: bool = False):
         with store.session() as conn:
             account, _ = current(request, conn, role=role, solo=solo)
@@ -620,41 +620,41 @@ def create_relay_app() -> FastAPI:
 
     @app.get("/api/v1/garmin")
     def garmin_status(request: Request) -> dict:
-        return garmin_run(request, lambda conn, me: garmin.status(conn, me), solo=True)
+        return garmin_run(request, lambda conn, me: montres.status(conn, me), solo=True)
 
     @app.post("/api/v1/garmin/relier")
     def garmin_link(request: Request) -> dict:
         # élève, compte sans coach, ou coach pour sa propre montre (un coach court aussi)
-        return garmin_run(request, lambda conn, me: {"adresse": garmin.authorize_url(conn, me["id"])}, solo=True)
+        return garmin_run(request, lambda conn, me: {"adresse": montres.authorize_url(conn, me["id"])}, solo=True)
 
     @app.post("/api/v1/garmin/envoyer")
     def garmin_send(request: Request, payload: dict = Body(...)) -> dict:
         proposal = payload.get("proposition")
         if not str(proposal).isdigit():
             raise HTTPException(400, "Séance inconnue.")
-        return garmin_run(request, lambda conn, me: garmin.student_send(conn, me, int(proposal), payload.get("vma_kmh")),
+        return garmin_run(request, lambda conn, me: montres.student_send(conn, me, int(proposal), payload.get("vma_kmh")),
                           role="eleve")
 
     @app.post("/api/v1/garmin/perso")
     def garmin_personal(request: Request, payload: dict = Body(...)) -> dict:
         """Une séance que je me suis composée (renfo, semaine de mon plan…), sur ma montre : élève, compte sans coach
         ou coach pour lui-même."""
-        return garmin_run(request, lambda conn, me: garmin.personal_send(conn, me, payload), solo=True)
+        return garmin_run(request, lambda conn, me: montres.personal_send(conn, me, payload), solo=True)
 
     @app.post("/api/v1/garmin/parcours")
     def garmin_course(request: Request, payload: dict = Body(...)) -> dict:
-        """Un parcours du générateur, dans Garmin Connect et sur la montre."""
-        return garmin_run(request, lambda conn, me: garmin_parcours.send(conn, me["id"], payload), solo=True)
+        """Un parcours du générateur, dans Garmin Connect et sur la montre (ou dans l'appli COROS)."""
+        return garmin_run(request, lambda conn, me: montres.send_route(conn, me["id"], payload), solo=True)
 
     @app.delete("/api/v1/garmin/parcours/{key}")
     def garmin_course_remove(request: Request, key: str) -> dict:
-        return garmin_run(request, lambda conn, me: garmin_parcours.remove(conn, me["id"], key), solo=True)
+        return garmin_run(request, lambda conn, me: montres.remove_route(conn, me["id"], key), solo=True)
 
     @app.put("/api/v1/garmin")
     def garmin_settings(request: Request, payload: dict = Body(...)) -> dict:
         def action(conn, me):
-            garmin.set_coach_allowed(conn, me["id"], bool(payload.get("coach_peut_envoyer")))
-            return garmin.status(conn, me)
+            montres.set_coach_allowed(conn, me["id"], bool(payload.get("coach_peut_envoyer")))
+            return montres.status(conn, me)
         return garmin_run(request, action, role="eleve")
 
     @app.delete("/api/v1/garmin")
@@ -666,19 +666,24 @@ def create_relay_app() -> FastAPI:
 
     @app.post("/api/v1/garmin/coach")
     def garmin_coach_send(request: Request, payload: dict = Body(...)) -> dict:
-        return garmin_run(request, lambda conn, me: garmin.coach_send(conn, me, payload.get("propositions") or []),
+        return garmin_run(request, lambda conn, me: montres.coach_send(conn, me, payload.get("propositions") or []),
                           role="coach")
 
     @app.get(garmin.CALLBACK_PATH, response_class=HTMLResponse)
-    def garmin_return(state: str | None = None, code: str | None = None, error: str | None = None) -> HTMLResponse:
+    def garmin_return(state: str | None = None, code: str | None = None, error: str | None = None):
         """Retour de Garmin dans le navigateur de l'élève (après « Accepter » ou « Refuser »)."""
         with store.session() as conn:
+            where, base = garmin.back_of(conn, state), hotes.domain()
             try:
                 result = garmin.complete(conn, state, code, error)
             except garmin.GarminError as exc:
                 result = {"ok": False, "titre": "Liaison avec Garmin impossible", "texte": str(exc)}
-        response = HTMLResponse(garmin.page(result), status_code=200 if result["ok"] else 400)
-        response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+        # Parti de Foulée en ligne : on l'y ramène, à la page qu'il a quittée. Un refus, lui, s'explique d'abord ici
+        home = f"https://app.{base}" if where and base else None
+        if home and result["ok"]:
+            return RedirectResponse(home + hotes.linked(where, "garmin"), status_code=303)
+        response = HTMLResponse(garmin.page(result, f"{home}/{where}" if home else None), status_code=200 if result["ok"] else 400)
+        response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
 

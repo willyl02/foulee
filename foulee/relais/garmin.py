@@ -31,6 +31,7 @@ import re
 import secrets
 import sqlite3
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
@@ -304,14 +305,15 @@ def _challenge(verifier: str) -> str:
 
 
 def authorize_url(conn: sqlite3.Connection, account_id: int, proposal_id: int | None = None,
-                  vma: float | None = None) -> str:
-    """Prépare l'autorisation (et la séance qui attend), et renvoie l'adresse de Garmin."""
+                  vma: float | None = None, back: str | None = None) -> str:
+    """Prépare l'autorisation (et la séance qui attend), et renvoie l'adresse de Garmin. ``back`` : la page de Foulée où revenir
+    (``hotes.place``)."""
     settings = _settings()
     limit = (store.local_now() - timedelta(minutes=PENDING_MINUTES)).isoformat(sep=" ")
     conn.execute("DELETE FROM garmin_attentes WHERE cree_le < ? OR compte_id = ?", (limit, account_id))
     state, verifier = secrets.token_urlsafe(24), _verifier()
-    conn.execute("INSERT INTO garmin_attentes(etat, compte_id, verificateur, proposition_id, vma_kmh, cree_le) "
-                 "VALUES (?,?,?,?,?,?)", (state, account_id, verifier, proposal_id, vma, store.now()))
+    conn.execute("INSERT INTO garmin_attentes(etat, compte_id, verificateur, proposition_id, vma_kmh, cree_le, retour) "
+                 "VALUES (?,?,?,?,?,?,?)", (state, account_id, verifier, proposal_id, vma, store.now(), back))
     query = {"response_type": "code", "client_id": settings["client_id"], "code_challenge": _challenge(verifier),
              "code_challenge_method": "S256", "redirect_uri": redirect_uri(settings), "state": state}
     return f"{_url('FOULEE_GARMIN_AUTHORIZE_URL', AUTHORIZE_URL)}?{urlencode(query)}"
@@ -347,6 +349,12 @@ def _access(conn: sqlite3.Connection, account_id: int, *, force: bool = False) -
     return tokens["access"]
 
 
+def back_of(conn: sqlite3.Connection, state: str | None) -> str | None:
+    """La page de Foulée d'où cette liaison est partie, si elle est connue (à lire avant ``complete``, qui l'oublie)."""
+    row = conn.execute("SELECT retour FROM garmin_attentes WHERE etat = ?", (state or "",)).fetchone()
+    return row["retour"] if row else None
+
+
 def complete(conn: sqlite3.Connection, state: str | None, code: str | None, error: str | None) -> dict:
     """Retour de Garmin (après « Accepter » ou « Refuser ») : relie le compte, puis envoie la séance qui attendait.
 
@@ -357,13 +365,12 @@ def complete(conn: sqlite3.Connection, state: str | None, code: str | None, erro
     limit = (store.local_now() - timedelta(minutes=PENDING_MINUTES)).isoformat(sep=" ")
     if pending is None or pending["cree_le"] < limit:
         return {"ok": False, "titre": "Lien expiré",
-                "texte": "Cette autorisation a expiré ou a déjà servi. Reviens dans Foulée et clique de nouveau sur "
-                         "« Envoyer sur ma montre »."}
+                "texte": "Cette autorisation a expiré ou a déjà servi. Reviens dans Foulée et recommence."}
     conn.execute("DELETE FROM garmin_attentes WHERE etat = ?", (pending["etat"],))
     if error or not code:
         return {"ok": False, "titre": "Compte Garmin non relié",
-                "texte": "Tu as refusé l'accès chez Garmin : rien n'a été relié, rien n'a été envoyé. Tu pourras le "
-                         "faire plus tard depuis « Envoyer sur ma montre »."}
+                "texte": "Tu as refusé l'accès chez Garmin : rien n'a été relié, rien n'a été envoyé. Tu peux recommencer quand "
+                         "tu veux depuis Foulée."}
     account_id = pending["compte_id"]
     tokens = _token_request({"grant_type": "authorization_code", "code": code,
                              "code_verifier": pending["verificateur"], "redirect_uri": redirect_uri(_settings())})
@@ -377,8 +384,8 @@ def complete(conn: sqlite3.Connection, state: str | None, code: str | None, erro
         _user_api("DELETE", "registration", tokens["access"])
         return {"ok": False, "titre": "Autorisation incomplète",
                 "texte": "Garmin n'a pas donné à Foulée le droit d'ajouter des entraînements à ton compte. "
-                         "Recommence depuis « Envoyer sur ma montre », et laisse cochée l'autorisation des "
-                         "entraînements (« Workout import ») sur la page de Garmin."}
+                         "Recommence depuis Foulée, et laisse cochée l'autorisation des entraînements (« Workout import ») sur "
+                         "la page de Garmin."}
     previous = link_row(conn, account_id)
     if previous is not None and previous["garmin_user"] != user:
         _leave_other(conn, account_id, previous)
@@ -444,7 +451,7 @@ def unlink(conn: sqlite3.Connection, account_id: int) -> None:
             log.info("Retrait chez Garmin impossible pour %s : %s", account_id, exc)
     forget(conn, account_id)
     conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))  # délier = ne plus rien garder
-    espaces.erase(account_id)
+    erase_data(conn, account_id)
     log.info("Compte %s délié de Garmin", account_id)
 
 
@@ -688,6 +695,15 @@ def set_data_consent(conn: sqlite3.Connection, account_id: int, accepted: bool) 
     conn.execute("UPDATE garmin_liens SET donnees = ? WHERE compte_id = ?", (int(accepted), account_id))
     if not accepted:
         conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (account_id,))
+        erase_data(conn, account_id)
+
+
+def erase_data(conn: sqlite3.Connection, account_id: int) -> None:
+    """Garmin ne doit plus rien laisser. Sans autre montre, c'est tout l'espace ; à qui a aussi une montre COROS, on ne prend que ce
+    qui vient de Garmin : le reste ne lui appartient pas."""
+    if conn.execute("SELECT 1 FROM coros_liens WHERE compte_id = ?", (account_id,)).fetchone():
+        espaces.erase_source(account_id, "garmin")
+    else:
         espaces.erase(account_id)
 
 
@@ -713,10 +729,8 @@ def student_send(conn: sqlite3.Connection, student: sqlite3.Row, proposal_id: in
         raise GarminError(str(exc)) from None
 
 
-def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict) -> dict:
-    """Une séance que l'élève s'est composée lui-même (dans l'Atelier : son renfo, son fractionné…) : dans son
-    calendrier Garmin, à sa date, les % de VMA en allures calculées sur la VMA qu'il envoie (« vma_kmh »). Elle n'est
-    pas gardée sur le relais ; renvoyée pour le même jour (même séance, ou même nom), elle remplace la précédente."""
+def personal_item(payload: Any) -> tuple[dict, str, float | None]:
+    """Une séance composée par le membre, contrôlée : (la séance, son jour, sa VMA). Une date passée devient aujourd'hui."""
     from . import club
 
     if not isinstance(payload, dict):
@@ -734,16 +748,24 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
     except store.RelayError as exc:
         raise GarminError(str(exc)) from None
     today = store.local_now().date().isoformat()
-    day = club._day(payload.get("date")) or today
-    day = max(day, today)
-    if link_row(conn, account["id"]) is None:
-        return {"a_relier": True, "adresse": authorize_url(conn, account["id"])}
+    day = max(club._day(payload.get("date")) or today, today)
     try:
         vma = float(payload.get("vma_kmh") or 0)
     except (TypeError, ValueError):
         vma = 0.0
+    return item, day, vma if 8 <= vma <= 30 else None
+
+
+def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict) -> dict:
+    """Une séance que l'élève s'est composée lui-même (dans l'Atelier : son renfo, son fractionné…) : dans son
+    calendrier Garmin, à sa date, les % de VMA en allures calculées sur la VMA qu'il envoie (« vma_kmh »). Elle n'est
+    pas gardée sur le relais ; renvoyée pour le même jour (même séance, ou même nom), elle remplace la précédente."""
+    item, day, vma = personal_item(payload)
+    title = item["titre"]
+    if link_row(conn, account["id"]) is None:
+        return {"a_relier": True, "adresse": authorize_url(conn, account["id"])}
     try:
-        status, data = _create(conn, account["id"], item, vma if 8 <= vma <= 30 else None)
+        status, data = _create(conn, account["id"], item, vma)
     except WorkoutError as exc:
         raise GarminError(str(exc)) from None
     except NeedLink as need:
@@ -840,8 +862,17 @@ def coach_send(conn: sqlite3.Connection, coach: sqlite3.Row, proposal_ids: list[
 
 
 # ------------------------------------------------------------------ page de retour
-def page(result: dict) -> str:
-    """La page que l'élève voit dans son navigateur au retour de Garmin."""
+def _logo() -> str:
+    """Le petit logo de Garmin, écrit dans la page : elle n'a le droit de rien aller chercher."""
+    path = Path(__file__).resolve().parents[1] / "static" / "img" / "marques" / "garmin-petit.png"
+    return f'<img alt="" height="17" src="data:image/png;base64,{base64.b64encode(path.read_bytes()).decode()}">'
+
+
+def page(result: dict, back: str | None = None) -> str:
+    """La page que l'élève voit dans son navigateur au retour de Garmin. ``back`` : l'adresse où continuer dans Foulée ; sans elle,
+    Foulée l'attend dans une autre fenêtre."""
+    way = f'<p><a href="{html.escape(back)}">Revenir dans Foulée</a></p>' if back else \
+        "<p>Tu peux fermer cette page et revenir dans Foulée.</p>"
     color = "#1f8a4c" if result.get("ok") else "#d3263a"
     mark = "✓" if result.get("ok") else "!"
     return f"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
@@ -855,10 +886,13 @@ main{{max-width:480px;background:var(--card);border:1px solid var(--hair);border
 .brand{{display:flex;align-items:center;gap:10px;font-weight:600;font-size:19px;margin-bottom:18px}}
 .mark{{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:{color};color:#fff;
 font-weight:700;margin-right:8px;vertical-align:-6px}}h1{{font-size:21px;margin:0 0 10px}}p{{margin:0 0 12px;color:var(--muted)}}
+h1 img{{margin:0 6px 0 2px;vertical-align:-1px}}
+a{{display:block;margin-top:18px;padding:11px 16px;border-radius:10px;background:var(--ink);color:var(--page);font-weight:600;
+text-align:center;text-decoration:none}}
 </style></head><body><main>
 <div class="brand"><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"
 fill="#182020"/><rect x="8" y="6" width="5.5" height="20" rx="1.2" fill="#fff"/><rect x="8" y="6" width="16.5"
 height="5.5" rx="1.2" fill="#fff"/><rect x="8" y="14.5" width="12.5" height="5.5" rx="1.2" fill="#d3263a"/></svg>Foulée</div>
-<h1><span class="mark">{mark}</span>{html.escape(result.get("titre") or "")}</h1>
+<h1><span class="mark">{mark}</span>{html.escape(result.get("titre") or "").replace("Garmin", _logo() + "Garmin", 1)}</h1>
 <p>{html.escape(result.get("texte") or "")}</p>
-<p>Tu peux fermer cette page et revenir dans Foulée.</p></main></body></html>"""
+{way}</main></body></html>"""

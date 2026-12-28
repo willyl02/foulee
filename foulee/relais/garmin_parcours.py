@@ -32,7 +32,8 @@ def _call(conn: sqlite3.Connection, account_id: int, method: str, path: str, bod
     return status, data
 
 
-def _course(payload: Any) -> tuple[str, dict]:
+def read(payload: Any) -> tuple[str, str, Any, str | None]:
+    """Un parcours envoyé par l'espace du membre, contrôlé : (sa clé, son nom, son tracé, son sport)."""
     raw = payload if isinstance(payload, dict) else {}
     key = str(raw.get("cle") or "")
     name = club._txt(raw.get("nom"), 80)
@@ -43,6 +44,11 @@ def _course(payload: Any) -> tuple[str, dict]:
         trace = read_trace({"points": points, "sol": "i" * (len(points) - 1) if isinstance(points, list) else ""})
     except ParcoursError as exc:
         raise GarminError(str(exc)) from None
+    return key, name, trace, raw.get("sport")
+
+
+def _course(payload: Any) -> tuple[str, dict]:
+    key, name, trace, sport = read(payload)
     dense = geo.dense(trace.points, STEP_M)
     if len(dense) > MAX_POINTS:
         raise GarminError("Ce parcours est trop long pour la montre.")
@@ -51,7 +57,7 @@ def _course(payload: Any) -> tuple[str, dict]:
         "courseName": name, "description": "Créé avec Foulée. Carte : © OpenStreetMap",
         "distance": round(measures["distance_m"], 1), "elevationGain": round(measures["dplus"] or 0, 1),
         "elevationLoss": round(measures["dmoins"] or 0, 1),
-        "activityType": "TRAIL_RUNNING" if raw.get("sport") == "trail" else "RUNNING", "coordinateSystem": "WGS84",
+        "activityType": "TRAIL_RUNNING" if sport == "trail" else "RUNNING", "coordinateSystem": "WGS84",
         "geoPoints": [{"latitude": round(lat, 6), "longitude": round(lon, 6), **({"elevation": alt} if alt is not None else {})}
                       for lat, lon, alt in dense]}
 

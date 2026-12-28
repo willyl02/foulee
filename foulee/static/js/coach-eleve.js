@@ -6,9 +6,11 @@ import { calendarCard, wireCalendar } from "./coach-cal.js";
 import { isOnline } from "./en-ligne.js";
 import { icon } from "./icons.js";
 import {
-  avatar, blocksHtml, myCoachHome, renfoHtml, dayLabel, fail, loading, mountThread, statusChip, sportIcon, vmaFor, watchZonesMissing, ZONE_METHODS, zoneProfilesHTML,
+  avatar, blocksHtml, myCoachHome, renfoHtml, dayLabel, fail, forDay, loading, mountThread, statusChip, sportIcon, vmaFor, watchZonesMissing, ZONE_METHODS, zoneProfilesHTML,
   zoneSport,
 } from "./coach-ui.js";
+import { brandOf } from "./marques.js";
+import { goLink } from "./relier.js";
 import { clubLogoURL } from "./settings-club.js";
 import { ask, askErase } from "./fenetres.js";
 
@@ -59,29 +61,41 @@ function shareList(accord) {
 function watchChip(m) {
   if (!m) return "";
   if (!m.a_jour) return `<span class="co-chip warn" title="${F.escape(m.erreur || "Ton coach l'a modifiée depuis l'envoi")}">${icon("watch")}à renvoyer</span>`;
-  return `<span class="co-chip good" title="Dans ton calendrier Garmin pour le ${F.escape(dayLabel(m.date).toLowerCase())} (envoyée ${F.escape(F.relative(m.envoye_le))}${m.par === "coach" ? " par ton coach" : ""})">${icon("watch")}sur ta montre</span>`;
+  return `<span class="co-chip good" title="Dans ton calendrier ${brandOf(m).nom} ${F.escape(forDay(m.date))} (envoyée ${F.escape(F.relative(m.envoye_le))}${m.par === "coach" ? " par ton coach" : ""})">${icon("watch")}sur ta montre</span>`;
 }
 
 function proposal(p, vma, watch) {
   const href = p.seance ? `#/coach/seance/${encodeURIComponent(p.seance.cle)}` : "";
   const open = p.statut !== "fait" && p.statut !== "manque";
   const sent = p.montre && p.montre.a_jour;
+  const brand = brandOf(watch);
+  const coros = brand.cle === "coros";                              // une COROS ne lit pas un fichier copié par câble…
+  const takes = !coros || !["renfo", "natation"].includes(p.sport);  // … et ne prend que la course, le trail et le vélo
   return `<article class="co-myprop is-${F.escape(p.statut || "")}" data-proposal="${p.id}">
     <header><span class="co-ico">${sportIcon(p.sport)}</span><div><b>${F.escape(p.titre)}</b><span>${F.escape(dayLabel(p.date))}${p.sport_label ? ` · ${F.escape(p.sport_label)}` : ""}</span></div><span class="co-chips">${watchChip(p.montre)}${statusChip(p.statut)}</span></header>
     ${p.renfo ? renfoHtml(p.renfo) : blocksHtml(p.blocs, vmaFor(p.sport, vma))}
     ${p.consigne ? `<p class="co-consigne">« ${F.escape(p.consigne)} »</p>` : ""}
     <div class="inline-actions" style="margin:8px 0 0">
       ${href ? `<a class="btn btn-small" href="${href}">${icon("activity")}Ma séance : ${F.escape(p.seance.nom || "voir")}</a>` : ""}
-      ${open && watch?.disponible ? `<button type="button" class="btn btn-small ${sent ? "btn-ghost" : "btn-primary"}" data-watch="${p.id}" title="${sent ? "La renvoyer (elle remplace la précédente)" : "Dans ton calendrier Garmin Connect, à sa date : ta montre la récupère à sa synchro"}">${icon("watch")}${sent ? "Renvoyer sur ma montre" : "Envoyer sur ma montre"}</button>` : ""}
-      ${open ? `<a class="btn btn-small btn-ghost" href="/api/coach/seances/${p.id}.fit" download title="Fichier d'entraînement Garmin, avec tes allures, à copier par câble USB">${icon("download")}${watch?.disponible ? "Fichier .fit" : "Pour ma montre (.fit)"}</a>
+      ${open && watch?.disponible && takes ? `<button type="button" class="btn btn-small ${sent ? "btn-ghost" : "btn-primary"}" data-watch="${p.id}" title="${sent ? "La renvoyer (elle remplace la précédente)" : `Dans ton ${brand.agenda}, à sa date : ${brand.arrive}`}">${icon("watch")}${sent ? "Renvoyer sur ma montre" : "Envoyer sur ma montre"}</button>` : ""}
+      ${open && !takes ? `<span class="hint">${icon("watch")} COROS ne prend pas encore ce sport : lance ta montre dans le mode de ton choix.</span>` : ""}
+      ${open && !coros ? `<a class="btn btn-small btn-ghost" href="/api/coach/seances/${p.id}.fit" download title="Fichier d'entraînement Garmin, avec tes allures, à copier par câble USB">${icon("download")}${watch?.disponible ? "Fichier .fit" : "Pour ma montre (.fit)"}</a>
         <button type="button" class="btn btn-small btn-ghost" data-fit-help>${icon("info")}Comment ?</button>` : ""}
     </div>
   </article>`;
 }
 
-/** La carte « Ta montre Garmin » : relier, ce que le coach peut faire, délier. */
+/** La carte « Ta montre » : relier, ce que le coach peut faire, délier. Une COROS se relie et se délie dans ses Réglages. */
 function watchCard(watch, first) {
   if (!watch?.disponible) return "";
+  if (brandOf(watch).cle === "coros") {
+    const manage = (text, primary) => `<div class="inline-actions" style="margin:10px 0 0"><a class="btn btn-small ${primary ? "btn-primary" : "btn-ghost"}" href="#/reglages?section=coros">${text}</a></div>`;
+    if (!watch.relie) return `<section class="coach-card co-watchcard"><h2>${icon("watch")}Ta montre COROS</h2>
+      <p>COROS n'accepte plus l'accès de Foulée : relie ton compte de nouveau pour recevoir les séances ${F.de(first)}${F.escape(first)}.</p>${manage("Relier de nouveau", true)}</section>`;
+    return `<section class="coach-card co-watchcard"><h2>${icon("watch")}Ta montre COROS <span class="co-chip good">${icon("check")}reliée</span></h2>
+    <p class="hint">«&nbsp;Envoyer sur ma montre&nbsp;» range la séance dans ton calendrier COROS, à sa date ; ouvre l'appli COROS pour qu'elle passe sur ta montre.</p>
+    <label class="co-check"><input type="checkbox" data-watch-coach ${watch.coach_peut_envoyer ? "checked" : ""}><span>${F.escape(first)} peut envoyer ses séances directement sur ma montre</span></label>${manage("Gérer ma montre", false)}</section>`;
+  }
   if (!watch.relie) {
     return `<section class="coach-card co-watchcard"><h2>${icon("watch")}Ta montre Garmin</h2>
       <p>Relie une fois ton compte Garmin Connect : les séances ${F.de(first)}${F.escape(first)} partiront ensuite sur ta montre en un clic, avec <b>tes</b> allures, à leur date dans ton calendrier Garmin.</p>
@@ -191,18 +205,19 @@ export async function renderMyCoach(ctx) {
   });
 }
 
-// ------------------------------------------------------------ la montre (Garmin)
-let waiting = null; // la liaison en cours chez Garmin (une seule à la fois)
+// ------------------------------------------------------------ la montre (Garmin, ou COROS)
+let waiting = null; // la liaison en cours chez Garmin ou COROS (une seule à la fois)
 
 function bindWatch(ctx, page, data, first) {
   const { toast } = ctx;
   const box = page.querySelector("[data-watch-wait]");
-  if (waiting) showWait(box, waiting.url, waiting.title);
+  const brand = brandOf(data.montre);
+  if (waiting) showWait(box, waiting.url, waiting.title, brand);
 
-  // Garmin s'ouvre dans une autre fenêtre ; on guette le retour (compte relié, séance partie)
+  // Garmin (ou COROS) s'ouvre dans une autre fenêtre ; on guette le retour (compte relié, séance partie)
   const waitForLink = (url, title, proposalId) => {
     waiting = { url, title, proposalId, until: Date.now() + 15 * 60 * 1000 };
-    showWait(box, url, title);
+    showWait(box, url, title, brand);
     const tick = async () => {
       if (!waiting || Date.now() > waiting.until) { waiting = null; return; }
       try {
@@ -210,7 +225,7 @@ function bindWatch(ctx, page, data, first) {
         if (st.relie) {
           const done = waiting;
           waiting = null;
-          toast(done.proposalId ? `Compte Garmin relié : « ${done.title} » est partie dans ton calendrier Garmin. Synchronise ta montre.` : "Compte Garmin relié : tes séances partiront maintenant en un clic.");
+          toast(done.proposalId ? `Compte ${brand.nom} relié : « ${done.title} » est partie dans ton calendrier ${brand.nom}. Maintenant, ${brand.geste}.` : `Compte ${brand.nom} relié : tes séances partiront maintenant en un clic.`);
           if (location.hash.startsWith("#/coach") || location.hash.startsWith("#/moncoach")) renderMyCoach(ctx);
           return;
         }
@@ -223,7 +238,7 @@ function bindWatch(ctx, page, data, first) {
   // window.open tout de suite (dans le clic), sinon le navigateur bloque la fenêtre
   const openGarmin = () => {
     const win = window.open("about:blank", "_blank");
-    if (win) { try { win.opener = null; win.document.title = "Garmin Connect…"; } catch { /* rien */ } }
+    if (win) { try { win.opener = null; win.document.title = `${brand.site}…`; } catch { /* rien */ } }
     return win;
   };
   const go = (win, url) => { if (win && !win.closed) win.location.href = url; };
@@ -237,7 +252,7 @@ function bindWatch(ctx, page, data, first) {
       const res = await api.post(`/api/coach/seances/${id}/montre`);
       if (res.envoi) {
         win?.close();
-        toast(`« ${p?.titre || "La séance"} » est dans ton calendrier Garmin pour le ${dayLabel(res.envoi.date).toLowerCase()} : synchronise ta montre.`);
+        toast(`« ${p?.titre || "La séance"} » est dans ton calendrier ${brandOf(res.envoi).nom} ${forDay(res.envoi.date)} : ${brandOf(res.envoi).geste}.`);
         renderMyCoach(ctx);
         return;
       }
@@ -255,12 +270,16 @@ function bindWatch(ctx, page, data, first) {
   }));
   page.querySelector("[data-watch-link]")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
-    const win = openGarmin();
+    const online = isOnline(ctx.boot);
+    const win = online ? null : openGarmin();
     btn.disabled = true;
     try {
-      const res = await api.post("/api/coach/garmin/relier");
-      go(win, res.adresse);
-      waitForLink(res.adresse, "", null);
+      if (online) await goLink(brand.cle);             // on y va, et on revient ici
+      else {
+        const res = await api.post("/api/coach/garmin/relier");
+        go(win, res.adresse);
+        waitForLink(res.adresse, "", null);
+      }
     } catch (err) { win?.close(); toast(err.message, { error: true }); }
     btn.disabled = false;
   });
@@ -280,12 +299,12 @@ function bindWatch(ctx, page, data, first) {
   });
 }
 
-function showWait(box, url, title) {
+function showWait(box, url, title, brand) {
   if (!box) return;
   box.hidden = false;
-  box.innerHTML = `<section class="co-callout co-watchwait"><span class="spinner" aria-hidden="true"></span><div><b>Garmin Connect s'est ouvert dans une autre fenêtre</b>
-    <span>Connecte-toi chez Garmin et clique sur «&nbsp;Accepter&nbsp;»${title ? ` : «&nbsp;${F.escape(title)}&nbsp;» partira aussitôt` : ""}. Cette page se met à jour toute seule.</span></div>
-    <a class="btn btn-small" href="${F.escape(url)}" target="_blank" rel="noopener">${icon("external")}Rouvrir Garmin</a></section>`;
+  box.innerHTML = `<section class="co-callout co-watchwait"><span class="spinner" aria-hidden="true"></span><div><b>${brand.site} s'est ouvert dans une autre fenêtre</b>
+    <span>Connecte-toi chez ${brand.nom} et clique sur «&nbsp;Accepter&nbsp;»${title ? ` : «&nbsp;${F.escape(title)}&nbsp;» partira aussitôt` : ""}. Cette page se met à jour toute seule.</span></div>
+    <a class="btn btn-small" href="${F.escape(url)}" target="_blank" rel="noopener">${icon("external")}Rouvrir ${brand.nom}</a></section>`;
 }
 
 export async function renderAccord(ctx) {

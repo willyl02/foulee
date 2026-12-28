@@ -73,6 +73,8 @@ _METRICS = [
            description="0 = faible, 1 = bas, 2 = déséquilibré, 3 = équilibré."),
     Metric("resting_hr", "FC de repos", "bpm", "int", "Récupération", better="down"),
     Metric("bb_max", "Body Battery max", "", "int", "Récupération", better="up"),
+    Metric("co_recup", "Récupération (COROS)", "%", "int", "Récupération", agg="last", better="up",
+           description="Où en est ta récupération, d'après ta montre COROS : à 100 %, tu as tout encaissé."),
     Metric("bb_min", "Body Battery min", "", "int", "Récupération", better="up"),
     Metric("bb_wake", "Body Battery au réveil", "", "int", "Récupération", better="up"),
     Metric("bb_charged", "Body Battery rechargée", "", "int", "Récupération", better="up"),

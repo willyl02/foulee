@@ -173,7 +173,7 @@ def process(data: dict) -> dict:
             if row is not None:
                 garmin.forget(conn, row["compte_id"])
                 conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (row["compte_id"],))
-                espaces.erase(row["compte_id"])
+                garmin.erase_data(conn, row["compte_id"])
                 log.info("Compte %s déconnecté chez Garmin : lien et données effacés", row["compte_id"])
                 counts["deconnexions"] += 1
         links = _links(conn)

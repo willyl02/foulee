@@ -32,8 +32,10 @@ def server_state() -> dict:
             "parents": count("SELECT COUNT(*) FROM accords_parentaux WHERE accepte_le IS NULL"),
             "endormis": count("SELECT COUNT(*) FROM comptes WHERE COALESCE(derniere_connexion, cree_le) < ?", six_months),
         }
-        watches = {"reliees": count("SELECT COUNT(*) FROM garmin_liens"),
-                   "donnees": count("SELECT COUNT(*) FROM garmin_liens WHERE donnees = 1")}
+        watches = {"reliees": count("SELECT COUNT(*) FROM (SELECT compte_id FROM garmin_liens UNION SELECT compte_id FROM coros_liens)"),
+                   "donnees": count("SELECT COUNT(*) FROM (SELECT compte_id FROM garmin_liens WHERE donnees = 1 "
+                                    "UNION SELECT compte_id FROM coros_liens)"),
+                   "coros": count("SELECT COUNT(*) FROM coros_liens")}
         settings = service.get(conn)
     channel, source = service.server_channel(settings)
     return {"version": __version__, "canal": channel, "canal_choisi": source == "administration", "comptes": accounts, "montres": watches}
@@ -137,7 +139,7 @@ function paintState(e) {
   $("#etat").innerHTML = [
     ["Comptes", `${c.actifs} actif${many(c.actifs)} sur ${c.total}`, `${c.coachs} coach${many(c.coachs)}, ${c.eleves} élève${many(c.eleves)}`],
     ["En attente", waiting || "personne", waiting ? [c.a_valider && `${c.a_valider} à valider`, c.parents && `${c.parents} accord${many(c.parents)} parental${c.parents > 1 ? "aux" : ""}`].filter(Boolean).join(", ") : "aucun compte à valider, aucun accord parental", waiting],
-    ["Montres Garmin", `${w.reliees} reliée${many(w.reliees)}`, `${w.donnees} avec l'accord pour les données`],
+    ["Montres", `${w.reliees} reliée${many(w.reliees)}`, `${w.donnees} avec l'accord pour les données${w.coros ? `, dont ${w.coros} COROS` : ""}`],
     ["Sans connexion depuis 6 mois", c.endormis || "personne", c.endormis ? "à relancer, ou à supprimer (RGPD : ne garder que l'utile)" : "tout le monde est passé récemment"],
   ].map(([t, v, h, todo]) => `<div class="stat${todo ? " todo" : ""}"><small>${t}</small><b>${v}</b><span>${h}</span></div>`).join("");
   const badge = $('[data-count-of="comptes"]');
@@ -173,7 +175,7 @@ async function load() {
   $("#comptes").innerHTML = state.comptes.map((c) => `<tr id="compte-${c.id}"><td><b>${esc(c.nom)}</b><br><span class="hint">${esc(c.identifiant)}</span></td>
     <td>${c.admin ? '<span class="chip warn">admin</span> ' : ""}${esc({ coach: "coach", eleve: "élève", solo: "sans coach" }[c.role])}${c.coach ? `<br> <span class="hint">${of(c.coach.nom)}</span>` : ""}</td>
     <td>${c.actif ? '<span class="chip good">actif</span>' : c.efface_le ? `<span class="chip warn" title="Supprimé par son membre, qui peut encore le garder en se reconnectant">s'efface le ${esc(dateOnly(c.efface_le))}</span>` : c.a_valider ? '<span class="chip warn">à valider</span>' : c.parent_en_attente ? '<span class="chip warn">accord parental attendu</span>' : '<span class="chip bad">bloqué</span>'}${c.a_valider && c.parent_en_attente ? '<br><span class="chip warn">accord parental attendu</span>' : ""}</td>
-    <td${c.garmin ? "" : ' class="none"'}>${c.garmin ? `<span class="chip good">montre reliée</span>${c.donnees ? ' <span class="chip good">données reçues</span>' : ""}` : '<span class="hint">—</span>'}</td>
+    <td${c.garmin || c.coros ? "" : ' class="none"'}>${c.garmin ? `<span class="chip good">montre reliée</span>${c.donnees ? ' <span class="chip good">données reçues</span>' : ""}` : ""}${c.coros ? ` <span class="chip good">COROS reliée</span>` : ""}${c.garmin || c.coros ? "" : '<span class="hint">—</span>'}</td>
     <td>${c.admin ? '<span class="chip good">bêta</span><br><span class="hint">toujours</span>' : c.testeur ? '<span class="chip good">bêta</span>' : '<span class="hint">stable</span>'}</td>
     <td class="hint" data-l="Dernière connexion">${esc(day(c.derniere_connexion))}</td>
     <td><div class="actions">${c.moi ? '<span class="hint">toi</span>' : `
@@ -198,7 +200,8 @@ function paintOrg(list) {
   const node = (c, kind) => {
     const [cls, label] = status(c);
     const tags = [c.admin ? '<span class="chip warn">admin</span>' : "", c.testeur || c.admin ? '<span class="chip good">bêta</span>' : "",
-      c.garmin ? `<span class="chip good" title="${c.donnees ? "montre reliée, données reçues" : "montre reliée"}">montre</span>` : ""].join("");
+      c.garmin ? `<span class="chip good" title="${c.donnees ? "montre reliée, données reçues" : "montre reliée"}">montre</span>` : "",
+      c.coros ? `<span class="chip good" title="montre COROS reliée">COROS</span>` : ""].join("");
     return `<button type="button" class="node ${kind} ${cls}" data-goto="${c.id}" title="${esc(label)} · dernière connexion : ${esc(day(c.derniere_connexion))}">
       <i class="dot"></i><span><b>${esc(c.nom)}</b><small>${esc(c.identifiant)}${c.moi ? " · toi" : ""}</small>${tags ? `<em>${tags}</em>` : ""}</span></button>`;
   };
@@ -595,7 +598,7 @@ def admin_shell(account: dict, body: str, *, script: str = "") -> HTMLResponse:
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Administration · Foulée</title>
 <meta name="theme-color" content="#101614"><link rel="icon" href="data:image/svg+xml,{quote(LOGO.format(s=32))}">
 <style>{STYLE}</style>
-<link rel="stylesheet" href="{statique.url("/static/css/admin-serveur.css")}">{ADMIN_THEME_SCRIPT}</head><body>
+<link rel="stylesheet" href="{statique.url("/static/css/admin-serveur.css")}"><link rel="stylesheet" href="{statique.url("/static/css/marques.css")}">{ADMIN_THEME_SCRIPT}</head><body>
 <div class="adm">
 <header class="adm-top"><button type="button" class="adm-menu" id="adm-menu" aria-controls="adm-rail" aria-expanded="false"
 aria-label="Les rubriques">{_icon('<path d="M4 7h16M4 12h16M4 17h16"/>')}</button>
@@ -761,7 +764,7 @@ gardée ; celles que tu fais à la main ne sont jamais effacées.</p>
 <div class="seg" role="group" aria-label="Affichage des comptes"><button type="button" data-tab="liste" aria-pressed="true">Liste</button>
 <button type="button" data-tab="org" aria-pressed="false">Organigramme</button></div></div>
 <div class="scroll" data-pane="liste"><table><thead><tr><th>Nom</th><th>Rôle</th><th>État</th>
-<th>Garmin</th><th>Version</th><th>Dernière connexion</th><th></th></tr></thead><tbody id="comptes"></tbody></table></div>
+<th>Montre</th><th>Version</th><th>Dernière connexion</th><th></th></tr></thead><tbody id="comptes"></tbody></table></div>
 <div data-pane="org" hidden><div class="org" id="org"></div>
 <p class="org-legend"><span><i></i>actif</span><span><i class="wait"></i>à valider ou accord parental attendu</span>
 <span><i class="off"></i>bloqué</span><span>Un clic sur un compte l'ouvre dans la liste.</span></p></div></div>

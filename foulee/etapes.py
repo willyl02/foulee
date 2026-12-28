@@ -219,7 +219,7 @@ def of(conn: sqlite3.Connection, activity: Any, planned: dict | None, vma: float
 
 def of_activity(conn: sqlite3.Connection, activity: Any, vma: float | None) -> dict | None:
     """La même chose sans connaître la séance prévue (la page d'une séance) : elle est cherchée dans le calendrier de ce jour."""
-    if activity["sport"] not in FOOT or activity["source"] != "garmin":
+    if activity["sport"] not in FOOT or activity["source"] not in ("garmin", "coros"):
         return None
     from . import calendrier
 

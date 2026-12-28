@@ -3,9 +3,10 @@ import * as api from "./api.js";
 import { openDialog } from "./editor.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
+import { brandOf } from "./marques.js";
 import { km, metres } from "./parcours-outils.js";
 
-/** ``ctx`` : { S, data, toast, say, redraw } de la page. */
+/** ``ctx`` : { S, data, marque, toast, say, redraw } de la page ; ``marque`` : la montre où il part (marques.js). */
 export function garder(ctx) {
   const { S, data, toast, say } = ctx;
 
@@ -88,9 +89,11 @@ export function garder(ctx) {
 
   function watch(item) {
     const sent = item.kept?.envoi;
-    const dlg = openDialog(`<div class="dlg"><div class="dlg-head"><h2>Vers la montre</h2><p>${sent ? "Déjà envoyé : le renvoyer remplace celui de ta montre." : "Il arrive dans le menu Parcours de ta montre Garmin, à sa prochaine synchro."}</p></div>
-      <div class="dlg-body" data-corps><button type="button" class="btn btn-primary btn-block" data-envoyer>${icon("watch")}${sent ? "Renvoyer" : "Envoyer"} sur ma montre</button>
-      <button type="button" class="btn btn-block" data-gpx style="margin-top:8px">${icon("download")}Télécharger le fichier GPX</button><p class="hint" style="margin-top:10px">Le GPX s'importe dans Garmin Connect (Entraînement → Parcours) ou dans une autre appli.</p></div>
+    const brand = ctx.marque || brandOf();
+    const again = brand.cle === "coros" ? "Déjà envoyé : il est dans ton appli COROS. Pour le remplacer, supprime-le d'abord là-bas." : "Déjà envoyé : le renvoyer remplace celui de ta montre.";
+    const dlg = openDialog(`<div class="dlg"><div class="dlg-head"><h2>Vers la montre</h2><p>${sent ? again : brand.parcours}</p></div>
+      <div class="dlg-body" data-corps><button type="button" class="btn btn-primary btn-block" data-envoyer>${icon("watch")}${sent ? "Renvoyer" : "Envoyer"} ${brand.cle === "coros" ? "vers l'appli COROS" : "sur ma montre"}</button>
+      <button type="button" class="btn btn-block" data-gpx style="margin-top:8px">${icon("download")}Télécharger le fichier GPX</button><p class="hint" style="margin-top:10px">Le GPX s'importe dans ${brand.cle === "coros" ? "l'appli COROS" : "Garmin Connect (Entraînement → Parcours)"} ou dans une autre appli.</p></div>
       <div class="dlg-foot"><button type="button" class="btn" data-non>Fermer</button></div></div>`);
     dlg.querySelector("[data-non]").onclick = () => dlg.close();
     dlg.querySelector("[data-gpx]").onclick = () => download(item);
@@ -102,11 +105,11 @@ export function garder(ctx) {
       try {
         const res = await api.post(`/api/parcours/mes/${kept.id}/montre`);
         if (res.a_relier) {
-          dlg.querySelector("[data-corps]").innerHTML = `<p>${F.escape(res.raison || "Relie d'abord ta montre : Garmin te demande ton accord, puis tu reviens ici.")}</p><a class="btn btn-primary btn-block" href="${F.escape(res.adresse)}">Ouvrir la page de Garmin</a><p class="hint">Au retour, rouvre ce parcours et envoie-le.</p>`;
+          dlg.querySelector("[data-corps]").innerHTML = `<p>${F.escape(res.raison || `Relie d'abord ta montre : ${brandOf(res).nom} te demande ton accord, puis tu reviens ici.`)}</p><a class="btn btn-primary btn-block" href="${F.escape(res.adresse)}">Ouvrir la page de ${brandOf(res).nom}</a><p class="hint">Au retour, rouvre ce parcours et envoie-le.</p>`;
           return;
         }
         wasKept(item, { ...kept, envoi: res.envoi }); dlg.close();
-        toast("Envoyé. Synchronise ta montre : il sera dans le menu Parcours.");
+        toast(brandOf(res.envoi).parcoursEnvoye);
       } catch (err) { say(err); go.disabled = false; go.textContent = "Réessayer"; }
     };
   }

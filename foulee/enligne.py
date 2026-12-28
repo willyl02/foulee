@@ -60,6 +60,8 @@ from .enligne_compte import (
 from .enligne_pages import (
     MINOR_AGE,
     closed_signup_page,
+    coros_confirm_page,
+    coros_page,
     esc,
     forgot_mail,
     forgot_page,
@@ -75,7 +77,7 @@ from .enligne_pages import (
     signup_page,
     verify_page,
 )
-from .relais import club, courriel, departs, espaces, garmin, notifs, service, store
+from .relais import club, coros, courriel, departs, espaces, garmin, hotes, notifs, service, store
 from .relais.app import SignInRefused, Throttle, client_ip, sign_in
 
 log = logging.getLogger("foulee.enligne")
@@ -440,6 +442,34 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
     def recap_stop(c: str = ""):
         return recap_page(c, done=enligne_recap.stop(c))
 
+    # Le retour de COROS. Une adresse d'accord peut avoir été préparée par quelqu'un d'autre et envoyée à un membre : en
+    # acceptant, il relierait sa montre au compte de l'autre. Si ce navigateur n'a pas ouvert le compte qui l'a demandée (c'est aussi le
+    # cas de l'appli installée sur un iPhone, qui ne partage rien avec Safari), la page dit lequel et attend un oui.
+    def coros_back(request: Request, state: str, code: str, error: str, sure: bool):
+        here = [entry["id"] for entry in browser_accounts([request.cookies.get(COOKIE), *others_of(request)])]
+        with store.session() as conn:
+            waiting = coros.waiting_for(conn, state)
+            if waiting and code and not error and not sure and waiting["id"] not in here:
+                return coros_confirm_page(waiting["nom"], state, code)
+            try:
+                result = coros.complete(conn, state, code, error)
+            except garmin.GarminError as exc:
+                result = {"ok": False, "titre": "Liaison avec COROS impossible", "texte": str(exc)}
+        if waiting is None:                              # expiré : plus rien ne dit d'où il venait, sinon l'accueil
+            return coros_page(result, "/" if here else None)
+        where = waiting["retour"] if here[:1] == [waiting["id"]] else None     # le compte ouvert ici est bien celui qui l'a demandé
+        if where and result["ok"]:
+            return RedirectResponse(hotes.linked(where, "coros"), status_code=303)
+        return coros_page(result, f"/{where}" if where else None)
+
+    @app.get(coros.CALLBACK_PATH, response_class=HTMLResponse)
+    def coros_return(request: Request, state: str = "", code: str = "", error: str = ""):
+        return coros_back(request, state, code, error, sure=False)
+
+    @app.post(coros.CALLBACK_PATH, response_class=HTMLResponse)
+    def coros_confirmed(request: Request, state: str = Form(""), code: str = Form("")):
+        return coros_back(request, state, code, "", sure=True)
+
     @app.get("/admin", response_class=HTMLResponse)
     def admin(request: Request):
         account = enligne_admin_code.visitor(request)
@@ -464,15 +494,15 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
         account = _need(request)
         with store.session() as conn:
             row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
-            return {"compte": store.account_dict(row, conn), "garmin": garmin.status(conn, row)}
+            return {"compte": store.account_dict(row, conn), "garmin": garmin.status(conn, row), "coros": coros.status(conn, row)}
 
     @app.post("/api/en-ligne/garmin/relier")
-    def garmin_link(request: Request) -> dict:
+    def garmin_link(request: Request, payload: dict | None = Body(None)) -> dict:  # noqa: B008
         account = _need(request)
 
         def action():
             with store.session() as conn:
-                return {"adresse": garmin.authorize_url(conn, account["id"])}
+                return {"adresse": garmin.authorize_url(conn, account["id"], back=hotes.place((payload or {}).get("retour")))}
         return relay_call(action)
 
     @app.put("/api/en-ligne/garmin/donnees")
@@ -496,6 +526,47 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
                 row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
                 return garmin.status(conn, row)
         return relay_call(action)
+
+    # La montre COROS (nouveauté en test : service.PREVIEW_PATHS ferme ces adresses à qui ne l'a pas)
+    def coros_action(request: Request, action) -> dict:
+        account = _need(request)
+        if not service.open_to(service_settings(), coros.FEATURE, account):
+            raise HTTPException(404, "Introuvable.")
+
+        def run():
+            with store.session() as conn:
+                extra = action(conn, account["id"]) or {}
+                row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
+                return {**coros.status(conn, row), **extra}
+        return relay_call(run)
+
+    @app.get("/api/en-ligne/coros")
+    def coros_status(request: Request) -> dict:
+        def action(conn, account_id):
+            from .coros import sync as coros_sync
+
+            if not espaces.exists(account_id):
+                return {}
+            with espaces.using(account_id), db.session(readonly=True) as space:
+                return coros_sync.told(space)
+        return coros_action(request, action)
+
+    @app.post("/api/en-ligne/coros/relier")
+    def coros_link(request: Request, payload: dict | None = Body(None)) -> dict:  # noqa: B008
+        back, past = hotes.place((payload or {}).get("retour")), (payload or {}).get("historique") is True
+        return coros_action(request, lambda conn, account_id: {"adresse": coros.authorize_url(conn, account_id, back=back, past=past)})
+
+    @app.put("/api/en-ligne/coros")
+    def coros_options(request: Request, payload: dict = Body(...)) -> dict:  # noqa: B008
+        def flag(name: str) -> bool | None:
+            return payload[name] if isinstance(payload.get(name), bool) else None
+        return coros_action(request, lambda conn, account_id: coros.set_options(
+            conn, account_id, main=flag("principale"), coach_allowed=flag("coach_peut_envoyer")))
+
+    @app.delete("/api/en-ligne/coros")
+    def coros_unlink(request: Request, effacer: int = 0) -> dict:
+        """Délier. ``effacer`` : ses données COROS quittent aussi Foulée."""
+        return coros_action(request, lambda conn, account_id: coros.unlink(conn, account_id, erase=bool(effacer)))
 
     # Mise en route : « As-tu un coach ? » — son coach, sa demande en attente, ou la liste des coachs (sans les
     # administrateurs) ; le coach accepte la demande dans « Mes élèves »
@@ -600,14 +671,15 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
     @app.put("/api/en-ligne/mise-en-route")
     def onboarding_seen(request: Request, payload: dict | None = Body(None)) -> dict:  # noqa: B008
-        """Avec une étape : où il en est, pour reprendre là s'il ferme la page. Sans : la mise en route a été vue
-        (terminée ou passée), elle ne s'ouvre plus d'elle-même."""
+        """Avec une étape ou une réponse : où il en est, pour reprendre là s'il ferme la page. Sans rien : la mise en route a été
+        vue (terminée ou passée), elle ne s'ouvre plus d'elle-même."""
         account = _need(request)
         step = str((payload or {}).get("etape") or "")[:20]
         with espaces.using(account["id"]), db.session() as conn:
+            answered = enligne_accueil.answer(conn, payload or {})
             if step:
                 db.set_meta(conn, "mise_en_route_etape", step)
-            else:
+            elif not answered:
                 db.set_meta(conn, "mise_en_route", store.now())
                 db.delete_meta(conn, "mise_en_route_etape")
         return {"ok": True}
@@ -705,6 +777,13 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
                                       lambda message: log.info("Synchro automatique : %s", message),
                                       profiles=sync_profiles)
     app.mount("/", inner)
+
+    def first_coros_sync(account_id: int) -> None:
+        """Sa montre COROS vient d'être reliée : ses données arrivent tout de suite, sans attendre la prochaine synchro."""
+        entry = espaces.profile(account_id)
+        with config.using_profile(entry):
+            jobs.get(entry["id"]).start(sources=["coros"])
+    coros.on_linked = first_coros_sync
     return app
 
 
@@ -730,8 +809,8 @@ PARALLEL_SYNCS = 3      # assez pour qu'une synchro lente ne bloque pas les autr
 
 class AutoSync(desktop.AutoSync):
     """La synchro automatique de la version en ligne, comme celle du PC : Withings, le calendrier et la clé Garmin
-    gardée, au rythme choisi dans les Réglages de chaque compte. Sans la veille de l'appli du PC : la montre envoie
-    ses séances d'elle-même."""
+    gardée, au rythme choisi dans les Réglages de chaque compte. La montre Garmin envoie ses séances d'elle-même : la
+    veille ne sert qu'aux montres COROS."""
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -739,7 +818,12 @@ class AutoSync(desktop.AutoSync):
         self._busy: set[str] = set()  # les comptes en cours de synchro
 
     def watch(self) -> list[str]:
-        return []
+        from . import sync
+
+        last_attempt = self.last_attempt.get(self._profile_key())
+        if last_attempt and self.clock() - last_attempt < desktop.RETRY_AFTER_FAILURE:
+            return []
+        return sync.watch_coros(self.clock())
 
     def tick(self) -> dict | None:
         """Les comptes dont la synchro est due, plusieurs à la fois (PARALLEL_SYNCS) : une synchro lente ne retarde plus
