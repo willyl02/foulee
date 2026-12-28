@@ -7,8 +7,8 @@ Garmin envoie un POST en HTTPS, en JSON, sur ``/garmin/push/<type>`` (adresses d
   7 jours ; le traitement se fait donc après la réponse ;
 - un même résumé revient, de plus en plus complet (même début, durée égale ou plus longue) : on le remplace ;
 - un fichier FIT ne se télécharge qu'une fois, dans les 24 heures, à l'adresse que donne Garmin ;
-- quand un coureur se déconnecte (chez Garmin ou en déliant), un avis « deregistrations » arrive : son lien et ce
-  qui a été reçu pour lui sont effacés.
+- quand un coureur se déconnecte (chez Garmin ou en déliant), un avis « deregistrations » arrive : son lien est
+  effacé, et ce qu'il a déjà dans son espace y reste (l'effacer, c'est lui qui le demande).
 
 Rien n'est gardé sans l'accord du coureur (``garmin_liens.donnees``, désactivé par défaut) : ce qui arrive pour
 un compte qui ne l'a pas donné est jeté aussitôt. Ce qui est gardé va dans l'espace du compte (sa base Foulée,
@@ -170,12 +170,14 @@ def process(data: dict) -> dict:
         asleep = {row["compte_id"] for row in conn.execute("SELECT compte_id FROM departs")}
         for item in data.get("deregistrations") or []:
             row = links.get(str((item or {}).get("userId") or ""))
-            if row is not None:
+            if row is None:
+                continue
+            if garmin.is_over(conn, row["compte_id"]):
                 garmin.forget(conn, row["compte_id"])
-                conn.execute("DELETE FROM garmin_recus WHERE compte_id = ?", (row["compte_id"],))
-                garmin.erase_data(conn, row["compte_id"])
-                log.info("Compte %s déconnecté chez Garmin : lien et données effacés", row["compte_id"])
+                log.info("Compte %s déconnecté chez Garmin : lien effacé, ses données restent", row["compte_id"])
                 counts["deconnexions"] += 1
+            else:
+                log.info("Compte %s : avis de déconnexion d'une ancienne liaison, celle d'aujourd'hui tient", row["compte_id"])
         links = _links(conn)
         for item in data.get("userPermissionsChange") or []:
             row = links.get(str((item or {}).get("userId") or ""))

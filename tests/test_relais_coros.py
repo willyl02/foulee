@@ -273,8 +273,12 @@ def test_changing_from_garmin_to_coros_keeps_the_past(group):
     with store.session() as conn:
         assert montres.brand(conn, group.id) == "garmin"
     group.lucas.put("/api/en-ligne/coros", json={"principale": True})
-    # il délie Garmin : ce qui venait de Garmin s'en va, le reste ne lui appartient pas
+    # il délie Garmin : son passé reste, et compte toujours avec le reste
     group.lucas.delete("/api/en-ligne/garmin")
+    with espaces.using(group.id), db.session() as conn:
+        assert {r["source"] for r in conn.execute("SELECT DISTINCT source FROM activities")} == {"garmin", "coros"}
+    # il le fait effacer : ce qui venait de Garmin s'en va, le reste ne lui appartient pas
+    group.lucas.delete("/api/en-ligne/garmin?effacer=1")
     with espaces.using(group.id), db.session() as conn:
         assert [r["source"] for r in conn.execute("SELECT DISTINCT source FROM activities")] == ["coros"]
         assert conn.execute("SELECT COUNT(*) FROM daily WHERE source = 'garmin'").fetchone()[0] == 0

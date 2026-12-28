@@ -1843,6 +1843,13 @@ dialog:has(.dlg-ask) { width: min(480px, calc(100vw - 32px)); }
 .leave-pass { margin-top: 16px; }
 .leave-wrong { margin: 8px 0 0; color: var(--bad); font-size: 14px; }
 .dlg-erase { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; font-size: 14px; background: color-mix(in srgb, var(--bad) 11%, transparent); }
+.dlg-ask .dlg-body > .co-check:first-child { margin-top: 0; }
+.dlg-ask .co-check b { color: var(--ink); }
+.co-check + .dlg-sure { margin-top: 14px; }
+/* Montre déliée : ce qu'elle a laissé, et de quoi l'effacer */
+.watch-left { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 16px; }
+.watch-left .computed { flex: 1 1 320px; margin: 0; }
+@media (max-width: 640px) { .watch-left .btn { margin-left: -12px; } }   /* sous le texte, et à son bord */
 
 /* Les onglets des pages « Mon coach » et « Mes élèves » : ce qui dépasse s'efface au bord (coach.js) */
 .co-tabs.more-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }

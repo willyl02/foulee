@@ -172,7 +172,7 @@ export async function renderCoachPage(page, boot, { toast, onUnlinked, path = "/
   const role = studentSide ? "eleve" : info.compte.role;
   const ctx = {
     page, boot, info, role, me: info.compte, host: info.adresse.replace(/^https?:\/\//, ""), params, toast,
-    head, poke: pokeCoach,
+    head, poke: pokeCoach, refresh: onUnlinked,
     tabs: (active) => tabs(role, active, { unread: studentSide ? watch.unreadEleve : watch.unread }),
   };
   try {

@@ -68,6 +68,7 @@ class FakeGarmin:
                 expected = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
                 if challenge != expected:
                     return 400, {"error": "invalid_grant"}
+                self.registered = True               # accepter chez Garmin, c'est s'y inscrire (de nouveau)
                 return 200, self._new_tokens()
             if form["refresh_token"] != f"renouv-{self.tokens}":
                 return 400, {"error": "invalid_grant"}
@@ -79,7 +80,7 @@ class FakeGarmin:
         if path == "/wellness-api/rest/user/id":
             return 200, {"userId": self.user}
         if path == "/wellness-api/rest/user/permissions":
-            return 200, self.permissions
+            return (200, self.permissions) if self.registered else (401, None)
         if path == "/wellness-api/rest/user/registration" and method == "DELETE":
             self.registered = False
             return 204, None
@@ -390,8 +391,8 @@ def test_unlink_and_leaving_revoke_at_garmin(relay, fake):
     lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
     accept(relay, fake, relay.post("/api/v1/garmin/relier", headers=lucas).json()["adresse"])
     assert relay.delete("/api/v1/garmin", headers=lucas).json()["relie"] is False and fake.registered is False
-    fake.registered = True
     accept(relay, fake, relay.post("/api/v1/garmin/relier", headers=lucas).json()["adresse"])
+    assert fake.registered is True
     relay.post("/api/v1/moi/quitter", headers=lucas, json={"mot_de_passe": PASSWORD})
     assert fake.registered is False
     with store.session() as conn:
@@ -491,7 +492,7 @@ def test_token_service_falls_back_to_the_other_address(monkeypatch):
 
 def test_changing_garmin_account_keeps_the_space(relay, fake):
     """Relié au mauvais compte Garmin : « Changer de compte Garmin » refait la liaison, retire l'autorisation de
-    l'ancien chez Garmin, et n'efface pas l'espace du compte (délier, lui, l'efface)."""
+    l'ancien chez Garmin, et ne touche pas à l'espace du compte."""
     from foulee.relais import espaces
 
     sophie = token(relay, "sophie")

@@ -76,6 +76,15 @@ def test_foulee_asks_with_its_own_windows():
     assert not found, "fenêtre du navigateur : " + ", ".join(found)
 
 
+def test_a_watch_is_unlinked_in_one_place_only():
+    """Délier sa montre effaçait tout, et chaque page posait sa question. Ce qui reste, ce qui s'efface si on le demande : la même
+    fenêtre partout (delier.js), et personne d'autre n'appelle ces adresses."""
+    found = [f"{path.name}:{i}" for path in sorted(JS.glob("*.js")) if path.name != "delier.js"
+             for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+             if re.search(r"api\.del\([`\"']/api/en-ligne/(garmin|coros)|effacer=", line)]
+    assert not found, "à passer par delier.js : " + ", ".join(found)
+
+
 def test_unsaved_work_is_guarded():
     """Un clic dans la colonne de gauche faisait perdre un plan, une séance ou des groupes pas enregistrés, sans un mot :
     ces pages le disent à garde.js, et le routeur demande avant d'ouvrir une autre page."""

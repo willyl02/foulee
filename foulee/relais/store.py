@@ -895,7 +895,7 @@ def delete_account(conn: sqlite3.Connection, account_id: int) -> None:
     for student in conn.execute("SELECT id FROM comptes WHERE coach_id = ?", (account_id,)).fetchall():
         leave_coach(conn, student["id"], removed=True, gone=True)
     conn.execute("UPDATE comptes SET ancien_coach = NULL WHERE ancien_coach = ?", (account_id,))
-    garmin.unlink_all(conn, account_id)
+    garmin.unlink(conn, account_id)
     coros.unlink(conn, account_id)
     espaces.erase(account_id)  # sa base Foulée sur le serveur, s'il en avait une
     enligne_retours.erase(account_id)  # les captures jointes à ses messages

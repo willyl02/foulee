@@ -70,9 +70,12 @@ def test_consent_keeps_encrypts_and_replaces_updates(relay, fake):
     days = {kind: day for kind, _, day, _ in stored(lucas_id)}
     assert days["activities"] == "2026-11-28"
 
-    # retirer l'accord efface tout
+    # retirer l'accord : plus rien n'entre, et ce qui est arrivé reste (l'effacer se demande : test_delier.py)
     res = relay.put("/api/v1/garmin/donnees", headers=lucas, json={"accepte": False})
-    assert res.json()["donnees"] is False and res.json()["recus"] == 0 and stored(lucas_id) == []
+    assert res.json()["donnees"] is False
+    relay.post("/garmin/push/dailies", json={"dailies": [daily(15000)]})
+    assert {kind: content.get("steps") for kind, _, _, content in stored(lucas_id)} == {"activities": None, "dailies": 11873}
+    assert space_values(lucas_id)[0]["steps"] == 11873
 
 
 def test_fit_file_is_downloaded_once_from_garmin_only(relay, fake, monkeypatch):
@@ -110,18 +113,11 @@ def test_deregistration_and_permission_change(relay, fake):
         granted = conn.execute("SELECT autorisations FROM garmin_liens").fetchone()[0]
     assert json.loads(granted) == ["ACTIVITY_EXPORT", "WORKOUT_IMPORT"]
 
+    fake.registered = False                               # il a retiré Foulée dans Garmin Connect
     relay.post("/garmin/push/deregistrations", json={"deregistrations": [{"userId": USER}]})
-    status = relay.get("/api/v1/garmin", headers=lucas).json()
-    assert status["relie"] is False and status["recus"] == 0 and stored(lucas_id) == []
-
-
-def test_unlinking_erases_what_was_received(relay, fake):
-    lucas, lucas_id = linked(relay, fake)
-    relay.post("/garmin/push/sleeps", json={"sleeps": [{"userId": USER, "summaryId": "s1",
-                                                        "calendarDate": "2026-11-28"}]})
-    assert len(stored(lucas_id)) == 1
-    relay.delete("/api/v1/garmin", headers=lucas)
-    assert stored(lucas_id) == []
+    assert relay.get("/api/v1/garmin", headers=lucas).json()["relie"] is False
+    relay.post("/garmin/push/dailies", json={"dailies": [daily(15000)]})
+    assert space_values(lucas_id)[0]["steps"] == 4200     # la liaison tombe, ses données restent, et plus rien n'entre
 
 
 def test_refused_requests(relay, fake, monkeypatch):
@@ -172,7 +168,9 @@ def test_cli_summary_and_consent(relay, fake, monkeypatch, capsys):
 
     monkeypatch.setattr("builtins.input", lambda _: "non")
     assert cli.main(["relais", "garmin", "donnees", "lucas"]) == 0
-    assert stored(lucas_id) == []
+    assert "Ce qu'il a déjà dans Foulée y reste" in capsys.readouterr().out
+    relay.post("/garmin/push/dailies", json={"dailies": [daily(4200)]})
+    assert [kind for kind, *_ in stored(lucas_id)] == ["hrv"]
     assert cli.main(["relais", "garmin", "donnees", "personne"]) == 1
 
 
@@ -292,8 +290,6 @@ def serve_fit(monkeypatch):
 
 
 def test_received_data_lands_in_the_account_space(relay, fake, monkeypatch):
-    from foulee.relais import espaces
-
     lucas, lucas_id = linked(relay, fake)
     push_day(relay)
     serve_fit(monkeypatch)
@@ -318,15 +314,13 @@ def test_received_data_lands_in_the_account_space(relay, fake, monkeypatch):
     relay.post("/garmin/push/dailies", json={"dailies": [{**daily(12500), "bmrKilocalories": 1700}]})
     assert space_values(lucas_id)[0]["steps"] == 12500
 
-    # délier efface l'espace du compte
-    assert espaces.exists(lucas_id)
+    # délier ne perd rien
     relay.delete("/api/v1/garmin", headers=lucas)
-    assert not espaces.exists(lucas_id)
+    values, (run,) = space_values(lucas_id)
+    assert values["steps"] == 12500 and values["sleep_score"] == 87 and run["has_streams"] == 1
 
 
 def test_fit_before_its_summary_and_withdrawn_consent(relay, fake, monkeypatch):
-    from foulee.relais import espaces
-
     lucas, lucas_id = linked(relay, fake)
     serve_fit(monkeypatch)
     relay.post("/garmin/push/activity-files", json={"activityFiles": [fit_announce()]})
@@ -335,8 +329,11 @@ def test_fit_before_its_summary_and_withdrawn_consent(relay, fake, monkeypatch):
     (run,) = space_values(lucas_id)[1]
     assert run["has_streams"] == 1 and run["te_aerobic"] == 3.4
 
+    # son accord retiré, un fichier annoncé ne se télécharge plus ; celui d'avant reste
     relay.put("/api/v1/garmin/donnees", headers=lucas, json={"accepte": False})
-    assert not espaces.exists(lucas_id)
+    monkeypatch.setattr(garmin_recus, "file_transport", lambda url, headers: pytest.fail("rien ne doit partir chez Garmin"))
+    relay.post("/garmin/push/activity-files", json={"activityFiles": [fit_announce()]})
+    assert space_values(lucas_id)[1] == [run]
 
 
 def test_replay_and_account_deletion(relay, fake):

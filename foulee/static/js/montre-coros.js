@@ -2,7 +2,7 @@
 // Connexions). COROS ne prévient pas Foulée d'une nouvelle séance : c'est Foulée qui va voir, d'où « Relire maintenant ».
 // Une COROS d'avant sa Garmin se relie aussi, juste pour ses anciennes séances (« historique ») : ce n'est pas sa montre.
 import * as api from "./api.js";
-import { openDialog } from "./fenetres.js";
+import { eraseCoros, leaveCoros, leftHTML } from "./delier.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { goLink, whenBack } from "./relier.js";
@@ -10,26 +10,12 @@ import { goLink, whenBack } from "./relier.js";
 const PATH = "/api/en-ligne/coros";
 const POLL = 2500;  // pendant une lecture, la carte suit où elle en est
 
-/** Délier : la même question dit ce qui reste et laisse choisir d'effacer. ``null`` : annulé. */
-function askUnlink(past) {
-  return new Promise((resolve) => {
-    const dialog = openDialog(`<form class="dlg dlg-ask" method="dialog">
-      <div class="dlg-head"><h2>Délier ton compte COROS ?</h2><p>${past ? "Foulée ne lira plus rien chez COROS. Les séances déjà reprises restent." : "Foulée ne lira plus rien chez COROS et n'y enverra plus de séance. Celles à venir quittent le calendrier de Foulée, et restent dans ton calendrier COROS."}</p></div>
-      <div class="dlg-body"><label class="co-check"><input type="checkbox" data-erase><span>Effacer aussi de Foulée ce qui vient de ma montre COROS : séances, nuits, mesures. Ça ne se défait pas.</span></label></div>
-      <div class="dlg-foot"><button class="btn" value="cancel" type="submit">Annuler</button><button class="btn btn-primary" value="ok" type="submit" data-ok>Délier</button></div>
-    </form>`);
-    const erase = dialog.querySelector("[data-erase]");
-    erase.addEventListener("change", () => { dialog.querySelector("[data-ok]").textContent = erase.checked ? "Délier et effacer" : "Délier"; });
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok" ? { effacer: erase.checked } : null));
-  });
-}
-
 const line = (tone, text) => `<p class="computed${tone ? ` ${tone}` : ""}">${icon({ ok: "check", warn: "warning" }[tone] || "info")}<span>${text}</span></p>`;
 
 const ACCEPTED = `<button class="btn btn-ghost" type="button" data-refresh hidden>${icon("check")}J'ai accepté chez COROS</button>`;
 
 /** Pas encore reliée, juste pour ses anciennes séances : une COROS d'avant sa Garmin. */
-const pastHTML = () => `<p>Relie ton compte COROS : tu te connectes chez COROS, sur son site, tu acceptes, et Foulée se rouvre ici. Il lit deux ans de séances, à compter de la dernière, avec leur trace et leurs courbes, et ne voit jamais ton mot de passe.</p>
+const pastHTML = (c) => `${leftHTML("montre COROS", c.reste)}<p>Relie ton compte COROS : tu te connectes chez COROS, sur son site, tu acceptes, et Foulée se rouvre ici. Il lit deux ans de séances, à compter de la dernière, avec leur trace et leurs courbes, et ne voit jamais ton mot de passe.</p>
     <p class="hint">Rien d'autre ne change : tes prochaines séances partent toujours sur ta Garmin, et ni tes nuits ni ton calendrier COROS ne sont lus. En reliant ton compte, tu acceptes que Foulée reçoive ces séances, fréquence cardiaque comprise : elles ne servent qu'à ton tableau de bord, et à ce que tu choisis de partager avec ton coach.</p>
     <div class="inline-actions"><button class="btn btn-primary" type="button" data-link="historique">${icon("download")}Reprendre mes séances COROS</button>${ACCEPTED}</div>`;
 
@@ -53,13 +39,13 @@ function pastLinkedHTML(c, followed, asked) {
 const mixedHTML = (c) => (c.charge_melangee ? line("", `Garmin et COROS ne comptent pas la charge pareil : ta courbe de forme aurait une marche le jour du changement. Choisis « Le TRIMP de Foulée » dans <a href="#/reglages?section=synchro">Synchro et calculs</a> : tout sera compté de la même façon.`) : "");
 
 function unlinkedHTML(c) {
-  return `<p>Relie ton compte COROS une fois : tu te connectes chez COROS, sur son site, tu acceptes, et Foulée se rouvre ici. Il ne voit jamais ton mot de passe.</p>
+  return `${leftHTML("montre COROS", c.reste, "La suite reprend dès que tu relies ta montre.")}<p>Relie ton compte COROS une fois : tu te connectes chez COROS, sur son site, tu acceptes, et Foulée se rouvre ici. Il ne voit jamais ton mot de passe.</p>
     <ul class="coros-list">
       <li>${icon("download")}<span><b>Ce qui arrive</b> : tes séances avec leur trace et leurs courbes, ton sommeil, ta VFC, ta récupération et ton calendrier COROS.</span></li>
       <li>${icon("watch")}<span><b>Ce qui part</b> : tes séances de course, de trail et de vélo dans ton calendrier COROS, tes parcours dans ton appli. COROS ne prend pas encore le renfo.</span></li>
       <li>${icon("lock")}<span><b>Pour toi</b> : ce sont des données de santé. Elles ne servent qu'à ton tableau de bord (et à ce que tu choisis de partager avec ton coach), jamais à une IA ni à quelqu'un d'autre. En reliant ta montre, tu acceptes que Foulée les reçoive.</span></li>
     </ul>
-    ${c.garmin ? line("", "<b>Garde ta Garmin reliée.</b> Ton historique vient d'elle : la délier l'effacerait. Tes séances COROS s'ajouteront à la suite.") : ""}
+    ${c.garmin ? line("", "<b>Ton historique Garmin reste là.</b> Tes séances COROS s'ajoutent à la suite, et tu peux garder ta Garmin reliée ou la délier.") : ""}
     <div class="inline-actions"><button class="btn btn-primary" type="button" data-link>${icon("watch")}Relier ma montre COROS</button>
       ${c.garmin ? `<button class="btn" type="button" data-link="historique">${icon("download")}Juste reprendre mes anciennes séances</button>` : ""}${ACCEPTED}</div>
     ${c.garmin ? `<p class="hint">Ta COROS, c'était avant ta Garmin ? Choisis le second bouton : Foulée reprend ses séances, et les prochaines partent toujours sur ta Garmin.</p>` : ""}`;
@@ -127,7 +113,7 @@ export function corosPanel(box, boot, { toast, onChange, startSync, retour, hist
     try { c = await api.get(PATH, null, { fresh: true }); } catch (err) { box.innerHTML = line("warn", F.escape(err.message)); return; }
     if (!box.isConnected) return;
     linked = c.relie;
-    box.innerHTML = c.relie ? (c.historique ? pastLinkedHTML(c, followed, historique) : linkedHTML(c, now)) : historique ? pastHTML() : unlinkedHTML(c);
+    box.innerHTML = c.relie ? (c.historique ? pastLinkedHTML(c, followed, historique) : linkedHTML(c, now)) : historique ? pastHTML(c) : unlinkedHTML(c);
     wire(c);
     if (c.relie && !c.refus && !c.lue_le && !followed) follow();  // tout juste reliée : sa première lecture, jusqu'au bout
   };
@@ -152,12 +138,8 @@ export function corosPanel(box, boot, { toast, onChange, startSync, retour, hist
     });
     on("[data-coach]", (el) => change({ coach_peut_envoyer: el.checked },
       el.checked ? "Ton coach peut envoyer ses séances sur ta montre." : "Ton coach ne peut plus envoyer sur ta montre : toi seul le fais."), "change");
-    on("[data-unlink]", async () => {
-      const choice = await askUnlink(c.historique);
-      if (!choice) return;
-      try { await api.del(`${PATH}?effacer=${choice.effacer ? 1 : 0}`); toast(choice.effacer ? "Compte COROS délié, ses données sont effacées." : "Compte COROS délié."); await reload(); }
-      catch (err) { toast(err.message, { error: true }); }
-    });
+    on("[data-unlink]", async () => { if (await leaveCoros(c, toast)) await reload(); });
+    on("[data-erase-left]", async () => { if (await eraseCoros(c, toast)) await reload(); });
   };
   paint();
 }

@@ -40,6 +40,7 @@ from . import (
     enligne_recap,
     enligne_retours,
     saisie,
+    vault,
     web,
 )
 from .enligne_admin import admin_page
@@ -489,12 +490,43 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
             status = getattr(exc, "status", 400)
             raise HTTPException(status, str(exc)) from None
 
+    def my_garmin(account_id: int) -> dict:
+        """Sa montre Garmin, ce qu'elle a laissé dans son espace, et s'il garde une clé API, qui lit chez Garmin sans elle."""
+        with store.session() as conn:
+            row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account_id,)).fetchone()
+            watch = garmin.status(conn, row)
+        with espaces.using(account_id):
+            key = espaces.exists(account_id) and vault.has_key()
+        return {**watch, "reste": espaces.left_by(account_id, "garmin"), "cle": key}
+
+    def leave_garmin(request: Request, action, *, erase: bool, key: bool) -> dict:
+        """Délier sa montre, ou retirer son accord : ce qui est arrivé reste, sauf ce qu'il demande d'effacer en même temps."""
+        account = _need(request)
+
+        def run():
+            with store.session() as conn:
+                action(conn, account["id"])
+            if key and espaces.exists(account["id"]):
+                with espaces.using(account["id"]):
+                    vault.delete_key()
+            if erase:
+                _tell_coach(account["id"])
+            return my_garmin(account["id"])
+        return relay_call(run)
+
+    def _tell_coach(account_id: int) -> None:
+        """L'extrait de son coach est parti avec le reste : il se refait tout de suite, avec ce qu'il a encore."""
+        if espaces.exists(account_id):
+            with espaces.using(account_id), db.session() as space:
+                coach.exchange_quietly(space)
+
     @app.get("/api/en-ligne/moi")
     def me(request: Request) -> dict:
         account = _need(request)
         with store.session() as conn:
             row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
-            return {"compte": store.account_dict(row, conn), "garmin": garmin.status(conn, row), "coros": coros.status(conn, row)}
+            said = {"compte": store.account_dict(row, conn), "coros": coros.status(conn, row)}
+        return {**said, "garmin": my_garmin(account["id"])}
 
     @app.post("/api/en-ligne/garmin/relier")
     def garmin_link(request: Request, payload: dict | None = Body(None)) -> dict:  # noqa: B008
@@ -507,25 +539,15 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
     @app.put("/api/en-ligne/garmin/donnees")
     def garmin_consent(request: Request, payload: dict) -> dict:
-        account = _need(request)
-
-        def action():
-            with store.session() as conn:
-                garmin.set_data_consent(conn, account["id"], payload.get("accepte") is True)
-                row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
-                return garmin.status(conn, row)
-        return relay_call(action)
+        """« Recevoir mes données Garmin ». En le retirant, ``effacer`` et ``cle`` comme pour délier."""
+        accepted = payload.get("accepte") is True
+        erase, key = (not accepted and payload.get(name) is True for name in ("effacer", "cle"))
+        return leave_garmin(request, lambda conn, ident: garmin.set_data_consent(conn, ident, accepted, erase=erase), erase=erase, key=key)
 
     @app.delete("/api/en-ligne/garmin")
-    def garmin_unlink(request: Request) -> dict:
-        account = _need(request)
-
-        def action():
-            with store.session() as conn:
-                garmin.unlink(conn, account["id"])
-                row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
-                return garmin.status(conn, row)
-        return relay_call(action)
+    def garmin_unlink(request: Request, effacer: int = 0, cle: int = 0) -> dict:
+        """Délier. ``effacer`` : ce que la montre a laissé quitte aussi Foulée (possible après coup) ; ``cle`` : sa clé API aussi."""
+        return leave_garmin(request, lambda conn, ident: garmin.unlink(conn, ident, erase=bool(effacer)), erase=bool(effacer), key=bool(cle))
 
     # La montre COROS (nouveauté en test : service.PREVIEW_PATHS ferme ces adresses à qui ne l'a pas)
     def coros_action(request: Request, action) -> dict:
@@ -537,7 +559,8 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
             with store.session() as conn:
                 extra = action(conn, account["id"]) or {}
                 row = conn.execute("SELECT * FROM comptes WHERE id = ?", (account["id"],)).fetchone()
-                return {**coros.status(conn, row), **extra}
+                said = {**coros.status(conn, row), **extra}
+            return {**said, "reste": espaces.left_by(account["id"], "coros")}
         return relay_call(run)
 
     @app.get("/api/en-ligne/coros")
@@ -565,8 +588,11 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
     @app.delete("/api/en-ligne/coros")
     def coros_unlink(request: Request, effacer: int = 0) -> dict:
-        """Délier. ``effacer`` : ses données COROS quittent aussi Foulée."""
-        return coros_action(request, lambda conn, account_id: coros.unlink(conn, account_id, erase=bool(effacer)))
+        """Délier. ``effacer`` : ses données COROS quittent aussi Foulée (possible après coup, montre déjà déliée)."""
+        after = coros_action(request, lambda conn, account_id: coros.unlink(conn, account_id, erase=bool(effacer)))
+        if effacer:
+            _tell_coach(_need(request)["id"])
+        return after
 
     # Mise en route : « As-tu un coach ? » — son coach, sa demande en attente, ou la liste des coachs (sans les
     # administrateurs) ; le coach accepte la demande dans « Mes élèves »

@@ -361,7 +361,7 @@ def unlink(conn: sqlite3.Connection, account_id: int, *, erase: bool = False) ->
     if row is not None:
         log.info("Compte %s délié de COROS", account_id)
     if erase:
-        espaces.erase_source(account_id, "coros")
+        espaces.erase_source(conn, account_id, "coros")
     _in_space(account_id, _leave)
 
 

@@ -346,8 +346,11 @@ icône sur le bureau.
 **Recevoir les données Garmin** (pour la version en ligne) : Garmin pousse les résumés des
 coureurs reliés (journée, sommeil, stress, VFC, mesures, séances et fichiers FIT) sur `/garmin/push/…` du relais.
 Le relais répond tout de suite, puis ne garde que ce qui concerne un coureur qui l'a accepté (« Recevoir mes
-données Garmin », désactivé par défaut) ; c'est chiffré, remplacé quand Garmin renvoie une version plus complète,
-et effacé quand le coureur retire son accord, délie sa montre ou se déconnecte chez Garmin. Sur la machine du
+données Garmin », désactivé par défaut) ; c'est chiffré, et remplacé quand Garmin renvoie une version plus complète.
+Quand le coureur retire son accord, délie sa montre ou se déconnecte chez Garmin, plus rien n'arrive ; ce qu'il a déjà
+reste dans son espace. L'effacer se demande à part, tout de suite ou plus tard (`static/js/delier.js` : il faut taper
+EFFACER ; `espaces.erase_source` : seulement ce qui vient de cette montre). Garmin annonce la fin d'une liaison par un avis,
+qui peut arriver après qu'on l'a refaite : `garmin.is_over` lui demande si l'autorisation tient encore. Sur la machine du
 relais, `sudo foulee relais garmin recus` compte ce qui est arrivé (jamais le contenu). Seul Garmin doit pouvoir
 écrire sur ces adresses : une règle de pare-feu Cloudflare les réserve à ses plages d'adresses
 (`FOULEE_GARMIN_PUSH_IPS` ajoute le même filtre dans le relais).
@@ -524,8 +527,7 @@ n'a pas d'animation plutôt qu'une fausse : 10 exercices.
   Garmin ne répond pas). Une séance envoyée qui ne se voit pas : `sudo foulee relais garmin planning IDENTIFIANT`
   liste ce que Garmin a planifié d'hier à dans 14 jours. Si la séance y est mais pas dans Garmin Connect, le compte est
   relié à un autre compte Garmin (« Foulée » manque alors dans les applications connectées de Garmin Connect) :
-  « Changer de compte Garmin » (Réglages → Connexions → Montre Garmin) refait la liaison sans rien effacer, alors que
-  « Délier » efface tout l'espace du compte (la page de confidentialité le promet) : il faut taper EFFACER.
+  « Changer de compte Garmin » (Réglages → Connexions → Montre Garmin) refait la liaison. Ni lui ni « Délier » n'effacent rien.
 - *À éviter* (`renfo.AVOID` : sauts, genoux, dos, épaules, poignets, sol, rotation ; `AVOID_RULES` les lit dans la
   catégorie et le nom) et exercices écartés un par un (`exclus`) : retirés des propositions, de « Remplacer » et du
   catalogue (une case les remontre).
@@ -628,7 +630,7 @@ renouvelés par la synchro) sont chiffrés dans `relais.db` comme ceux de Garmin
   laisse pas retirer une séance envoyée : supprimée dans Foulée, elle y reste sous le nom « Annulée : … ». Une séance de l'Atelier
   se voit tout de suite dans le calendrier de Foulée ; renvoyée le même jour elle se corrige, un autre jour elle s'y ajoute.
 - **Deux montres à la fois**, le temps d'en changer : les données se suivent, une sortie enregistrée par les deux ne compte qu'une
-  fois, et le membre choisit où partent ses séances. Ne délie pas la Garmin : ce qu'elle a envoyé serait effacé.
+  fois, et le membre choisit où partent ses séances. Délier l'ancienne ne fait pas perdre ce qu'elle a apporté.
 - **Une COROS d'avant sa Garmin** (`coros.PAST`) se relie juste pour ses anciennes séances : deux ans, à compter de la dernière, même
   rangée depuis des mois. Ni ses nuits, ni son calendrier ; ses séances prévues partent toujours sur la Garmin, et une fois tout lu
   Foulée ne retourne plus chez COROS. « En faire ma montre » (Réglages → Connexions) la reprend comme une montre entière.

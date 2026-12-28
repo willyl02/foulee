@@ -7,7 +7,8 @@ import * as F from "./format.js";
 import { CHANGE_GARMIN } from "./en-ligne.js";
 import { goLink } from "./relier.js";
 import { icon } from "./icons.js";
-import { ask, askErase } from "./fenetres.js";
+import { leaveGarmin } from "./delier.js";
+import { ask } from "./fenetres.js";
 
 const fail = (text) => `<p class="computed warn">${icon("warning")}<span>${F.escape(text)}</span></p>`;
 
@@ -280,8 +281,8 @@ export async function coachPanel(box, boot, { toast, onChange }) {
           } catch (err) { status.textContent = err.message; }
         });
         watch.querySelector("[data-unlink]")?.addEventListener("click", async () => {
-          const text = "Délier ta montre Garmin ? Les séances déjà envoyées restent dans ton calendrier Garmin. Pour un autre compte Garmin, choisis plutôt « Changer de compte Garmin ».";
-          if (!(await (info.en_ligne ? askErase(text) : ask(text, "Délier")))) return;
+          if (info.en_ligne) { if (await leaveGarmin(toast)) { paintWatch(); onChange?.(); } return; }
+          if (!(await ask("Délier ta montre Garmin ? Les séances déjà envoyées restent dans ton calendrier Garmin. Pour un autre compte Garmin, choisis plutôt « Changer de compte Garmin ».", "Délier"))) return;
           try { await api.del("/api/coach/garmin"); paintWatch(); } catch (err) { status.textContent = err.message; }
         });
       } catch (err) { watch.innerHTML = `<p class="hint">${F.escape(err.message)}</p>`; }
