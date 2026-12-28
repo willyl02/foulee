@@ -7,7 +7,8 @@ et relue avec ses valeurs par défaut (un réglage absent ou illisible reprend l
   sites externes, club, logos).
 - Inscriptions : ouvertes ou fermées, validation de chaque nouveau compte par l'administrateur, durée des codes,
   codes créés par les coachs eux-mêmes.
-- Fonctions proposées en ligne : clé API Garmin personnelle, Withings, calendrier d'entraînement, connecteur Claude, parcours.
+- Fonctions proposées en ligne : clé API Garmin personnelle, Withings, calendrier d'entraînement, connecteur Claude, parcours,
+  montres COROS.
 - Synchro automatique des espaces : en marche ou non, délai minimal entre deux synchros d'un même compte.
 - Version du serveur : bêta ou stable (canal des mises à jour automatiques, scripts/maj_serveur.py), ou celle de
   /etc/default/foulee (FOULEE_CANAL) tant que l'administrateur n'a rien choisi. Le choix est aussi écrit dans
@@ -15,8 +16,8 @@ et relue avec ses valeurs par défaut (un réglage absent ou illisible reprend l
 - Nouveautés en test (la bêta légère) : chacune fermée, à l'administrateur seul, aux testeurs ou ouverte à tous. Testeur : chaque
   compte le choisit dans ses Réglages (« Version bêta »), l'administrateur le voit et peut le changer ; il l'est
   toujours lui-même. Une nouveauté validée passe dans les fonctions (le connecteur
-  Claude, claude_en_ligne.py, le 30 novembre 2026 ; les parcours, dossier parcours/, le 25 décembre). En test : les
-  montres COROS (coros.py).
+  Claude, claude_en_ligne.py, le 30 novembre 2026 ; les parcours, dossier parcours/, le 25 décembre ; les
+  montres COROS, coros.py, le 28). En test : rien pour l'instant.
 - Annonce du club : un bandeau en haut de l'Accueil de tous, jusqu'à une date.
 - Maintenance : seul l'administrateur entre ; les autres voient un message (la réception Garmin continue).
 """
@@ -37,8 +38,8 @@ from urllib.parse import urlsplit
 
 KEY = "service"
 SHARED = ("partenaire", "sites_externes", "club", "logos")   # ce que « Diffuser » peut envoyer
-FEATURES = ("cle_garmin", "withings", "calendrier", "claude", "parcours")  # fonctions que l'administrateur peut retirer
-PREVIEWS: tuple[str, ...] = ("coros",)                       # nouveautés en test, et à qui elles sont ouvertes
+FEATURES = ("cle_garmin", "withings", "calendrier", "claude", "parcours", "coros")  # fonctions que l'administrateur peut retirer
+PREVIEWS: tuple[str, ...] = ()                               # nouveautés en test, et à qui elles sont ouvertes
 PREVIEW_LEVELS = ("non", "admin", "testeurs", "tous")
 SYNC_FLOOR = (30, 720)                                       # délai minimal choisi : de 30 minutes à 12 heures
 CODE_DAYS = (1, 30)
@@ -62,7 +63,7 @@ DEFAULTS: dict[str, Any] = {
     "message_maintenance": "",
     "claude": True,
     "parcours": True,     # à l'essai, c'était « admin », « testeurs »… : une telle valeur, encore en base, est ignorée
-    "coros": "admin",     # montres COROS : à l'administrateur d'abord, puis aux testeurs, puis à tous
+    "coros": True,        # … de même pour les montres COROS
     "canal": "",          # version du serveur : "beta", "stable", ou "" (celle de /etc/default/foulee)
 }
 CHANNELS = ("beta", "stable")
@@ -211,6 +212,7 @@ def _clean(key: str, value: Any) -> Any:
     return _bool(value, {"inscriptions": "Inscriptions ouvertes", "validation": "Validation des nouveaux comptes",
                          "coachs_invitent": "Codes créés par les coachs", "cle_garmin": "Clé API Garmin personnelle",
                          "withings": "Withings", "calendrier": "Calendrier d'entraînement", "claude": "Connecteur Claude", "parcours": "Parcours",
+                         "coros": "Montres COROS",
                          "synchro_auto": "Synchro automatique", "maintenance": "Maintenance"}[key])
 
 
@@ -279,8 +281,9 @@ FEATURE_PATHS = {
     "withings": ("/api/withings", "/withings/"),
     "calendrier": ("/api/calendrier",),
     "parcours": ("/api/parcours",),
+    "coros": ("/api/en-ligne/coros",),
 }
-PREVIEW_PATHS: dict[str, tuple[str, ...]] = {"coros": ("/api/en-ligne/coros",)}   # … et celles d'une nouveauté pas encore ouverte
+PREVIEW_PATHS: dict[str, tuple[str, ...]] = {}   # … et celles d'une nouveauté pas encore ouverte
 FEATURE_SOURCES = {"cle_garmin": "garmin", "withings": "withings", "calendrier": "calendrier"}
 
 

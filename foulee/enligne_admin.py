@@ -721,6 +721,7 @@ Chacun peut le fermer ; une nouvelle annonce réapparaît.</p>
 {_switch("calendrier", "Calendrier d'entraînement", "Le calendrier Garmin Connect (ou un agenda) de chacun, relu à chaque synchro.")}
 {_switch("claude", "Le connecteur Claude", "Claude (claude.ai, l'appli de bureau, le téléphone) lit les données Foulée de ceux qui l'autorisent, compte par compte. Retiré : plus aucune connexion de Claude ne passe.")}
 {_switch("parcours", "Parcours", "Des boucles faites pour la séance de chacun, dans sa zone, à garder et à courir. Son moteur s'installe sur le serveur (rubrique « Commandes »). Retiré : la page disparaît, ce que chacun a gardé reste.")}
+{_switch("coros", "Montres COROS", "Relier une montre COROS comme une Garmin : séances, sommeil et VFC, calendrier, envoi des séances et des parcours. Retirées : leur synchro s'arrête, ce qui est arrivé reste.")}
 </div>
 <p class="hint">Une fonction retirée disparaît des Réglages et de la mise en route de tous ; les montres continuent
 d'envoyer leurs données.</p></div>

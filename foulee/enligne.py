@@ -550,10 +550,10 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
         """Délier. ``effacer`` : ce que la montre a laissé quitte aussi Foulée (possible après coup) ; ``cle`` : sa clé API aussi."""
         return leave_garmin(request, lambda conn, ident: garmin.unlink(conn, ident, erase=bool(effacer)), erase=bool(effacer), key=bool(cle))
 
-    # La montre COROS (nouveauté en test : service.PREVIEW_PATHS ferme ces adresses à qui ne l'a pas)
+    # La montre COROS (l'administrateur peut retirer cette fonction : service.FEATURE_PATHS ferme alors ces adresses)
     def coros_action(request: Request, action) -> dict:
         account = _need(request)
-        if not service.open_to(service_settings(), coros.FEATURE, account):
+        if not service.enabled(service_settings(), coros.FEATURE):
             raise HTTPException(404, "Introuvable.")
 
         def run():

@@ -37,4 +37,4 @@ export const brandOf = (watch) => BRANDS[(typeof watch === "string" ? watch : wa
 export const myBrand = (boot) => brandOf(boot?.en_ligne?.montre || "garmin");
 
 /** La nouveauté « montres COROS » est-elle ouverte à ce compte ? */
-export const corosOpen = (boot) => Boolean(boot?.en_ligne?.nouveautes?.coros);
+export const corosOpen = (boot) => Boolean(boot?.en_ligne?.fonctions?.coros);

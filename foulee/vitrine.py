@@ -52,8 +52,7 @@ def render(name: str) -> str:
 
 NOTICE = SITE_DIR / "notice-foulee-en-ligne.pdf"
 PRESENTATION = SITE_DIR / "presentation-foulee-acct.pdf"
-# Les guides (docs/guides, construits par scripts/notice/pdf.py) : adresse publique -> (fichier, nom à l'enregistrement). Celui des
-# montres COROS n'a pas de lien sur le site tant qu'elles sont en test : on en donne l'adresse à qui les essaie
+# Les guides (docs/guides, construits par scripts/notice/pdf.py) : adresse publique -> (fichier, nom à l'enregistrement)
 GUIDES = {f"/guide-{key}.pdf": (SITE_DIR / f"guide-{key}-foulee-en-ligne.pdf", f"Foulée en ligne, {name}.pdf") for key, name in (
     ("eleve", "guide de l'élève"), ("coach", "guide du coach"), ("atelier", "guide de l'Atelier"), ("parcours", "guide de Parcours"),
     ("coros", "guide des montres COROS"))}

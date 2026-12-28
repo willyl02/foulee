@@ -11,13 +11,13 @@ les coureurs d'un club et leurs coachs.
 | T'en servir | [app.foulee-coach.com](https://app.foulee-coach.com), avec un code de ton coach ou du club |
 | Comprendre un écran, un réglage, un calcul | [la notice](https://www.foulee-coach.com/notice.pdf) (PDF) : tout y est |
 | Commencer vite | [le guide de l'élève](https://www.foulee-coach.com/guide-eleve.pdf), [le guide du coach](https://www.foulee-coach.com/guide-coach.pdf) |
-| Composer une séance, trouver où courir | [le guide de l'Atelier](https://www.foulee-coach.com/guide-atelier.pdf), [le guide de Parcours](https://www.foulee-coach.com/guide-parcours.pdf) |
+| Composer une séance, trouver où courir, relier une COROS | [le guide de l'Atelier](https://www.foulee-coach.com/guide-atelier.pdf), [le guide de Parcours](https://www.foulee-coach.com/guide-parcours.pdf), [les montres COROS](https://www.foulee-coach.com/guide-coros.pdf) |
 | Présenter Foulée au club | [la présentation](https://www.foulee-coach.com/presentation.pdf) |
 | Faire tourner le serveur | plus bas : [Le serveur du club](#le-serveur-du-club) |
 | Changer le code | plus bas : [Faire évoluer Foulée](#faire-évoluer-foulée), et `CLAUDE.md` |
 | La version à installer (Windows, Mac, serveur à la maison) | [tout en bas](#la-version-installée-plus-suivie) : elle n'est plus suivie depuis la 0.8.6 |
 
-## Les nouveautés de la 1.1.0 (décembre 2026)
+## Les nouveautés de la 1.1 (décembre 2026)
 
 L'essentiel, avec celles de la 1.0.0 et de la 0.9.0, sorties la même semaine ; le reste est dans l'[historique des versions](CHANGELOG.md).
 
@@ -31,8 +31,8 @@ L'essentiel, avec celles de la 1.0.0 et de la 0.9.0, sorties la même semaine ; 
 - **Des parcours** : des boucles faites pour ta séance, dans la zone que tu dessines, avec les chemins que tu n'as
   pas pris depuis longtemps. Un endroit ne te plaît pas ? Attrape le tracé et tire-le ailleurs. Et « Explorer » pose toutes tes
   sorties sur une seule carte de chaleur.
-- **« Quelle montre as-tu ? »** : la mise en route commence par là, et te ramène à la même étape une fois ton compte relié. Les
-  montres COROS sont en test, pour quelques comptes.
+- **« Quelle montre as-tu ? »** : la mise en route commence par là, et te ramène à la même étape une fois ton compte relié. Garmin,
+  ou COROS (tout neuf).
 - **« À voir d'abord »**, pour les coachs : qui a besoin d'eux passe devant, avec la raison.
 - **Ta semaine, le dimanche**, en cinq lignes par e-mail.
 - **« Télécharger mes données »** et **« Supprimer mon compte »**, sans rien demander à personne.
@@ -320,7 +320,7 @@ compte choisit lui-même la bêta (Réglages → Application → Version bêta, 
 voit ce choix (colonne « Version » de la liste des comptes), peut le changer, et l'est toujours. L'interface lit
 `en_ligne.nouveautes` dans `/api/bootstrap`. La **version du serveur** (bêta ou stable) se choisit aussi dans `/admin`
 (carte « Bêta ») : écrite dans `DONNEES/canal-maj`, elle passe avant `FOULEE_CANAL` pour la mise à jour automatique. Une nouveauté validée rejoint les fonctions proposées en ligne (comme le
-connecteur Claude, le 30 novembre 2026, et les parcours, le 25 décembre) ; en test pour l'instant : les montres COROS.
+connecteur Claude, le 30 novembre 2026, les parcours, le 25 décembre, et les montres COROS, le 28) ; rien en test pour l'instant.
 
 **Le connecteur Claude en ligne** (`foulee/claude_en_ligne.py`, proposé à tous, retirable dans `/admin`) : les outils du connecteur de
 Claude Desktop, servis en MCP sur `https://app.<domaine>/mcp`, chacun sur l'espace du seul compte qui a autorisé
@@ -611,11 +611,11 @@ zone du coureur. La conception et le plan sont dans `docs/superpowers/`. Propos�
 - *Montre* (`relais/garmin_parcours.py`) : par la Courses API de Garmin, à activer sur l'appli du portail développeur ; chaque
   membre donne son accord (« Courses ») sur la page de Garmin. Un parcours renvoyé remplace le précédent.
 
-### Les montres COROS (nouveauté en test)
+### Les montres COROS
 
-Un membre peut relier une montre COROS comme une Garmin : Réglages → Connexions → « Montre COROS ». Ouverte à l'administrateur
-seul pour l'instant ; `/admin` → Bêta et version → « Nouveautés en test » l'ouvre aux testeurs, puis à tous. À donner à qui
-l'essaie : [le guide des montres COROS](https://www.foulee-coach.com/guide-coros.pdf).
+Un membre peut relier une montre COROS comme une Garmin : Réglages → Connexions → « Montre COROS ». Ouvertes à
+tous depuis le 28 décembre 2026 ; `/admin` → Fonctions → « Montres COROS » les retire. Ce qui marche et ce qui manque :
+[le guide des montres COROS](https://www.foulee-coach.com/guide-coros.pdf).
 
 **Rien à demander à COROS.** Depuis septembre 2026, il ouvre le même accès à toutes les applications ([Build on COROS
 MCP](https://support.coros.com/hc/en-us/articles/53181619102996-Build-on-COROS-MCP)) : Foulée s'y inscrit tout seul au premier
@@ -756,7 +756,7 @@ l'Atelier, de Parcours et des montres COROS. Chacun part sur le site et dans l'a
 `scripts/notice/pdf.py docs/guides/guide-eleve.html CAPTURES foulee/site/guide-eleve-foulee-en-ligne.pdf
 --pied="Foulée en ligne · guide de l'élève"`. Les séances toutes faites et leurs dessins viennent du code de l'Atelier
 (`references.py`, avec Node.js). Celui des montres COROS a ses captures à lui (`FOULEE_COROS=1` pour la démonstration, puis
-`scripts/notice/captures_coros.py`) ; tant qu'elles sont en test, rien n'y mène sur le site.
+`scripts/notice/captures_coros.py`).
 
 ```
 foulee/

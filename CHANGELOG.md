@@ -4,6 +4,23 @@ Les versions « bêta » (par exemple 0.4.0b1) sont des avant-premières : elles
 sur le canal bêta (Réglages → Application → Mises à jour → « Recevoir les versions bêta »), puis sortent en
 version stable une fois éprouvées.
 
+## 1.1.1 — 28 décembre 2026
+
+Les montres COROS s'ouvrent à tous, délier sa montre n'efface plus rien, et un coach peut avoir un coach.
+
+- **Montres COROS, pour tout le monde** : Réglages → Connexions → « Montre COROS ». C'est tout neuf : leur guide dit ce qui marche et ce
+  qui manque.
+- **Délier sa montre garde tout** : tes séances, tes nuits et tes mesures restent, et la suite reprend quand tu la relies. Les effacer se
+  demande à part, avec une confirmation.
+- **« As-tu, toi aussi, un coach ? »** : dans Réglages → Coach et élèves, un coach choisit le sien. « Mon coach » s'ajoute à « Mes élèves ».
+- **L'aide réunit les PDF** : la notice, la présentation, et les guides de l'élève, du coach, de l'Atelier (course et renfo), de Parcours et
+  des montres COROS.
+- **« Mes plans »** : le même nom dans le menu de tous.
+- **Ce que tu écris reste tel quel** : plus de logo au milieu d'un nom ou d'un titre où tu parles de ta montre.
+- **Atelier** : un bloc « 200 m » corrigé en 300 m s'appelle « 300 m », sur ta montre aussi.
+
+Pour l'administrateur : les deux rôles d'un coach qui a un coach, dans la liste et l'organigramme ; COROS dans « Qui parle à qui ».
+
 ## 1.1.0 — 28 décembre 2026
 
 Un parcours se corrige à la main, tes sorties se superposent sur une seule carte, la mise en route te demande quelle montre tu

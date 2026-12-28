@@ -27,7 +27,7 @@ const SERVICES = [
       return ["ok", seen ? `Reliée, dernières données ${ago(seen)}.` : "Reliée. Tes données arrivent à la prochaine synchro de ta montre."];
     },
     ouvrir: (box, boot, ctx) => watchPanel(box, { toast: ctx.toast, onChange: ctx.onChange, guide: !boot.en_ligne?.garmin?.relie, retour: here("montre") }) },
-  { id: "coros", nom: "Montre COROS", marque: "coros", nouveaute: "coros", mots: "relier délier PACE APEX VERTIX DURA séances sommeil VFC calendrier appli COROS historique anciennes séances",
+  { id: "coros", nom: "Montre COROS", marque: "coros", fonction: "coros", mots: "relier délier PACE APEX VERTIX DURA séances sommeil VFC calendrier appli COROS historique anciennes séances",
     etat(boot) {
       const c = boot.en_ligne?.coros || {};
       if (!c.relie) return ["off", "Pas reliée. Tes séances, ton sommeil et ton calendrier COROS arrivent ; tes séances partent dessus.", "Relier"];

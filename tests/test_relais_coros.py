@@ -26,7 +26,7 @@ class Group:
         with store.session() as conn:
             simon = store.find(conn, "simon")["id"]
             self.id = store.create_account(conn, ident="lucas", name="Lucas B.", password=PASSWORD, role="eleve", coach_id=simon)["id"]
-            service.update(conn, {"coros": "tous"})
+            service.update(conn, {"coros": True})
         self.simon, self.lucas = login(app, "simon"), login(app, "lucas")
         self.lucas.get("/api/bootstrap")                              # son espace se crée, relié au relais
         self.simon.get("/api/bootstrap")
@@ -410,23 +410,25 @@ def test_a_route_goes_to_the_coros_app(group):
 
 
 # ------------------------------------------------------------- à qui c'est ouvert
-def test_closed_to_members_until_it_is_ready(group):
+def test_open_to_all_unless_the_club_takes_it_away(group):
+    """En test, le réglage disait « admin » ou « testeurs » : une telle valeur, encore en base, ne referme rien."""
     with store.session() as conn:
-        service.update(conn, {"coros": "admin"})
+        conn.execute("UPDATE meta SET value = ? WHERE key = ?", ('{"coros": "testeurs"}', service.KEY))
+        assert service.get(conn)["coros"] is True
+        service.update(conn, {"coros": False})
     assert group.lucas.post("/api/en-ligne/coros/relier", json={}).status_code in (403, 404)
     boot = group.lucas.get("/api/bootstrap").json()["en_ligne"]
-    assert boot["nouveautes"] == {"coros": False} and boot["coros"]["ouvert"] is False
+    assert boot["fonctions"]["coros"] is False and boot["nouveautes"] == {} and boot["coros"]["ouvert"] is False
     with store.session() as conn:
         with pytest.raises(coros.CorosRefusal):
             coros.authorize_url(conn, group.id)
-        service.update(conn, {"coros": "testeurs"})
-        conn.execute("UPDATE comptes SET testeur = 1 WHERE id = ?", (group.id,))
+        service.update(conn, {"coros": True})
     group.link()
     with espaces.using(group.id):
         assert "coros" in sync.active_sources()
     # refermée : plus de synchro, plus d'envoi, et rien n'est perdu
     with store.session() as conn:
-        service.update(conn, {"coros": "non"})
+        service.update(conn, {"coros": False})
         assert montres.brand(conn, group.id) is None and coros.link_row(conn, group.id) is not None
     with espaces.using(group.id):
         assert "coros" not in sync.active_sources()

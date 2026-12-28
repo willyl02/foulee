@@ -17,7 +17,7 @@ export const FAQ = [
     questions: [
       { id: "quoi", q: "Qu'est-ce que Foulée ?", r: () => `<p>Foulée récupère tes données Garmin (séances, sommeil, VFC, FC de repos, Body Battery…) grâce à ta clé API personnelle, les range dans une base <b>sur ta machine</b> et te les montre dans des tableaux de bord que tu composes. Il les met aussi à disposition de Claude Desktop pour les analyser avec toi.</p>` },
       { id: "abonnement", q: "Faut-il un abonnement ou un compte Foulée ?", r: () => `<p>Non. Il te faut seulement un compte Garmin Connect et ta clé API personnelle, gratuite. Pas de compte Foulée, pas de serveur chez quelqu'un d'autre : tout tourne chez toi.</p>` },
-      { id: "montres", q: "Quelles montres fonctionnent ?", r: () => `<p>Toute montre Garmin qui se synchronise avec Garmin Connect. Certaines mesures dépendent du modèle et de ses réglages : VFC la nuit, SpO2 (oxymètre à activer la nuit), dynamique de course (montre ou ceinture compatible), puissance en course. Quand une mesure manque, Foulée laisse simplement la case vide.</p>` },
+      { id: "montres", q: "Quelles montres fonctionnent ?", r: () => `<p>Toute montre Garmin qui se synchronise avec Garmin Connect, et les montres COROS (c'est tout neuf : leur guide PDF, plus haut dans l'aide, dit ce qui marche et ce qui manque). Certaines mesures dépendent du modèle et de ses réglages : VFC la nuit, SpO2 (oxymètre à activer la nuit), dynamique de course (montre ou ceinture compatible), puissance en course. Quand une mesure manque, Foulée laisse simplement la case vide.</p>` },
       { id: "demo", q: "Puis-je essayer Foulée sans ma clé ?", r: () => `<p>Oui : sur la page de bienvenue, « Découvrir avec des données fictives » ouvre une démo complète (un coureur inventé, plus d'un an d'historique). Le bandeau en haut de page permet de la quitter ; tes vraies données ne sont jamais mélangées à la démo.</p>` },
       { id: "par-ou", q: "Par où commencer ?", r: () => `<p>L'<a href="#/vue/accueil">Accueil</a> résume ta journée. Passe ensuite par les ${reglages("coureur", "Réglages")} : ta VMA, tes objectifs, tes horaires de travail et tes zones. Puis compose tes vues : « Modifier la vue », puis « Ajouter une tuile ».</p>` },
     ],
@@ -160,7 +160,7 @@ export const FAQ = [
   {
     id: "strava", titre: "Strava", icone: "activity",
     questions: [
-      { id: "pourquoi", q: "À quoi sert Strava dans Foulée ?", r: () => `<p>À ajouter les séances qui ne passent pas par Garmin : une montre Coros, Suunto, Polar ou Apple, un compteur de vélo, une séance de musculation notée sur Strava. Elles rejoignent tes séances partout (listes, volumes, charge, renfo). Avec une montre Garmin, Strava apporte aussi le titre, la description et les kudos de tes séances, affichés sur la séance Garmin.</p>` },
+      { id: "pourquoi", q: "À quoi sert Strava dans Foulée ?", r: () => `<p>À ajouter les séances qui ne passent pas par Garmin : une montre Suunto, Polar ou Apple, un compteur de vélo, une séance de musculation notée sur Strava. Elles rejoignent tes séances partout (listes, volumes, charge, renfo). Avec une montre Garmin, Strava apporte aussi le titre, la description et les kudos de tes séances, affichés sur la séance Garmin.</p>` },
       { id: "relier", q: "Comment relier mon compte Strava ?", r: () => `<p>${reglages("strava", "Réglages → Strava")} te guide : l'utilisateur principal crée une fois l'« appli » Strava de Foulée sur strava.com/settings/api (avec un abonnement Strava : c'est la règle de Strava depuis juin 2026) et colle son Client ID et son Client Secret ; puis chaque profil clique sur « Connecter mon compte Strava » et « Autoriser ». Pour plusieurs profils, l'appli doit passer à 10 athlètes, dans les mêmes réglages de Strava.</p>` },
       { id: "lecture", q: "Foulée peut-il modifier mon compte Strava ?", r: () => `<p>Non. Foulée ne demande que les droits de lecture (« read » et « activity:read_all ») : Strava lui-même l'empêche de publier, modifier ou effacer quoi que ce soit. Tu peux retirer l'accès à tout moment, dans Foulée (« Déconnecter Strava ») ou dans « Mes applis » sur Strava.</p>` },
       { id: "doublons", q: "Une séance de ma Garmin aussi envoyée sur Strava compte-t-elle deux fois ?", r: () => `<p>Non. Foulée reconnaît la copie Strava d'une séance Garmin (Strava indique qu'elle vient de Garmin Connect, ou les deux se recouvrent dans le temps) et ne garde que la séance Garmin, plus riche. Le titre, la description et les kudos de Strava s'affichent dessus, avec le lien « View on Strava ».</p>` },
@@ -321,7 +321,7 @@ const PDFS = [
   ["guide-coach", "Le guide du coach", "Inviter ses élèves, proposer, suivre."],
   ["guide-atelier", "Le guide de l'Atelier", "Composer une séance de course ou de renfo."],
   ["guide-parcours", "Le guide de Parcours", "Trouver où courir, retoucher, explorer."],
-  ["guide-coros", "Les montres COROS", "En test : ce qui marche, ce qui manque."],
+  ["guide-coros", "Les montres COROS", "Les relier, ce qui marche, ce qui manque."],
   ["presentation", "La présentation", "Foulée en images, pour la montrer au club."],
 ];
 // Une feuille au coin plié et trois lettres : l'icône d'un document, sans la marque de personne

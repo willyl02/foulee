@@ -1,6 +1,6 @@
 [project]
 name = "foulee"
-version = "1.1.0"
+version = "1.1.1"
 description = "Foulée — hub local de données sport et santé (Garmin d'abord)"
 readme = "README.md"
 requires-python = ">=3.12"

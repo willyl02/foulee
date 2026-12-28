@@ -249,7 +249,7 @@ console.log([...html.matchAll(/data-section="([a-z-]+)"/g)].map((m) => m[1]).joi
         "cle | off | Ajouter | Facultative : elle récupère tes anciennes séances, et les allures visées de celles créées dans une autre appli.",
         "cle | ok | Gérer | Enregistrée.",
         "cle | warn | Gérer | Garmin refuse ta clé : remplace-la.",
-        "en-ligne,montre,calendrier,cle 3 true",
+        "en-ligne,montre,coros,calendrier,cle 4 true",
     ]
 
 

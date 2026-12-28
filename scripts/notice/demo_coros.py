@@ -79,7 +79,7 @@ def brancher(ids: dict[str, int]) -> None:
     history(camille, night, 9, 8)
     client.transport = Coros(lena=lena, camille=camille)
     with store.session() as conn:
-        service.update(conn, {"coros": "tous"})
+        service.update(conn, {"coros": True})
         conn.execute("DELETE FROM garmin_liens WHERE compte_id = ?", (ids["lena"],))
         for who in ("lena", "camille"):
             tokens = garmin._seal({"access": f"{who}|acces-0", "refresh": f"{who}|renouv-0", "expire": 9e12, "client_id": "appli-1"})  # noqa: SLF001

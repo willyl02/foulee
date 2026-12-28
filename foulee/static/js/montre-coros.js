@@ -12,8 +12,8 @@ const POLL = 2500;  // pendant une lecture, la carte suit où elle en est
 
 const line = (tone, text) => `<p class="computed${tone ? ` ${tone}` : ""}">${icon({ ok: "check", warn: "warning" }[tone] || "info")}<span>${text}</span></p>`;
 
-/** Tant qu'elles sont en test, c'est ici qu'on trouve leur guide : le site n'en parle pas. */
-const GUIDE = `<li>${icon("help")}<span><b>C'est en test</b> : <a href="/guide-coros.pdf" target="_blank" rel="noopener">le guide des montres COROS</a> (PDF) dit ce qui marche déjà, et ce qui manque.</span></li>`;
+/** Son accès est jeune : le guide dit franchement où il en est. */
+const GUIDE = `<li>${icon("help")}<span><b>C'est tout neuf</b> : <a href="/guide-coros.pdf" target="_blank" rel="noopener">le guide des montres COROS</a> (PDF) dit ce qui marche déjà, et ce qui manque.</span></li>`;
 
 const ACCEPTED = `<button class="btn btn-ghost" type="button" data-refresh hidden>${icon("check")}J'ai accepté chez COROS</button>`;
 

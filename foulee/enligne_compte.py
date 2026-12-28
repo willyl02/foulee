@@ -345,10 +345,7 @@ def _cookie(response, token: str) -> None:
 
 
 # Les nouveautés en test de la carte du même nom (relais/service.py, PREVIEWS) : (titre, explication)
-PREVIEW_LABELS: dict[str, tuple[str, str]] = {
-    "coros": ("Montres COROS", "Relier une montre COROS comme une Garmin : séances, sommeil et VFC, calendrier d'entraînement, "
-                               "envoi des séances et des parcours. Fermée, la synchro COROS de ceux qui l'ont reliée s'arrête."),
-}
+PREVIEW_LABELS: dict[str, tuple[str, str]] = {}
 
 
 def features(settings: dict, account: dict) -> dict[str, bool]:
