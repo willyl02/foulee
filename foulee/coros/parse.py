@@ -117,7 +117,14 @@ def by_day(text: str) -> Iterator[tuple[str, dict[str, str]]]:
     return ((day, values) for day, values in blocks(text).items() if day)
 
 
+# Ce que Foulée connaît, qu'elle s'en serve ou non. Un libellé n'est ajouté ici qu'une fois vu avec sa valeur
 KNOWN = {
+    "seances": {"location", "time window", "duration", "distance", "average pace", "avg pace", "average speed", "avg hr", "average hr",
+                "average heart rate", "calories", "labelid", "sporttype"},
+    "forme": {"vo2max", "vo2 max", "running vo2max", "running level", "threshold pace", "lactate threshold pace", "threshold heart rate",
+              "threshold hr", "lactate threshold heart rate", "5k", "5 km", "5k prediction", "5 km prediction", "10k", "10 km",
+              "10k prediction", "10 km prediction", "half marathon", "half marathon prediction", "marathon", "marathon prediction", "note"},
+    "recuperation": {"recovery", "level", "estimated full recovery", "time to full recovery", "note"},
     "sommeil": {"sleep score", "daily sleep", "main sleep (asleep)", "main sleep period (incl. awake)", "deep sleep ratio",
                 "light sleep ratio", "rem ratio", "rem sleep ratio", "awake ratio", "awake time", "main sleep window",
                 "naps total (asleep)", "naps total", "nap window", "sleep metrics scope", "note"},
@@ -127,9 +134,34 @@ KNOWN = {
 }
 
 
+NO_VALUE = re.compile(r"^(no data|n/?a|none|unknown|-+)\.?$", re.I)
+NOTHING = re.compile(r"\bno\b[^.:\n]{0,40}\b(data|records?|devices?|workouts?|sessions?|schedule)\b|\bnot available yet\b|:\s*no data\b|"
+                     r"\brecovery\s*:\s*-1\s*%", re.I)
+
+
+def strange(kind: str, text: str) -> list[tuple[str, str]]:
+    """Ce que Foulée ne connaît pas encore : [(libellé, sa ligne)], une fois chacun. Un libellé sans valeur n'apprend rien."""
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        if re.search(r"time series", line, re.I):
+            break
+        if _of_day(line) or RECORD.match(line):      # le nom d'une séance peut avoir l'air d'un libellé (« Seuil : 3 × 10 »)
+            continue
+        for part in line.split("|"):
+            for key, value in pairs(part).items():
+                if key not in KNOWN[kind] and not NO_VALUE.match(value):
+                    out.setdefault(key, part.strip())
+    return sorted(out.items())
+
+
 def unknown(kind: str, text: str) -> list[str]:
     """Les libellés que Foulée ne connaît pas, sans leurs valeurs (pour « foulee relais coros verifier »)."""
-    return sorted({key for values in blocks(text).values() for key in values} - KNOWN[kind])
+    return [key for key, _ in strange(kind, text)]
+
+
+def nothing(text: str) -> bool:
+    """COROS dit lui-même qu'il n'a rien de ce genre : pas de montre, pas de nuit, « No data »."""
+    return bool(NOTHING.search(text or ""))
 
 
 # ------------------------------------------------------------------ séances

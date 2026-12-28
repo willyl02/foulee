@@ -32,6 +32,7 @@ from . import __version__, appariement, config, db, esquisse, metrics, reseau, v
 LOG = logging.getLogger("foulee.calendrier")
 
 SECRET = "calendrier"
+COROS = "coros_calendrier"     # là dès que la montre COROS est reliée : quand son calendrier a été lu (vide : pas encore)
 REFUSED = "calendrier_refus"  # le lien ne répond plus (publication annulée) : il faut en coller un nouveau
 MAX_BYTES = 5 * 1024 * 1024
 TIMEOUT = 30
@@ -96,6 +97,11 @@ def load_url() -> str | None:
 
 def linked() -> bool:
     return bool(load_url())
+
+
+def mine(conn: sqlite3.Connection) -> bool:
+    """Un calendrier à soi : le lien d'un agenda, ou celui qui vient avec une montre COROS."""
+    return linked() or db.get_meta(conn, COROS) is not None
 
 
 def save_url(url: str) -> str:
@@ -875,7 +881,8 @@ def feed_info(conn: sqlite3.Connection) -> dict:
 def source(conn: sqlite3.Connection) -> dict:
     """Mention de la source, à côté du titre des tuiles."""
     name = "Calendrier Garmin" if feed_info(conn).get("garmin") else "Agenda"
-    if not feed_info(conn) and conn.execute("SELECT 1 FROM calendar_events WHERE uid LIKE 'coros:%' LIMIT 1").fetchone():
+    if not feed_info(conn) and (db.get_meta(conn, COROS) is not None or conn.execute(
+            "SELECT 1 FROM calendar_events WHERE uid LIKE 'coros:%' LIMIT 1").fetchone()):
         name = "Calendrier COROS"
     return {"cle": "calendrier", "nom": name, "appareils": []}
 
@@ -1204,10 +1211,11 @@ def status(conn: sqlite3.Connection, *, with_link: bool = False) -> dict[str, An
         has_coach = False
     info = feed_info(conn)
     relay = db.get_meta(conn, "relais_compte") is not None  # mode coach ou élève : la vue est là aussi
-    out = {"lie": bool(url) or has_coach or relay or (demo and has_events), "a_lien": bool(url), "coach": has_coach, "relais": relay,
-           "demo": demo,
+    watch = db.get_meta(conn, COROS)  # celui de la montre COROS : rien à relier, il est lu avec elle
+    out = {"lie": bool(url) or has_coach or relay or watch is not None or (demo and has_events), "a_lien": bool(url),
+           "coros": watch is not None, "coach": has_coach, "relais": relay, "demo": demo,
            "nom": info.get("nom"),
-           "garmin": bool(info.get("garmin")), "lu_le": db.get_meta(conn, "calendrier_lu_le"),
+           "garmin": bool(info.get("garmin")), "lu_le": db.get_meta(conn, "calendrier_lu_le") or watch or None,
            "a_venir": upcoming["n"], "courses_a_venir": upcoming["c"], "prochaine_course": next_race(conn, today),
            "refus": refused(conn)}
     if with_link:

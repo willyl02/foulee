@@ -1,7 +1,8 @@
 """« foulee relais coros » : vérifier, depuis le serveur, que COROS répond et que Foulée le comprend.
 
-COROS ne publie pas la forme de ses réponses, et en change. Quand une donnée n'arrive pas, ``verifier`` dit laquelle, et montre la
-réponse sans rien de personnel : les chiffres deviennent « # », les noms de séances disparaissent. On peut la copier telle quelle.
+COROS ne publie pas la forme de ses réponses, et en change. ``verifier`` les lit une à une et dit, pour chacune : « ✓ » elle est
+comprise, « – » COROS n'a encore rien de ce genre pour ce compte, « ! » Foulée ne l'a pas comprise. Il montre alors la réponse, et les
+libellés dont Foulée ne se sert pas encore, sans rien de personnel : les chiffres deviennent « # », les noms de séances disparaissent.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from .relais import coros, espaces, garmin, store
 
 USAGE = "Usage : foulee relais coros [tester | verifier IDENTIFIANT | relire IDENTIFIANT]"
 KEPT = 14          # lignes montrées d'une réponse que Foulée n'a pas comprise
+READ, EMPTY, LOST = "✓", "–", "!"
+Answer = tuple[str, str, str]                        # (signe, ce qu'on y a lu, ce qu'il faut en montrer)
 
 
 def run(sub: str | None, ident: str | None, say: Callable[[str], None]) -> int:
@@ -76,7 +79,8 @@ def masked(text: str) -> str:
         if not line.strip():
             continue
         line = re.sub(r"\d", "#", line)
-        line = re.sub(r"(?i)\b(location|name|title|nickname|email|city|address|serial number|sn)\b(\s*[:=]\s*)[^|]*", r"\1\2…", line)
+        line = re.sub(r"(?i)\b(location|name|title|nickname|email|city|address|serial number|sn|notes|comments?|description|remarks?|"
+                      r"feelings?)\b(\s*[:=]\s*)[^|]*", r"\1\2…", line)
         line = re.sub(r"^(\s*#+\.\s+).+?(\s+[—–-]\s+#)", r"\1…\2", line)
         out.append(line[:160])
         if len(out) == KEPT:
@@ -85,8 +89,21 @@ def masked(text: str) -> str:
     return "\n".join(out)
 
 
-def _steps(calls: client.CorosSession) -> Iterator[tuple[str, Callable[[], tuple[bool, str, str]]]]:
-    """Chaque lecture : son nom, et de quoi la faire → (comprise ?, ce qu'on y a lu, la réponse)."""
+def _news(kind: str, text: str) -> tuple[str, str]:
+    """Les libellés dont Foulée ne se sert pas encore, et leurs lignes : de quoi en apprendre la forme."""
+    found = parse.strange(kind, text)
+    return (f" ; pas encore utilisés : {', '.join(key for key, _ in found[:12])}" if found else "", "\n".join(line for _, line in found[:12]))
+
+
+def _unnamed(text: str) -> str:
+    """Le calendrier sans le nom des séances : là, il est seul sur sa ligne."""
+    kept = lambda line: (not line or parse.META.match(line) or parse._of_day(line)  # noqa: E731
+                         or any(key in parse.SCHEDULE_KEYS for key in parse.pairs(line)))
+    return "\n".join(line if kept(line.strip()) else "…" for line in text.splitlines())
+
+
+def _steps(calls: client.CorosSession) -> Iterator[tuple[str, Callable[[], Answer]]]:
+    """Chaque lecture : son nom, et de quoi la faire."""
     today = date.today()
 
     def day(back: int) -> str:
@@ -94,49 +111,59 @@ def _steps(calls: client.CorosSession) -> Iterator[tuple[str, Callable[[], tuple
 
     found: list[dict] = []
 
-    def sessions() -> tuple[bool, str, str]:
+    def sessions() -> Answer:
         text = calls.call("querySportRecords", startDate=day(29), endDate=day(0), sportTypeCodes=[65535], minDistanceKm=0, maxDistanceKm=10000,
                           minDurationMinutes=0, maxDurationMinutes=100000, maxAveragePace="", locationKeyword="", limit=100).text
         found.extend(parse.records(text))
         rows = [parse.activity_row(r) for r in found]
         good = sum(bool(r and r["duration_s"]) for r in rows)
-        return good == len(rows) and (bool(rows) or bool(re.search(r"\bno\b|\(0 ", text, re.I))), f"{good} lue(s) sur {len(rows)}, en 30 jours", text
+        if not rows:
+            return (EMPTY, "aucune en 30 jours", "") if parse.nothing(text) or "(0 " in text else (LOST, "0 lue(s)", text)
+        more, lines = _news("seances", text)
+        told = f"{good} lue(s) sur {len(rows)}, en 30 jours{more}"
+        return (READ, told, lines) if good == len(rows) else (LOST, told, text)
 
-    def file() -> tuple[bool, str, str]:
+    def file() -> Answer:
         if not found:
-            return True, "aucune séance à essayer", ""
+            return EMPTY, "aucune séance à essayer", ""
         reply = calls.call("downloadActivityFitFiles", labelId=found[0]["id"], sportType=int(found[0].get("sport") or 0))
         fit = fitfile.extract_fit(reply.files[0][1]) if reply.files else None
         if not fit:
-            return False, "pas de fichier .fit dans la réponse", reply.text
+            return LOST, "pas de fichier .fit dans la réponse", reply.text
         decoded = fitfile.decode(fit)
         curves = ", ".join(k for k in decoded["streams"] if k != "t")
-        return True, f"lu : {len(decoded['streams']['t'])} points ({curves}), {len(decoded['laps'])} tour(s)", ""
+        return READ, f"lu : {len(decoded['streams']['t'])} points ({curves}), {len(decoded['laps'])} tour(s)", ""
 
-    def days_of(tool: str, kind: str, read, **arguments) -> Callable[[], tuple[bool, str, str]]:
-        def ask() -> tuple[bool, str, str]:
+    def days_of(tool: str, kind: str, read, **arguments) -> Callable[[], Answer]:
+        def ask() -> Answer:
             text = calls.call(tool, **arguments).text
-            got, strange = read(text), parse.unknown(kind, text)
-            more = f" ; libellés inconnus : {', '.join(strange[:12])}" if strange else ""
-            return bool(got), f"{len(got)} jour(s) lu(s){more}", text
+            got, (more, lines) = read(text), _news(kind, text)
+            if not got:                              # des valeurs sous un libellé inconnu : ce n'est pas « rien »
+                return (EMPTY, "rien encore", "") if parse.nothing(text) and not lines else (LOST, f"0 jour lu{more}", text)
+            return READ, f"{len(got)} jour(s) lu(s){more}", lines
         return ask
 
-    def lab(section: str, read) -> Callable[[], tuple[bool, str, str]]:
-        def ask() -> tuple[bool, str, str]:
+    def lab(section: str, kind: str, read) -> Callable[[], Answer]:
+        def ask() -> Answer:
             text = calls.call("queryEvoLab", section=section).text
-            got = read(text)
-            return bool(got), f"lu : {', '.join(got) or 'rien'}", text
+            got, (more, lines) = read(text), _news(kind, text)
+            if not got:
+                return (EMPTY, "rien encore", "") if parse.nothing(text) and not lines else (LOST, "rien de lu", text)
+            return READ, f"lu : {', '.join(got)}{more}", lines
         return ask
 
-    def planned() -> tuple[bool, str, str]:
+    def planned() -> Answer:
         text = calls.call("queryTrainingSchedule", startDate=day(0), endDate=(today + timedelta(days=90)).strftime("%Y%m%d")).text
-        items = parse.schedule(text)
-        said = len(re.findall(r"idInPlan", text))
-        return len(items) == said, f"{len(items)} séance(s) prévue(s) lue(s) sur {said}", text
+        items, said = parse.schedule(text), len(re.findall(r"idInPlan\s*:", text))   # « … with this date and idInPlan. » n'en est pas une
+        if not said:
+            return EMPTY, "rien de prévu", ""
+        return READ if len(items) == said else LOST, f"{len(items)} séance(s) prévue(s) lue(s) sur {said}", "" if len(items) == said else _unnamed(text)
 
-    def watch() -> tuple[bool, str, str]:
+    def watch() -> Answer:
         text = calls.call("queryDevices").text
-        return bool(parse.device(text)), parse.device(text) or "modèle non reconnu", text
+        if name := parse.device(text):
+            return READ, name, ""
+        return (EMPTY, "aucune sur ce compte", "") if parse.nothing(text) else (LOST, "modèle non reconnu", text)
 
     yield "Montre", watch
     yield "Séances", sessions
@@ -144,14 +171,14 @@ def _steps(calls: client.CorosSession) -> Iterator[tuple[str, Callable[[], tuple
     yield "Nuits", days_of("querySleepOverview", "sommeil", parse.nights, startDate=day(13), endDate=day(0))
     yield "VFC", days_of("querySleepHrv", "vfc", parse.hrv, startDate=day(6), endDate=day(0), days=7)
     yield "Journées", days_of("queryDailyHealthData", "journee", parse.days, days=7)
-    yield "Forme", lab("overview", parse.fitness)
-    yield "Récupération", lab("recovery", parse.recovery)
+    yield "Forme", lab("overview", "forme", parse.fitness)
+    yield "Récupération", lab("recovery", "recuperation", parse.recovery)
     yield "Calendrier", planned
 
 
 def _check(account_id: int, ident: str, say) -> int:
     say(f"COROS, compte « {ident} » :")
-    calls, wrong = coros.session(account_id), 0
+    calls, signs, shown = coros.session(account_id), set(), False
     try:
         offered = {str(t.get("name")) for t in calls.tools()}
     except CorosError as exc:
@@ -164,18 +191,22 @@ def _check(account_id: int, ident: str, say) -> int:
         say("  Proposés : " + ", ".join(sorted(offered)))
     for label, ask in _steps(calls):
         try:
-            good, told, text = ask()
+            sign, told, text = ask()
         except CorosError as exc:
-            good, told, text = False, f"{exc}" + (f" [{exc.detail}]" if exc.detail and exc.detail not in str(exc) else ""), ""
+            sign, told, text = LOST, f"{exc}" + (f" [{exc.detail}]" if exc.detail and exc.detail not in str(exc) else ""), ""
         except Exception as exc:  # noqa: BLE001 — un fichier illisible : le dire, et finir le tour
-            good, told, text = False, f"illisible ({type(exc).__name__})", ""
-        say(f"{'✓' if good else '!'} {label} : {told}")
-        if not good:
-            wrong += 1
-            if text:
-                say("    " + masked(text).replace("\n", "\n    "))
-    say("Tout est lu." if not wrong and not missing else "Copie ces lignes à Claude : elles ne contiennent ni tes chiffres, ni le nom de tes séances. "
-        "Une ligne « ! » peut aussi vouloir dire que cette montre n'a encore rien de ce genre.")
+            sign, told, text = LOST, f"illisible ({type(exc).__name__})", ""
+        say(f"{sign} {label} : {told}")
+        signs.add(sign)
+        if text:
+            shown = True
+            say("    " + masked(text).replace("\n", "\n    "))
+    if EMPTY in signs:
+        say("« – » : COROS n'a encore rien de ce genre pour ce compte. Ça se remplira avec une montre.")
+    if LOST in signs or missing or shown:
+        say("Copie ces lignes à Claude : elles ne contiennent ni tes chiffres, ni le nom de tes séances.")
+    else:
+        say("Tout ce que COROS donne est compris.")
     return 0
 
 

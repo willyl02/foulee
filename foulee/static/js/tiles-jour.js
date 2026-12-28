@@ -155,7 +155,7 @@ function verdictHTML(c, detail = "") {
 export function quietText(d, boot, view) {
   if (d.prochaine) return `<b>Rien de prévu aujourd'hui.</b> ${nextText(d.prochaine, view)}`;
   const cal = boot.calendrier || {};
-  const fed = cal.a_lien || cal.coach || boot.coach?.role === "eleve" || boot.coach?.double || boot.en_ligne?.fonctions?.calendrier === false;
+  const fed = cal.a_lien || cal.coros || cal.coach || boot.coach?.role === "eleve" || boot.coach?.double || boot.en_ligne?.fonctions?.calendrier === false;
   return fed ? "<b>Rien de prévu aujourd'hui</b>, ni dans les trois semaines qui viennent."
     : `<b>Rien de prévu aujourd'hui.</b> <a href="#/reglages?section=calendrier">Relie ton calendrier</a> : ta séance s'affichera ici.`;
 }

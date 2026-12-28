@@ -163,14 +163,22 @@ def _save(conn: sqlite3.Connection, url: str, token: str, account: dict) -> None
 
 
 def calendar_view(conn: sqlite3.Connection, linked: bool) -> None:
-    """La vue « Calendrier » vient avec le mode coach ou élève (comme avec le calendrier Garmin), et repart avec
-    lui seulement si aucun calendrier Garmin n'est relié. Le mode démo garde la sienne."""
+    """La vue « Calendrier » vient avec le mode coach ou élève (comme avec un calendrier relié), et repart avec
+    lui seulement s'il n'y a pas de calendrier à soi (un agenda, une montre COROS). Le mode démo garde la sienne."""
     from . import calendrier, config, views
 
     if linked:
         views.sync_calendar_view(conn, True)
-    elif not calendrier.linked() and not config.is_demo():
+    elif not calendrier.mine(conn) and not config.is_demo():
         views.sync_calendar_view(conn, False)
+
+
+def drop_empty_calendar(conn: sqlite3.Connection) -> None:
+    """Ni coach, ni élèves, ni séance d'un plan à soi : la vue « Calendrier » serait vide."""
+    raw = db.get_meta(conn, META_ACCOUNT)
+    role = (json.loads(raw) if raw else {}).get("role")
+    if role in (None, "solo") and not conn.execute("SELECT 1 FROM calendar_events LIMIT 1").fetchone():
+        calendar_view(conn, False)
 
 
 def _public(account: dict) -> dict:
@@ -197,8 +205,8 @@ def follow_account(conn: sqlite3.Connection, info: dict) -> None:
         drop_coach(conn)
     if info.get("role") != "solo":
         calendar_view(conn, True)  # aussi pour les profils reliés avant que la vue vienne avec ce mode
-    elif before and not conn.execute("SELECT 1 FROM calendar_events LIMIT 1").fetchone():
-        calendar_view(conn, False)  # sans coach ni séance d'un plan à lui, la vue serait vide
+    elif before:
+        drop_empty_calendar(conn)
 
 
 def forget(conn: sqlite3.Connection) -> None:

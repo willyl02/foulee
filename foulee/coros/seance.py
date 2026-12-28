@@ -93,6 +93,7 @@ def build(item: dict, vma: float | None, *, floors: list[float] | None = None) -
     timed = any(b.get("duree_min") or b.get("recup_min") for b in blocks)
     sport = RUN if family == "trail" and timed else SPORTS[family]
     sections: list[dict] = []
+    last_rests = 0.0                                 # une boucle finit par sa récup : COROS la compte, juste au-dessus de notre commentaire
     for block in blocks:
         reps = max(1, min(50, int(block.get("repetitions") or 1)))
         kind = KINDS.get(block.get("genre") or "corps", WORK)
@@ -100,7 +101,9 @@ def build(item: dict, vma: float | None, *, floors: list[float] | None = None) -
             kind = WORK                              # dans une boucle, COROS ne connaît que l'effort et la récup
         work = {"sectionType": kind, **_target(block), **_effort(block, family, vma, floors)}
         sections += _loops(work, _rest(block) if reps > 1 else None, reps)
-    text = deroule.commentaire(item, vma) or "Séance envoyée par Foulée."
+        if sections[-1].get("intervalGroup"):
+            last_rests += float(block.get("recup_min") or 0)
+    text = deroule.commentaire(item, vma, en_plus=last_rests) or "Séance envoyée par Foulée."
     if family == "trail" and sport == RUN:
         text = f"Séance de trail : sur ta montre, lance-la en mode Trail.\n{text}"
     if len(text) > MAX_TEXT:

@@ -210,6 +210,8 @@ say("calendrier", boot());
 say("calendrier", boot({ calendrier: { lie: true, coach: true } }));
 say("calendrier", boot({ calendrier: { lie: true, a_lien: true, lu_le: now, a_venir: 5 } }));
 say("calendrier", boot({ calendrier: { a_lien: true, refus: { depuis: now } } }));
+say("calendrier", boot({ calendrier: { lie: true, coros: true, lu_le: now, a_venir: 1 } }));
+say("calendrier", boot({ calendrier: { lie: true, coros: true, a_lien: true, lu_le: now, a_venir: 3 } }));
 say("withings", boot());
 say("withings", boot({ withings: { connecte: true }, connexions: [{ cle: "withings", derniere_reussie: now }] }));
 say("withings", boot({ withings: { connecte: true, refus: { depuis: now } } }));
@@ -228,6 +230,8 @@ console.log([...html.matchAll(/data-section="([a-z-]+)"/g)].map((m) => m[1]).joi
         "calendrier | off | Relier | Pas relié. Les séances de ton coach arrivent sans lui ; il ajoute celles de Garmin Connect.",
         "calendrier | ok | Gérer | Relié, relu il y a 5 min : 5 séances à venir.",
         "calendrier | warn | Gérer | Le lien ne répond plus : la publication a peut-être été annulée.",
+        "calendrier | ok | Gérer | Celui de COROS est lu avec ta montre : 1 séance à venir.",
+        "calendrier | ok | Gérer | Relié, relu il y a 5 min, en plus de celui de COROS : 3 séances à venir.",
         "withings | off | Relier | Pas relié. Balance, tensiomètre, sommeil : tes mesures rejoignent les autres.",
         "withings | ok | Gérer | Relié, dernière synchro il y a 5 min.",
         "withings | warn | Gérer | Withings n'accepte plus l'accès de Foulée : reconnecte ton compte.",
@@ -331,6 +335,7 @@ quiet({ prochaine: { date: "2099-04-05", titre: "Footing", type: "seance" } }, {
 quiet({}, { calendrier: { lie: true, a_lien: true } });
 quiet({}, { coach: { role: "eleve" }, calendrier: {} });
 quiet({}, { coach: { role: "solo" }, calendrier: { lie: true, relais: true } });
+quiet({}, { coach: { role: "solo" }, calendrier: { lie: true, relais: true, coros: true } });
 const show = (a, p) => console.log(face(a, p, 15).map((r) => r.join(" | ")).join(" // "));
 const blocs = [{ genre: "echauffement", duree_min: 20 }, { genre: "corps", repetitions: 3, distance_m: 2000, pct_vma: 85 }];
 show({ duree_s: 3480, distance_km: 11.8, efforts: { distance_m: 6010, duree_s: 1680, vitesse: 3.571 } }, { minutes: 62, distance_m: 12000, blocs });
@@ -350,6 +355,7 @@ console.log(feelText({ rpe: 7, note: "jambes lourdes", envoye_le: "x" }, true), 
         "Rien de prévu aujourd'hui, ni dans les trois semaines qui viennent.",
         "Rien de prévu aujourd'hui, ni dans les trois semaines qui viennent.",
         "Rien de prévu aujourd'hui. Relie ton calendrier : ta séance s'affichera ici.",
+        "Rien de prévu aujourd'hui, ni dans les trois semaines qui viennent.",   # une COROS : son calendrier vient avec elle
         "Durée | ≈ 1 h 02 | 58 min // Distance | 12,0 km | 11,8 km // Fractions | 3 × 2 km à 4:42 /km | 6,0 km à 4:40 /km",
         "Allure | 28 min à 5:00 /km | 28 min à 5:02 /km",
         "",

@@ -56,6 +56,11 @@ def branded(title: str | None, limit: int) -> str:
     return (title if title.lower().startswith(BRAND.strip(" -").lower()) else BRAND + title)[:limit].rstrip()
 
 
+def unbranded(title: str) -> str:
+    """Le retour : « Foulée Coach - Ma routine #1 » → « Ma routine #1 ». Dans Foulée, on sait bien d'où elle vient."""
+    return title[len(BRAND):].strip() or title if title.lower().startswith(BRAND.lower()) else title
+
+
 def _pace(speed_ms: float) -> str:
     seconds = round(1000 / speed_ms)
     return f"{seconds // 60}:{seconds % 60:02d} /km"

@@ -94,15 +94,16 @@ def lignes(item: dict[str, Any], vma: float | None) -> list[str]:
     return out
 
 
-def commentaire(item: dict[str, Any], vma: float | None, *, avant: str | None = None) -> str | None:
-    """Le commentaire de la séance : sa durée, ses blocs, puis la consigne. ``avant`` : le nom entier, quand Garmin le coupe."""
+def commentaire(item: dict[str, Any], vma: float | None, *, avant: str | None = None, en_plus: float = 0) -> str | None:
+    """Le commentaire de la séance : sa durée, ses blocs, puis la consigne. ``avant`` : le nom entier, quand Garmin le coupe ;
+    ``en_plus`` : les minutes que la montre ajoute à la séance (coros.seance.build)."""
     blocks, sport = item.get("blocs") or [], item.get("sport") or "course"
     if not blocks:
         return item.get("consigne") or None
     lines = [avant] if avant else []
     # la durée se calcule sans deviner : pas d'effort « jusqu'à la touche Lap », ni de distance hors de la course à pied
     known = all(b.get("duree_min") or b.get("genre") == "transition" or (b.get("distance_m") and sport in PACE_SPORTS) for b in blocks)
-    if known and not item.get("circuit") and (minutes := round(appariement.estimated_minutes(blocks, vma))):
+    if known and not item.get("circuit") and (minutes := round(appariement.estimated_minutes(blocks, vma) + en_plus)):
         lines.append(f"Environ {temps(minutes)}")
     lines += [f"• {line}" for line in lignes(item, vma)]
     if item.get("consigne"):

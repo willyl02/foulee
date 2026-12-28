@@ -80,7 +80,8 @@ Repères :
   VO2 Max, Capacité anaérobie, Sprint, Récupération), comparés aux séances du même sport des 4 semaines
   précédentes.
 - Calendrier d'entraînement (si l'utilisateur a relié son calendrier : statut → calendrier) : les séances
-  prévues et les courses de son calendrier Garmin Connect (ou d'un agenda iCal). Outil calendrier pour
+  prévues et les courses de son calendrier Garmin Connect (ou d'un agenda iCal), et celles de son calendrier
+  COROS s'il a relié une montre COROS (elles viennent avec elle, sans lien à coller). Outil calendrier pour
   une période (passée ou à venir), chaque séance prévue avec son état : fait (une séance du même sport
   ce jour-là, seance_id), manque, aujourdhui, a_venir. semaine les donne aussi jour par jour (prevu).
   Le calendrier publié par Garmin ne contient que l'avenir : Foulée garde les jours passés tels qu'il
@@ -573,9 +574,10 @@ def _without_guesses(items: list[dict]) -> list[dict]:
 
 @mcp.tool(name="calendrier", annotations=READ)
 def calendrier_entrainement(debut: str | None = None, fin: str | None = None) -> dict[str, Any]:
-    """Calendrier d'entraînement (lien iCal relié dans les Réglages : calendrier Garmin Connect ou autre agenda) :
+    """Calendrier d'entraînement (lien iCal relié dans les Réglages : calendrier Garmin Connect ou autre agenda ; celui de
+    COROS vient avec la montre) :
     séances prévues et courses de la période, chacune avec son état (fait + seance_id, manque, aujourdhui,
-    a_venir) et son origine (coach, plan : fait dans Foulée, parcours, garmin ou agenda : le calendrier relié), le bilan
+    a_venir) et son origine (coach, plan : fait dans Foulée, parcours, coros, garmin ou agenda : le calendrier relié), le bilan
     (prévues, faites, manquées), la prochaine course. Sans dates : les 7 derniers jours et les 28 prochains."""
     today = date.today()
     a = analysis.to_date(debut) if debut else today - timedelta(days=7)
@@ -593,7 +595,7 @@ def calendrier_entrainement(debut: str | None = None, fin: str | None = None) ->
         items = calendrier.plan(conn, a, b)
     out = {"du": a.isoformat(), "au": b.isoformat(), "evenements": _without_guesses(items), "bilan": calendrier.tally(items),
            "prochaine_course": state["prochaine_course"], "derniere_lecture": state["lu_le"],
-           "nom_du_calendrier": state["nom"]}
+           "nom_du_calendrier": state["nom"] or ("COROS" if state["coros"] else None)}
     if _strava_state()["connecte"]:
         out["note"] = ("« fait » ne tient compte que des séances de la base Garmin : celles venues de Strava ne sont "
                        "jamais transmises à Claude (règles de Strava).")

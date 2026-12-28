@@ -600,18 +600,20 @@ Un membre peut relier une montre COROS comme une Garmin : Réglages → Connexio
 seul pour l'instant ; `/admin` → Bêta et version → « Nouveautés en test » l'ouvre aux testeurs, puis à tous.
 
 **Rien à demander à COROS.** Depuis septembre 2026, il ouvre le même accès à toutes les applications ([Build on COROS
-MCP](https://support.coros.com/hc/en-us/articles/53181619102996-Build-on-COROS-MCP)) : Foulée s'y inscrit toute seule au premier
+MCP](https://support.coros.com/hc/en-us/articles/53181619102996-Build-on-COROS-MCP)) : Foulée s'y inscrit tout seul au premier
 compte relié, sans dossier, sans clé et sans secret à garder. Le membre se connecte chez COROS et accepte ; ses jetons (30 jours,
 renouvelés par la synchro) sont chiffrés dans `relais.db` comme ceux de Garmin.
 
 - **Ce qui arrive** (`foulee/coros/sync.py`) : les séances et leur fichier .fit (courbes, tours, trace), les nuits, la VFC, les pas,
-  la FC de repos, le stress, la VO2max, le seuil, la récupération, et le calendrier COROS avec ses étapes. COROS ne prévient pas :
+  la FC de repos, le stress, la VO2max, le seuil, la récupération, et le calendrier COROS avec ses étapes (sans lien à coller : la
+  vue « Calendrier » arrive avec la montre, et repart avec elle s'il n'y a ni coach ni autre calendrier). COROS ne prévient pas :
   la synchro du compte va voir (au rythme choisi dans Réglages → Synchro et calculs, et toutes les 20 minutes de 6 h à 23 h pour
   une séance ou une nuit de plus). Il donne 50 fichiers par jour : un long historique arrive en plusieurs jours, le plus récent
-  d'abord. Foulée calcule elle-même la zone habituelle de VFC, la charge (TRIMP) et les records, que COROS ne donne pas.
+  d'abord. Foulée calcule lui-même la zone habituelle de VFC, la charge (TRIMP) et les records, que COROS ne donne pas.
 - **Ce qui part** (`foulee/relais/coros.py`) : les séances de l'Atelier, du coach et du plan, dans le calendrier COROS, jusqu'à 90
   jours à l'avance ; les parcours, dans l'appli COROS. Course, trail et vélo seulement : COROS ne prend pas encore le renfo. Il ne
-  laisse pas retirer une séance envoyée : supprimée dans Foulée, elle y reste sous le nom « Annulée : … ».
+  laisse pas retirer une séance envoyée : supprimée dans Foulée, elle y reste sous le nom « Annulée : … ». Une séance de l'Atelier
+  se voit tout de suite dans le calendrier de Foulée ; renvoyée le même jour elle se corrige, un autre jour elle s'y ajoute.
 - **Deux montres à la fois**, le temps d'en changer : les données se suivent, une sortie enregistrée par les deux ne compte qu'une
   fois, et le membre choisit où partent ses séances. Ne délie pas la Garmin : ce qu'elle a envoyé serait effacé.
 
@@ -624,6 +626,9 @@ sudo foulee relais coros tester               # COROS répond-il au serveur ? (s
 sudo foulee relais coros verifier IDENTIFIANT # outil par outil, ce qui est lu ; chiffres, noms et lieux masqués : à recopier sans risque
 sudo foulee relais coros relire IDENTIFIANT   # relire les réponses gardées, après une correction de la lecture
 ```
+
+`verifier` marque chaque lecture : « ✓ » comprise, « – » COROS n'a encore rien de ce genre pour ce compte (pas de montre, pas encore de
+nuit), « ! » pas comprise. Il montre aussi les libellés dont Foulée ne se sert pas encore.
 
 ### La montre, les messages, les notifications
 

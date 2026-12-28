@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
 from .. import analysis, config, db, fitfile
+from ..workout_fit import unbranded
 from . import parse, seance
 from .client import CorosError, CorosSession
 
@@ -373,31 +374,72 @@ def sync_device(conn: sqlite3.Connection, session: CorosSession) -> None:
 UID = "coros:"
 
 
-def sync_calendar(conn: sqlite3.Connection, session: CorosSession, ours: set[str]) -> int:
-    """Les séances prévues dans COROS (son plan, un coach qui y travaille, ce que le membre y a posé). ``ours`` : les numéros de
-    celles que Foulée y a envoyées, qu'elle a déjà. Les jours passés restent tels que lus, comme pour le calendrier Garmin."""
+def arrive(conn: sqlite3.Connection) -> None:
+    """Montre reliée : son calendrier vient avec elle, et la vue qui le montre. Une fois : qui retire la vue ne la voit pas revenir."""
+    from .. import calendrier, views
+
+    if db.get_meta(conn, calendrier.COROS) is None:
+        views.sync_calendar_view(conn, True)
+        db.set_meta(conn, calendrier.COROS, "")
+
+
+def leave(conn: sqlite3.Connection) -> None:
+    """Montre déliée : plus rien ne suivrait les séances à venir de son calendrier, elles s'en vont. Les jours passés restent."""
+    from .. import calendrier, coach
+
+    conn.execute("DELETE FROM calendar_events WHERE uid LIKE 'coros:%' AND date >= ?", (date.today().isoformat(),))
+    db.delete_meta(conn, calendrier.COROS)
+    coach.drop_empty_calendar(conn)
+
+
+def sync_calendar(conn: sqlite3.Connection, session: CorosSession, ours: set[tuple[str, str]]) -> int:
+    """Les séances prévues dans COROS (son plan, un coach qui y travaille, ce que le membre y a posé, de là-bas ou de l'Atelier).
+    ``ours`` : (jour, numéro) de celles que Foulée a déjà dans son calendrier. Les jours passés restent tels que lus, comme pour le
+    calendrier Garmin."""
     from .. import calendrier
 
     today = date.today()
+
+    def here() -> dict[str, str]:
+        return {r["uid"]: r["title"] for r in conn.execute("SELECT uid, title FROM calendar_events WHERE uid LIKE 'coros:%' AND date >= ?",
+                                                           (today.isoformat(),))}
+
+    known = here()
     text = session.call("queryTrainingSchedule", startDate=_stamp(today), endDate=_stamp(today + timedelta(days=CALENDAR_AHEAD))).text
+    arrive(conn)
+    db.set_meta(conn, calendrier.COROS, db.now_iso())
     _keep(conn, "calendrier", "dernier", text)
-    items = [i for i in parse.schedule(text) if i["date"] >= today.isoformat() and i["id"] not in ours
-             and not i["titre"].startswith(seance.CANCELLED)]
-    known = {r["uid"]: r["title"] for r in conn.execute("SELECT uid, title FROM calendar_events WHERE uid LIKE 'coros:%' AND date >= ?",
-                                                        (today.isoformat(),))}
+    items = [{**i, "titre": unbranded(i["titre"])} for i in parse.schedule(text) if i["date"] >= today.isoformat()
+             and (i["date"], i["id"]) not in ours and not i["titre"].startswith(seance.CANCELLED)]
     vma, sports = db.get_settings(conn).get("vma_kmh"), _meta(conn, "coros_sports", {})
     fresh = [i for i in items if known.get(_uid(i)) != i["titre"]][:DETAILS]   # nouvelles, ou renommées : on lit leurs étapes
     for item in fresh:
         conn.commit()
         if sport := _details(conn, session, item, vma):
             sports[_uid(item)] = sport
-    conn.execute("DELETE FROM calendar_events WHERE uid LIKE 'coros:%' AND date >= ?", (today.isoformat(),))
+    # Celles d'avant la question laissent la place à la réponse. Une séance envoyée de l'Atelier entre-temps (``place``) n'y est pas : elle reste
+    conn.executemany("DELETE FROM calendar_events WHERE uid = ?", [(uid,) for uid in known])
+    placed = here()
     for item in items:
+        if _uid(item) in placed:
+            continue
         sport = sports.get(_uid(item)) or calendrier.sport_of(item["titre"])
         conn.execute(calendrier.INSERT, (item["date"], None, None, 1, item["titre"], None, None, "seance", sport, _uid(item), db.now_iso()))
     db.set_meta(conn, "coros_sports", json.dumps(dict(list(sports.items())[-200:])))
     conn.commit()
     return len(items)
+
+
+def place(conn: sqlite3.Connection, item: dict, day: str, ident: str, before: tuple[str, str] | None = None) -> None:
+    """Une séance que Foulée vient de poser chez COROS : dans son calendrier tout de suite, sans attendre la prochaine lecture.
+    ``before`` : (jour, numéro) de celle qu'elle remplace."""
+    from .. import calendrier
+
+    uid, sports = _uid({"date": day, "id": ident}), _meta(conn, "coros_sports", {})
+    for old in {uid, _uid({"date": before[0], "id": before[1]}) if before else uid}:
+        conn.execute("DELETE FROM calendar_events WHERE uid = ?", (old,))
+    conn.execute(calendrier.INSERT, (day, None, None, 1, item["titre"][:200], None, None, "seance", item["sport"], uid, db.now_iso()))
+    db.set_meta(conn, "coros_sports", json.dumps({**sports, uid: item["sport"]}))
 
 
 def _uid(item: dict) -> str:
@@ -438,14 +480,15 @@ def run(conn: sqlite3.Connection, *, since: date | None = None, fit_days: int | 
     progress("Connexion à COROS…", None)
     session = link.space_session()
     answered = False
-    # La montre d'abord (son nom va sur les séances), puis ce qu'on regarde en premier : la nuit, la séance du jour
+    # La montre d'abord (son nom va sur les séances), puis ce qu'on regarde en premier : la nuit, la séance du jour. Les séances
+    # faites ensuite : deux ans d'historique prennent une bonne minute
     steps = [("montre", None, lambda: sync_device(conn, session)),
              ("sommeil", "nuits", lambda: sync_nights(conn, session)),
              ("VFC", "vfc", lambda: sync_hrv(conn, session)),
              ("journées", "jours", lambda: sync_days(conn, session)),
              ("forme", None, lambda: sync_fitness(conn, session)),
+             ("calendrier", "prevues", lambda: sync_calendar(conn, session, link.already_planned())),
              ("séances", "seances", lambda: sync_activities(conn, session, since, progress)),
-             ("calendrier", "prevues", lambda: sync_calendar(conn, session, link.sent_ids_here())),
              *([("courbes", "fichiers", lambda: sync_files(conn, session, progress))] if with_fit else [])]
     for label, key, step in steps:
         progress(f"COROS : {label}…", None)

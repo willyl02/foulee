@@ -33,11 +33,13 @@ const SERVICES = [
       return ["ok", seen ? `Reliée, lue ${ago(seen)}.` : "Reliée. Tes séances arrivent, les plus récentes d'abord."];
     },
     ouvrir: (box, boot, ctx) => corosPanel(box, boot, { toast: ctx.toast, onChange: ctx.onChange, startSync: ctx.startSync }) },
-  { id: "calendrier", nom: "Calendrier d'entraînement", icone: "calendar", fonction: "calendrier", mots: "lien de publication iCal webcal Google Agenda Garmin Connect séances prévues courses",
+  { id: "calendrier", nom: "Calendrier d'entraînement", icone: "calendar", fonction: "calendrier", mots: "lien de publication iCal webcal Google Agenda Garmin Connect COROS séances prévues courses",
     etat(boot) {
       const c = boot.calendrier || {};
+      const next = c.a_venir ? ` : ${F.count(c.a_venir, "séance")} à venir` : "";
       if (c.a_lien && c.refus) return ["warn", "Le lien ne répond plus : la publication a peut-être été annulée."];
-      if (c.a_lien) return ["ok", `Relié${c.lu_le ? `, relu ${ago(c.lu_le)}` : ""}${c.a_venir ? ` : ${F.count(c.a_venir, "séance")} à venir` : ""}.`];
+      if (c.a_lien) return ["ok", `Relié${c.lu_le ? `, relu ${ago(c.lu_le)}` : ""}${c.coros ? ", en plus de celui de COROS" : ""}${next}.`];
+      if (c.coros) return ["ok", `Celui de COROS est lu avec ta montre${next}.`];   // rien à coller : il vient avec elle
       return ["off", c.coach ? "Pas relié. Les séances de ton coach arrivent sans lui ; il ajoute celles de Garmin Connect."
         : "Pas relié. Il apporte tes séances programmées et tes courses de Garmin Connect.", "Relier"];
     },

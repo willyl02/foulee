@@ -12,7 +12,7 @@ const POLL = 2500;  // pendant une lecture, la carte suit où elle en est
 function askUnlink() {
   return new Promise((resolve) => {
     const dialog = openDialog(`<form class="dlg dlg-ask" method="dialog">
-      <div class="dlg-head"><h2>Délier ta montre COROS ?</h2><p>Foulée ne lira plus rien chez COROS et n'y enverra plus de séance. Celles déjà envoyées restent dans ton calendrier COROS.</p></div>
+      <div class="dlg-head"><h2>Délier ta montre COROS ?</h2><p>Foulée ne lira plus rien chez COROS et n'y enverra plus de séance. Celles à venir quittent le calendrier de Foulée, et restent dans ton calendrier COROS.</p></div>
       <div class="dlg-body"><label class="co-check"><input type="checkbox" data-erase><span>Effacer aussi de Foulée ce qui vient de ma montre COROS : séances, nuits, mesures. Ça ne se défait pas.</span></label></div>
       <div class="dlg-foot"><button class="btn" value="cancel" type="submit">Annuler</button><button class="btn btn-primary" value="ok" type="submit" data-ok>Délier</button></div>
     </form>`);

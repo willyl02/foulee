@@ -9,7 +9,7 @@ from fake_coros import FakeCoros, night
 from test_enligne import PASSWORD, account_id, browser, login, server  # noqa: F401
 from test_relais_garmin import BLOCKS, FakeGarmin
 
-from foulee import calendrier, coach, db, enligne_compte, sync
+from foulee import calendrier, coach, db, enligne_compte, sync, views
 from foulee.coros import client
 from foulee.relais import coros, espaces, garmin, montres, service, store
 
@@ -35,11 +35,21 @@ class Group:
         url = self.lucas.post("/api/en-ligne/coros/relier", json={}).json()["adresse"]
         return self.accept(url)
 
-    def accept(self, url):
+    def accept(self, url, who=None):
         state, code = self.coros.accept(url)
-        page = self.lucas.get("/coros/retour", params={"state": state, "code": code})
+        page = (who or self.lucas).get("/coros/retour", params={"state": state, "code": code})
         assert page.status_code == 200 and "Compte COROS relié" in page.text and "Revenir dans Foulée" in page.text, page.text
         return page.text
+
+    def alone(self, *, link=True):
+        """Marie, sans coach : son numéro et son navigateur."""
+        with store.session() as conn:
+            ident = store.create_account(conn, ident="marie", name="Marie", password=PASSWORD, role="solo")["id"]
+        app = login(self.app, "marie")
+        app.get("/api/bootstrap")
+        if link:
+            self.accept(app.post("/api/en-ligne/coros/relier", json={}).json()["adresse"], app)
+        return ident, app
 
     def link_garmin(self):
         url = self.lucas.post("/api/en-ligne/garmin/relier", json={}).json()["adresse"]
@@ -89,16 +99,30 @@ def test_my_own_session_is_corrected_not_doubled(group):
     # renommée puis renvoyée : la même, corrigée sur place
     again = group.lucas.post("/api/atelier/seance/montre", json={"seance": {**session, "titre": "Seuil long"}, "date": SOON}).json()
     assert again["envoi"]["remplace"] and group.planned() == [(key(SOON), "Foulée Coach - Seuil long")]
-    # déplacée : COROS ne sait pas la déplacer, l'ancienne dit qu'elle ne compte plus
-    moved = group.lucas.post("/api/atelier/seance/montre", json={"seance": {**session, "titre": "Seuil long"}, "date": LATER}).json()
-    assert moved["envoi"]["date"] == LATER
-    assert group.planned() == [(key(SOON), "Annulée : Foulée Coach - Seuil long"), (key(LATER), "Foulée Coach - Seuil long")]
-    # la synchro ne la rapporte pas comme une séance de plus ; ni l'annulée
+    # le même seuil, un autre jour : une séance de plus, comme avec une Garmin
+    more = group.lucas.post("/api/atelier/seance/montre", json={"seance": {**session, "titre": "Seuil long"}, "date": LATER}).json()
+    assert more["envoi"]["date"] == LATER and not more["envoi"]["remplace"]
+    assert group.planned() == [(key(SOON), "Foulée Coach - Seuil long"), (key(LATER), "Foulée Coach - Seuil long")]
+    # le calendrier de Foulée les a toutes les deux, une fois chacune, avant comme après la lecture de celui de COROS
     group.coros.nights[TODAY.isoformat()] = night()
-    with espaces.using(group.id):
+    with espaces.using(group.id), db.session() as conn:
+        mine = lambda: [(p["date"], p["titre"]) for p in calendrier.plan(conn, TODAY, TODAY + timedelta(days=9)) if p["origine"] == "coros"]  # noqa: E731
+        assert mine() == [(SOON, "Seuil long"), (LATER, "Seuil long")]
         assert sync.run(sources=["coros"])["statut"] == "ok"
-        with db.session() as conn:
-            assert not [p for p in calendrier.plan(conn, TODAY, TODAY + timedelta(days=9)) if p["origine"] == "coros"]
+        assert mine() == [(SOON, "Seuil long"), (LATER, "Seuil long")]
+
+
+def test_a_session_of_my_plan_moves(group):
+    """Une séance de plan n'a qu'une date. COROS ne sait pas la déplacer : l'ancienne dit d'elle-même qu'elle ne compte plus."""
+    group.link()
+    item = {"titre": "Seuil 3 × 10", "sport": "course", "blocs": BLOCKS, "vma_kmh": 16.0, "cle": "plan-1-2-0"}
+    with store.session() as conn:
+        account = store.find(conn, "lucas")
+        for day in (SOON, LATER):
+            assert coros.personal_send(conn, account, {**item, "date": day})["envoi"]["date"] == day
+    assert group.planned() == [(key(SOON), "Annulée : Foulée Coach - Seuil 3 × 10"), (key(LATER), "Foulée Coach - Seuil 3 × 10")]
+    with espaces.using(group.id):
+        assert sync.run(sources=["coros"])["sources"]["coros"]["prevues"] == 0   # celle du plan est dans Foulée par son plan, pas par COROS
 
 
 def test_what_coros_cannot_take_is_said_plainly(group):
@@ -277,6 +301,64 @@ def test_unlinking_coros_keeps_or_erases(group):
         assert db.get_meta(conn, "coros_montre") is None
 
 
+def test_without_a_coach_the_calendar_of_coros_is_enough(group):
+    """Ni coach, ni lien iCal : le calendrier de COROS est le sien. La vue arrive avec la montre, la séance de l'Atelier aussitôt envoyée."""
+    marie, app = group.alone(link=False)
+
+    def shown():
+        return [v["id"] for v in app.get("/api/bootstrap").json()["vues"]]
+
+    def planned():
+        seen = app.get("/api/calendrier", params={"start": TODAY.isoformat(), "end": LATER}).json()
+        return [(e["date"], e["titre"], e["origine"], e["sur_montre"], len(e["blocs"])) for e in seen["evenements"]]
+
+    assert "calendrier" not in shown() and app.get("/api/bootstrap").json()["calendrier"]["coros"] is False
+    group.accept(app.post("/api/en-ligne/coros/relier", json={}).json()["adresse"], app)
+    boot = app.get("/api/bootstrap").json()
+    assert "calendrier" in shown() and boot["calendrier"]["coros"] is True and boot["calendrier"]["lu_le"] is None
+    # la séance de l'Atelier se voit tout de suite, et la lecture du calendrier COROS ne la montre pas une seconde fois
+    assert app.post("/api/atelier/seance/montre", json={"seance": SESSION, "date": SOON}).status_code == 200
+    assert planned() == [(SOON, "Seuil 3 × 10", "coros", True, len(BLOCKS))]
+    with espaces.using(marie):
+        sync.run(sources=["coros"])
+    assert planned() == [(SOON, "Seuil 3 × 10", "coros", True, len(BLOCKS))]
+    status = app.get("/api/calendrier/statut").json()
+    assert status["coros"] and status["lu_le"] and status["a_venir"] == 1 and status["vue"] == "calendrier" and not status["masque"]
+    assert app.get("/api/semaine", params={"day": SOON}).json()["sources"][-1]["nom"] == "Calendrier COROS"
+    # renommée puis renvoyée : la même, corrigée ici comme là-bas ; supprimée dans l'appli COROS, elle quitte Foulée à la lecture suivante
+    app.post("/api/atelier/seance/montre", json={"seance": {**SESSION, "id": "a1b2c3d4"}, "date": LATER})
+    app.post("/api/atelier/seance/montre", json={"seance": {**SESSION, "id": "a1b2c3d4", "titre": "Seuil long"}, "date": LATER})
+    assert [(d, t) for d, t, *_ in planned()] == [(SOON, "Seuil 3 × 10"), (LATER, "Seuil long")]
+    group.coros.schedule = {n: s for n, s in group.coros.schedule.items() if s["date"] == key(LATER)}
+    with espaces.using(marie):
+        sync.run(sources=["coros"])
+    assert [(d, t) for d, t, *_ in planned()] == [(LATER, "Seuil long")]
+    # une vue retirée à la main ne revient pas à la synchro suivante
+    app.delete("/api/views/calendrier")
+    with espaces.using(marie):
+        sync.run(sources=["coros"])
+    assert "calendrier" not in shown()
+    # déliée : ce qui venait de COROS et n'est pas encore passé s'en va, et la vue avec
+    app.delete("/api/en-ligne/coros")
+    boot = app.get("/api/bootstrap").json()
+    assert planned() == [] and boot["calendrier"]["coros"] is False and "calendrier" not in shown()
+
+
+def test_a_watch_linked_before_the_view_gets_it_too(group):
+    """Reliée avant que la vue « Calendrier » vienne avec la montre : elle arrive à la synchro suivante, sans rien relier de nouveau."""
+    marie, app = group.alone()
+    with espaces.using(marie), db.session() as conn:
+        views.sync_calendar_view(conn, False)
+        db.delete_meta(conn, calendrier.COROS)
+        conn.commit()
+    boot = app.get("/api/bootstrap").json()
+    assert "calendrier" not in [v["id"] for v in boot["vues"]] and not boot["calendrier"]["coros"]
+    with espaces.using(marie):
+        sync.run(sources=["coros"])
+    boot = app.get("/api/bootstrap").json()
+    assert "calendrier" in [v["id"] for v in boot["vues"]] and boot["calendrier"]["coros"] and boot["calendrier"]["lu_le"]
+
+
 def test_my_data_and_the_admin_page_know_the_watch(group):
     """« Télécharger mes données » nomme les fichiers de la montre comme les séances ; l'administration compte les COROS."""
     from fake_garmin import make_fit
@@ -365,13 +447,36 @@ def test_check_command_says_what_is_read_without_giving_it_away(group):
     said.clear()
     assert cli_coros.run("verifier", "lucas", said.append) == 0
     text = "\n".join(said)
-    assert "✓ Séances : 1 lue(s) sur 1" in text and "✓ Nuits : 5 jour(s)" in text and "libellés inconnus : naps mood" in text
+    assert "✓ Séances : 1 lue(s) sur 1" in text and "✓ Nuits : 5 jour(s)" in text and "pas encore utilisés : naps mood" in text
+    assert "    Naps Mood: #" in text                                     # la ligne, pour en apprendre la forme
     assert "✗ 1 outil(s) introuvable(s)" in text and "uploadRouteFile (l'envoi d'un parcours)" in text
     assert "! Fichier d'une séance" in text and "! Récupération" in text and "Form today: ## out of ###" in text
     assert "71" not in text and "Mamie" not in text and "acces-" not in text
     assert "Mamie" not in cli_coros.masked("1. Outdoor Run — 2026-12-20\n   Location: Footing chez Mamie\nLabelId: 12 | SportType: 100")
     assert cli_coros.run("relire", "lucas", said.append) == 0
     assert cli_coros.run(None, None, said.append) == 0 and "lucas" in "\n".join(said)
+
+
+def test_check_command_tells_nothing_yet_from_not_understood(group):
+    """Un compte COROS sans montre, tel que le vrai le raconte : rien à corriger dans Foulée, et il ne crie pas au loup."""
+    from foulee import cli_coros
+
+    group.link()
+    group.coros.device = "No COROS devices found for the last 30 days."
+    group.coros.activity(datetime.combine(TODAY - timedelta(days=1), datetime.min.time()) + timedelta(hours=9), name="Footing chez Mamie")
+    group.lucas.post("/api/atelier/seance/montre", json={"seance": SESSION, "date": SOON})
+    said = []
+    assert cli_coros.run("verifier", "lucas", said.append) == 0
+    text = "\n".join(said)
+    assert "– Montre : aucune sur ce compte" in said and "– Nuits : rien encore" in said and "– VFC : rien encore" in said
+    assert "– Journées : rien encore" in said and "✓ Calendrier : 1 séance(s) prévue(s) lue(s) sur 1" in said
+    assert "Ça se remplira avec une montre" in text and "Mamie" not in text and "Seuil" not in text
+    # une séance du calendrier que Foulée ne lirait pas : montrée, sans son nom
+    group.coros.trouble["queryTrainingSchedule"] = "Training Schedule\nTue 29 Dec\nSeuil avec Lucas\nidInPlan: 4\nDistance: 10 km"
+    said.clear()
+    cli_coros.run("verifier", "lucas", said.append)
+    text = "\n".join(said)
+    assert "! Calendrier : 0 séance(s) prévue(s) lue(s) sur 1" in said and "Lucas" not in text and "    idInPlan: #" in text
 
 
 def test_every_tool_foulee_calls_is_watched():

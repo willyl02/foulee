@@ -2,7 +2,7 @@
 
 Le pendant de ``garmin.py``, par l'accès que COROS ouvre à toute application (``foulee/coros/client.py``). Trois différences :
 
-- **Une seule liaison, pour tout.** Pas d'appli à déclarer ni de clé : Foulée s'inscrit elle-même la première fois, et l'accord
+- **Une seule liaison, pour tout.** Pas d'appli à déclarer ni de clé : Foulée s'inscrit lui-même la première fois, et l'accord
   du membre vaut pour ses données comme pour ses séances.
 - **COROS ne prévient pas.** C'est la synchro du membre qui va voir (``foulee/coros/sync.py``).
 - **Une séance envoyée ne se retire pas**, elle se corrige seulement. Supprimée ou déplacée dans Foulée, elle reste dans le
@@ -41,6 +41,7 @@ PENDING_MINUTES = 20
 REFRESH_MARGIN = 5 * 86400                # l'accès dure 30 jours : renouvelé tranquillement par la synchro, pas au moment d'envoyer
 AHEAD_DAYS = 90                           # COROS : une séance se pose d'aujourd'hui à dans 90 jours
 KEEP_DAYS = 30                            # une séance envoyée est oubliée un mois après sa date
+PLAN_KEYS = "plan-%"                      # la clé d'une séance de plan (coach.send_my_plan_week), pour LIKE
 
 # Posé par l'appli en ligne : lance la première synchro d'un compte tout juste relié
 on_linked: Callable[[int], None] | None = None
@@ -168,7 +169,7 @@ def complete(conn: sqlite3.Connection, state: str | None, code: str | None, erro
                  (account_id, garmin._seal(tokens), store.now()))
     conn.commit()
     log.info("Compte %s relié à COROS", account_id)
-    _forget_refusal(account_id)
+    _in_space(account_id, _arrive)
     if on_linked is not None:
         store.after_commit(conn, lambda: on_linked(account_id))
     done = {"ok": True, "titre": "Compte COROS relié",
@@ -188,19 +189,36 @@ def complete(conn: sqlite3.Connection, state: str | None, code: str | None, erro
     return done
 
 
-def _forget_refusal(account_id: int) -> None:
-    """L'espace du compte avait noté que COROS refusait l'accès : ce n'est plus vrai."""
+def _in_space(account_id: int, change: Callable[[sqlite3.Connection], None]) -> None:
+    """Ce qu'une liaison ou un envoi change dans l'espace du membre. Au mieux : ce qui est fait chez COROS est fait, et la prochaine
+    synchro rattrape le reste."""
     from .. import db
-    from ..coros import sync
 
     if not espaces.exists(account_id):
         return
     try:
         with espaces.using(account_id), db.session() as space:
-            db.delete_meta(space, sync.REFUSED)
+            change(space)
             space.commit()
-    except Exception:  # la synchro l'effacera à sa première réussite
-        log.exception("Refus COROS non effacé dans l'espace %s", account_id)
+    except Exception:
+        log.exception("Espace %s non mis à jour après un échange avec COROS", account_id)
+
+
+def _arrive(space: sqlite3.Connection) -> None:
+    """Le calendrier vient avec la montre ; et si l'espace avait noté que COROS refusait l'accès, ce n'est plus vrai."""
+    from .. import db
+    from ..coros import sync
+
+    db.delete_meta(space, sync.REFUSED)
+    sync.arrive(space)
+
+
+def _leave(space: sqlite3.Connection) -> None:
+    from .. import db
+    from ..coros import sync
+
+    db.delete_meta(space, sync.REFUSED)
+    sync.leave(space)
 
 
 _LOCKS: dict[int, threading.Lock] = {}
@@ -294,9 +312,9 @@ def unlink(conn: sqlite3.Connection, account_id: int, *, erase: bool = False) ->
             log.info("Accord non rendu à COROS pour %s : %s", account_id, exc)
     if row is not None:
         log.info("Compte %s délié de COROS", account_id)
-    _forget_refusal(account_id)
     if erase:
         espaces.erase_source(account_id, "coros")
+    _in_space(account_id, _leave)
 
 
 # ------------------------------------------------------------- ce que voit Foulée
@@ -341,8 +359,8 @@ def _find(calls: client.CorosSession, day: str, name: str, known: set[str]) -> s
     return next((i["id"] for i in reversed(items) if i["titre"] == name and i["id"] not in known), None)
 
 
-def _known(conn: sqlite3.Connection, account_id: int) -> set[str]:
-    return {r["id_in_plan"] for r in conn.execute("SELECT id_in_plan FROM coros_envois WHERE compte_id = ?", (account_id,))}
+def _known(conn: sqlite3.Connection, account_id: int, day: str) -> set[str]:
+    return {r["id_in_plan"] for r in conn.execute("SELECT id_in_plan FROM coros_envois WHERE compte_id = ? AND date = ?", (account_id, day))}
 
 
 def _create(calls: client.CorosSession, day: str, course: dict, known: set[str]) -> str:
@@ -379,13 +397,13 @@ def _cancel(calls: client.CorosSession, sent: sqlite3.Row, reason: str) -> bool:
 
 
 def _put(conn: sqlite3.Connection, account_id: int, item: dict, vma: float | None, day: str, previous: sqlite3.Row | None,
-         *, proposal: sqlite3.Row | None = None, key: str | None = None, by: str = "eleve") -> dict:
-    """Pose la séance dans le calendrier COROS, ou corrige celle déjà envoyée."""
+         *, proposal: sqlite3.Row | None = None, key: str | None = None, by: str = "eleve") -> tuple[dict, str]:
+    """Pose la séance dans le calendrier COROS, ou corrige celle déjà envoyée. Renvoie ce qu'on en dit, et son numéro là-bas."""
     today = store.local_now().date()
     if day > (today + timedelta(days=AHEAD_DAYS)).isoformat():
         raise CorosRefusal(f"COROS n'accepte une séance que {AHEAD_DAYS} jours à l'avance au plus : renvoie-la quand sa date approchera.")
     course = seance.build(item, vma, floors=_floors(account_id, item))
-    known, calls = _known(conn, account_id), session(account_id, conn)
+    known, calls = _known(conn, account_id, day), session(account_id, conn)
     conn.commit()
     ident = None
     try:
@@ -415,7 +433,7 @@ def _put(conn: sqlite3.Connection, account_id: int, item: dict, vma: float | Non
     limit = (today - timedelta(days=KEEP_DAYS)).isoformat()
     conn.execute("DELETE FROM coros_envois WHERE date < ? AND proposition_id IS NULL", (limit,))
     log.info("Séance envoyée sur le compte COROS de %s (%s)", account_id, by)
-    return {"date": day, "envoye_le": stamp, "par": by, "marque": "coros", "remplace": previous is not None}
+    return {"date": day, "envoye_le": stamp, "par": by, "marque": "coros", "remplace": previous is not None}, ident
 
 
 def _sent(conn: sqlite3.Connection, proposal_id: int) -> sqlite3.Row | None:
@@ -429,7 +447,7 @@ def send(conn: sqlite3.Connection, row: sqlite3.Row, vma: float | None, *, by: s
     if not usable(link_row(conn, student_id)):
         raise NeedLink(authorize_url(conn, student_id, row["id"], vma))
     day = max(row["date"], store.local_now().date().isoformat())
-    return _put(conn, student_id, garmin._item(row), vma, day, _sent(conn, row["id"]), proposal=row, by=by)
+    return _put(conn, student_id, garmin._item(row), vma, day, _sent(conn, row["id"]), proposal=row, by=by)[0]
 
 
 def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict) -> dict:
@@ -438,16 +456,23 @@ def personal_send(conn: sqlite3.Connection, account: sqlite3.Row, payload: dict)
     if not usable(link_row(conn, account["id"])):
         return {"a_relier": True, "adresse": authorize_url(conn, account["id"]), "marque": "coros"}
     key = garmin._personal_key(payload)
-    previous = conn.execute("SELECT * FROM coros_envois WHERE compte_id = ? AND proposition_id IS NULL AND ((? IS NOT NULL AND cle = ?) "
-                            "OR (date = ? AND titre = ? AND (cle IS NULL OR ? IS NULL))) ORDER BY id DESC LIMIT 1",
-                            (account["id"], key, key, day, item["titre"], key)).fetchone()
+    # Comme chez Garmin : la même séance de l'Atelier renvoyée le même jour se corrige, un autre jour elle s'y ajoute (on refait bien
+    # le même seuil chaque mardi). Celle d'un plan n'a qu'une date : elle se déplace
+    previous = conn.execute("SELECT * FROM coros_envois WHERE compte_id = ? AND proposition_id IS NULL AND "
+                            "((cle = ? AND (date = ? OR cle LIKE ?)) OR (date = ? AND titre = ? AND (cle IS NULL OR ? IS NULL))) "
+                            "ORDER BY id DESC LIMIT 1", (account["id"], key, day, PLAN_KEYS, day, item["titre"], key)).fetchone()
     try:
-        sent = _put(conn, account["id"], item, vma, day, previous, key=key)
+        sent, ident = _put(conn, account["id"], item, vma, day, previous, key=key)
     except NeedLink as need:
         return {"a_relier": True, "adresse": need.url, "raison": need.reason or None, "marque": "coros"}
     except WorkoutError as exc:
         raise CorosRefusal(str(exc)) from None
     garmin._remember_sent(account["id"], item["titre"], item, day)
+    if not (key or "").startswith(PLAN_KEYS[:-1]):   # la semaine d'un plan s'écrit d'elle-même dans le calendrier (coach.send_my_plan_week)
+        from ..coros import sync
+
+        before = (previous["date"], previous["id_in_plan"]) if previous is not None else None
+        _in_space(account["id"], lambda space: sync.place(space, item, day, ident, before))
     return {"envoi": sent}
 
 
@@ -483,13 +508,16 @@ def sent_map(conn: sqlite3.Connection, student_id: int) -> dict[int, dict]:
                                   "a_jour": r["version"] == r["modifie_le"] and not r["erreur"], "erreur": r["erreur"]} for r in rows}
 
 
-def sent_ids_here() -> set[str]:
-    """Les séances du calendrier COROS que Foulée y a mises pour l'espace courant : la synchro ne les rapporte pas une seconde fois."""
+def already_planned() -> set[tuple[str, str]]:
+    """(jour, numéro) des séances envoyées chez COROS que l'espace courant a déjà dans son calendrier, celles du coach et des plans :
+    la synchro ne les rapporte pas une seconde fois. Une séance de l'Atelier, elle, n'est écrite nulle part ailleurs."""
     account_id = _account_of_space()
     if account_id is None:
         return set()
     with store.session() as conn:
-        return _known(conn, account_id)
+        return {(r["date"], r["id_in_plan"]) for r in conn.execute(
+            "SELECT date, id_in_plan FROM coros_envois WHERE compte_id = ? AND (proposition_id IS NOT NULL OR cle LIKE ?)",
+            (account_id, PLAN_KEYS))}
 
 
 # --------------------------------------------------------------- les parcours

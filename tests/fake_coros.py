@@ -1,6 +1,7 @@
 """Un faux COROS : l'inscription d'une appli, l'accord d'un membre, les jetons, et les outils dont Foulée se sert.
 
-Les réponses reprennent les tournures relevées en décembre 2026 (documentation de COROS, et applis publiques qui s'en servent).
+Les réponses reprennent les tournures relevées en décembre 2026 (documentation de COROS, applis publiques qui s'en servent, et un vrai
+compte sans montre : son calendrier, et ce que COROS dit quand il n'a rien).
 Une séance reçue passe par ``check_course``, qui applique les règles du schéma officiel : ce que le vrai refuserait échoue ici.
 """
 
@@ -73,7 +74,7 @@ class FakeCoros:
         self.recovery = "Recovery: 88%\nLevel: Moderate training allowed\nEstimated Full Recovery: 9h"
         self.device = "Bound devices\n1. COROS PACE 3 (firmware 3.08)"
         self.schedule = {}            # numéro → {"date", "course"}
-        self.next_id = 9_223_372_036_854_770_000
+        self.next_id = 0              # le vrai compte 1, 2, 3… : le même numéro peut servir dans deux plans, à deux dates
         self.routes = []
         self.down = False             # ne répond pas
         self.silent = set()           # outils qui font leur travail, mais dont la réponse se perd
@@ -193,18 +194,24 @@ class FakeCoros:
 
     def _querySleepOverview(self, startDate, endDate):
         days = [d for d in sorted(self.nights) if startDate <= d.replace("-", "") <= endDate]
-        return "\n".join(["Sleep Overview", "=" * 16, "Note: dated by wake-up day", *[f"{d}\n{self.nights[d]}\n" for d in days]]) \
-            if days else "No sleep data found."
+        last = f"{endDate[:4]}-{endDate[4:6]}-{endDate[6:]}\nSleep detail for this day is not available yet."
+        return "\n".join(["Sleep Overview", "=" * 25, "Note: each record below is dated by its wake-up day.",
+                          *([f"{d}\n{self.nights[d]}\n" for d in days] or [last])])
 
     def _querySleepHrv(self, startDate, endDate, days):
         assert days <= 7 and (datetime.strptime(endDate, "%Y%m%d") - datetime.strptime(startDate, "%Y%m%d")).days < 7
         found = [d for d in sorted(self.hrv) if startDate <= d.replace("-", "") <= endDate]
-        return "\n".join([*[f"{d}:\n{self.hrv[d]}" for d in found], "Sleep HRV Time Series", "HRV: 12 ms"]) if found else "No sleep HRV data."
+        head = [f"Sleep HRV — {startDate[:4]}-{startDate[4:6]}-{startDate[6:]} to {endDate[:4]}-{endDate[4:6]}-{endDate[6:]}", "=" * 25,
+                "Note: dates are wake-up days (each value comes from the night that ended that morning)."]
+        return "\n".join([*head, *([*[f"{d}:\n{self.hrv[d]}" for d in found], "Sleep HRV Time Series", "HRV: 12 ms"] if found else [
+            f"No data found in the last {days} days.", f"No sleep HRV time series data found in the last {days} days."])])
 
     def _queryDailyHealthData(self, days):
-        first = (date.today() - timedelta(days=days)).isoformat()
-        return "\n".join(["Resting HR: 60 bpm | HRV Baseline: 58 ms", *[f"--- {d.replace('-', '')} ---\n{self.days[d]}" for d in sorted(self.days)
-                                                                       if d > first]])
+        shown = [(date.today() - timedelta(days=back)).isoformat() for back in range(days - 1, -1, -1)]
+        nothing = ("Steps: 0 | Calories: 0 kcal | Exercise: 0 min\nAverage Stress: No data\nRelaxed: No data\nLow: No data\nMedium: No data\n"
+                   "High: No data\nHeart Rate: No data\nTest RHR: No data")
+        return "\n".join([f"Daily Health Data — Last {days} days | HRV Baseline: 58 ms", "Note: sleep entries are dated by their wake-up day.",
+                          *[f"--- {d.replace('-', '')} ---\n{self.days.get(d, nothing)}" for d in shown]])
 
     def _queryEvoLab(self, section):
         return {"overview": self.fitness, "recovery": self.recovery}[section]
@@ -217,8 +224,10 @@ class FakeCoros:
         for ident, item in sorted(self.schedule.items(), key=lambda x: x[1]["date"]):
             if startDate <= item["date"] <= endDate:
                 day = item["date"]
-                lines += [f"{day[:4]}-{day[4:6]}-{day[6:]}", item["course"]["courseName"], "Standalone workout", f"idInPlan: {ident}",
-                          "Distance: 10.0 km", "Estimated Time: 1:00:00", "Load: 80", ""]
+                lines += [f"{day[:4]}-{day[4:6]}-{day[6:]}", item["course"]["courseName"], "Standalone workout (scheduled from the workout library)",
+                          f"idInPlan: {ident}", "Distance: 12.09 km", "Estimated Time: 1:06:00", "Load: 149 TL",
+                          "To view or modify this workout, use queryScheduledWorkoutDetails then updateScheduledWorkout with this date and "
+                          "idInPlan. To reschedule or remove it, use the COROS app.", ""]
         return "\n".join(lines)
 
     def _window(self, day):

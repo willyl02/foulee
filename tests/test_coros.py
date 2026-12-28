@@ -69,6 +69,10 @@ def test_only_known_labels_are_read():
     assert hrv == {ago(1): {"hrv_night": 64, "hrv_bl_low": 66, "hrv_bl_high": 80, "hrv_status": 1}}
     assert parse.days(f"--- {ago(1).replace('-', '')} ---\nSteps: 10,532 | Calories: 640 kcal\nResting HR: 49 bpm")[ago(1)]["steps"] == 10532
     assert parse.recovery("Recovery: -1%\nLevel: Unknown") == {}      # -1 : pas de mesure, et surtout pas une récupération nulle
+    # un libellé sans valeur n'apprend rien, le nom d'une séance n'est pas un libellé, et « idInPlan » n'est pas toujours un numéro
+    assert parse.unknown("journee", "Relaxed: No data\nLow: 12%\nHeart Rate: No data") == ["low"]
+    assert parse.unknown("seances", f"1. Seuil : 3 × 10 — {ago(1)}\n   Location: Vitré : le tour\n   Climb: 120 m") == ["climb"]
+    assert parse.nothing("No COROS devices found for the last 30 days.") and parse.nothing("Recovery: -1%") and not parse.nothing("Recovery: 88%")
 
 
 def test_errors_dressed_as_answers_are_recognised():
@@ -273,6 +277,40 @@ def test_planned_sessions_come_with_their_steps(member, fake):
     assert len([c for c in fake.calls if c[0] == "queryScheduledWorkoutDetails"]) == asked + 1   # lue une fois, pas à chaque synchro
 
 
+def test_a_session_sent_during_the_reading_stays(member, fake, monkeypatch):
+    """COROS a déjà répondu quand le membre envoie une séance de l'Atelier : la lecture qui finit ne doit pas l'effacer."""
+    item, real = {"titre": "Seuil", "sport": "trail"}, client.CorosSession.call
+
+    def slow(self, tool, **arguments):
+        reply = real(self, tool, **arguments)
+        if tool == "queryTrainingSchedule":
+            monkeypatch.setattr(client.CorosSession, "call", real)
+            with espaces.using(member), db.session() as conn:
+                coros_sync.place(conn, item, ago(-2), "9")
+                conn.commit()
+        return reply
+
+    monkeypatch.setattr(client.CorosSession, "call", slow)
+    run(member)
+    with espaces.using(member), db.session() as conn:
+        assert [(p["titre"], p["sport"]) for p in calendrier.plan(conn, TODAY, TODAY + timedelta(days=7))] == [("Seuil", "trail")]
+    run(member)
+    with espaces.using(member), db.session() as conn:
+        assert calendrier.plan(conn, TODAY, TODAY + timedelta(days=7)) == []   # elle n'est pas chez COROS : la suivante le voit
+
+
+def test_the_same_number_on_another_day_is_another_session(member, fake):
+    """Un plan ajouté dans l'appli COROS compte ses séances depuis 1, comme Foulée les siennes : c'est le jour et le numéro qui les distinguent."""
+    course = seance.build({"titre": "Footing", "sport": "course", "blocs": [{"genre": "corps", "duree_min": 45, "pct_vma": 65}]}, 16.0)
+    with store.session() as conn:
+        conn.execute("INSERT INTO coros_envois(compte_id, cle, titre, date, id_in_plan, cours, envoye_le, par) VALUES (?, 'plan-1-1-0', 'Seuil', ?, "
+                     "'1', '{}', '', 'eleve')", (member, ago(-1)))
+    fake.schedule["1"] = {"date": ago(-3).replace("-", ""), "course": {**course, "courseName": "Plan 10 km : footing"}}
+    run(member)
+    with espaces.using(member), db.session() as conn:
+        assert [(p["date"], p["titre"]) for p in calendrier.plan(conn, TODAY, TODAY + timedelta(days=7))] == [(ago(-3), "Plan 10 km : footing")]
+
+
 def test_watch_only_asks_when_it_is_worth_it(member, fake):
     fill(fake)
     noon = datetime.combine(TODAY, datetime.min.time()).replace(hour=15).timestamp()
@@ -323,4 +361,6 @@ def test_sessions_follow_the_rules_of_coros(fake):
         seance.build({"titre": "Gainage", "sport": "renfo", "blocs": blocks}, None)
     # et retour : le calendrier COROS se dessine comme les autres
     plain = [{"genre": "echauffement", "duree_min": 20.0, "pct_vma": 65}, {"genre": "corps", "duree_min": 10.0, "pct_vma": 88, "repetitions": 3, "recup_min": 2.0}]
-    assert seance.blocks_of(seance.build({"titre": "x", "blocs": plain}, 16.0), 16.0) == plain
+    there = seance.build({"titre": "x", "blocs": plain}, 16.0)
+    assert seance.blocks_of(there, 16.0) == plain
+    assert there["courseDescription"].startswith("Environ 56 min\n")   # 20 + 3 × (10 + 2) : la même durée que celle affichée par COROS
