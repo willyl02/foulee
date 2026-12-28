@@ -301,7 +301,7 @@ function syncRhythm(s, boot) {
   const chosen = s.synchro_auto || {};
   const online = boot.machine === "en_ligne";
   if (!canSync(boot)) return `<p class="computed info">${icon("info")}<span>Rien à régler ici : ta montre envoie ses données toute seule, à chacune de ses synchros.</span></p>`;
-  const coros = Boolean(boot.en_ligne?.coros?.relie);
+  const coros = Boolean(boot.en_ligne?.coros?.relie && !boot.en_ligne.coros.fini);   // une montre d'avant, toute lue : plus rien à régler
   const where = online || boot.machine === "serveur" ? "sur le serveur, jour et nuit" : "sur ce PC, tant que Foulée est ouvert (son icône près de l'horloge)";
   return `<h3>Synchro automatique</h3>
     <p class="intro">Foulée récupère tout seul tes nouvelles données, au rythme choisi pour chaque source : ${where}.${online && boot.en_ligne?.garmin?.relie ? " Ce que Garmin envoie de ta montre n'attend pas ce délai." : ""}${coros ? " Une nouvelle séance COROS non plus : Foulée regarde toutes les 20 minutes, de 6 h à 23 h." : ""}</p>

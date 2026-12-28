@@ -408,6 +408,10 @@ COLUMNS = [
     ("mots_de_passe_oublies", "demande", "TEXT"),                   # du jeton : une adresse, parfois deux comptes
     ("comptes", "ancien_coach", "INTEGER"),                         # celui d'avant « Passer coach », pour le défaire
     ("comptes", "coach_depuis", "TEXT"),                            # et depuis quand (previous_coach)
+    ("garmin_attentes", "retour", "TEXT"),                          # d'où il est parti relier sa montre : on l'y ramène (hotes.place)
+    ("coros_attentes", "retour", "TEXT"),
+    ("coros_attentes", "historique", "INTEGER NOT NULL DEFAULT 0"),  # relier juste pour ses anciennes séances (coros.PAST)
+    ("coros_liens", "historique", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 SCHEMA_VERSION = 1

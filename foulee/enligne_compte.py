@@ -135,11 +135,18 @@ def _space_id(profile_id: str) -> int | None:
 def device(conn) -> str:
     """La montre dont on voit les données : « Garmin Forerunner 970 » (mention que Garmin exige), « COROS PACE 3 », ou les deux
     pendant qu'on change de l'une à l'autre."""
-    from . import db
+    from . import db, enligne_accueil
     from .coros import sync as coros_sync
 
-    recent = {r["source"] for r in conn.execute("SELECT DISTINCT source FROM activities WHERE date >= date('now', '-60 day') "
-                                                "UNION SELECT DISTINCT source FROM daily WHERE date >= date('now', '-60 day')")}
+    def seen(query: str) -> set[str]:
+        return {r["source"] for r in conn.execute(query)} & {"garmin", "coros"}   # une balance Withings n'est pas une montre
+
+    recent = seen("SELECT DISTINCT source FROM activities WHERE date >= date('now', '-60 day') "
+                  "UNION SELECT DISTINCT source FROM daily WHERE date >= date('now', '-60 day')")
+    if not recent:                                   # rien depuis deux mois : ses vues montrent encore ce qu'il a couru avant
+        recent = seen("SELECT DISTINCT source FROM activities")
+    if not recent:                                   # aucune donnée : la marque qu'il a dit avoir, rien s'il n'a ni l'une ni l'autre
+        return {"coros": "COROS", "autre": ""}.get(enligne_accueil.answers(conn).get("montre"), "Garmin")
     if "coros" not in recent:
         return _garmin_device(conn)
     mine = db.get_meta(conn, coros_sync.DEVICE_KEY) or "COROS"
@@ -249,6 +256,7 @@ def boot(account: dict, conn) -> dict:
                      "garmin": watch, "coros": other, "montre": brand, "appareil": device(conn), "site": site_url("").rstrip("/"),
                      "mise_en_route": db.get_meta(conn, "mise_en_route"),
                      "mise_en_route_etape": db.get_meta(conn, "mise_en_route_etape"),  # où il s'était arrêté
+                     "reponses": enligne_accueil.answers(conn),                        # sa montre, son historique ailleurs
                      "coach": coach_state, "a_completer": reminders,
                      "sans_montre": enligne_accueil.without_watch(conn, watch),
                      "retours": feedback,             # « Un bug, une idée ? » : les pastilles
@@ -274,7 +282,16 @@ def pills(account: dict, items: list[dict]) -> list[dict]:
         watch = garmin.status(relay, row) if row else {}
         brand = montres.brand(relay, account["id"]) if row else None
         sent = relay.execute("SELECT MAX(recu_le) FROM garmin_recus WHERE compte_id = ?", (account["id"],)).fetchone()[0]
+    from . import db, enligne_accueil
+
     out = [item for item in items if item.get("cle") != "strava"]
+    if brand is None and not watch.get("relie") and not any(c.get("cle") == "coros" for c in out):
+        with db.session(readonly=True) as conn:
+            expected = enligne_accueil.answers(conn).get("montre")
+        if expected == "coros":                      # sa montre, qu'il n'a pas encore reliée ; pas une Garmin qu'il n'a pas
+            missing = {"cle": "coros", "nom": "COROS", "reglages": "coros", "etat": "ko", "bloque": True, "derniere": None, "derniere_reussie": None,
+                       "erreur": None, "alertes": 0, "texte": "Montre pas encore reliée : relie-la dans Réglages → Connexions."}
+            return [missing, *[item for item in out if item.get("cle") != "garmin" or not item.get("bloque")]]
     garmin_item = next((item for item in out if item.get("cle") == "garmin"), None)
     if brand == "coros" and not watch.get("relie"):   # une montre COROS, pas de Garmin : rien à lui réclamer de ce côté
         return [item for item in out if item is not garmin_item or not item.get("bloque")]

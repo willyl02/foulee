@@ -598,7 +598,7 @@ def admin_shell(account: dict, body: str, *, script: str = "") -> HTMLResponse:
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Administration · Foulée</title>
 <meta name="theme-color" content="#101614"><link rel="icon" href="data:image/svg+xml,{quote(LOGO.format(s=32))}">
 <style>{STYLE}</style>
-<link rel="stylesheet" href="{statique.url("/static/css/admin-serveur.css")}">{ADMIN_THEME_SCRIPT}</head><body>
+<link rel="stylesheet" href="{statique.url("/static/css/admin-serveur.css")}"><link rel="stylesheet" href="{statique.url("/static/css/marques.css")}">{ADMIN_THEME_SCRIPT}</head><body>
 <div class="adm">
 <header class="adm-top"><button type="button" class="adm-menu" id="adm-menu" aria-controls="adm-rail" aria-expanded="false"
 aria-label="Les rubriques">{_icon('<path d="M4 7h16M4 12h16M4 17h16"/>')}</button>

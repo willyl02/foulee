@@ -33,6 +33,7 @@ PAGE = 100                    # séances par question
 WINDOW_DAYS = 30
 HISTORY_DAYS = 730            # sans date choisie : deux ans, comme Withings
 EMPTY_WINDOWS = 4             # quatre mois sans rien : l'historique s'arrête là
+PAST_DAYS, PAST_WINDOW = 5 * 365, 90   # une montre d'avant, rangée depuis longtemps peut-être : on remonte jusqu'à sa dernière séance
 FILES_PER_DAY = 45            # COROS en accorde 50 : on garde de quoi reprendre un fichier à la main
 MAX_TRIES = 3
 FIRST_NIGHTS, FIRST_HRV = 112, 42
@@ -108,30 +109,38 @@ def store_records(conn: sqlite3.Connection, records: list[dict]) -> int:
     return new
 
 
-def sync_activities(conn: sqlite3.Connection, session: CorosSession, since: date | None, progress: Progress) -> int:
+def sync_activities(conn: sqlite3.Connection, session: CorosSession, since: date | None, progress: Progress, past: bool = False) -> int:
+    """``past`` : une montre d'avant (``relais/coros.py``, ``PAST``). Deux ans d'historique, à compter de sa dernière séance."""
     today = date.today()
     last = db.get_sync_state(conn, SOURCE, "seances")
     if since is None and last:
         records = _records(session, date.fromisoformat(last) - timedelta(days=3), today)
         new = store_records(conn, records)
     else:
-        chosen = db.get_settings(conn).get("historique_depuis")
-        start = since or (analysis.to_date(chosen) if chosen else today - timedelta(days=HISTORY_DAYS))
-        end, empty, new = today, 0, 0
-        while end >= start and empty < EMPTY_WINDOWS:
-            first = max(start, end - timedelta(days=WINDOW_DAYS - 1))
+        chosen = None if past else db.get_settings(conn).get("historique_depuis")
+        start = since or (analysis.to_date(chosen) if chosen else today - timedelta(days=PAST_DAYS if past else HISTORY_DAYS))
+        end, empty, new, found = today, 0, 0, False
+        while end >= start and (past or empty < EMPTY_WINDOWS):
+            first = max(start, end - timedelta(days=(PAST_WINDOW if past else WINDOW_DAYS) - 1))
             progress(f"COROS : séances depuis le {first.strftime('%d/%m/%Y')}…", None)
             records = _records(session, first, end)
             empty = 0 if records else empty + 1
+            if past and records and not found and since is None:
+                start, found = max(start, end - timedelta(days=HISTORY_DAYS)), True
             new += store_records(conn, records)
             conn.commit()
             end = first - timedelta(days=1)
-    for twin in conn.execute("SELECT id, date, start_local FROM activities WHERE source = 'coros' AND date >= ?",
-                             ((today - timedelta(days=10)).isoformat(),)).fetchall():
-        if _elsewhere(conn, twin):                   # l'autre montre l'a envoyée après : une sortie ne compte qu'une fois
-            _drop(conn, twin["id"])
+    drop_twins(conn)
     db.set_sync_state(conn, SOURCE, "seances", today.isoformat())
     return new
+
+
+def drop_twins(conn: sqlite3.Connection) -> None:
+    """Une sortie ne compte qu'une fois : celle que l'autre montre a donnée après coup, le jour même ou avec tout un historique
+    importé, prend la place de celle de COROS."""
+    for twin in conn.execute("SELECT id, date, start_local FROM activities WHERE source = 'coros'").fetchall():
+        if _elsewhere(conn, twin):
+            _drop(conn, twin["id"])
 
 
 # ------------------------------------------------------------------ les fichiers
@@ -204,12 +213,17 @@ def store_file(conn: sqlite3.Connection, activity_id: str, content: bytes) -> bo
     return True
 
 
+def _without_file(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Les séances qui attendent leur fichier, les plus récentes d'abord ; sans celles dont COROS n'en a visiblement pas."""
+    tries = _meta(conn, TRIES_KEY, {})
+    return [r for r in conn.execute("SELECT id, source_id, name, extra FROM activities WHERE source = 'coros' AND has_streams = 0 "
+                                    "ORDER BY start_local DESC") if tries.get(r["source_id"], 0) < MAX_TRIES]
+
+
 def sync_files(conn: sqlite3.Connection, session: CorosSession, progress: Progress, limit: int | None = None) -> int:
     """Les fichiers des séances qui n'ont pas encore leurs courbes, les plus récentes d'abord."""
     tries, done = _meta(conn, TRIES_KEY, {}), 0
-    rows = conn.execute("SELECT id, source_id, name, extra FROM activities WHERE source = 'coros' AND has_streams = 0 "
-                        "ORDER BY start_local DESC").fetchall()
-    rows = [r for r in rows if tries.get(r["source_id"], 0) < MAX_TRIES]
+    rows = _without_file(conn)
     left = min(_files_left(conn), limit if limit is not None else FILES_PER_DAY)
     for index, row in enumerate(rows[:max(0, left)]):
         progress(f"COROS : courbes de « {row['name'] or 'ta séance'} »…", (index + 1) / min(len(rows), left))
@@ -479,7 +493,7 @@ def run(conn: sqlite3.Connection, *, since: date | None = None, fit_days: int | 
     summary: dict[str, Any] = {"seances": 0, "fichiers": 0, "nuits": 0, "vfc": 0, "jours": 0, "prevues": 0, "erreurs": [], "appels": 0}
     progress("Connexion à COROS…", None)
     session = link.space_session()
-    answered = False
+    answered, past = False, link.only_past()
     # La montre d'abord (son nom va sur les séances), puis ce qu'on regarde en premier : la nuit, la séance du jour. Les séances
     # faites ensuite : deux ans d'historique prennent une bonne minute
     steps = [("montre", None, lambda: sync_device(conn, session)),
@@ -488,8 +502,10 @@ def run(conn: sqlite3.Connection, *, since: date | None = None, fit_days: int | 
              ("journées", "jours", lambda: sync_days(conn, session)),
              ("forme", None, lambda: sync_fitness(conn, session)),
              ("calendrier", "prevues", lambda: sync_calendar(conn, session, link.already_planned())),
-             ("séances", "seances", lambda: sync_activities(conn, session, since, progress)),
+             ("séances", "seances", lambda: sync_activities(conn, session, since, progress, past)),
              *([("courbes", "fichiers", lambda: sync_files(conn, session, progress))] if with_fit else [])]
+    if past:                                         # une montre d'avant : ses séances, et rien d'autre
+        steps = [step for step in steps if step[0] in ("montre", "séances", "courbes")]
     for label, key, step in steps:
         progress(f"COROS : {label}…", None)
         try:
@@ -510,6 +526,8 @@ def run(conn: sqlite3.Connection, *, since: date | None = None, fit_days: int | 
         raise CorosError(f"Aucune donnée n'a pu être lue chez COROS. {summary['erreurs'][0]}")
     analysis.recompute_daily_calc(conn)
     conn.commit()
+    if past and not summary["erreurs"] and not _without_file(conn):
+        link.past_read()                             # tout est là : inutile d'y retourner
     return summary
 
 

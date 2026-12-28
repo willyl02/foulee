@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import __version__, saisie
 from ..francais import day_text, de
-from . import API_VERSION, club, departs, garmin, garmin_recus, montres, notifs, plans, service, store
+from . import API_VERSION, club, departs, garmin, garmin_recus, hotes, montres, notifs, plans, service, store
 
 log = logging.getLogger("foulee.relais")
 
@@ -670,15 +670,20 @@ def create_relay_app() -> FastAPI:
                           role="coach")
 
     @app.get(garmin.CALLBACK_PATH, response_class=HTMLResponse)
-    def garmin_return(state: str | None = None, code: str | None = None, error: str | None = None) -> HTMLResponse:
+    def garmin_return(state: str | None = None, code: str | None = None, error: str | None = None):
         """Retour de Garmin dans le navigateur de l'élève (après « Accepter » ou « Refuser »)."""
         with store.session() as conn:
+            where, base = garmin.back_of(conn, state), hotes.domain()
             try:
                 result = garmin.complete(conn, state, code, error)
             except garmin.GarminError as exc:
                 result = {"ok": False, "titre": "Liaison avec Garmin impossible", "texte": str(exc)}
-        response = HTMLResponse(garmin.page(result), status_code=200 if result["ok"] else 400)
-        response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+        # Parti de Foulée en ligne : on l'y ramène, à la page qu'il a quittée. Un refus, lui, s'explique d'abord ici
+        home = f"https://app.{base}" if where and base else None
+        if home and result["ok"]:
+            return RedirectResponse(home + hotes.linked(where, "garmin"), status_code=303)
+        response = HTMLResponse(garmin.page(result, f"{home}/{where}" if home else None), status_code=200 if result["ok"] else 400)
+        response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
 

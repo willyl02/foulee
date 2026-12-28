@@ -212,6 +212,8 @@ def run(*, since: date | None = None, fit_days: int | None = None, with_fit: boo
                     results[name] = {"erreur": str(exc)}
                     failed += 1
                     _settle(conn, name, exc)
+            if results.get("garmin") and not results["garmin"].get("erreur"):
+                coros_sync.drop_twins(conn)          # son historique Garmin, importé après ses séances COROS
             # Échec si rien n'a marché ; partiel si une source (ou un de ses flux) a échoué
             status = "echec" if names and failed == len(names) else "partiel" if failed or partial else "ok"
             finished = _log(conn, started, results, status)
@@ -415,8 +417,10 @@ def watch_check(now: float | None = None) -> list[str]:
 
 def watch_coros(now: float | None = None) -> list[str]:
     """La même veille, chez COROS, qui n'envoie rien de lui-même : ["coros"] s'il y a du neuf. En journée seulement."""
+    from .relais import coros
+
     now = time.time() if now is None else now
-    if not 6 <= datetime.fromtimestamp(now).hour < 23 or config.is_demo() or not coros_connected():
+    if not 6 <= datetime.fromtimestamp(now).hour < 23 or config.is_demo() or not coros_connected() or coros.only_past():
         return []
     with db.session() as conn:
         try:

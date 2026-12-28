@@ -10,6 +10,7 @@ import {
   zoneSport,
 } from "./coach-ui.js";
 import { brandOf } from "./marques.js";
+import { goLink } from "./relier.js";
 import { clubLogoURL } from "./settings-club.js";
 import { ask, askErase } from "./fenetres.js";
 
@@ -269,12 +270,16 @@ function bindWatch(ctx, page, data, first) {
   }));
   page.querySelector("[data-watch-link]")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
-    const win = openGarmin();
+    const online = isOnline(ctx.boot);
+    const win = online ? null : openGarmin();
     btn.disabled = true;
     try {
-      const res = await api.post("/api/coach/garmin/relier");
-      go(win, res.adresse);
-      waitForLink(res.adresse, "", null);
+      if (online) await goLink(brand.cle);             // on y va, et on revient ici
+      else {
+        const res = await api.post("/api/coach/garmin/relier");
+        go(win, res.adresse);
+        waitForLink(res.adresse, "", null);
+      }
     } catch (err) { win?.close(); toast(err.message, { error: true }); }
     btn.disabled = false;
   });

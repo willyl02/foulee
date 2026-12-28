@@ -1,0 +1,17 @@
+/* Garmin et COROS : leurs logos, tels qu'ils les dessinent (static/img/marques), jamais recolorés ni animés. Chargé par Foulée et par
+   la page d'administration. */
+
+/* Dans un texte (logos-marques.js) : devant le nom, à la hauteur de ses lettres, et toujours sur la même ligne que lui */
+f-marque { white-space: nowrap; }
+f-marque::before, .marque-icone { content: ""; display: inline-block; background: center / contain no-repeat; }
+f-marque::before { width: .82em; height: .74em; margin: 0 .26em 0 .08em; vertical-align: -.02em; }
+f-marque[data-marque="coros"]::before { width: .78em; height: .9em; vertical-align: -.12em; }
+[data-marque="garmin"]::before, .marque-icone[data-marque="garmin"] { background-image: url("../img/marques/garmin-petit.png"); }
+[data-marque="coros"]::before, .marque-icone[data-marque="coros"] { background-image: url("../img/marques/coros-petit.png"); }
+.marque-icone { width: 20px; height: 20px; }
+@media print { f-marque::before { display: none; } }   /* une imprimante laisse les images de fond de côté : il resterait un trou */
+
+/* Le logo entier : les lettres de Garmin et de COROS sont noires, la plaque reste blanche dans les deux thèmes */
+.marque-plaque { display: grid; place-items: center; height: 112px; padding: 18px 24px; border-radius: 11px; background: #fff; box-shadow: inset 0 0 0 1px var(--hair); }
+.marque-plaque img { display: block; max-width: 84%; max-height: 100%; min-height: 0; object-fit: contain; }
+.marque-carte .marque-plaque { box-shadow: none; }   /* la carte a déjà son bord */

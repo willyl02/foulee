@@ -288,17 +288,21 @@ coach → Notifications.</p>"""
     return page("Le récap du dimanche", f'<div class="card">{body}</div>', script=script, status=404 if done is False else 200)
 
 
-def coros_page(result: dict, here: bool) -> HTMLResponse:
-    """Au retour de COROS : reliée ou non. ``here`` : son compte est ouvert dans ce navigateur, on peut l'y ramener."""
-    back = '<a class="btn primary" href="/#/reglages?section=coros">Revenir dans Foulée</a>' if here else \
+COROS_MARK = '<img src="/static/img/marques/coros-petit.png" alt="" height="26" style="vertical-align:-5px;margin-right:9px">'
+
+
+def coros_page(result: dict, back: str | None) -> HTMLResponse:
+    """Au retour de COROS : reliée ou non. ``back`` : où continuer dans Foulée, si ce navigateur y a son compte et que rien d'autre ne
+    l'attend ; sinon, il revient de lui-même dans la fenêtre d'où il est parti."""
+    back = f'<a class="btn primary" href="{esc(back)}">Revenir dans Foulée</a>' if back else \
         '<p class="hint">Tu peux fermer cette page et revenir dans Foulée.</p>'
-    return page(result["titre"], f"""<div class="card"><h1>{esc(result["titre"])}</h1>
+    return page(result["titre"], f"""<div class="card"><h1>{COROS_MARK}{esc(result["titre"])}</h1>
 <p class="msg{' ok' if result['ok'] else ''}">{esc(result["texte"])}</p>{back}</div>""", status=200 if result["ok"] else 400)
 
 
 def coros_confirm_page(name: str, state: str, code: str) -> HTMLResponse:
     """Ce navigateur n'est pas connecté au compte qui a demandé la liaison : on dit lequel, et on attend un oui."""
-    return page("Relier cette montre COROS ?", f"""<div class="card"><h1>Relier cette montre COROS ?</h1>
+    return page("Relier cette montre COROS ?", f"""<div class="card"><h1>{COROS_MARK}Relier cette montre COROS ?</h1>
 <p>Ses séances, ses nuits et sa fréquence cardiaque iront dans le compte Foulée de <b>{esc(name)}</b>.</p>
 <form method="post" action="/coros/retour"><input type="hidden" name="state" value="{esc(state)}">
 <input type="hidden" name="code" value="{esc(code)}"><button class="primary" type="submit">Oui, c'est mon compte</button></form>

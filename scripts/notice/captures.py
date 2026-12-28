@@ -57,6 +57,8 @@ with sync_playwright() as p:
     step(page, "mer-coach")
     crop(page, "pas-coach", ".mer-body")
     following()                                     # la demande part chez Alex : son accueil et le sien la montrent
+    page.click('[data-brand="garmin"]')
+    page.wait_for_timeout(1500)
     step(page, "mer-montre")
     crop(page, "pas-montre", ".tuto-fig img", down=200)  # les interrupteurs à laisser activés
     page.click("[data-skip]")

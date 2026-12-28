@@ -27,7 +27,7 @@ import { renderChooser, whoButton, wireWho } from "./users.js";
 import { renderWelcome } from "./welcome.js";
 import { mergeSources, rowSources, sourceText } from "./sources.js";
 import { connPills, wireConn } from "./connections.js";
-import { canSync, garminAttribution, isOnline, lastData, onboardingReturn, onlineStrip, wireStrip } from "./en-ligne.js";
+import { canSync, garminAttribution, isOnline, lastData, onlineStrip, wireStrip } from "./en-ligne.js";
 import { opensOnStudents } from "./accueil-en-ligne.js";
 import { renderOnboarding } from "./mise-en-route.js";
 import * as A from "./tiles-activity.js";
@@ -39,6 +39,7 @@ import * as O from "./goals.js";
 import * as H from "./tiles-home.js";
 import * as W from "./tiles-withings.js";
 import * as J from "./tiles-jour.js";
+import { tellLinked } from "./relier.js";
 import { watchTypography } from "./typographie.js";
 import { installBulles } from "./bulles.js";
 
@@ -136,6 +137,7 @@ async function start() {
   }
   state.days = Number(store("foulee-period")) || 90;
   setupChrome();
+  tellLinked(toast);  // de retour de chez Garmin ou COROS
   // « Une nouvelle version est disponible ! » en haut à droite (GitHub revérifié toutes les 3 heures)
   if (!isOnline(state.boot)) startUpdateAlert($("#update-alert"), () => state.boot);  // en ligne : le serveur se met à jour seul
   // Premier lancement (ni clé, ni données) : la page d'accueil guide pas à pas
@@ -398,6 +400,7 @@ async function refreshBoot() {
   renderStrip();
   renderNav();
   renderSyncLine();                     // « Synchroniser » apparaît avec la première source à relire
+  paintConn();                          // montre reliée, déliée, ou « pas de montre » : la pastille d'avant ne reste pas
 }
 
 // ======================================================================= thème
@@ -1289,7 +1292,6 @@ function showSettings(section = null) {
       toast("Vues d'origine restaurées.");
     },
   });
-  if (isOnline(state.boot)) $("#page .head")?.insertAdjacentHTML("afterend", onboardingReturn());
 }
 
 // ===================================================================== synchro
@@ -1374,7 +1376,8 @@ function connBusy() { return Boolean(state.syncPolling || state.boot.synchro?.en
 /** Les sources à montrer : à qui n'a pas de montre Garmin, une pastille « Garmin » rouge n'apprend rien. */
 function connList() {
   const list = state.boot.connexions || [];
-  return state.boot.en_ligne?.sans_montre ? list.filter((c) => c.cle !== "garmin" || !c.bloque) : list;
+  const absent = (c) => c.bloque && (c.cle === "garmin" || (c.cle === "coros" && !state.boot.en_ligne.coros?.relie));
+  return state.boot.en_ligne?.sans_montre ? list.filter((c) => !absent(c)) : list;
 }
 
 function connState() {

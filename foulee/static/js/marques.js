@@ -21,6 +21,14 @@ const BRANDS = {
   },
 };
 
+const IMAGES = "/static/img/marques/";
+
+/** Le logo entier d'une marque, sur sa plaque blanche (ses lettres sont noires) : là où l'on choisit la sienne. */
+export const brandLogo = (cle) => `<span class="marque-plaque"><img src="${IMAGES}${cle}.webp" alt="${BRANDS[cle].nom}"></span>`;
+
+/** Son petit logo seul, en guise d'icône. Dans les textes, il se pose tout seul devant le nom (logos-marques.js). */
+export const brandIcon = (cle) => `<i class="marque-icone" data-marque="${cle}" aria-hidden="true"></i>`;
+
 /** ``watch`` : le nom de la marque (boot.en_ligne.montre), ou ce que le serveur dit d'une montre, d'un envoi ou d'une liaison à
  *  faire : « marque » n'y est que pour une COROS. */
 export const brandOf = (watch) => BRANDS[(typeof watch === "string" ? watch : watch?.marque) === "coros" ? "coros" : "garmin"];

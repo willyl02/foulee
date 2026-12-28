@@ -1,95 +1,127 @@
 // Foulée en ligne : la mise en route, une étape à la fois (« Suivant » ou « Passer, je le ferai plus tard »).
-// Elle s'ouvre juste après l'inscription, reprend où on s'est arrêté, et se relance depuis Réglages → Connexions → Mon
-// compte. Un coach dit d'abord s'il a une montre Garmin : sinon, elle s'arrête là. Cinq étapes : le coach (et ce qu'on partage avec lui), la montre, le coureur, le calendrier Garmin,
-// l'objectif. Le reste (l'historique, les horaires) attend dans « À compléter », sur l'accueil : « ?seule=horaires »
-// ouvre une étape seule.
+// Elle s'ouvre juste après l'inscription, reprend où on s'est arrêté (aussi au retour de Garmin ou de COROS), et se relance
+// depuis Réglages → Connexions → Mon compte. Un coach dit d'abord quelle montre il a : sans, elle s'arrête là. Les étapes : le
+// coach (et ce qu'on partage avec lui), la montre, l'historique chez l'autre marque (quelle-montre.js), le coureur, le calendrier
+// Garmin, l'objectif ; celles qui ne le concernent pas s'effacent d'après ses réponses. Le reste attend dans « À compléter », sur
+// l'accueil : « ?seule=horaires » ouvre une étape seule.
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { appIconSVG } from "./logos.js";
-import { setOnboardingReturn, watchPanel } from "./en-ligne.js";
 import { corosOpen } from "./marques.js";
-import { corosPanel } from "./montre-coros.js";
+import { brandCards, pastBrand, pastStep, watchOf, watchStep } from "./quelle-montre.js";
 import { scheduleEditor } from "./settings-schedule.js";
-import { keyPanel } from "./system.js";
 import { installPanel } from "./installer.js";
 import { alertsPanel } from "./avertir.js";
 import { calendarPanel } from "./settings-calendrier.js";
 import { choicesHTML, readChoices, wireChoices } from "./coach-eleve.js";
 import { vmaHelpHTML, wireVmaHelp } from "./vma.js";
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const SINCE = [[182, "6 mois"], [365, "1 an"], [730, "2 ans (conseillé)"], [1825, "5 ans"], ["date", "Depuis une date précise…"]];
 const STEPS = [
   { id: "bienvenue", titre: "Bienvenue" },
   { id: "coach", titre: "Ton coach", icone: "club" },
-  { id: "montre", titre: "Ta montre Garmin", icone: "watch" },
+  { id: "montre", titre: "Ta montre", icone: "watch" },
+  { id: "historique", titre: "Tes anciennes séances", icone: "download" },
   { id: "coureur", titre: "Toi, le coureur", icone: "user" },
   { id: "calendrier", titre: "Ton calendrier Garmin", icone: "calendar" },
   { id: "objectif", titre: "Ton objectif", icone: "flag" },
   { id: "fin", titre: "C'est prêt" },
 ];
-const ALONE = [...STEPS.slice(1, -1),
-  { id: "historique", titre: "Tes anciennes séances", icone: "download" },
-  { id: "horaires", titre: "Tes horaires de travail", icone: "clock" }];
+const ALONE = [...STEPS.slice(1, -1), { id: "horaires", titre: "Tes horaires de travail", icone: "clock" }];
 // Le rappel de « À compléter » (accueil-en-ligne.js) qui correspond à chaque étape
-const REMINDERS = { coach: ["coach", "partage"], montre: ["montre", "donnees"], coureur: ["vma"], calendrier: ["calendrier"], objectif: ["objectif"] };
+const REMINDERS = { coach: ["coach", "partage"], montre: ["montre", "donnees"], historique: ["historique"], coureur: ["vma"], calendrier: ["calendrier"], objectif: ["objectif"] };
 const hide = (item) => api.put("/api/en-ligne/a-completer", { masquer: item });
-const WORDS = ["", "Une petite étape", "Deux petites étapes", "Trois petites étapes", "Quatre petites étapes", "Cinq petites étapes"];
+const WORDS = ["", "Une petite étape", "Deux petites étapes", "Trois petites étapes", "Quatre petites étapes", "Cinq petites étapes", "Six petites étapes"];
+const HERE = "#/mise-en-route";
+const rank = (id) => STEPS.findIndex((s) => s.id === id);
 
-export function renderOnboarding(page, boot, { toast, params, onDone, refreshBoot }) {
-  // Un compte coach n'a pas l'étape « Ton coach » ; le calendrier peut être retiré par l'administrateur du club
-  const named = (s) => (s.id === "montre" && corosOpen(boot) ? { ...s, titre: "Ta montre" } : s);
-  const steps = STEPS.filter((s) => (s.id !== "calendrier" || boot.en_ligne?.fonctions?.calendrier !== false)
-    && (s.id !== "coach" || boot.coach?.role !== "coach")).map(named);
-  setOnboardingReturn(null);
-  const only = ALONE.map(named).find((s) => s.id === params.get("seule"));
-  if (only) { renderAlone(page, boot, only, { toast, onDone, refreshBoot }); return; }
+/** Les étapes qui le concernent. ``watch`` : sa montre. ``ahead`` : la question ne lui a pas encore été posée, on compte celle qui
+ *  l'attend sans doute après. */
+export function stepsFor(boot, watch = watchOf(boot), ahead = false) {
+  const says = boot.en_ligne || {};
+  const kept = {
+    coach: boot.coach?.role !== "coach",                               // un coach n'a pas à en choisir un
+    historique: watch ? Boolean(pastBrand(boot, watch)) : ahead && corosOpen(boot),
+    // celui de Garmin Connect : une COROS apporte le sien, et l'administrateur du club peut le retirer
+    calendrier: says.fonctions?.calendrier !== false && watch !== "autre" && (watch !== "coros" || Boolean(says.garmin?.relie)),
+  };
+  return STEPS.filter((s) => kept[s.id] !== false);
+}
 
-  let index = 0;
+/** Ses réponses sur sa montre : ce qu'il vient de dire passe avant ce qui est déjà relié, et reste sur le serveur. */
+function answersOf(boot) {
+  let told = null;
+  return { mine: () => told || watchOf(boot.now),
+    say: async (values) => {
+      told = values.montre || told;
+      boot.now.en_ligne.reponses = { ...boot.now.en_ligne.reponses, ...values };
+      await api.put("/api/en-ligne/mise-en-route", values);
+    } };
+}
+
+export function renderOnboarding(page, first, { toast, params, onDone, refreshBoot: reread }) {
+  const boot = { now: first };  // ce que dit le serveur, relu après chaque réponse
+  const refreshBoot = async () => { boot.now = (await reread?.()) || boot.now; return boot.now; };
+  const { mine, say } = answersOf(boot);
+  const only = ALONE.find((s) => s.id === params.get("seule"));
+  if (only) { renderAlone(page, first, only, { toast, onDone, refreshBoot, mine, say }); return; }
+
   const done = {};  // par étape : « fait » ou « passe » (les ronds du haut)
-  const wanted = params.get("etape");
-  if (wanted !== null && steps[Number(wanted) + 1]) index = Number(wanted) + 1;  // retour des Réglages : l'étape d'après
-  else if (params.get("depuis") !== "debut") index = Math.max(0, steps.findIndex((s) => s.id === boot.en_ligne?.mise_en_route_etape));
+  let at = params.get("depuis") === "debut" ? "bienvenue" : first.en_ligne?.mise_en_route_etape || "bienvenue";
+  const move = (by) => {  // d'après la dernière réponse : l'étape suivante a pu s'effacer
+    const others = stepsFor(boot.now, mine()).filter((s) => by * (rank(s.id) - rank(at)) > 0);
+    at = (by > 0 ? others[0] : others.at(-1)).id;
+    show();
+  };
 
   const finish = async (where = "#/") => {
     try { await api.put("/api/en-ligne/mise-en-route", {}); } catch (e) { /* tant pis : elle se rouvrira */ }
     onDone?.(where);
   };
 
+  /** Le rond d'une étape passe au vert : faite tout à l'heure, ou avant de partir chez Garmin ou COROS (plus rien à y rappeler). */
+  const isDone = (id) => {
+    if (done[id]) return done[id] === "fait";
+    const waiting = (boot.now.en_ligne?.a_completer || []).map((item) => item.id);
+    return rank(id) < rank(at) && !REMINDERS[id].some((item) => waiting.includes(item));
+  };
+
   const show = () => {
-    const step = steps[index];
-    const asksCoach = step.id === "bienvenue" && boot.coach?.role === "coach";  // sa réponse tient lieu de « Commencer »
-    const count = steps.length - 2;  // ni l'accueil ni la fin
+    const list = stepsFor(boot.now, mine(), rank(at) <= rank("montre"));
+    const index = Math.max(0, list.findIndex((s) => rank(s.id) >= rank(at)));   // celle d'où il revient a pu s'effacer
+    const step = list[index];
+    at = step.id;
+    const asksCoach = step.id === "bienvenue" && boot.now.coach?.role === "coach";  // sa réponse tient lieu de « Commencer »
+    const count = list.length - 2;  // ni l'accueil ni la fin
     // L'étape en cours est gardée sur le serveur : il reprendra ici, même depuis un autre appareil
-    if (index > 0) api.put("/api/en-ligne/mise-en-route", { etape: step.id }).catch(() => { /* il repartira du début */ });
+    if (index > 0) {
+      boot.now.en_ligne.mise_en_route_etape = step.id;
+      api.put("/api/en-ligne/mise-en-route", { etape: step.id }).catch(() => { /* il repartira du début */ });
+    }
     page.innerHTML = `<div class="welcome mer">
       <header class="welcome-head"><span class="welcome-logo">${appIconSVG(46)}</span>
         <div><h1 data-title>${step.id === "bienvenue" ? "Bienvenue dans Foulée" : F.escape(step.titre)}</h1>
         ${index > 0 && index <= count ? `<p class="mer-count">Étape ${index} sur ${count}</p>` : ""}</div></header>
-      ${asksCoach ? "" : `<ol class="mer-dots" aria-hidden="true">${steps.slice(1, -1).map((s, i) => `<li class="${i + 1 === index ? "now" : done[s.id] === "fait" ? "done" : ""}">${icon(s.icone)}</li>`).join("")}</ol>`}
+      ${asksCoach ? "" : `<ol class="mer-dots" aria-hidden="true">${list.slice(1, -1).map((s, i) => `<li class="${i + 1 === index ? "now" : isDone(s.id) ? "done" : ""}">${icon(s.icone)}</li>`).join("")}</ol>`}
       <div class="mer-body" data-body></div>
       <div class="mer-foot">
-        ${index > 0 && index < steps.length - 1 ? `<button class="btn btn-ghost" type="button" data-back>${icon("left")}Précédent</button>` : "<span></span>"}
+        ${index > 0 && index < list.length - 1 ? `<button class="btn btn-ghost" type="button" data-back>${icon("left")}Précédent</button>` : "<span></span>"}
         <div class="inline-actions">
           ${step.id === "bienvenue" ? `<button class="btn btn-ghost" type="button" data-skip-all>Passer la mise en route</button>`
             : step.id !== "fin" ? `<button class="btn btn-ghost" type="button" data-skip>Passer, je le ferai plus tard</button>` : ""}
-          ${asksCoach ? "" : `<button class="btn btn-primary" type="button" data-next>${step.id === "bienvenue" ? `Commencer${icon("right")}` : step.id === "fin" ? `${icon("chart")}Ouvrir ${boot.coach?.role === "coach" ? "Foulée" : "mon tableau de bord"}` : `Suivant${icon("right")}`}</button>`}
+          ${asksCoach ? "" : `<button class="btn btn-primary" type="button" data-next>${step.id === "bienvenue" ? `Commencer${icon("right")}` : step.id === "fin" ? `${icon("chart")}Ouvrir ${boot.now.coach?.role === "coach" ? "Foulée" : "mon tableau de bord"}` : `Suivant${icon("right")}`}</button>`}
         </div>
       </div></div>`;
-    const body = page.querySelector("[data-body]");
-    // une COROS apporte son calendrier : l'étape de celui de Garmin Connect n'a plus lieu d'être
-    const drop = (id) => { const at = steps.findIndex((s) => s.id === id); if (at > index) steps.splice(at, 1); };
-    const save = BODIES[step.id](body, { boot, toast, refreshBoot, steps, finish, drop, title: page.querySelector("[data-title]"),
-      next: () => { index += 1; show(); } }) || (async () => true);
+    const save = BODIES[step.id](page.querySelector("[data-body]"), { boot: boot.now, toast, refreshBoot, steps: list, finish, mine, say,
+      retour: HERE, title: page.querySelector("[data-title]"), next: () => move(1) }) || (async () => true);
     page.querySelector("[data-next]")?.addEventListener("click", async (e) => {
       const button = e.currentTarget;
       if (step.id === "fin") { finish(); return; }
       const ok = await attempt(button, save, toast);
-      if (ok !== false) { done[step.id] = ok === "rien" ? "passe" : "fait"; index += 1; show(); }
+      if (ok !== false) { done[step.id] = ok === "rien" ? "passe" : "fait"; move(1); }
     });
-    page.querySelector("[data-skip]")?.addEventListener("click", () => { done[step.id] = "passe"; index += 1; show(); });
-    page.querySelector("[data-back]")?.addEventListener("click", () => { index -= 1; show(); });
+    page.querySelector("[data-skip]")?.addEventListener("click", () => { done[step.id] = "passe"; move(1); });
+    page.querySelector("[data-back]")?.addEventListener("click", () => move(-1));
     page.querySelector("[data-skip-all]")?.addEventListener("click", () => finish());
     window.scrollTo({ top: 0 });
   };
@@ -106,13 +138,14 @@ async function attempt(button, save, toast) {
 }
 
 /** Une étape seule, ouverte depuis « À compléter » : on l'enregistre et on revient à l'accueil. */
-function renderAlone(page, boot, step, { toast, onDone, refreshBoot }) {
+function renderAlone(page, boot, step, { toast, onDone, refreshBoot, mine, say }) {
   page.innerHTML = `<div class="welcome mer">
     <header class="welcome-head"><span class="welcome-logo">${appIconSVG(46)}</span><div><h1 data-title>${F.escape(step.titre)}</h1></div></header>
     <div class="mer-body" data-body></div>
     <div class="mer-foot"><a class="btn btn-ghost" href="#/">${icon("left")}Retour à l'accueil</a>
       <button class="btn btn-primary" type="button" data-next>${icon("check")}C'est bon</button></div></div>`;
-  const save = BODIES[step.id](page.querySelector("[data-body]"), { boot, toast, refreshBoot, title: page.querySelector("[data-title]") }) || (async () => true);
+  const save = BODIES[step.id](page.querySelector("[data-body]"), { boot, toast, refreshBoot, mine, say, seule: true, retour: `${HERE}?seule=${step.id}`,
+    title: page.querySelector("[data-title]") }) || (async () => true);
   page.querySelector("[data-next]").addEventListener("click", async (e) => {
     const button = e.currentTarget;
     if (await attempt(button, save, toast) !== false) onDone?.("#/");
@@ -120,129 +153,42 @@ function renderAlone(page, boot, step, { toast, onDone, refreshBoot }) {
   window.scrollTo({ top: 0 });
 }
 
-/** Le premier écran d'un coach : sans montre Garmin, il n'a rien à régler pour lui-même. « Mes élèves » l'attend. */
-function coachWelcome(body, name, { boot, toast, next, finish, refreshBoot }) {
+/** Le premier écran d'un coach : sans montre, il n'a rien à régler pour lui-même. « Mes élèves » l'attend. */
+function coachWelcome(body, name, { boot, toast, next, finish, refreshBoot, say }) {
   body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}Tes élèves, leurs séances et leurs messages sont dans « Mes élèves ».</p>
-    <h2 class="mer-sub">${corosOpen(boot) ? "Et toi, as-tu une montre Garmin ou COROS ?" : "Et toi, as-tu une montre Garmin ?"}</h2>
+    <h2 class="mer-sub">Et toi, quelle montre as-tu ?</h2>
     <p class="hint">Foulée peut aussi suivre tes propres séances, ta forme et ton objectif. C'est facultatif, et tes élèves n'en voient rien.</p>
-    <div class="inline-actions"><button class="btn btn-primary" type="button" data-watch="1">${icon("watch")}Oui, je la relie</button>
-      <button class="btn" type="button" data-watch="0">${icon("club")}Non, ouvrir « Mes élèves »</button></div>
+    ${brandCards(boot, { other: "Je n'en relie pas : ouvrir « Mes élèves »" })}
     <p class="hint">Tu changes d'avis quand tu veux : Réglages → Connexions → « Relancer la mise en route ».</p>`;
-  body.querySelectorAll("[data-watch]").forEach((b) => b.addEventListener("click", async () => {
-    const yes = b.dataset.watch === "1";
-    try { await api.put("/api/en-ligne/a-completer", yes ? { remettre: "montre" } : { masquer: "montre" }); }
-    catch (err) { toast(err.message, { error: true }); return; }
-    if (!yes) { finish("#/coach"); return; }
+  body.querySelectorAll("[data-brand]").forEach((card) => card.addEventListener("click", async () => {
+    const brand = card.dataset.brand;
+    try { await say({ montre: brand }); } catch (err) { toast(err.message, { error: true }); return; }
+    if (brand === "autre") { finish("#/coach"); return; }
     await refreshBoot?.();  // le bandeau « Relie ta montre » revient, s'il l'avait écarté
     next();
   }));
 }
 
 const BODIES = {
-  bienvenue(body, { boot, toast, steps, next, finish, refreshBoot }) {
+  bienvenue(body, { boot, toast, steps, next, finish, refreshBoot, say }) {
     const name = boot.en_ligne?.compte?.nom?.split(" ")[0] || "";
-    if (boot.coach?.role === "coach") { coachWelcome(body, name, { boot, toast, next, finish, refreshBoot }); return null; }
+    if (boot.coach?.role === "coach") { coachWelcome(body, name, { boot, toast, next, finish, refreshBoot, say }); return null; }
+    const has = (id) => steps.some((s) => s.id === id);
     const mine = boot.coach?.role === "eleve" ? boot.coach?.coach : null;
     body.innerHTML = `<p class="mer-lead">${name ? `Bonjour ${F.escape(name)} ! ` : ""}${mine ? `Tu es dans le groupe ${F.de(mine)}<b>${F.escape(mine)}</b>. ` : ""}${WORDS[steps.length - 2]}, et Foulée est à toi.</p>
       <ul class="mer-plan">
         <li>${icon("club")}<span><b>Ton coach</b> : ${mine ? "ce que tu partages avec lui." : "qui te suit au club, et ce que tu partages avec lui."}</span></li>
         <li>${icon("watch")}<span><b>Ta montre</b> : ${corosOpen(boot) ? "Garmin ou COROS, deux clics sur leur site." : "deux clics chez Garmin, guidés en images."}</span></li>
+        ${has("historique") ? `<li>${icon("download")}<span><b>Tes anciennes séances</b> : si tu courais avec une autre montre avant.</span></li>` : ""}
         <li>${icon("user")}<span><b>Toi</b> : ta VMA, pour tes allures. Tu ne la connais pas ? Foulée l'estime.</span></li>
-        ${boot.en_ligne?.fonctions?.calendrier === false ? "" : `<li>${icon("calendar")}<span><b>Ton calendrier</b> : si tu te sers de celui de Garmin Connect.</span></li>`}
+        ${has("calendrier") ? `<li>${icon("calendar")}<span><b>Ton calendrier</b> : si tu te sers de celui de Garmin Connect.</span></li>` : ""}
         <li>${icon("flag")}<span><b>Ton objectif</b> : ta prochaine course, si tu en as une.</span></li>
       </ul>
       <p class="hint">Compte 5 minutes. Tu peux passer une étape : elle t'attendra sur ton accueil.</p>`;
   },
 
-  montre(body, { boot, toast, refreshBoot, drop }) {
-    const both = corosOpen(boot);
-    let coros = both && boot.en_ligne?.montre === "coros";
-    const garminPart = `<p class="mer-lead">Relie ta montre une fois : Garmin enverra ensuite tes séances, ton sommeil et ta forme à chaque synchro, sans rien faire.</p>
-      <p class="hint">La page de Garmin s'ouvre dans un nouvel onglet ; les captures ci-dessous montrent quoi y faire. De retour ici, coche « Recevoir mes données Garmin » : c'est ton accord pour que tes données arrivent dans Foulée.</p>
-      <div data-watch></div>`;
-    const paint = () => {
-      body.innerHTML = `${both ? `<div class="segmented mer-yesno" role="group" aria-label="La marque de ta montre">
-          <button type="button" data-brand="0" aria-pressed="${!coros}">J'ai une Garmin</button>
-          <button type="button" data-brand="1" aria-pressed="${coros}">J'ai une COROS</button></div>` : ""}
-        ${coros ? "<div data-watch></div>" : garminPart}`;
-      const box = body.querySelector("[data-watch]");
-      if (coros) corosPanel(box, boot, { toast, onChange: refreshBoot });
-      else watchPanel(box, { toast, onChange: refreshBoot, guide: true });
-      body.querySelectorAll("[data-brand]").forEach((b) => b.addEventListener("click", () => { coros = b.dataset.brand === "1"; paint(); }));
-    };
-    paint();
-    return async () => {  // « Suivant » sans montre reliée : l'étape reste à faire (récapitulatif)
-      try {
-        const mine = await api.get("/api/en-ligne/moi", null, { fresh: true });
-        if (mine.coros?.relie && !mine.garmin?.relie) drop?.("calendrier");
-        return mine.garmin?.relie || mine.coros?.relie ? true : "rien";
-      } catch (e) { return "rien"; }
-    };
-  },
-
-  historique(body, { boot, toast }) {
-    body.innerHTML = `<p class="mer-lead">Garmin n'envoie que ce qui arrive après la liaison de ta montre. Pour nourrir Foulée dès le début, importe ton historique avec ta clé de l'API personnelle de Garmin.</p>
-      <p class="hint">Foulée récupère ton historique et la photo de ton compte Garmin. Garde ta clé si tes séances sont créées dans une autre appli (Campus, Nolio…) : Garmin n'en transmet pas les allures visées, elle les ramène. Sinon, tu peux la faire effacer du serveur juste après l'import : la suite arrive par la liaison de ta montre.</p>
-      <div data-key></div><div data-import></div>`;
-    const importBox = body.querySelector("[data-import]");
-    const guide = true;  // le pas-à-pas en images, déplié
-    let started = false;  // clé enregistrée ou import lancé : l'étape compte comme faite
-    let ready = false;
-    const paintImport = () => {
-      importBox.innerHTML = `<div class="inline-actions">
-          <label class="inline-field"><span>Depuis</span><select data-since>${SINCE.map(([v, l]) => `<option value="${v}" ${v === 730 ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-          <input type="date" data-since-date hidden aria-label="Date de début" max="${F.isoDate(new Date())}">
-          <button class="btn btn-primary" type="button" data-go ${ready ? "" : "disabled"}>${icon("download")}Importer mon historique</button></div>
-        <label class="co-check"><input type="checkbox" data-forget><span>Effacer ma clé du serveur après l'import</span></label>
-        <p class="hint" data-status>${ready ? "" : "Enregistre d'abord ta clé."}</p>`;
-      const select = importBox.querySelector("[data-since]");
-      const date = importBox.querySelector("[data-since-date]");
-      select.addEventListener("change", () => { date.hidden = select.value !== "date"; });
-      importBox.querySelector("[data-go]").addEventListener("click", async () => {
-        const status = importBox.querySelector("[data-status]");
-        const since = select.value === "date" ? date.value : F.isoDate(F.addDays(new Date(), -Number(select.value)));
-        if (!since) { status.textContent = "Choisis une date de début."; return; }
-        try {
-          const res = await api.post("/api/sync", { depuis: since, oublier_cle: importBox.querySelector("[data-forget]").checked });
-          if (!res.lance) { status.textContent = res.message; return; }
-          started = true;
-        } catch (err) { status.textContent = err.message; return; }
-        follow();
-      });
-    };
-    const follow = async () => {
-      body.querySelector("[data-key]").innerHTML = "";
-      importBox.innerHTML = `<p class="computed" data-msg>Démarrage…</p><div class="progress"><span></span></div>
-        <p class="hint">Tu peux continuer la mise en route : l'import se poursuit sur le serveur.</p>`;
-      const msg = importBox.querySelector("[data-msg]");
-      const bar = importBox.querySelector(".progress > span");
-      for (;;) {
-        await sleep(1500);
-        if (!importBox.isConnected) return;
-        let status;
-        try { status = await api.get("/api/sync", null, { fresh: true }); } catch (err) { continue; }
-        const job = status.job || {};
-        if (job.en_cours) { msg.textContent = job.message || "Import en cours…"; bar.style.width = `${Math.round((job.progression || 0) * 100)}%`; continue; }
-        const garmin = job.resultat?.sources?.garmin || {};
-        importBox.innerHTML = job.erreur || garmin.erreur
-          ? `<p class="computed warn">${icon("warning")}<span>${F.escape(job.erreur || garmin.erreur)}</span></p>`
-          : `<p class="computed ok">${icon("check")}<span>Historique importé : ${F.int(garmin.seances_nouvelles || 0)} séances.</span></p>`;
-        if (job.erreur || garmin.erreur) {
-          keyPanel(body.querySelector("[data-key]"), boot, { toast, compact: true, guide, onSaved: (info) => { ready = info.enregistree; paintImport(); } });
-          ready = true;
-          importBox.insertAdjacentHTML("beforeend", `<div class="inline-actions"><button class="btn" type="button" data-retry>${icon("reset")}Réessayer</button></div>`);
-          importBox.querySelector("[data-retry]").addEventListener("click", paintImport);
-        }
-        return;
-      }
-    };
-    api.get("/api/sync", null, { fresh: true }).then((st) => {
-      if (st.job?.en_cours) { follow(); return; }
-      keyPanel(body.querySelector("[data-key]"), boot, { toast, compact: true, guide, onSaved: (info) => { ready = info.enregistree; started = started || ready; paintImport(); } });
-      paintImport();
-    }).catch(() => paintImport());
-    return async () => (started ? true : "rien");
-  },
+  montre: watchStep,
+  historique: pastStep,
 
   // « Utilises-tu le calendrier de Garmin Connect ? » : si oui, le pas-à-pas en images jusqu'au lien, que Foulée vérifie
   calendrier(body, { boot, toast }) {
@@ -425,7 +371,8 @@ const BODIES = {
     const recap = body.querySelector("[data-recap]");
     refreshBoot().then((boot) => {
       const waiting = new Set((boot.en_ligne?.a_completer || []).map((item) => item.id));
-      const list = steps.slice(1, -1).map((s) => ({ ...s, ok: !REMINDERS[s.id].some((id) => waiting.has(id)) }));
+      const list = steps.slice(1, -1).map((s) => ({ ...s, ok: !REMINDERS[s.id].some((id) => waiting.has(id)),
+        titre: s.id === "historique" && waiting.has(s.id) ? "Tes anciennes séances Garmin" : s.titre }));   // celles de l'autre marque, elles, sont réglées
       const left = list.filter((s) => !s.ok).length;
       const asked = boot.en_ligne?.coach?.demande;
       if (left) title.textContent = left > 1 ? `Il te reste ${left} choses à faire` : "Il te reste une chose à faire";

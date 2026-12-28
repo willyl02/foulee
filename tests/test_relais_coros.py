@@ -38,7 +38,7 @@ class Group:
     def accept(self, url, who=None):
         state, code = self.coros.accept(url)
         page = (who or self.lucas).get("/coros/retour", params={"state": state, "code": code})
-        assert page.status_code == 200 and "Compte COROS relié" in page.text and "Revenir dans Foulée" in page.text, page.text
+        assert page.status_code == 200 and "Compte COROS relié" in page.text and "revenir dans Foulée" in page.text, page.text
         return page.text
 
     def alone(self, *, link=True):

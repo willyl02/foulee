@@ -2,7 +2,8 @@
 ce qui dit au coach si son élève est joignable, passe par ici ; le reste du relais n'a pas à connaître la marque.
 
 Un membre peut avoir les deux, le temps de changer de montre : ses données se suivent dans Foulée, et ses séances partent sur la
-montre « principale », celle qu'il vient de relier sauf s'il en décide autrement.
+montre « principale », celle qu'il vient de relier sauf s'il en décide autrement. Une COROS reliée juste pour ses anciennes séances
+(``coros.PAST``) n'est pas une montre à lui.
 """
 
 from __future__ import annotations
@@ -18,8 +19,8 @@ from .garmin import GarminError, NeedLink
 def brand(conn: sqlite3.Connection, account_id: int) -> str | None:
     """« coros », « garmin », ou None : aucune montre reliée."""
     other = coros.link_row(conn, account_id)
-    if other is not None and not coros.is_open(conn, account_id):
-        other = None                                 # la nouveauté s'est refermée : comme s'il ne l'avait pas
+    if other is not None and (other["historique"] or not coros.is_open(conn, account_id)):
+        other = None                                 # celle d'avant, ou la nouveauté s'est refermée : comme s'il ne l'avait pas
     if other is not None and (other["principale"] or garmin.link_row(conn, account_id) is None):
         return "coros"
     return "garmin" if garmin.link_row(conn, account_id) is not None else None

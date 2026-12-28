@@ -5,6 +5,7 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { CHANGE_GARMIN } from "./en-ligne.js";
+import { goLink } from "./relier.js";
 import { icon } from "./icons.js";
 import { ask, askErase } from "./fenetres.js";
 
@@ -272,6 +273,7 @@ export async function coachPanel(box, boot, { toast, onChange }) {
           const change = e.currentTarget.dataset.linkGarmin === "change";
           if (change && !(await ask(CHANGE_GARMIN, "Changer de compte"))) return;
           try {
+            if (info.en_ligne) { await goLink("garmin", { retour: "#/reglages?section=coach" }); return; }
             const res = await api.post("/api/coach/garmin/relier", {});
             window.open(res.adresse, "_blank", "noopener");
             watch.insertAdjacentHTML("beforeend", `<p class="hint">Garmin s'ouvre dans un nouvel onglet : connecte-toi, accepte, puis reviens ici.</p>`);

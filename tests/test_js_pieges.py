@@ -188,7 +188,7 @@ console.log(strip(boot("coach", {})).includes('data-todo-hide="montre" title="Fe
 
 def test_the_guided_setup_asks_a_coach_for_his_watch_first():
     page = (JS / "mise-en-route.js").read_text(encoding="utf-8")
-    assert "Et toi, as-tu une montre Garmin ?" in page
+    assert "Et toi, quelle montre as-tu ?" in page and "Je n'en relie pas : ouvrir « Mes élèves »" in page
     assert "opensOnStudents(state.boot, noData())" in (JS / "app.js").read_text(encoding="utf-8")
 
 

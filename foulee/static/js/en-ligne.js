@@ -7,12 +7,13 @@ import { WATCH_STEPS, tutorial, wireTutorials } from "./tuto.js";
 import { icon } from "./icons.js";
 import { ask, askErase } from "./fenetres.js";
 import { corosOpen } from "./marques.js";
+import { goLink, whenBack } from "./relier.js";
 
 export const isOnline = (boot) => boot?.machine === "en_ligne";
 
 /** Ce que « Synchroniser » relirait : la montre COROS, la clé Garmin, Withings, un calendrier à soi. Une montre Garmin, elle,
  *  envoie toute seule. */
-export const canSync = (boot) => !isOnline(boot) || Boolean(boot.cle || boot.en_ligne?.coros?.relie || boot.withings?.connecte || boot.calendrier?.a_lien);
+export const canSync = (boot) => !isOnline(boot) || Boolean(boot.cle || (boot.en_ligne?.coros?.relie && !boot.en_ligne.coros.fini) || boot.withings?.connecte || boot.calendrier?.a_lien);
 
 /** Quand les dernières données sont arrivées : la dernière synchro, ou le dernier envoi de la montre. */
 export const lastData = (boot) => [boot.synchro?.derniere_reussie, (boot.connexions || []).find((c) => c.cle === "garmin" && c.pousse)?.derniere_reussie]
@@ -20,8 +21,8 @@ export const lastData = (boot) => [boot.synchro?.derniere_reussie, (boot.connexi
 
 /** Sous le titre d'une vue : la source des données (« Garmin Forerunner 970 »), visible, jamais en infobulle. */
 export function garminAttribution(boot) {
-  if (!isOnline(boot)) return "";
-  return `<span class="garmin-attr">Données : ${F.escape(boot.en_ligne?.appareil || "Garmin")}</span>`;
+  const watch = isOnline(boot) ? boot.en_ligne?.appareil ?? "Garmin" : "";   // vide : ni montre lue, ni données
+  return watch ? `<span class="garmin-attr">Données : ${F.escape(watch)}</span>` : "";
 }
 
 /** Le bandeau du haut, en ligne : ce qu'il reste à faire pour recevoir ses données. */
@@ -81,18 +82,20 @@ function watchStrip(boot, empty) {
 /** Avant de changer de compte Garmin : Garmin prend celui qui est ouvert dans ce navigateur. */
 export const CHANGE_GARMIN = "Changer de compte Garmin ? Garmin va relier le compte ouvert dans ce navigateur : vérifie d'abord sur connect.garmin.com que c'est bien le tien. Tes séances, tes vues et tes réglages restent dans Foulée.";
 
-/** La montre Garmin du compte : relier, « Recevoir mes données Garmin », délier (Réglages et mise en route). */
-export function watchPanel(box, { toast, onChange, guide = false }) {
+/** La montre Garmin du compte : relier, « Recevoir mes données Garmin », délier (Réglages et mise en route). ``retour`` : la page
+ *  où Garmin ramène, si ce n'est pas celle de l'adresse. */
+export function watchPanel(box, { toast, onChange, guide = false, retour }) {
   const paint = async () => {
     let g;
     try { g = (await api.get("/api/en-ligne/moi", null, { fresh: true })).garmin || {}; } catch (err) {
       box.innerHTML = `<p class="computed warn">${icon("warning")}<span>${F.escape(err.message)}</span></p>`;
-      return;
+      return false;
     }
     if (!g.disponible) {
       box.innerHTML = `<p class="computed">${icon("info")}<span>La liaison avec Garmin n'est pas encore branchée sur ce serveur.</span></p>`;
     } else if (!g.relie) {
-      box.innerHTML = `<p>Relie ton compte Garmin Connect : tu te connectes chez Garmin, sur le site de Garmin, et tu cliques sur « Accepter ». Laisse toutes les cases cochées : elles permettent de recevoir tes activités et tes données de santé, et d'envoyer des séances sur ta montre.</p>
+      box.innerHTML = `<p>Tu te connectes à ton compte Garmin Connect, sur le site de Garmin, et tu cliques sur « Accepter » : Foulée se rouvre ici. Laisse toutes les cases cochées : elles permettent de recevoir tes activités et tes données de santé, et d'envoyer des séances sur ta montre.</p>
+        <p class="hint">Au retour, coche « Recevoir mes données Garmin » : c'est ton accord pour qu'elles arrivent dans Foulée.</p>
         <div class="inline-actions"><button class="btn btn-primary" type="button" data-link>${icon("watch")}Relier ma montre Garmin</button>
         <button class="btn btn-ghost" type="button" data-refresh hidden>${icon("check")}J'ai accepté chez Garmin</button></div>
         ${tutorial(WATCH_STEPS, { title: "Ce que Garmin va t'afficher", open: guide })}`;
@@ -108,16 +111,14 @@ export function watchPanel(box, { toast, onChange, guide = false }) {
         <p class="hint">Tes séances envoyées n'arrivent pas dans ton calendrier Garmin ? Foulée est peut-être relié à un autre compte Garmin que le tien : « Changer de compte Garmin » le remplace, en gardant tout ce qui est dans Foulée.</p>`;
     }
     box.querySelector("[data-link]")?.addEventListener("click", async (e) => {
-      const change = e.currentTarget.dataset.link === "change";
+      const button = e.currentTarget;
+      const change = button.dataset.link === "change";
       if (change && !(await ask(CHANGE_GARMIN, "Changer de compte"))) return;
+      button.disabled = true;
       try {
-        const res = await api.post("/api/en-ligne/garmin/relier", {});
-        window.open(res.adresse, "_blank", "noopener");
-        box.querySelector("[data-refresh]").hidden = false;
-        // Retour sur l'onglet de Foulée après « Accepter » chez Garmin : la liaison s'affiche toute seule
-        const back = () => { if (document.visibilityState === "visible" && box.isConnected) { document.removeEventListener("visibilitychange", back); paint(); onChange?.(); } };
-        document.addEventListener("visibilitychange", back);
-      } catch (err) { toast(err.message, { error: true }); }
+        await goLink("garmin", { retour });
+        whenBack(box, async () => { const linked = await paint(); onChange?.(); return linked && !change; });
+      } catch (err) { button.disabled = false; toast(err.message, { error: true }); }
     });
     box.querySelector("[data-refresh]")?.addEventListener("click", () => { paint(); onChange?.(); });
     box.querySelector("[data-consent]")?.addEventListener("change", async (e) => {
@@ -130,18 +131,7 @@ export function watchPanel(box, { toast, onChange, guide = false }) {
       if (!(await askErase("Délier ta montre ? Garmin n'enverra plus rien. Pour relier un autre compte Garmin sans rien perdre, annule et choisis « Changer de compte Garmin »."))) return;
       try { await api.del("/api/en-ligne/garmin"); toast("Montre déliée."); paint(); onChange?.(); } catch (err) { toast(err.message, { error: true }); }
     });
+    return Boolean(g.relie);
   };
   paint();
 }
-
-const BACK = "foulee-mise-en-route";
-
-/** Les Réglages ouverts depuis la mise en route : un rappel pour y revenir (étape suivante). */
-export function onboardingReturn() {
-  let step = null;
-  try { step = sessionStorage.getItem(BACK); } catch (e) { /* rien */ }
-  if (step === null) return "";
-  return `<div class="callout mer-back"><b>Mise en route</b><p>Une fois ce réglage fait, reprends là où tu en étais.</p>
-    <div class="inline-actions"><a class="btn btn-primary" href="#/mise-en-route?etape=${encodeURIComponent(step)}">${icon("right")}Continuer la mise en route</a></div></div>`;
-}
-export function setOnboardingReturn(step) { try { if (step === null) sessionStorage.removeItem(BACK); else sessionStorage.setItem(BACK, String(step)); } catch (e) { /* rien */ } }

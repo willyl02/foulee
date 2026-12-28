@@ -1,6 +1,9 @@
 // Les espaces du français qui ne se coupent pas : « un mot », Pourquoi ? 80 %, 12 km. Écrits comme des espaces
 // ordinaires dans tout le code, ils laissaient un « ? » seul au début d'une ligne, ou « 12 » d'un côté et « km » de
-// l'autre. On les remplace dans ce qui s'affiche, une fois pour toutes, à mesure que la page se dessine.
+// l'autre. On les remplace dans ce qui s'affiche, une fois pour toutes, à mesure que la page se dessine. Au même passage, « Garmin »
+// et « COROS » reçoivent leur petit logo (logos-marques.js).
+import { markBrands } from "./logos-marques.js";
+
 const NB = "\u00a0";
 const SKIP = new Set(["SCRIPT", "STYLE", "TEXTAREA", "INPUT", "CODE", "PRE", "OPTION"]);
 const UNITS = "km\\/h|km|m|cm|min|h|s|ms|bpm|kg|g|kcal|ko|Mo|Go|W|j|ans?|mois|sem\\.|%|€|°"
@@ -22,6 +25,7 @@ function tidy(node) {
   if (!parent || SKIP.has(parent.nodeName) || parent.namespaceURI === "http://www.w3.org/2000/svg" || parent.isContentEditable) return;
   const next = fix(node.data);
   if (next !== node.data) node.data = next;
+  markBrands(node);
 }
 
 function sweep(root) {

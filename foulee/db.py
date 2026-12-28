@@ -624,6 +624,11 @@ def get_sync_state(conn: sqlite3.Connection, source: str, stream: str) -> str | 
     return row["last_date"] if row else None
 
 
+def delete_sync_state(conn: sqlite3.Connection, source: str, stream: str) -> None:
+    """Ce flux se relira depuis le début."""
+    conn.execute("DELETE FROM sync_state WHERE source = ? AND stream = ?", (source, stream))
+
+
 def set_sync_state(conn: sqlite3.Connection, source: str, stream: str, last_date: str, info: str = "") -> None:
     conn.execute(
         "INSERT INTO sync_state(source, stream, last_date, updated_at, info) VALUES (?, ?, ?, ?, ?) "

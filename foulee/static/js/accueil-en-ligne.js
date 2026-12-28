@@ -3,7 +3,7 @@
 import * as api from "./api.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
-import { corosOpen } from "./marques.js";
+import { brandOf, corosOpen } from "./marques.js";
 
 const alone = (step) => `#/mise-en-route?seule=${step}`;
 const TODO = {
@@ -53,9 +53,18 @@ function coachBanner(state) {
     <button class="btn btn-ghost" type="button" data-coach-cancel>Annuler</button></div>`;
 }
 
-function row(item, both) {
+/** Le même rappel, à la marque de sa montre s'il l'a dite dans la mise en route (« marque »). */
+function wording(item, both) {
   const [glyph, name, why, href, action] = TODO[item.id];
-  const title = both && item.id === "montre" ? "Relie ta montre" : name;  // une Garmin ou une COROS : l'étape demande laquelle
+  if (item.id === "montre") return [glyph, item.marque ? `Relie ta montre ${brandOf(item.marque).nom}` : both ? "Relie ta montre" : name, why, href, action];
+  if (item.id === "historique" && item.marque) {   // sa COROS a donné son passé à elle : reste celui d'une Garmin d'avant
+    return [glyph, `As-tu un historique ${brandOf(item.marque).nom} ?`, "Tes séances d'avant ta COROS. Il faut un ordinateur, une seule fois.", href, "Répondre"];
+  }
+  return [glyph, item.id === "historique" && both ? `${name} Garmin` : name, why, href, action];   // chez COROS, la liaison s'en charge
+}
+
+function row(item, both) {
+  const [glyph, title, why, href, action] = wording(item, both);
   if (item.a_confirmer) {
     return `<li class="todo-ask">${icon(glyph)}<span><b>Ta VMA est bien de ${F.dec1(item.a_confirmer).replace(/,0$/, "")} km/h ?</b><small>C'était la valeur par défaut de Foulée. Elle règle toutes tes allures.</small></span>
       <span class="todo-act"><button class="btn btn-small" type="button" data-todo-hide="vma">Oui</button><a class="btn btn-small" href="${href}">Non, la corriger</a></span></li>`;

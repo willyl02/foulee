@@ -291,12 +291,22 @@ rappelle (« Relancer » une fois par jour, « Annuler ») ; la réponse arrive 
 (`foulee/enligne_accueil.py`). Le **code d'un coach** (« Mes élèves », une seule fois) ne pose pas la question : la page
 d'inscription dit qui invite, et l'élève arrive dans son groupe.
 
-**La mise en route** (`static/js/mise-en-route.js`) s'ouvre juste après l'inscription, en cinq étapes : coach et partage,
-montre, coureur (la VMA, ou un temps sur 5 ou 10 km dont Foulée l'estime : `analysis.estimate_vma`), calendrier Garmin
-(« L'utilises-tu ? », puis le pas-à-pas en images), objectif. Elle reprend où on s'est arrêté. Ce qui manque reste sur
-l'accueil, dans « À compléter », avec l'historique et les horaires ; un rappel écarté ne revient plus, ni là ni en
-bandeau. Un **coach** dit d'abord s'il a une montre Garmin : sans montre, la mise en route s'arrête là, rien ne lui est
-demandé et Foulée s'ouvre sur « Mes élèves », jusqu'au jour où il en relie une. Tant qu'il n'a rien dit, un coureur n'a ni VMA ni
+**La mise en route** (`static/js/mise-en-route.js`) s'ouvre juste après l'inscription : coach et partage, montre, coureur (la
+VMA, ou un temps sur 5 ou 10 km dont Foulée l'estime : `analysis.estimate_vma`), calendrier Garmin (« L'utilises-tu ? », puis
+le pas-à-pas en images), objectif. Elle reprend où on s'est arrêté. Ce qui manque reste sur l'accueil, dans « À compléter »,
+avec l'historique et les horaires ; un rappel écarté ne revient plus, ni là ni en bandeau.
+
+« **Quelle montre as-tu ?** » (`static/js/quelle-montre.js`) se répond en touchant un logo, et la réponse décide de la suite
+(`stepsFor`) : la liaison de cette marque ; puis, si COROS est ouverte à ce compte, « **As-tu un historique chez l'autre marque à
+importer ?** » ; pas de calendrier Garmin Connect pour une COROS, qui apporte le sien. « Une autre, ou pas de montre » retire aussi
+de l'accueil les rappels qui passent par elle. Les réponses sont gardées sur le serveur (`enligne_accueil.answers`). Un **coach** y
+répond d'abord : sans montre, la mise en route s'arrête là, rien ne lui est demandé et Foulée s'ouvre sur « Mes élèves », jusqu'au
+jour où il en relie une.
+
+**Relier sa montre** se fait dans le même onglet (`static/js/relier.js`) : la page d'où l'on part accompagne la demande
+(`retour`, contrôlée par `hotes.place` : une page de Foulée et rien d'autre), et Garmin ou COROS y ramène, avec « ?relie=garmin » le
+temps de dire que c'est fait. Partie d'ailleurs (une séance envoyée avant d'avoir relié sa montre, la version installée), la
+liaison se finit sur une page à fermer. Tant qu'il n'a rien dit, un coureur n'a ni VMA ni
 horaires : ses séances s'affichent en %, sans allure inventée. Le nom du responsable et l'hébergeur affichés sur
 le site viennent de l'environnement du service (`FOULEE_RESPONSABLE`, `FOULEE_HEBERGEUR`), pas du dépôt.
 
@@ -306,7 +316,7 @@ compte choisit lui-même la bêta (Réglages → Application → Version bêta, 
 voit ce choix (colonne « Version » de la liste des comptes), peut le changer, et l'est toujours. L'interface lit
 `en_ligne.nouveautes` dans `/api/bootstrap`. La **version du serveur** (bêta ou stable) se choisit aussi dans `/admin`
 (carte « Bêta ») : écrite dans `DONNEES/canal-maj`, elle passe avant `FOULEE_CANAL` pour la mise à jour automatique. Une nouveauté validée rejoint les fonctions proposées en ligne (comme le
-connecteur Claude, le 30 novembre 2026, et les parcours, le 25 décembre) ; aucune en test pour l'instant.
+connecteur Claude, le 30 novembre 2026, et les parcours, le 25 décembre) ; en test pour l'instant : les montres COROS.
 
 **Le connecteur Claude en ligne** (`foulee/claude_en_ligne.py`, proposé à tous, retirable dans `/admin`) : les outils du connecteur de
 Claude Desktop, servis en MCP sur `https://app.<domaine>/mcp`, chacun sur l'espace du seul compte qui a autorisé
@@ -616,6 +626,11 @@ renouvelés par la synchro) sont chiffrés dans `relais.db` comme ceux de Garmin
   se voit tout de suite dans le calendrier de Foulée ; renvoyée le même jour elle se corrige, un autre jour elle s'y ajoute.
 - **Deux montres à la fois**, le temps d'en changer : les données se suivent, une sortie enregistrée par les deux ne compte qu'une
   fois, et le membre choisit où partent ses séances. Ne délie pas la Garmin : ce qu'elle a envoyé serait effacé.
+- **Une COROS d'avant sa Garmin** (`coros.PAST`) se relie juste pour ses anciennes séances : deux ans, à compter de la dernière, même
+  rangée depuis des mois. Ni ses nuits, ni son calendrier ; ses séances prévues partent toujours sur la Garmin, et une fois tout lu
+  Foulée ne retourne plus chez COROS. « En faire ma montre » (Réglages → Connexions) la reprend comme une montre entière.
+- **Une Garmin d'avant sa COROS** : sa liaison ne donne rien d'ancien, c'est la clé API personnelle qui importe l'historique. Une
+  sortie déjà venue de COROS laisse la place à celle de Garmin (`coros.sync.drop_twins`).
 
 `foulee/relais/montres.py` est le seul endroit qui sait quelle marque a chacun ; les autres modules passent par lui. Les réponses
 de COROS sont des phrases en anglais, et il renomme parfois ses outils sans prévenir. Pour voir ce que Foulée en comprend :

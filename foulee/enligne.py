@@ -77,7 +77,7 @@ from .enligne_pages import (
     signup_page,
     verify_page,
 )
-from .relais import club, coros, courriel, departs, espaces, garmin, notifs, service, store
+from .relais import club, coros, courriel, departs, espaces, garmin, hotes, notifs, service, store
 from .relais.app import SignInRefused, Throttle, client_ip, sign_in
 
 log = logging.getLogger("foulee.enligne")
@@ -445,8 +445,8 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
     # Le retour de COROS. Une adresse d'accord peut avoir été préparée par quelqu'un d'autre et envoyée à un membre : en
     # acceptant, il relierait sa montre au compte de l'autre. Si ce navigateur n'a pas ouvert le compte qui l'a demandée (c'est aussi le
     # cas de l'appli installée sur un iPhone, qui ne partage rien avec Safari), la page dit lequel et attend un oui.
-    def coros_back(request: Request, state: str, code: str, error: str, sure: bool) -> HTMLResponse:
-        here = {entry["id"] for entry in browser_accounts([request.cookies.get(COOKIE), *others_of(request)])}
+    def coros_back(request: Request, state: str, code: str, error: str, sure: bool):
+        here = [entry["id"] for entry in browser_accounts([request.cookies.get(COOKIE), *others_of(request)])]
         with store.session() as conn:
             waiting = coros.waiting_for(conn, state)
             if waiting and code and not error and not sure and waiting["id"] not in here:
@@ -455,7 +455,12 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
                 result = coros.complete(conn, state, code, error)
             except garmin.GarminError as exc:
                 result = {"ok": False, "titre": "Liaison avec COROS impossible", "texte": str(exc)}
-        return coros_page(result, bool(waiting) and waiting["id"] in here)
+        if waiting is None:                              # expiré : plus rien ne dit d'où il venait, sinon l'accueil
+            return coros_page(result, "/" if here else None)
+        where = waiting["retour"] if here[:1] == [waiting["id"]] else None     # le compte ouvert ici est bien celui qui l'a demandé
+        if where and result["ok"]:
+            return RedirectResponse(hotes.linked(where, "coros"), status_code=303)
+        return coros_page(result, f"/{where}" if where else None)
 
     @app.get(coros.CALLBACK_PATH, response_class=HTMLResponse)
     def coros_return(request: Request, state: str = "", code: str = "", error: str = ""):
@@ -492,12 +497,12 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
             return {"compte": store.account_dict(row, conn), "garmin": garmin.status(conn, row), "coros": coros.status(conn, row)}
 
     @app.post("/api/en-ligne/garmin/relier")
-    def garmin_link(request: Request) -> dict:
+    def garmin_link(request: Request, payload: dict | None = Body(None)) -> dict:  # noqa: B008
         account = _need(request)
 
         def action():
             with store.session() as conn:
-                return {"adresse": garmin.authorize_url(conn, account["id"])}
+                return {"adresse": garmin.authorize_url(conn, account["id"], back=hotes.place((payload or {}).get("retour")))}
         return relay_call(action)
 
     @app.put("/api/en-ligne/garmin/donnees")
@@ -547,8 +552,9 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
         return coros_action(request, action)
 
     @app.post("/api/en-ligne/coros/relier")
-    def coros_link(request: Request) -> dict:
-        return coros_action(request, lambda conn, account_id: {"adresse": coros.authorize_url(conn, account_id)})
+    def coros_link(request: Request, payload: dict | None = Body(None)) -> dict:  # noqa: B008
+        back, past = hotes.place((payload or {}).get("retour")), (payload or {}).get("historique") is True
+        return coros_action(request, lambda conn, account_id: {"adresse": coros.authorize_url(conn, account_id, back=back, past=past)})
 
     @app.put("/api/en-ligne/coros")
     def coros_options(request: Request, payload: dict = Body(...)) -> dict:  # noqa: B008
@@ -665,14 +671,15 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
 
     @app.put("/api/en-ligne/mise-en-route")
     def onboarding_seen(request: Request, payload: dict | None = Body(None)) -> dict:  # noqa: B008
-        """Avec une étape : où il en est, pour reprendre là s'il ferme la page. Sans : la mise en route a été vue
-        (terminée ou passée), elle ne s'ouvre plus d'elle-même."""
+        """Avec une étape ou une réponse : où il en est, pour reprendre là s'il ferme la page. Sans rien : la mise en route a été
+        vue (terminée ou passée), elle ne s'ouvre plus d'elle-même."""
         account = _need(request)
         step = str((payload or {}).get("etape") or "")[:20]
         with espaces.using(account["id"]), db.session() as conn:
+            answered = enligne_accueil.answer(conn, payload or {})
             if step:
                 db.set_meta(conn, "mise_en_route_etape", step)
-            else:
+            elif not answered:
                 db.set_meta(conn, "mise_en_route", store.now())
                 db.delete_meta(conn, "mise_en_route_etape")
         return {"ok": True}

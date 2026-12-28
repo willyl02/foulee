@@ -41,6 +41,9 @@ PENDING_MINUTES = 20
 REFRESH_MARGIN = 5 * 86400                # l'accès dure 30 jours : renouvelé tranquillement par la synchro, pas au moment d'envoyer
 AHEAD_DAYS = 90                           # COROS : une séance se pose d'aujourd'hui à dans 90 jours
 KEEP_DAYS = 30                            # une séance envoyée est oubliée un mois après sa date
+# coros_liens.historique : une COROS d'avant sa Garmin, reliée juste pour ses anciennes séances. Ce n'est pas sa montre : rien n'y est
+# envoyé, et une fois tout lu Foulée n'y retourne plus
+PAST, PAST_READ = 1, 2
 PLAN_KEYS = "plan-%"                      # la clé d'une séance de plan (coach.send_my_plan_week), pour LIKE
 
 # Posé par l'appli en ligne : lance la première synchro d'un compte tout juste relié
@@ -108,17 +111,37 @@ def _account_of_space() -> int | None:
     return int(found.group(1)) if found else None
 
 
-def connected() -> bool:
-    """L'espace courant a-t-il une montre COROS à lire ? (appelé à chaque synchro : une lecture, pas plus)"""
+def _space_link() -> sqlite3.Row | None:
+    """La liaison de l'espace courant, si la nouveauté lui est ouverte (appelé à chaque synchro : une lecture, pas plus)."""
     account_id = _account_of_space()
     if account_id is None or not store.db_path().exists():
-        return False
+        return None
     with store.session() as conn:
-        return link_row(conn, account_id) is not None and is_open(conn, account_id)
+        return link_row(conn, account_id) if is_open(conn, account_id) else None
 
 
-def authorize_url(conn: sqlite3.Connection, account_id: int, proposal_id: int | None = None, vma: float | None = None) -> str:
-    """Prépare l'accord (et la séance qui attend), et renvoie l'adresse de COROS."""
+def connected() -> bool:
+    """L'espace courant a-t-il une montre COROS à lire ?"""
+    row = _space_link()
+    return row is not None and row["historique"] != PAST_READ
+
+
+def only_past() -> bool:
+    """… reliée seulement pour ses anciennes séances ?"""
+    row = _space_link()
+    return row is not None and row["historique"] == PAST
+
+
+def past_read() -> None:
+    """Les anciennes séances de l'espace courant sont toutes là, avec leurs fichiers."""
+    with store.session() as conn:
+        conn.execute("UPDATE coros_liens SET historique = ? WHERE compte_id = ? AND historique = ?", (PAST_READ, _account_of_space(), PAST))
+
+
+def authorize_url(conn: sqlite3.Connection, account_id: int, proposal_id: int | None = None, vma: float | None = None,
+                  back: str | None = None, past: bool = False) -> str:
+    """Prépare l'accord (et la séance qui attend), et renvoie l'adresse de COROS. ``back`` : la page de Foulée où revenir
+    (``hotes.place``). ``past`` : juste pour ses anciennes séances (``PAST``)."""
     if not is_open(conn, account_id):
         raise CorosRefusal("Les montres COROS arrivent bientôt dans Foulée : c'est encore à l'essai.", 403)
     try:
@@ -128,8 +151,8 @@ def authorize_url(conn: sqlite3.Connection, account_id: int, proposal_id: int | 
     limit = (store.local_now() - timedelta(minutes=PENDING_MINUTES)).isoformat(sep=" ")
     conn.execute("DELETE FROM coros_attentes WHERE cree_le < ? OR compte_id = ?", (limit, account_id))
     state, check = client.secrets.token_urlsafe(24), client.verifier()
-    conn.execute("INSERT INTO coros_attentes(etat, compte_id, verificateur, client_id, proposition_id, vma_kmh, cree_le) "
-                 "VALUES (?,?,?,?,?,?,?)", (state, account_id, check, client_id, proposal_id, vma, store.now()))
+    conn.execute("INSERT INTO coros_attentes(etat, compte_id, verificateur, client_id, proposition_id, vma_kmh, cree_le, retour, historique) "
+                 "VALUES (?,?,?,?,?,?,?,?,?)", (state, account_id, check, client_id, proposal_id, vma, store.now(), back, PAST if past else 0))
     return client.authorize_url(client_id, redirect_uri(), state, check)
 
 
@@ -139,10 +162,10 @@ def _pending(conn: sqlite3.Connection, state: str | None) -> sqlite3.Row | None:
 
 
 def waiting_for(conn: sqlite3.Connection, state: str | None) -> dict | None:
-    """Le compte (numéro, nom) auquel cet accord reliera une montre ; None s'il a expiré ou déjà servi."""
+    """Le compte (numéro, nom) auquel cet accord reliera une montre, et la page d'où il est parti ; None s'il a expiré ou déjà servi."""
     pending = _pending(conn, state)
     row = conn.execute("SELECT id, nom FROM comptes WHERE id = ?", (pending["compte_id"],)).fetchone() if pending else None
-    return dict(row) if row else None
+    return {**dict(row), "retour": pending["retour"]} if row else None
 
 
 def complete(conn: sqlite3.Connection, state: str | None, code: str | None, error: str | None) -> dict:
@@ -163,18 +186,21 @@ def complete(conn: sqlite3.Connection, state: str | None, code: str | None, erro
         if exc.access_refused:                       # l'inscription a pu être oubliée par COROS : on en refera une
             conn.execute("DELETE FROM meta WHERE key = ?", (APP_KEY,))
         return {"ok": False, "titre": "Liaison avec COROS impossible", "texte": f"{exc} Relance la liaison depuis Foulée."}
-    first = link_row(conn, account_id) is None
-    conn.execute("INSERT INTO coros_liens(compte_id, jetons, relie_le) VALUES (?,?,?) ON CONFLICT(compte_id) DO UPDATE SET "
-                 "jetons = excluded.jetons, relie_le = excluded.relie_le, refus_le = NULL",
-                 (account_id, garmin._seal(tokens), store.now()))
+    before = link_row(conn, account_id)
+    past = PAST if pending["historique"] and (before is None or before["historique"]) else 0     # déjà sa montre : elle le reste
+    # Reliée pour son passé, elle ne reçoit rien ; reliée comme sa montre, c'est la nouvelle : ses séances partent dessus. Reliée de
+    # nouveau, ses choix d'avant tiennent
+    main = 0 if past else 1 if before is None or before["historique"] else before["principale"]
+    conn.execute("INSERT INTO coros_liens(compte_id, jetons, relie_le, principale, historique) VALUES (?,?,?,?,?) ON CONFLICT(compte_id) "
+                 "DO UPDATE SET jetons = excluded.jetons, relie_le = excluded.relie_le, refus_le = NULL, principale = excluded.principale, "
+                 "historique = excluded.historique", (account_id, garmin._seal(tokens), store.now(), main, past))
     conn.commit()
-    log.info("Compte %s relié à COROS", account_id)
-    _in_space(account_id, _arrive)
-    if on_linked is not None:
-        store.after_commit(conn, lambda: on_linked(account_id))
+    log.info("Compte %s relié à COROS%s", account_id, " pour ses anciennes séances" if past else "")
+    _begin(conn, account_id)
     done = {"ok": True, "titre": "Compte COROS relié",
-            "texte": "C'est fait. " + ("Tes séances et tes nuits arrivent dans Foulée dans quelques minutes, les plus récentes "
-                                       "d'abord." if first else "Tout repart comme avant.")}
+            "texte": "C'est fait. " + ("Tes anciennes séances arrivent dans Foulée, les plus récentes d'abord." if past else
+                                       "Tes séances et tes nuits arrivent dans Foulée dans quelques minutes, les plus récentes d'abord."
+                                       if before is None else "Tout repart comme avant.")}
     if pending["proposition_id"]:
         row = conn.execute("SELECT * FROM propositions WHERE id = ? AND eleve_id = ?",
                            (pending["proposition_id"], account_id)).fetchone()
@@ -187,6 +213,13 @@ def complete(conn: sqlite3.Connection, state: str | None, code: str | None, erro
                 done["texte"] = (f"Ton compte est relié, et la séance « {row['titre']} » est dans ton calendrier COROS pour le "
                                  f"{day_text(sent['date'], weekday=False)}. Ouvre l'appli COROS pour qu'elle passe sur ta montre.")
     return done
+
+
+def _begin(conn: sqlite3.Connection, account_id: int) -> None:
+    """Tout juste reliée : son espace le sait, et la première lecture part sans attendre la prochaine synchro."""
+    _in_space(account_id, _from_the_start if link_row(conn, account_id)["historique"] else _arrive)
+    if on_linked is not None:
+        store.after_commit(conn, lambda: on_linked(account_id))
 
 
 def _in_space(account_id: int, change: Callable[[sqlite3.Connection], None]) -> None:
@@ -204,20 +237,35 @@ def _in_space(account_id: int, change: Callable[[sqlite3.Connection], None]) -> 
         log.exception("Espace %s non mis à jour après un échange avec COROS", account_id)
 
 
-def _arrive(space: sqlite3.Connection) -> None:
-    """Le calendrier vient avec la montre ; et si l'espace avait noté que COROS refusait l'accès, ce n'est plus vrai."""
+def _allowed(space: sqlite3.Connection) -> None:
+    """L'espace avait noté que COROS refusait l'accès : ce n'est plus vrai."""
     from .. import db
     from ..coros import sync
 
     db.delete_meta(space, sync.REFUSED)
+
+
+def _from_the_start(space: sqlite3.Connection) -> None:
+    """Une montre d'avant : ses séances se lisent en entier, même si une première lecture n'avait rien trouvé de récent."""
+    from .. import db
+    from ..coros import sync
+
+    _allowed(space)
+    db.delete_sync_state(space, sync.SOURCE, "seances")
+
+
+def _arrive(space: sqlite3.Connection) -> None:
+    """Le calendrier vient avec la montre."""
+    from ..coros import sync
+
+    _allowed(space)
     sync.arrive(space)
 
 
 def _leave(space: sqlite3.Connection) -> None:
-    from .. import db
     from ..coros import sync
 
-    db.delete_meta(space, sync.REFUSED)
+    _allowed(space)
     sync.leave(space)
 
 
@@ -322,16 +370,23 @@ def status(conn: sqlite3.Connection, account: sqlite3.Row) -> dict:
     row = link_row(conn, account["id"])
     return {"ouvert": is_open(conn, account["id"]), "relie": row is not None, "relie_le": row["relie_le"] if row else None,
             "refus": row["refus_le"] if row else None, "principale": bool(row["principale"]) if row else True,
+            # reliée juste pour ses anciennes séances ; « fini » : elles sont toutes là
+            "historique": bool(row and row["historique"]), "fini": bool(row and row["historique"] == PAST_READ),
             "coach_peut_envoyer": bool(row["coach_peut_envoyer"]) if row else True,
             "garmin": garmin.link_row(conn, account["id"]) is not None}
 
 
 def set_options(conn: sqlite3.Connection, account_id: int, *, main: bool | None = None, coach_allowed: bool | None = None) -> None:
-    if link_row(conn, account_id) is None:
+    row = link_row(conn, account_id)
+    if row is None:
         raise CorosRefusal("Relie d'abord ton compte COROS.")
     for column, value in (("principale", main), ("coach_peut_envoyer", coach_allowed)):
         if value is not None:
             conn.execute(f"UPDATE coros_liens SET {column} = ? WHERE compte_id = ?", (int(value), account_id))
+    if main and row["historique"]:                   # celle d'avant redevient la sienne : ses nuits et son calendrier viennent aussi
+        conn.execute("UPDATE coros_liens SET historique = 0 WHERE compte_id = ?", (account_id,))
+        conn.commit()
+        _begin(conn, account_id)
 
 
 # ---------------------------------------------------------------- les envois
