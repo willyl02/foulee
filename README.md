@@ -16,9 +16,9 @@ les coureurs d'un club et leurs coachs.
 | Changer le code | plus bas : [Faire évoluer Foulée](#faire-évoluer-foulée), et `CLAUDE.md` |
 | La version à installer (Windows, Mac, serveur à la maison) | [tout en bas](#la-version-installée-plus-suivie) : elle n'est plus suivie depuis la 0.8.6 |
 
-## Les nouveautés de la 1.0.0 (décembre 2026)
+## Les nouveautés de la 1.1.0 (décembre 2026)
 
-L'essentiel, avec celles de la 0.9.0 sortie deux jours plus tôt ; le reste est dans l'[historique des versions](CHANGELOG.md).
+L'essentiel, avec celles de la 1.0.0 et de la 0.9.0, sorties la même semaine ; le reste est dans l'[historique des versions](CHANGELOG.md).
 
 - **Ma séance du jour**, sur l'Accueil : ce que ton coach a prévu, tes allures, ta forme, et le bon créneau selon la météo et
   tes horaires. Le soir, l'allure visée face à celle de chaque répétition.
@@ -28,7 +28,10 @@ L'essentiel, avec celles de la 0.9.0 sortie deux jours plus tôt ; le reste est 
 - **« M'avertir sur ce téléphone »** : une séance ou un message de ton coach arrive en notification, sans autre appli.
 - **Des plans d'entraînement** jusqu'à ta course, du 5 km au marathon, que ton coach ou toi réglez au curseur.
 - **Des parcours** : des boucles faites pour ta séance, dans la zone que tu dessines, avec les chemins que tu n'as
-  pas pris depuis longtemps. Et l'allure à tenir, kilomètre par kilomètre, sur le parcours de ta course.
+  pas pris depuis longtemps. Un endroit ne te plaît pas ? Attrape le tracé et tire-le ailleurs. Et « Explorer » pose toutes tes
+  sorties sur une seule carte de chaleur.
+- **« Quelle montre as-tu ? »** : la mise en route commence par là, et te ramène à la même étape une fois ton compte relié. Les
+  montres COROS sont en test, pour quelques comptes.
 - **« À voir d'abord »**, pour les coachs : qui a besoin d'eux passe devant, avec la raison.
 - **Ta semaine, le dimanche**, en cinq lignes par e-mail.
 - **« Télécharger mes données »** et **« Supprimer mon compte »**, sans rien demander à personne.

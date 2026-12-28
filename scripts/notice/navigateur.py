@@ -75,7 +75,7 @@ def shot(page, name, *, full=False, clip=None, element=None):
     print("capture", name)
 
 
-def crop(page, name, selector, *, width=470, ratio=2.3, down=0):
+def crop(page, name, selector, *, width=470, ratio=2.3):
     """Le haut d'un bloc, au format des vignettes de la présentation (« Ton compte, pas à pas »)."""
     if ONLY and name not in ONLY:
         return
@@ -83,7 +83,7 @@ def crop(page, name, selector, *, width=470, ratio=2.3, down=0):
     box = page.locator(selector).first.bounding_box()
     width = min(width, box["width"])
     page.screenshot(path=str(OUT / f"{name}.jpg"), type="jpeg", quality=88,
-                    clip={"x": box["x"] - 8, "y": box["y"] - 6 + down, "width": width + 16, "height": (width + 16) / ratio})
+                    clip={"x": box["x"] - 8, "y": box["y"] - 6, "width": width + 16, "height": (width + 16) / ratio})
     print("capture", name)
 
 
@@ -115,12 +115,15 @@ def go(page, url, wait=2600):
 
 def busy_day(page, watched=False):
     """Le dernier jour où Camille a couru ce qui était prévu : la démo n'a pas une séance tous les jours. ``watched`` : celui de
-    la séance que sa montre a suivie étape par étape (demo_en_ligne.py, « Variation d'allures »)."""
+    la séance que sa montre a suivie étape par étape (demo_en_ligne.py, « Variation d'allures ») ; sinon une séance à répétitions,
+    qui a quelque chose à montrer (le lundi, la dernière est la sortie longue du dimanche : un seul bloc)."""
     return page.evaluate("""async (watched) => {
       for (let back = 0; back < 21; back += 1) {
         const at = new Date(); at.setDate(at.getDate() - back);
         const iso = at.toLocaleDateString("sv");
-        if ((await (await fetch(`/api/jour?day=${iso}`)).json()).faites.some((a) => a.prevue && (a.etapes?.source === "montre") === watched)) return iso;
+        const d = await (await fetch(`/api/jour?day=${iso}`)).json();
+        if (d.faites.some((a) => a.prevue && (a.etapes?.source === "montre") === watched)
+          && (watched || d.prevues.some((p) => (p.blocs || []).some((b) => b.repetitions > 1)))) return iso;
       }
       return null; }""", watched)
 
@@ -133,7 +136,10 @@ DAY = """([moment, jour]) => { const real = window.fetch; window.fetch = async (
   const d = await (await real(found[1] ? url : `/api/jour?day=${jour}`, options)).json();
   const today = new Date(), later = new Date(today); later.setDate(today.getDate() + 2);
   const next = { date: later.toLocaleDateString("sv"), titre: "Seuil 3 × 10 min", type: "seance", sport: "course", minutes: 64 };
-  if (!found[1]) d.date = today.toLocaleDateString("sv");
+  if (!found[1]) {                                  // la date et le poste, eux, sont ceux d'aujourd'hui
+    d.date = today.toLocaleDateString("sv");
+    d.poste = (await (await real("/api/jour", options)).json()).poste;
+  }
   if (found[1]) {
     const late = [...document.querySelectorAll(".tile--jour .tile-sub")].some((s) => /1[2-9]:00–/.test(s.textContent));
     d.creneau = late ? { debut: "11:00", fin: "12:00", raison: "avant ton poste, sans pluie annoncée, de jour" }

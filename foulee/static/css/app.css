@@ -3352,6 +3352,7 @@ details.co-foldcard > summary:focus-visible { outline: 2px solid var(--focus); o
 .at-comment > b { display: block; }
 .at-comment p { margin: 6px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); white-space: pre-line; overflow-wrap: anywhere; }
 .at-actions { display: grid; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hair); }
+.at-actions [data-send] { display: grid; gap: 10px; }
 .at-save, .at-send { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .at-send .field { margin: 0; width: 170px; }
 .at-send-hint { margin: 0 !important; }

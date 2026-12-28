@@ -4,6 +4,37 @@ Les versions « bêta » (par exemple 0.4.0b1) sont des avant-premières : elles
 sur le canal bêta (Réglages → Application → Mises à jour → « Recevoir les versions bêta »), puis sortent en
 version stable une fois éprouvées.
 
+## 1.1.0 — 28 décembre 2026
+
+Un parcours se corrige à la main, tes sorties se superposent sur une seule carte, la mise en route te demande quelle montre tu
+as, et les montres COROS entrent en test.
+
+Parcours :
+
+- **Un endroit ne te plaît pas ? Attrape le tracé et tire-le** vers une autre route. Il la suit, et seul ce qui entoure ta main
+  change. La distance, le temps, le sol et le profil se recalculent pendant le geste.
+- **Tes retouches t'attendent** : tu regardes une autre proposition, tu reviens, tout est là. Des flèches annulent et rétablissent,
+  geste par geste.
+- **« Explorer » est une vraie carte de chaleur** : tes sorties telles que ta montre les a tracées, l'une sur l'autre. En orange,
+  une fois ; presque noir, ton chemin de tous les jours. Et les chemins que tu n'as jamais pris.
+- **« Route » veut dire route** : à 0 % de chemin, plus de sentier, et bien moins de zigzags dans les rues parallèles.
+- **Pendant la recherche**, un panneau au milieu de la carte dit où Foulée en est.
+
+Ta montre :
+
+- **« Quelle montre as-tu ? »** : la mise en route le demande, tu touches un logo. Et quand tu as relié ton compte, tu reviens à
+  la même étape.
+- **Les montres COROS, en test** pour quelques comptes : leurs séances, leurs nuits et leur calendrier arrivent dans Foulée, et tes
+  séances partent dessus. Une COROS d'avant ta Garmin se relie juste pour ses anciennes séances.
+- **Un petit logo** devant « Garmin » et « COROS », partout dans Foulée.
+
+Et aussi :
+
+- **Ta séance du jour dit d'où elle vient** : de ton coach, de ton plan, de ton calendrier Garmin. Et celle que tu supprimes dans
+  Garmin Connect s'en va à la synchro suivante, même le jour même.
+- **Une semaine de « Mes plans »** envoyée sur ta montre ne s'affiche plus deux fois.
+- **« Découplage »** : un petit « ? » dit ce que mesure ce chiffre, et comment le lire.
+
 ## 1.0.0 — 27 décembre 2026
 
 Deux jours après la 0.9.0, deux grosses nouveautés de plus : ta séance se lit étape par étape, et l'Atelier course est refait.

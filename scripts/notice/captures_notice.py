@@ -361,12 +361,11 @@ def coach(browser):
     go(page, APP + "/#/coach/proposer?type=renfo", 5000)
     part(page, "coach-proposer-renfo", ".at", height=1000)
     go(page, APP + "/#/coach", 3000)
-    page.locator('a[href^="#/coach/eleve/"]').first.click()
+    page.locator(".co-student", has_text="Camille").first.locator('a[href^="#/coach/eleve/"]').first.click()   # la page met d'abord qui en a besoin
     page.wait_for_timeout(3500)
     link = page.locator('a[href*="/seance/"]', has_text="Variation").first    # celle qui a ses fractions et ses allures visées
-    if link.count():
-        link.click()
-        page.wait_for_timeout(3500)
+    if link.count():                                    # par son adresse : plus ancienne, elle est dans une liste repliée
+        go(page, f"{APP}/{link.get_attribute('href')}", 4000)
         shot(page, "coach-seance")
     ctx.close()
 

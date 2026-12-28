@@ -60,7 +60,7 @@ with sync_playwright() as p:
     page.click('[data-brand="garmin"]')
     page.wait_for_timeout(1500)
     step(page, "mer-montre")
-    crop(page, "pas-montre", ".tuto-fig img", down=200)  # les interrupteurs à laisser activés
+    crop(page, "pas-montre", ".marques")            # le logo à toucher, et ce qui vient dessous
     page.click("[data-skip]")
     page.wait_for_timeout(1500)
     page.click("[data-vma-help] summary")
