@@ -94,7 +94,7 @@ export function minutes(s) {
   let sec = (s.echauffement ? 300 : 0) + (s.etirements ? 300 : 0);
   const one = (e) => {
     const m = /^(\d+)(?:\s*à\s*\d+)?\s*s\b/i.exec(e.reps || "");
-    return (m ? Number(m[1]) : 40) * (/par (jambe|côté|bras)/i.test(e.reps || "") ? 2 : 1);
+    return (m ? Number(m[1]) : 40) * (/par (jambe|côté|bras|pied|main)/i.test(e.reps || "") ? 2 : 1);
   };
   const pieces = morceaux(s).filter((p) => p.exercices.length);
   pieces.forEach((p, i) => {

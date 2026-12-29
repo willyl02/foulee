@@ -927,7 +927,7 @@ def seconds_of(exercise: dict, sets: int | None = None) -> int:
     récup entre les séries, et 30 s pour passer au suivant. La même règle que l'Atelier à l'écran (atelier.js)."""
     reps = str(exercise.get("reps") or "")
     held = re.match(r"(\d+)(?:\s*à\s*\d+)?\s*s\b", reps, re.I)
-    once = (int(held.group(1)) if held else 40) * (2 if re.search(r"par (jambe|côté|bras)", reps, re.I) else 1)
+    once = (int(held.group(1)) if held else 40) * (2 if re.search(r"par (jambe|côté|bras|pied|main)", reps, re.I) else 1)
     sets = sets or int(exercise.get("series") or 1)
     return sets * once + max(0, sets - 1) * int(exercise.get("recup_s") or 0) + 30
 

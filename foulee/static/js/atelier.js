@@ -13,6 +13,8 @@ import { icon } from "./icons.js";
 import { allMuscles, avoided, drawPicker, entryOf, gearDialog, limitsSummary, loadCatalogue, RUNNER_MUSCLES } from "./atelier-renfo.js";
 import { suggestNames } from "./atelier-suggest.js";
 import { BLOC, deplacer, MAX_TOURS, minutes as renfoMinutes, morceaux, rang, ranger, series as setsOf, titreBloc, TRANSITION } from "./renfo-blocs.js";
+import { assembler, dire, lire, nombre, options as modesReps, modeDe } from "./renfo-reps.js";
+import { aideHTML } from "./explique.js";
 import { animButton, drawThumbs, installAnimTips, thumbHTML, tipOf } from "./renfo-anim.js";
 import { openDialog } from "./editor.js";
 import { bodyMap, legend, mark } from "./bodymap.js";
@@ -50,6 +52,14 @@ const draftId = () => `brouillon-${Math.random().toString(36).slice(2, 10)}`;
 const recall = (key, fallback) => { try { return localStorage.getItem(`atelier.${key}`) ?? fallback; } catch { return fallback; } };
 const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 const remember = (key, value) => { try { localStorage.setItem(`atelier.${key}`, value); } catch { /* tant pis */ } };
+
+const AIDE_REPS = { titre: "Combien, et de quel côté ?",
+  texte: `Un nombre (15), ou une fourchette (8 à 12) : fais ce que tu peux entre les deux.
+
+Par jambe, par bras, par côté : une série, ce sont les deux côtés. Ta montre fait 15 à gauche, puis 15 à droite, et la récup vient après les deux.
+
+En secondes : ta montre décompte.` };
+const AIDE_LAP = "La montre attend que tu appuies sur sa touche Lap pour passer à la suite. Touche encore pour revenir à un temps.";
 
 const blankRun = (...blocs) => ({ id: draftId(), titre: "", sport: "course", consigne: "", blocs: clone(blocs) });
 const blankRenfo = (conf) => ({ id: draftId(), titre: "", consigne: "", echauffement: conf.echauffement !== false, etirements: conf.etirements !== false, exercices: [], circuits: [] });
@@ -310,7 +320,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         ...(kg > 0 ? { charge_kg: Math.round(Math.min(kg, 500) * 2) / 2 } : {}),
         nom: row.querySelector("[data-r=nom]").value.trim(),
         series: Math.max(1, Math.min(10, Number(row.querySelector("[data-r=series]").value) || 1)),
-        reps: row.querySelector("[data-r=reps]").value.trim(),
+        reps: repsOf(row),
         recup_s: Math.max(0, Math.min(600, Number(row.querySelector("[data-r=recup]").value) || 0)),
         ...(row.querySelector("[data-lap]").getAttribute("aria-pressed") === "true" ? { recup_libre: true } : {}),
       };
@@ -322,6 +332,19 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       return e;
     }).filter((e) => e.nom);
   }
+  const repsOf = (row) => assembler(row.querySelector("[data-r=nb]").value, row.querySelector("[data-r=mode]").value, row.querySelector("[data-r=reste]")?.value || "");
+  /** Sous la case : « 15 à gauche, puis 15 à droite », ce qui l'accompagne (« tenir 3 s »), ou ce qui ne va pas. */
+  function saidReps(reps) {
+    const { texte, attention } = dire(reps);
+    const reste = lire(reps)?.reste || "";
+    return `${texte ? `<span class="${attention ? "rs-mal" : ""}">${F.escape(texte)}</span>` : ""}${reste ? `<span class="rs-reste"><input type="hidden" data-r="reste" value="${F.escape(reste)}">${F.escape(reste.replace(/^[,;(]\s*|\)$/g, ""))}<button type="button" data-reste-off title="Retirer cette précision" aria-label="Retirer « ${F.escape(reste.replace(/^[,;(]\s*|\)$/g, ""))} »">${icon("close")}</button></span>` : ""}`;
+  }
+  const repsHTML = (reps) => {
+    const x = lire(reps);
+    return `<div class="rs-cell rs-c-reps"><small>${aideHTML("Répétitions ou durée", AIDE_REPS)}</small>
+      <span class="rs-reps"><input type="text" inputmode="text" data-r="nb" maxlength="40" value="${F.escape(x ? nombre(x) : reps || "")}" placeholder="15" aria-label="Combien (15, ou 8 à 12)"><select data-r="mode" aria-label="Répétitions ou secondes, et de quel côté">${modesReps(reps)}</select></span>
+      <span class="rs-dit" data-dit>${saidReps(reps)}</span></div>`;
+  };
   /** La place d'une ligne dans la séance : une ligne encore sans nom n'y est pas (readRenfo la laisse de côté). */
   function placeOf(row) {
     return [...$("[data-list]").querySelectorAll("[data-row]")].filter((r) => r.querySelector("[data-r=nom]").value.trim()).indexOf(row);
@@ -343,15 +366,15 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const restName = (bloc) => (bloc ? "Transition (s)" : "Récup (s)");
     // le nom de chaque case, au-dessus d'elle quand la séance tient sur deux lignes par exercice (écran étroit)
     const cell = (cls, label, field) => `<label class="rs-cell ${cls}"><small>${label}</small>${field}</label>`;
-    const head = (bloc) => `<div class="rs-head"><span class="rs-c-name">Exercice</span>${bloc ? "" : `<span class="rs-c-series">Séries</span>`}<span class="rs-c-reps">Répétitions ou durée</span><span class="rs-c-kg">Charge (kg)</span><span class="rs-c-recup">${restName(bloc)}</span></div>`;
+    const head = (bloc) => `<div class="rs-head"><span class="rs-c-name">Exercice</span>${bloc ? "" : `<span class="rs-c-series">Séries</span>`}<span class="rs-c-reps">${aideHTML("Répétitions ou durée", AIDE_REPS)}</span><span class="rs-c-kg">Charge (kg)</span><span class="rs-c-recup">${restName(bloc)}</span></div>`;
     let i = -1;
     // ``last`` : le dernier exercice d'un bloc. Après lui, c'est le repos du tour : sa transition reste gardée, cachée
     const line = (bloc) => (e, k, all) => { i += 1; const last = Boolean(bloc) && k === all.length - 1; const x = entryOf(CAT, e); const lacks = x && !gearOk(x.materiel, gearOf()); return `<div class="rs-row" data-row="${i}" data-garmin="${F.escape(e.garmin || "")}">
         ${thumbHTML(x)}<span class="rs-name"><input type="text" data-r="nom" maxlength="60" value="${F.escape(e.nom)}" aria-label="Exercice" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rs-suggest" aria-autocomplete="list" placeholder="Écris : squat, élastique, fessiers…">${animButton(x)}</span>
         ${bloc ? `<input type="hidden" data-r="series" value="${e.series}">` : cell("rs-c-series", "Séries", `<input type="number" data-r="series" min="1" max="10" value="${e.series}" aria-label="Séries">`)}
-        ${cell("rs-c-reps", "Répétitions ou durée", `<input type="text" data-r="reps" maxlength="40" value="${F.escape(e.reps || "")}" placeholder="15, 10 par jambe, 30 s" aria-label="Répétitions ou durée">`)}
+        ${repsHTML(e.reps || "")}
         ${cell("rs-c-kg", "Charge<i> (kg)</i>", `<input type="text" inputmode="decimal" data-r="kg" maxlength="6" value="${e.charge_kg ? String(e.charge_kg).replace(".", ",") : ""}" placeholder="—" aria-label="Charge en kilos">`)}
-        <div class="rs-cell rs-c-recup"><small>${last ? "Ensuite" : restName(bloc)}</small>${last ? `<span class="rs-apres">repos du tour</span>` : ""}<span class="rs-rest" ${last ? "hidden" : ""}><input type="number" data-r="recup" min="0" max="600" step="15" value="${e.recup_s ?? conf.recup_s ?? 45}" aria-label="${bloc ? "Transition" : "Récupération"} en secondes" ${e.recup_libre ? "hidden" : ""}><button type="button" class="rs-lap" data-lap="${i}" aria-pressed="${Boolean(e.recup_libre)}" title="${e.recup_libre ? "Revenir à une récup chronométrée" : "Récup libre : jusqu'à l'appui sur la touche Lap"}">${e.recup_libre ? "Touche Lap" : "Lap"}</button></span></div>
+        <div class="rs-cell rs-c-recup"><small>${last ? "Ensuite" : restName(bloc)}</small>${last ? `<span class="rs-apres">repos du tour</span>` : ""}<span class="rs-rest" ${last ? "hidden" : ""}><input type="number" data-r="recup" min="0" max="600" step="15" value="${e.recup_s ?? conf.recup_s ?? 45}" aria-label="${bloc ? "Transition" : "Récupération"} en secondes" ${e.recup_libre ? `readonly title="Touche ici pour revenir à un temps"` : ""}><button type="button" class="rs-lap" data-lap="${i}" aria-pressed="${Boolean(e.recup_libre)}" data-bulle="${AIDE_LAP}" data-bulle-titre="Jusqu'à la touche Lap">Lap</button></span></div>
         <span class="rs-tools">${lacks ? `<span class="co-mini rs-warn" title="${F.escape(`Matériel : ${gearText(x.materiel, CAT.labels)} — pas dans ton matériel`)}">${icon("warning")}</span>` : ""}${x && avoided(x, conf) ? `<span class="co-mini rs-warn" title="À éviter pour toi (Réglages → Renfo) : ⟳ pour un exercice proche">${icon("info")}</span>` : ""}${x && CAT ? `<button type="button" class="co-mini" data-swap="${i}" title="Remplacer par un exercice proche">${icon("sync")}</button>` : ""}<button type="button" class="co-mini" data-del-row="${i}" title="Retirer">${icon("trash")}</button><button type="button" class="co-mini rs-grip" data-grip="${i}" title="Glisse pour changer l'ordre (ou ↑ ↓ au clavier)" aria-label="Déplacer « ${F.escape(e.nom)} »">${icon("grip")}</button></span>
         <div class="rs-prog" data-prog="${i}" hidden></div>
       </div>`; };
@@ -539,7 +562,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     if (fresh) e.reps = entry.reps || e.reps;
     if (before !== (entry.cle || "")) delete e.charge_kg;
     drawRows();
-    $("[data-list]").querySelector(`[data-row="${at}"] [data-r=series], [data-row="${at}"] [data-r=reps]`)?.focus();
+    $("[data-list]").querySelector(`[data-row="${at}"] [data-r=series], [data-row="${at}"] [data-r=nb]`)?.focus();
   }
   function addExercise(entry) {
     readRenfo();
@@ -990,7 +1013,16 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       return;
     }
     const list = box.querySelector("[data-list]");
+    list.addEventListener("change", (e) => {
+      // la case quittée, ce qu'on y a tapé se range : « 15 jambe » devient 15, et « par jambe » dans le menu
+      if (!e.target.matches("[data-r=nb]")) return;
+      const row = e.target.closest("[data-row]"), reps = repsOf(row), x = lire(reps);
+      e.target.value = x ? nombre(x) : reps;
+      if (x) row.querySelector("[data-r=mode]").innerHTML = modesReps(reps);
+    });
     list.addEventListener("input", (e) => {
+      const said = e.target.matches("[data-r=nb], [data-r=mode]") && e.target.closest("[data-row]");
+      if (said) said.querySelector("[data-dit]").innerHTML = saidReps(repsOf(said));
       readRenfo();
       drawSide();
       // un autre nom : la vignette et le bouton ▷ suivent l'exercice écrit (ou disparaissent s'il n'a pas d'animation)
@@ -1054,7 +1086,15 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       const del = e.target.closest("[data-del-row]");
       const apply = e.target.closest("[data-apply]");
       const swap = e.target.closest("[data-swap]");
-      const lap = e.target.closest("[data-lap]");
+      // la touche Lap choisie, le temps reste là, grisé : le toucher y revient
+      const greyed = e.target.closest("[data-r=recup][readonly]");
+      const lap = e.target.closest("[data-lap]") || greyed;
+      if (e.target.closest("[data-reste-off]")) {
+        e.target.closest(".rs-reste").remove();
+        readRenfo();
+        drawSide();
+        return;
+      }
       const clicked = apply || lap || swap || del;
       if (!clicked) return;
       const at = placeOf(clicked.closest("[data-row]"));  // -1 : une ligne encore sans nom
@@ -1064,7 +1104,9 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         if (!x) return;
         if (x.recup_libre) delete x.recup_libre; else x.recup_libre = true;
         drawRows();
-        list.querySelector(`[data-lap="${at}"]`)?.focus();
+        const back = list.querySelector(greyed ? `[data-row="${at}"] [data-r=recup]` : `[data-lap="${at}"]`);
+        back?.focus();
+        if (greyed) back?.select();
         return;
       }
       if (apply) { applyAdvice(at); return; }

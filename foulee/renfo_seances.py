@@ -8,7 +8,7 @@ Une séance, telle que l'interface l'envoie et la garde :
      "circuits": [{"tours": 4, "repos_s": 60}, …]}
 Un « bloc » à l'écran est un circuit : les exercices qui portent son numéro (« circuit » : 0, 1…) s'enchaînent, une série
 chacun, et le tour recommence ; puis vient le bloc suivant. Un exercice sans numéro se fait en séries, comme d'habitude.
-« reps » se lit comme le dosage de la bibliothèque : « 15 », « 10 par jambe », « 8 à 12 », ou une durée « 30 s ».
+« reps » se lit comme le dosage de la bibliothèque : « 15 », « 10 par jambe », « 8 à 12 », ou une durée « 30 s » (read_reps).
 Sur la montre, chaque série est une étape « jusqu'à la touche Lap » qui dit l'exercice et ses répétitions, puis la
 récup ; une série en secondes est chronométrée. « 10 par jambe » : deux étapes de 10, une par côté. « recup_libre » : la récup dure elle aussi jusqu'à la touche Lap.
 """
@@ -48,20 +48,36 @@ def parse_dosage(dosage: str) -> tuple[int, str]:
     return int(match.group(1)), _text(match.group(2), 40)
 
 
-def _seconds(reps: str) -> int | None:
-    """« 30 s », « 30 à 45 s », « 45 sec » : une série chronométrée (la première valeur)."""
-    match = re.match(r"^(\d+)(?:\s*à\s*\d+)?\s*(s|sec|secondes?)$", reps.strip(), re.I)
-    return int(match.group(1)) if match else None
+REPS = re.compile(r"\s*([1-9]\d{0,2})(?:\s*(?:à|a|-|–|/)\s*([1-9]\d{0,2}))?"
+                  r"\s*(secondes?|sec|s|''|\"|minutes?|min|mn|'|répétitions?|repetitions?|r[ée]ps?\.?|fois|x)?"
+                  r"\s*(?:(?:par|/|pour|sur|à|de)?\s*(?:chaque|la|le)?\s*(côtés?|cotés?|cotes?|jambes?|bras|pieds?|mains?))?"
+                  r"\s*([,;(].*)?$", re.I)
 
 
-def split_side(reps: str) -> tuple[str, str | None]:
-    """« 10 par jambe » → (« 10 », « jambe ») ; « 30 s par côté » → (« 30 s », « côté ») ; « 12 » → (« 12 », None)."""
-    match = re.match(r"^(\d+(?:\s*à\s*\d+)?(?:\s*(?:s|sec|secondes?))?)\s*(?:par|/)\s*(côté|cote|jambe|bras|pied|main)s?$",
-                     reps.strip(), re.I)
+def read_reps(reps: str) -> dict | None:
+    """Ce que dit « 15 par jambe », même mal écrit (« 15 jambe », « 30s par coté », « 8-12 », « 1 min ») : le nombre (``bas``, et
+    ``haut`` pour une fourchette), en secondes ou non, le côté, et ce qui suit (« , tenir 3 s »). Pas de nombre : None.
+    La même lecture que ``lire`` à l'écran (renfo-reps.js)."""
+    match = REPS.match(reps or "")
     if not match:
-        return reps, None
-    side = match.group(2).lower()
-    return match.group(1), "côté" if side == "cote" else side
+        return None
+    first, second, word, side, rest = match.group(1), match.group(2), match.group(3) or "", (match.group(4) or "").lower(), match.group(5)
+    in_minutes = word != "''" and re.match(r"min|mn|'", word, re.I) is not None
+    values = sorted({int(x) * (60 if in_minutes else 1) for x in (first, second) if x})
+    return {"bas": values[0], "haut": values[1] if len(values) > 1 else None,
+            "secondes": in_minutes or re.match(r"s|'|\"", word, re.I) is not None,
+            "cote": None if not side else "côté" if side[0] == "c" else "bras" if side == "bras" else side.rstrip("s"),
+            "reste": (rest or "").strip()}
+
+
+def write_reps(reps: str) -> str:
+    """Le même, écrit toujours de la même façon : « 15 par jambe ». C'est ce texte que tout le reste relit."""
+    read = read_reps(reps)
+    if read is None:
+        return reps
+    text = f"{read['bas']}" + (f" à {read['haut']}" if read["haut"] else "") + (" s" if read["secondes"] else "")
+    text += f" par {read['cote']}" if read["cote"] else ""
+    return (text + (" " if read["reste"].startswith("(") else "") + read["reste"])[:40]
 
 
 def _reps_note(reps: str) -> str:
@@ -91,7 +107,7 @@ def clean(raw: Any) -> dict:
             rest = max(0, min(600, int(float(item.get("recup_s") or 0))))
         except (TypeError, ValueError):
             rest = 0
-        exercise = {"nom": _text(item.get("nom"), 60), "series": sets, "reps": _text(item.get("reps"), 40),
+        exercise = {"nom": _text(item.get("nom"), 60), "series": sets, "reps": write_reps(_text(item.get("reps"), 40)),
                     "recup_s": rest, "circuit": item.get("circuit")}  # le numéro de son bloc : _circuits le vérifie
         # l'exercice de la base de Garmin (catalogue de l'Atelier) : la montre l'affiche, et ses muscles sont connus
         if item.get("garmin") and renfo_catalogue.garmin_key_ok(item["garmin"]):
@@ -155,6 +171,7 @@ def as_done(session: Any) -> dict:
     except SessionError:
         circuits = []
     for e in items:
+        e["reps"] = write_reps(_text(e.get("reps"), 40))
         if circuits and "circuit" in e:
             e["series"] = circuits[e["circuit"]]["tours"]
     return {**{k: v for k, v in session.items() if k != "circuit"}, "exercices": items, "circuits": circuits}
@@ -187,16 +204,15 @@ def to_item(session: dict, day: str | None = None) -> dict:
         if key:
             block["garmin"] = key  # sur la montre (fichier .fit) : l'exercice de Garmin, son nom et son animation
         # « par côté » : la montre fait une étape par côté, chacune avec son compte
-        amount, side = split_side(e["reps"])
-        if side:
-            block["cote"] = side
-        seconds = _seconds(amount)
-        if seconds:
-            block["duree_min"] = round(seconds / 60, 2)
+        read = read_reps(e["reps"]) or {}
+        if read.get("cote"):
+            block["cote"] = read["cote"]
+        if read.get("secondes"):
+            block["duree_min"] = round(read["bas"] / 60, 2)
         else:
             block["libre"] = True  # jusqu'à la touche Lap : la série finie, on appuie
-            if re.fullmatch(r"\d{1,3}", amount) and block.get("garmin"):
-                block["reps"] = int(amount)  # la montre compte les répétitions (fichier .fit)
+            if read and not read["haut"] and block.get("garmin"):
+                block["reps"] = read["bas"]  # la montre compte les répétitions (fichier .fit)
             note = _reps_note(e["reps"])
             if note:
                 block["note"] = note

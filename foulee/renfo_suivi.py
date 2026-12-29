@@ -127,6 +127,8 @@ def advise(exercise: dict, done: list[dict], settings: dict | None = None) -> di
     out: dict[str, Any] = {"derniere": last, "fois": len(done), "meilleure_charge": best,
                            "record": beaten(last, done[1:])}  # la dernière fois a battu un record : le trophée
     when = datetime.fromisoformat(last["date"]).strftime("%d/%m")
+    side = re.search(r" par (?:jambe|côté|bras|pied|main)", exercise.get("reps") or "")
+    both = side.group(0) if side else ""  # « Appliquer » change le nombre, pas le côté
     span = _range(exercise.get("reps") or "")
     target_s = _seconds(exercise.get("reps") or "")
     if last["charge_kg"] and last["reps"]:
@@ -139,7 +141,7 @@ def advise(exercise: dict, done: list[dict], settings: dict | None = None) -> di
         elif last["reps"] >= high:
             new = last["charge_kg"] + _step(last["charge_kg"])
             out["conseil"] = {"texte": f"{did} : en haut de la fourchette, passe à {_fmt(new)} kg et repars à {low} "
-                                       "répétitions.", "charge_kg": new, "reps": str(low) if span else None}
+                                       "répétitions.", "charge_kg": new, "reps": f"{low}{both}" if span else None}
         elif last["reps"] < low:
             out["conseil"] = {"texte": f"{did} : sous la fourchette, garde {_fmt(last['charge_kg'])} kg (ou allège "
                                        "un peu) jusqu'à tenir toutes les séries.", "charge_kg": last["charge_kg"]}
@@ -150,7 +152,7 @@ def advise(exercise: dict, done: list[dict], settings: dict | None = None) -> di
         did = f"{last['series']} × {last['duree_s']} s le {when}"
         if target_s and last["duree_s"] >= target_s:
             more = last["duree_s"] + (5 if last["duree_s"] < 45 else 10)
-            out["conseil"] = {"texte": f"{did} : tenu, allonge à {more} s.", "reps": f"{more} s"}
+            out["conseil"] = {"texte": f"{did} : tenu, allonge à {more} s.", "reps": f"{more} s{both}"}
         else:
             out["conseil"] = {"texte": f"{did} : vise {target_s or last['duree_s']} s à chaque série."}
     elif last["reps"]:
@@ -161,8 +163,7 @@ def advise(exercise: dict, done: list[dict], settings: dict | None = None) -> di
                                                             limit=1, harder=True)), None)
             text = f"{did} : facile ? ajoute 2 répétitions"
             out["conseil"] = {"texte": text + (f", ou passe à « {harder['nom']} »." if harder else "."),
-                              "reps": str(last["reps"] + 2) + (" par jambe" if "jambe" in (exercise.get("reps") or "")
-                                                                else ""),
+                              "reps": f"{last['reps'] + 2}{both}",
                               **({"variante": {"nom": harder["nom"], "garmin": harder["cle"], "reps": harder["reps"]}}
                                  if harder else {})}
         else:

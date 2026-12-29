@@ -143,10 +143,8 @@ def test_per_side_exercises_make_one_step_per_side():
     from foulee import garmin_training, renfo_seances, renfo_suivi, workout_fit
     from foulee.relais import club
 
-    assert renfo_seances.split_side("10 par jambe") == ("10", "jambe")
-    assert renfo_seances.split_side("8 à 12 par bras") == ("8 à 12", "bras")
-    assert renfo_seances.split_side("30 s par cote") == ("30 s", "côté")
-    assert renfo_seances.split_side("20 alternés") == ("20 alternés", None)
+    assert renfo_seances.write_reps("10/jambe") == "10 par jambe" and renfo_seances.write_reps("30s par cote") == "30 s par côté"
+    assert renfo_seances.read_reps("8 à 12 par bras")["cote"] == "bras" and renfo_seances.read_reps("20 alternés") is None
     session = {"titre": "Côtés", "echauffement": False, "etirements": False, "exercices": [
         {"nom": "Bird dog", "series": 3, "reps": "10 par côté", "recup_s": 45},
         {"nom": "Planche latérale", "series": 2, "reps": "30 s par côté", "recup_s": 30}]}
