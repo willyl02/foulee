@@ -2779,6 +2779,7 @@ a.co-pl:hover { box-shadow: inset 3px 0 0 var(--good), 0 0 0 1px var(--base); }
 .co-paces td { padding: 7px 6px; border-bottom: 1px solid var(--hair); color: var(--ink); white-space: nowrap; }
 .co-paces td.f { font: 600 16px var(--font-figures); }
 .co-prevcard + .hint { margin-top: 10px; }
+.co-prevcard > .co-consigne { margin: 10px 0 2px; }
 .co-prevcard { border-radius: 12px; box-shadow: inset 0 0 0 1.5px var(--coach); padding: 12px; background: color-mix(in srgb, var(--coach) 4%, transparent); }
 .co-prevhead { margin-bottom: 8px; }
 .co-prevhead b { display: block; color: var(--ink); font-size: 15.5px; }

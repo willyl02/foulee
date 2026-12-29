@@ -59,3 +59,14 @@ const loop = { no: 0, tours: 2, repos_min: 1 };
 console.log(derouler([{ nom: "x", duree_min: 1, recup_min: 0.25, boucle: loop }, { nom: "y", libre: true, boucle: loop }, { nom: "z" }]).map((b) => b.nom || b.duree_min).join(" "));
 """).splitlines() == ["13 Bloc 1 : 4 tours, une série de chaque exercice, 60 s de repos après chaque tour",
                       "3[ab] 6 7 3[ab] false", "x 0.25 y 1 x 0.25 y 1 z"]
+
+
+def test_the_session_is_told_block_by_block(tmp_path):
+    """« Le déroulé » de l'Atelier, et ce que voit l'élève : les blocs avec leurs tours, puis les exercices en séries. Le dernier
+    d'un bloc n'a pas de transition : c'est le repos du tour."""
+    assert _module(tmp_path, SEANCE + """
+const { renfoHtml } = await import("./js/coach-ui.js");
+const said = renfoHtml({ ...seance(), echauffement: false, etirements: false }).replace(/<svg.*?<\\/svg>/gs, "").replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim();
+console.log(said);
+""").strip() == ("Bloc 1 : 4 tours, une série de chaque exercice, 60 s de repos après chaque tour a 30 s · transition 15 s b 30 s "
+                 "Bloc 2 : 2 tours, une série de chaque exercice c 30 s Puis, en séries d 3 × 30 s · récup 45 s")

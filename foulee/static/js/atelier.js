@@ -711,20 +711,22 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const s = S.renfo;
     if (pour) S.view = "seance";
     const chosen = pour ? pour.students.filter((x) => who.eleves.has(x.id)) : [];
-    const studentView = pour ? `<section class="coach-card at-preview"><h2>${icon("eye")}Ce que l'élève verra</h2>
+    // la séance d'un coup d'œil, exercice par exercice : ce que verra l'élève ; ou, pour soi, ce qui attend, bloc par bloc
+    const when = pour ? who.date : S.date.renfo;
+    const overview = `<section class="coach-card at-preview" data-deroule><h2>${pour ? `${icon("eye")}Ce que l'élève verra` : `${icon("layers")}Le déroulé`}</h2>
       <div class="co-prevcard"><div class="co-prevhead"><b>${F.escape(s.titre || "Titre de la séance")}</b>
-        <span>${F.escape([who.date ? F.dateLong(who.date) : "", chosen.length ? `pour ${chosen.length > 2 ? `${chosen.length} élèves` : chosen.map((x) => x.nom).join(" et ")}` : ""].filter(Boolean).join(" · "))}</span></div>
-        ${s.exercices.length ? renfoHtml(s, { anim: (e) => entryOf(CAT, e)?.anim, muscles: (e) => entryOf(CAT, e)?.muscles }) : `<p class="co-empty">Ajoute des exercices : ils s'affichent ici comme dans son calendrier.</p>`}
+        <span>${F.escape([when ? F.dateLong(when) : "", chosen.length ? `pour ${chosen.length > 2 ? `${chosen.length} élèves` : chosen.map((x) => x.nom).join(" et ")}` : ""].filter(Boolean).join(" · "))}</span></div>
+        ${s.exercices.length ? renfoHtml(s, { anim: (e) => entryOf(CAT, e)?.anim, muscles: (e) => entryOf(CAT, e)?.muscles }) : `<p class="co-empty">Ajoute des exercices : ils s'affichent ici${pour ? " comme dans son calendrier" : ", dans l'ordre"}.</p>`}
         ${s.consigne ? `<p class="co-consigne">« ${F.escape(s.consigne)} »</p>` : ""}</div>
-      <p class="hint">Dans son calendrier Foulée, exercice par exercice avec les dessins ; sur sa montre (si elle est reliée), chaque exercice de la base de Garmin, ses répétitions et sa charge.</p></section>` : "";
-    side.innerHTML = `${studentView}<section class="coach-card at-preview"><h2>${icon("balance")}${pour ? "La séance" : "Ta séance"}${pour ? "" : `<span class="at-streak" data-streak hidden></span>`}</h2>
+      ${pour ? `<p class="hint">Dans son calendrier Foulée, exercice par exercice avec les dessins ; sur sa montre (si elle est reliée), chaque exercice de la base de Garmin, ses répétitions et sa charge.</p>` : ""}</section>`;
+    side.innerHTML = `${pour ? overview : ""}<section class="coach-card at-preview"><h2>${icon("balance")}${pour ? "La séance" : "Ta séance"}${pour ? "" : `<span class="at-streak" data-streak hidden></span>`}</h2>
       <p class="at-sum">${s.exercices.length} exercice${s.exercices.length > 1 ? "s" : ""}${s.circuits?.length ? ` en ${s.circuits.length > 1 ? `${s.circuits.length} blocs` : `un bloc × ${s.circuits[0].tours}`}` : ""} · ${setsOf(s)} séries · ≈ ${renfoMinutes(s)} min</p>
       <div class="at-alert" data-alert hidden></div>
       ${CAT && !pour ? `<div class="segmented at-view" role="tablist" aria-label="Carte">${[["seance", "Ta séance"], ["semaine", "Ta semaine"], ["recup", "Récupération"]].map(([k, l]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${S.view === k}">${l}</button>`).join("")}</div>` : ""}
       <div class="at-bm" data-bm>${bm.html || ""}</div>
       <div data-recup ${S.view === "recup" ? "" : "hidden"}></div>
       <div data-week ${S.view === "semaine" ? "" : "hidden"}></div>
-      <div data-balance ${S.view === "seance" ? "" : "hidden"}><p class="hint">Calcul de l'équilibre…</p></div></section>`;
+      <div data-balance ${S.view === "seance" ? "" : "hidden"}><p class="hint">Calcul de l'équilibre…</p></div></section>${pour ? "" : overview}`;
     clearTimeout(balanceTimer);
     balanceTimer = setTimeout(async () => {
       const box = $("[data-balance]");
