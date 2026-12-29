@@ -12,7 +12,20 @@ from __future__ import annotations
 from typing import Any
 
 from . import deroule
-from .workout_fit import GENRE_NAMES, PACE_SPORTS, TOLERANCE, WorkoutError, boucle, branded, fin_de_boucle, intensity, rest_intensity, sides
+from .workout_fit import (
+    CHANGE,
+    GENRE_NAMES,
+    PACE_SPORTS,
+    TOLERANCE,
+    WorkoutError,
+    boucle,
+    branded,
+    change_min,
+    fin_de_boucle,
+    intensity,
+    rest_intensity,
+    sides,
+)
 
 PROVIDER = "Foulée"   # workoutProvider et workoutSourceId : 20 caractères au plus
 MAX_STEPS = 100       # Garmin : 100 étapes au plus par séance
@@ -110,6 +123,17 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
     order = 0
     loop: dict | None = None
     blocks = item.get("blocs") or []
+
+    def efforts(into: list[dict], how: str) -> None:
+        """La série du bloc en cours : une étape, ou une par côté avec le temps de changer."""
+        nonlocal order
+        for n, description in enumerate(descriptions):
+            if n and change_min(block):
+                order += 1
+                into.append(_step(order, pause, CHANGE, {"duree_min": change_min(block)}, {}))
+            order += 1
+            into.append(_step(order, how, description, block, target, exercises))
+
     for index, block in enumerate(blocks):
         genre = block.get("genre") or "corps"
         reps = max(1, min(50, int(block.get("repetitions") or 1)))
@@ -124,9 +148,7 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
                 loop = {"type": "WorkoutRepeatStep", "stepOrder": order, "repeatType": "REPEAT_UNTIL_STEPS_CMPLT",
                         "repeatValue": max(2, min(10, int(circuit["tours"]))), "steps": []}
                 steps.append(loop)
-            for description in descriptions:
-                order += 1
-                loop["steps"].append(_step(order, "INTERVAL", description, block, target, exercises))
+            efforts(loop["steps"], "INTERVAL")
             last = fin_de_boucle(item, blocks, index)
             rest = float(circuit.get("repos_min") or 0) if last else float(block.get("recup_min") or 0)
             lap = not last and not rest and block.get("recup_libre")
@@ -139,17 +161,12 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
                 loop = None
             continue
         if reps == 1:
-            for description in descriptions:
-                order += 1
-                steps.append(_step(order, intensity(genre, family).upper(), description, block, target, exercises))
+            efforts(steps, intensity(genre, family).upper())
             continue
         order += 1  # la boucle prend son numéro avant ses étapes, comme dans l'exemple de Garmin
         repeat = {"type": "WorkoutRepeatStep", "stepOrder": order, "repeatType": "REPEAT_UNTIL_STEPS_CMPLT",
                   "repeatValue": reps, "steps": []}
-        for description in descriptions:
-            order += 1
-            repeat["steps"].append(_step(order, "INTERVAL" if genre in ("corps", "libre") else intensity(genre, family).upper(),
-                                         description, block, target, exercises))
+        efforts(repeat["steps"], "INTERVAL" if genre in ("corps", "libre") else intensity(genre, family).upper())
         rest = float(block.get("recup_min") or 0)
         if rest or block.get("recup_texte") or block.get("recup_libre"):
             order += 1

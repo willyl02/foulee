@@ -45,14 +45,14 @@ console.log(modeDe("30 s par côté"), "|", modeDe("max"), "|", dire("15 par jam
 
 
 def test_the_watch_does_one_side_then_the_other():
-    """Une série de « 15 jambe » : 15 à gauche, 15 à droite, puis la récup."""
+    """Une série de « 15 jambe » : 15 à gauche, le temps de changer, 15 à droite, puis la récup."""
     item = renfo_seances.to_item({"titre": "Mollets", "echauffement": False, "etirements": False, "exercices": [
         {"nom": "Élévations des mollets sur une jambe", "series": 3, "reps": "15 jambe", "recup_s": 45}]})
     (loop,) = garmin_training.build(item, None)["segments"][0]["steps"]
     assert loop["repeatValue"] == 3
     assert [(s["intensity"], s["durationType"], s["durationValue"]) for s in loop["steps"]] == [
-        ("INTERVAL", "REPS", 15.0), ("INTERVAL", "REPS", 15.0), ("REST", "TIME", 45.0)]
-    assert ["gauche" in loop["steps"][0]["description"], "droite" in loop["steps"][1]["description"]] == [True, True]
+        ("INTERVAL", "REPS", 15.0), ("REST", "TIME", 10.0), ("INTERVAL", "REPS", 15.0), ("REST", "TIME", 45.0)]
+    assert ["gauche" in loop["steps"][0]["description"], "droite" in loop["steps"][2]["description"]] == [True, True]
 
 
 def test_applying_an_advice_keeps_the_side():

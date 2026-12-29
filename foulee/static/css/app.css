@@ -3953,6 +3953,10 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .rs-bloc-h > b { font-size: 15.5px; }
 .rs-bloc-h label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 14px; }
 .rs-bloc-h input { width: 52px; text-align: center; }
+.rs-cote { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 14px; }
+.rs-cote input { width: 52px; text-align: center; }
+.rs-cote[hidden] { display: none; }
+p.rs-cote { display: flex; margin: 8px 0 0; }
 .rs-bloc-t { grid-area: outils; display: inline-flex; }
 .rs-bloc > .hint { margin: 4px 0 8px; }
 .rs-bloc > .btn { margin-top: 6px; }

@@ -53,7 +53,7 @@ def garmin_gives(*sessions, uid="20261229T1-1@garmin"):
 def test_it_is_there_at_once_with_its_exercises(atelier):
     (one,) = send(atelier, RENFO)
     assert (one["titre"], one["date"], one["sport"], one["origine"]) == ("Renfo #1", TOMORROW.isoformat(), "renfo", "atelier")
-    assert one["sur_montre"] and one["statut"] == "a_venir" and one["renfo"]["circuits"] == [{"tours": 4, "repos_s": 60}]
+    assert one["sur_montre"] and one["statut"] == "a_venir" and one["renfo"]["circuits"] == [{"tours": 4, "repos_s": 60, "cote_s": 10}]
     assert [e["nom"] for e in one["renfo"]["exercices"]] == ["Squat", "Planche"] and one["renfo"]["exercices"][0]["anim"]
     # aujourd'hui, elle est aussi sur l'Accueil
     send(atelier, RENFO, TODAY)

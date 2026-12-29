@@ -100,8 +100,8 @@ def test_proposed_session_lasts_what_was_asked(level):
 
 def test_a_set_counts_both_sides_and_its_rest():
     assert rc.seconds_of({"reps": "15", "series": 3, "recup_s": 45}) == 3 * 40 + 2 * 45 + 30
-    assert rc.seconds_of({"reps": "10 par jambe", "series": 3, "recup_s": 45}) == 3 * 80 + 2 * 45 + 30
-    assert rc.seconds_of({"reps": "30 s par côté", "series": 2, "recup_s": 30}) == 2 * 60 + 30 + 30
+    assert rc.seconds_of({"reps": "10 par jambe", "series": 3, "recup_s": 45}) == 3 * (80 + rc.SIDE_S) + 2 * 45 + 30
+    assert rc.seconds_of({"reps": "30 s par côté", "series": 2, "recup_s": 30}) == 2 * (60 + rc.SIDE_S) + 30 + 30
 
 
 def test_session_keeps_the_garmin_exercise_for_the_watch_and_the_map():

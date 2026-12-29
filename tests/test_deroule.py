@@ -75,12 +75,12 @@ def test_strength_sessions_say_their_exercises():
     text = deroule.commentaire(renfo_seances.to_item(session), None)
     assert "• Squat : 3 × 12 répétitions, 20 kg, récup 45 s" in text and "• Planche : 2 × 30 s par côté, récup 30 s" in text
     circuit = deroule.commentaire(renfo_seances.to_item({**session, "circuit": {"tours": 3, "repos_s": 60}}), None)
-    assert "• Bloc 1 : 3 tours, 1 min de repos après chacun\n– Squat : 12 répétitions, 20 kg\n– Planche : 30 s par côté" in circuit
+    assert "• Bloc 1 : 3 tours, 1 min de repos après chacun, 10 s pour changer de côté\n– Squat : 12 répétitions, 20 kg\n– Planche : 30 s par côté" in circuit
     # deux blocs, puis un exercice en séries : la puce dit où un bloc finit
     more = {**session, "exercices": [{**session["exercices"][0], "circuit": 0}, {**session["exercices"][1], "circuit": 1},
                                      session["exercices"][0]], "circuits": [{"tours": 4, "repos_s": 60}, {"tours": 2, "repos_s": 0}]}
     text = deroule.commentaire(renfo_seances.to_item(more), None).split("\n")[1:]
-    assert text == ["• Bloc 1 : 4 tours, 1 min de repos après chacun", "– Squat : 12 répétitions, 20 kg", "• Bloc 2 : 2 tours",
+    assert text == ["• Bloc 1 : 4 tours, 1 min de repos après chacun", "– Squat : 12 répétitions, 20 kg", "• Bloc 2 : 2 tours, 10 s pour changer de côté",
                     "– Planche : 30 s par côté", "• Squat : 3 × 12 répétitions, 20 kg, récup 45 s"]
 
 

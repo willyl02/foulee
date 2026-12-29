@@ -17,7 +17,7 @@ import re
 from typing import Any
 
 from . import appariement
-from .workout_fit import GENRE_NAMES, PACE_SPORTS, boucle
+from .workout_fit import GENRE_NAMES, PACE_SPORTS, boucle, change_min
 
 LIMIT = 1024          # caractères : au-delà, Garmin coupe le commentaire
 SIDES = {"côté": "côté", "jambe": "jambe", "bras": "bras", "pied": "pied", "main": "main"}
@@ -87,15 +87,24 @@ def lignes(item: dict[str, Any], vma: float | None) -> list[str]:
     sport = item.get("sport") or "course"
     out: list[str] = []
     number, inside = 0, None
-    for block in item.get("blocs") or []:
+    blocks = item.get("blocs") or []
+    for block in blocks:
         loop = boucle(item, block)
+        change = ""
         if loop and loop["no"] != inside:
             number += 1
             pause = f", {temps(loop['repos_min'])} de repos après chacun" if loop.get("repos_min") else ""
-            out.append(f"• Bloc {number} : {int(loop['tours'])} tours{pause}")
+            inner = next((b for b in blocks if b.get("cote_s") and (boucle(item, b) or {}).get("no") == loop["no"]), {})
+            out.append(f"• Bloc {number} : {int(loop['tours'])} tours{pause}{_change(inner)}")
+        elif not loop:
+            change = _change(block)
         inside = loop["no"] if loop else None
-        out.append(f"{'–' if loop else '•'} {_line(block, sport, vma, bool(loop))}")
+        out.append(f"{'–' if loop else '•'} {_line(block, sport, vma, bool(loop))}{change}")
     return out
+
+
+def _change(block: dict) -> str:
+    return f", {temps(change_min(block))} pour changer de côté" if change_min(block) else ""
 
 
 def commentaire(item: dict[str, Any], vma: float | None, *, avant: str | None = None, en_plus: float = 0) -> str | None:

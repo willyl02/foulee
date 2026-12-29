@@ -12,7 +12,7 @@ import * as F from "./format.js";
 import { icon } from "./icons.js";
 import { allMuscles, avoided, drawPicker, entryOf, gearDialog, limitsSummary, loadCatalogue, RUNNER_MUSCLES } from "./atelier-renfo.js";
 import { suggestNames } from "./atelier-suggest.js";
-import { BLOC, deplacer, MAX_TOURS, minutes as renfoMinutes, morceaux, rang, ranger, series as setsOf, titreBloc, TRANSITION } from "./renfo-blocs.js";
+import { BLOC, COTE, deCote, deplacer, MAX_TOURS, minutes as renfoMinutes, morceaux, rang, ranger, series as setsOf, titreBloc, TRANSITION } from "./renfo-blocs.js";
 import { assembler, dire, lire, nombre, options as modesReps, modeDe } from "./renfo-reps.js";
 import { aideHTML } from "./explique.js";
 import { animButton, drawThumbs, installAnimTips, thumbHTML, tipOf } from "./renfo-anim.js";
@@ -59,10 +59,14 @@ const AIDE_REPS = { titre: "Combien, et de quel côté ?",
 Par jambe, par bras, par côté : une série, ce sont les deux côtés. Ta montre fait 15 à gauche, puis 15 à droite, et la récup vient après les deux.
 
 En secondes : ta montre décompte.` };
+const AIDE_COTE = { titre: "Le temps de changer de côté",
+  texte: `Entre la jambe gauche et la droite, ou un bras et l'autre : le temps de te replacer. Ta montre décompte, puis lance le deuxième côté.
+
+À 0, elle enchaîne tout de suite.` };
 const AIDE_LAP = "La montre attend que tu appuies sur sa touche Lap pour passer à la suite. Touche encore pour revenir à un temps.";
 
 const blankRun = (...blocs) => ({ id: draftId(), titre: "", sport: "course", consigne: "", blocs: clone(blocs) });
-const blankRenfo = (conf) => ({ id: draftId(), titre: "", consigne: "", echauffement: conf.echauffement !== false, etirements: conf.etirements !== false, exercices: [], circuits: [] });
+const blankRenfo = (conf) => ({ id: draftId(), titre: "", consigne: "", echauffement: conf.echauffement !== false, etirements: conf.etirements !== false, exercices: [], circuits: [], cote_s: COTE });
 
 export async function renderAtelier(page, boot, { toast, params = new URLSearchParams(), pour = null }) {
   installAnimTips();
@@ -250,6 +254,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
           <option value="__libre">Un autre exercice (à écrire)</option></select>
           <button type="button" class="btn" data-bloc-new>${icon("sync")}Ajouter un bloc</button>`}</div>
         <div class="xp" data-xp ${S.xp.open && CAT ? "" : "hidden"}></div>
+        <p class="rs-cote" data-cote-hors hidden><input type="number" data-f="cote_s" min="0" max="120" step="5" value="${s.cote_s ?? COTE}" aria-label="Temps pour changer de côté, en secondes"><span></span></p>
         <div class="rs-circuit" data-bloc-aide hidden></div>
         <div class="rs-opts"><label class="check"><input type="checkbox" data-f="echauffement" ${s.echauffement !== false ? "checked" : ""}> Échauffement de 5 min au début</label>
           <label class="check"><input type="checkbox" data-f="etirements" ${s.etirements !== false ? "checked" : ""}> Étirements de 5 min à la fin</label></div>
@@ -313,7 +318,9 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     s.circuits = [...$("[data-list]").querySelectorAll("[data-bloc]")].map((bloc) => ({
       tours: Math.max(2, Math.min(MAX_TOURS, Math.round(Number(bloc.querySelector("[data-b=tours]").value)) || 2)),
       repos_s: Math.max(0, Math.min(600, Math.round(Number(bloc.querySelector("[data-b=repos]").value)) || 0)),
+      cote_s: Math.max(0, Math.min(120, Math.round(Number(bloc.querySelector("[data-b=cote]").value)) || 0)),
     }));
+    s.cote_s = Math.max(0, Math.min(120, Math.round(Number($('[data-f="cote_s"]').value)) || 0));
     s.exercices = [...$("[data-list]").querySelectorAll("[data-row]")].map((row) => {
       const kg = Number(String(row.querySelector("[data-r=kg]").value).replace(",", "."));
       const e = {
@@ -331,6 +338,15 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       if (bloc) e.circuit = Number(bloc.dataset.bloc);
       return e;
     }).filter((e) => e.nom);
+  }
+  /** Le temps pour changer de côté ne se montre que s'il sert : un exercice par jambe, dans ce bloc, ou hors des blocs. */
+  function drawCote() {
+    const used = (rows) => [...rows].some((row) => deCote({ reps: repsOf(row) }));
+    const list = $("[data-list]");
+    list.querySelectorAll("[data-bloc]").forEach((bloc) => { bloc.querySelector(".rs-cote").hidden = !used(bloc.querySelectorAll("[data-row]")); });
+    const apart = $("[data-cote-hors]");
+    apart.hidden = !used(list.querySelectorAll(":scope > [data-row]"));
+    apart.querySelector("span").innerHTML = aideHTML(`s pour changer de côté${list.querySelector("[data-bloc]") ? ", hors des blocs" : ""}`, AIDE_COTE);
   }
   const repsOf = (row) => assembler(row.querySelector("[data-r=nb]").value, row.querySelector("[data-r=mode]").value, row.querySelector("[data-r=reste]")?.value || "");
   /** Sous la case : « 15 à gauche, puis 15 à droite », ce qui l'accompagne (« tenir 3 s »), ou ce qui ne va pas. */
@@ -385,7 +401,8 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     const card = (p) => { n += 1; return `<section class="rs-bloc${n === S.bloc ? " rs-cible" : ""}" data-bloc="${n}" aria-label="Bloc ${n + 1}">
       <header class="rs-bloc-h"><b>Bloc ${n + 1}</b>
         <span class="rs-bloc-f"><label><input type="number" data-b="tours" min="2" max="${MAX_TOURS}" value="${p.tours}" aria-label="Tours du bloc ${n + 1}"> tours</label>
-        <label><input type="number" data-b="repos" min="0" max="600" step="15" value="${p.repos_s}" aria-label="Repos après chaque tour du bloc ${n + 1}, en secondes"> s de repos après chaque tour</label></span>
+        <label><input type="number" data-b="repos" min="0" max="600" step="15" value="${p.repos_s}" aria-label="Repos après chaque tour du bloc ${n + 1}, en secondes"> s de repos après chaque tour</label>
+        <span class="rs-cote" hidden><input type="number" data-b="cote" min="0" max="120" step="5" value="${p.cote_s ?? COTE}" aria-label="Temps pour changer de côté dans le bloc ${n + 1}, en secondes"><span>${aideHTML("s pour changer de côté", AIDE_COTE)}</span></span></span>
         <span class="rs-bloc-t">${total > 1 || pieces.length > 1 ? `<button type="button" class="co-mini co-flip" data-bloc-move="-1" ${pieces[0] === p ? "disabled" : ""} title="Monter le bloc" aria-label="Monter le bloc ${n + 1}">${icon("chevron")}</button><button type="button" class="co-mini" data-bloc-move="1" ${pieces.at(-1) === p ? "disabled" : ""} title="Descendre le bloc" aria-label="Descendre le bloc ${n + 1}">${icon("chevron")}</button>` : ""}
           <button type="button" class="co-mini" data-bloc-dup title="Dupliquer le bloc" aria-label="Dupliquer le bloc ${n + 1}">${icon("copy")}</button><button type="button" class="co-mini" data-bloc-out title="Défaire le bloc : ses exercices restent, en séries" aria-label="Défaire le bloc ${n + 1}">${icon("layers")}</button><button type="button" class="co-mini" data-bloc-del title="Retirer le bloc et ses exercices" aria-label="Retirer le bloc ${n + 1}">${icon("trash")}</button></span></header>
       ${p.exercices.length ? `${head(p)}${p.exercices.map(line(p)).join("")}` : `<p class="hint">Un bloc vide : ajoute ses exercices, ou glisse-les ici par leur poignée.</p>`}
@@ -396,6 +413,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     aide.hidden = !pieces.length || total > 0;
     aide.innerHTML = total ? "" : `<p class="hint"><b>Un bloc</b> enchaîne ses exercices, une série chacun, puis le tour recommence : 4 fois, par exemple. Ensuite vient le bloc suivant.</p>
       <button type="button" class="btn btn-ghost btn-small" data-bloc-all>${icon("sync")}Mettre ces exercices dans un bloc</button>`;
+    drawCote();
     drawThumbs(list);
     drawSide();
   }
@@ -812,7 +830,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
     if (!who.date) { toast("Choisis la date de la séance."); return; }
     if (!pour.edit && !(await dayStillAhead(who.date))) return;
     const body = { eleves: ids, date: who.date, titre: s.titre, sport: "renfo",
-      renfo: { exercices: s.exercices, echauffement: s.echauffement !== false, etirements: s.etirements !== false, circuits: s.circuits || [], consigne: s.consigne || "" } };
+      renfo: { exercices: s.exercices, echauffement: s.echauffement !== false, etirements: s.etirements !== false, circuits: s.circuits || [], cote_s: s.cote_s ?? COTE, consigne: s.consigne || "" } };
     busy(true);
     try {
       let sent = [];
@@ -851,7 +869,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       return `<article class="ps-ex">
         <div class="ps-pic">${thumbHTML(x, { still: true, nom: e.nom })}</div>
         <div class="ps-txt"><h3><span class="ps-n">${i + 1}</span>${F.escape(e.nom)}</h3>
-          <p class="ps-dose"><b>${rounds ? F.escape(e.reps || "—") : `${sets} × ${F.escape(e.reps || "—")}`}</b>${e.charge_kg ? ` · ${kg(e.charge_kg)} kg` : ""}${rounds && k === all.length - 1 ? "" : ` · ${rounds ? "transition" : "récup"} ${e.recup_libre ? "libre (touche Lap)" : `${e.recup_s ?? 45} s`}`}</p>
+          <p class="ps-dose"><b>${rounds ? F.escape(e.reps || "—") : `${sets} × ${F.escape(e.reps || "—")}`}</b>${e.charge_kg ? ` · ${kg(e.charge_kg)} kg` : ""}${!rounds && s.cote_s && deCote(e) ? ` · ${s.cote_s} s pour changer de côté` : ""}${rounds && k === all.length - 1 ? "" : ` · ${rounds ? "transition" : "récup"} ${e.recup_libre ? "libre (touche Lap)" : `${e.recup_s ?? 45} s`}`}</p>
           ${tip ? `<p class="ps-tip">${F.escape(tip)}</p>` : ""}
           ${muscles ? `<p class="ps-mus">${F.escape(muscles)}</p>` : ""}
           <p class="ps-boxes" aria-label="${sets} ${rounds ? "tours" : "séries"} à cocher">${"<i></i>".repeat(sets)}</p></div>
@@ -1021,10 +1039,11 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       const row = e.target.closest("[data-row]"), reps = repsOf(row), x = lire(reps);
       e.target.value = x ? nombre(x) : reps;
       if (x) row.querySelector("[data-r=mode]").innerHTML = modesReps(reps);
+      drawCote();
     });
     list.addEventListener("input", (e) => {
       const said = e.target.matches("[data-r=nb], [data-r=mode]") && e.target.closest("[data-row]");
-      if (said) said.querySelector("[data-dit]").innerHTML = saidReps(repsOf(said));
+      if (said) { said.querySelector("[data-dit]").innerHTML = saidReps(repsOf(said)); drawCote(); }
       readRenfo();
       drawSide();
       // un autre nom : la vignette et le bouton ▷ suivent l'exercice écrit (ou disparaissent s'il n'a pas d'animation)
@@ -1126,6 +1145,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       drawRows();
       list.querySelector(`[data-grip="${to}"]`)?.focus();
     });
+    box.querySelector('[data-f="cote_s"]').addEventListener("input", () => { readRenfo(); drawSide(); });
     box.querySelectorAll('[data-f="echauffement"], [data-f="etirements"]').forEach((c) => c.addEventListener("change", () => { readRenfo(); drawSide(); }));
     box.querySelector("[data-add]")?.addEventListener("change", (e) => {
       const value = e.target.value;

@@ -83,6 +83,8 @@ def estimated_minutes(blocks: list[dict] | None, vma: float | None = None) -> fl
             minutes = b["distance_m"] / 1000 / speed_of(pct) * 60
         if not minutes and b.get("libre"):
             minutes = 1.5
+        if b.get("cote"):                            # une série, ce sont les deux côtés, et le temps d'en changer
+            minutes = 2 * minutes + (b.get("cote_s") or 0) / 60
         reps = max(1, min(50, int(b.get("repetitions") or 1)))
         rest = b.get("recup_min") or (1.5 if reps > 1 and (b.get("recup_libre") or b.get("recup_texte")) else 0)
         total += minutes * reps + rest * (reps - 1)

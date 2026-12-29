@@ -6,7 +6,7 @@ import { icon } from "./icons.js";
 import { brandOf } from "./marques.js";
 import { SPORT_ICON } from "./tiles-agenda.js";
 import { thumbHTML } from "./renfo-anim.js";
-import { morceaux, titreBloc } from "./renfo-blocs.js";
+import { deCote, morceaux, titreBloc } from "./renfo-blocs.js";
 import { derouler } from "./sketch.js";
 import { ask } from "./fenetres.js";
 
@@ -206,7 +206,7 @@ export function blocksHtml(blocs, vma) {
   const loopLine = (b) => {                                    // un bloc de renfo s'annonce avec ses tours
     const enters = b.boucle && b.boucle.no !== inside;
     inside = b.boucle ? b.boucle.no : null;
-    return enters ? `<p class="co-rf-circuit">${icon("sync")}${titreBloc(number += 1, { tours: b.boucle.tours, repos_s: Math.round((b.boucle.repos_min || 0) * 60) })}</p>` : "";
+    return enters ? `<p class="co-rf-circuit">${icon("sync")}${titreBloc(number += 1, { tours: b.boucle.tours, repos_s: Math.round((b.boucle.repos_min || 0) * 60), cote_s: blocs.find((x) => x.cote_s && x.boucle?.no === b.boucle.no)?.cote_s })}</p>` : "";
   };
   return `<div class="co-blocks">${(blocs || []).map((b) => {
     const genre = GENRES[b.genre] || GENRES.corps;
@@ -231,7 +231,7 @@ export function renfoHtml(r, { anim = (e) => e.anim, muscles = (e) => e.muscles 
   return `<div class="co-blocks co-renfo">
     ${r.echauffement !== false ? line("co-rf-warm", "Échauffement", "5 min : mobilité des hanches, montées de genoux, gainage léger") : ""}
     ${morceaux(r).filter((p) => p.exercices.length).map((p) => `${p.tours ? `<p class="co-rf-circuit">${icon("sync")}${titreBloc(number += 1, p)}</p>` : number ? `<p class="co-rf-circuit">${icon("dumbbell")}Puis, en séries</p>` : ""}${p.exercices.map((e, k) => `<div class="co-rf-ex">${thumbHTML(anim(e) ? { anim: anim(e), nom: e.nom, muscles: muscles(e) || {} } : null, { still: true, nom: e.nom })}
-      <div><b>${F.escape(e.nom)}</b><span>${F.escape([p.tours ? e.reps || "" : `${e.series} × ${e.reps || "—"}`, e.charge_kg ? `${kg(e.charge_kg)} kg` : "", (e.recup_libre || e.recup_s) && !(p.tours && k === p.exercices.length - 1) ? `${p.tours ? "transition" : "récup"} ${e.recup_libre ? "libre (Lap)" : `${e.recup_s} s`}` : ""].filter(Boolean).join(" · "))}</span></div></div>`).join("")}`).join("")}
+      <div><b>${F.escape(e.nom)}</b><span>${F.escape([p.tours ? e.reps || "" : `${e.series} × ${e.reps || "—"}`, e.charge_kg ? `${kg(e.charge_kg)} kg` : "", !p.tours && r.cote_s && deCote(e) ? `${r.cote_s} s pour changer de côté` : "", (e.recup_libre || e.recup_s) && !(p.tours && k === p.exercices.length - 1) ? `${p.tours ? "transition" : "récup"} ${e.recup_libre ? "libre (Lap)" : `${e.recup_s} s`}` : ""].filter(Boolean).join(" · "))}</span></div></div>`).join("")}`).join("")}
     ${r.etirements !== false ? line("co-rf-calm", "Étirements", "5 min, doux, sans forcer") : ""}
   </div>`;
 }
@@ -249,10 +249,11 @@ export function totalMinutes(blocs, vma) {
       const speed = vma && b.pct_vma ? vma * b.pct_vma / 100 : vma ? vma * 0.7 : 10;
       one = (b.distance_m / 1000) / speed * 60;
     } else if (!one && b.libre) {
-      one = 1.5;
+      one = b.cote ? 3 : 1.5;
     } else if (one && vma && b.genre !== "transition") {
       meters += reps * one / 60 * (vma * (b.pct_vma || 65) / 100) * 1000;
     }
+    if (b.cote) one += (b.cote_s || 0) / 60;
     total += reps * one + (reps - 1) * (b.recup_min || (b.recup_libre || b.recup_texte ? 1.5 : 0));
   }
   return { minutes: Math.round(total), km: meters ? Math.round(meters / 100) / 10 : null };

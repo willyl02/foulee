@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from foulee import appariement, coach, db, garmin_training, renfo, renfo_seances, workout_fit
+from foulee import appariement, coach, db, deroule, garmin_training, renfo, renfo_seances, workout_fit
 from foulee.web import create_app
 from foulee.relais import club
 from test_relais_garmin import ADDRESS, PASSWORD, accept, fake, relay, token  # noqa: F401
@@ -202,7 +202,7 @@ def test_blocks_are_numbered_as_shown():
     assert [c["tours"] for c in kept["circuits"]] == [2, 3] and renfo_seances.clean(kept) == {**kept}
     # une séance gardée avant les blocs : son circuit devient un bloc de tous ses exercices
     old = renfo_seances.clean({**SESSION, "circuit": {"tours": 4, "repos_s": 90}})
-    assert old["circuits"] == [{"tours": 4, "repos_s": 90}] and [e["circuit"] for e in old["exercices"]] == [0, 0, 0] and "circuit" not in old
+    assert old["circuits"] == [{"tours": 4, "repos_s": 90, "cote_s": 10}] and [e["circuit"] for e in old["exercices"]] == [0, 0, 0] and "circuit" not in old
     # et une séance proposée avant les blocs part toujours sur la montre avec ses tours
     item = renfo_seances.to_item(SESSION)
     before = garmin_training.build({**item, "circuit": {"tours": 3, "repos_min": 1}}, None)["segments"][0]["steps"]
@@ -222,3 +222,42 @@ def test_blocks_last_as_long_as_they_take():
     item = renfo_seances.to_item({**blocks_of((4,)), "exercices": [{"nom": "Planche", "reps": "30 s", "recup_s": 15, "circuit": 0},
                                                                   {"nom": "Gainage", "reps": "45 s", "recup_s": 15, "circuit": 0}]})
     assert appariement.estimated_minutes(item["blocs"]) == 4 * (0.5 + 0.25 + 0.75 + 1)
+
+
+def sided(seconds=None, *, loose=False):
+    """Squat, puis mollets sur une jambe : dans un bloc de 3 tours, ou en séries."""
+    side = {} if seconds is None else {"cote_s": seconds}
+    exercises = [{"nom": "Squat", "series": 2, "reps": "12", "recup_s": 15}, {"nom": "Élévations des mollets sur une jambe", "series": 2,
+                                                                          "reps": "15 par jambe", "recup_s": 45}]
+    return {"titre": "Mollets", "echauffement": False, "etirements": False, **(side if loose else {}),
+            "exercices": exercises if loose else [{**e, "circuit": 0} for e in exercises],
+            **({} if loose else {"circuits": [{"tours": 3, "repos_s": 60, **side}]})}
+
+
+def told(steps):
+    return [s["description"].split(" · ")[1] if s["intensity"] == "INTERVAL" else (s["description"].split(" · ")[0], s["durationValue"]) for s in steps]
+
+
+@pytest.mark.parametrize("loose", [False, True])
+def test_the_watch_leaves_time_to_change_sides(loose):
+    """15 à gauche, 10 s pour se replacer, 15 à droite : dans Garmin Connect comme dans le .fit. Réglable, et 0 pour enchaîner."""
+    item = renfo_seances.to_item(sided(20, loose=loose))
+    item["blocs"] = club.clean_blocks(item["blocs"])                       # comme au relais
+    loop = garmin_training.build(item, None)["segments"][0]["steps"][-1]
+    assert told(loop["steps"])[-4:] == ["jambe gauche", ("Change de côté", 20), "jambe droite", ("Récup", 45) if loose else ("Repos du tour", 60)]
+    fit = workout_fit.decode(workout_fit.build(item, None))["workout_step_mesgs"]
+    change = next(i for i, s in enumerate(fit) if "Change" in (s.get("wkt_step_name") or s.get("notes") or ""))
+    assert fit[change]["duration_time"] == 20 and fit[change]["intensity"] == "rest"
+    # sans le dire (une séance gardée avant ce réglage) : 10 s ; à zéro, elle enchaîne comme avant
+    before = garmin_training.build(renfo_seances.to_item(sided(loose=loose)), None)["segments"][0]["steps"][-1]
+    assert ("Change de côté", 10) in told(before["steps"])
+    straight = garmin_training.build(renfo_seances.to_item(sided(0, loose=loose)), None)["segments"][0]["steps"][-1]
+    assert told(straight["steps"])[-3:-1] == ["jambe gauche", "jambe droite"]
+
+
+def test_changing_sides_is_written_and_counted():
+    item = renfo_seances.to_item(sided(20))
+    assert deroule.commentaire(item, None).split("\n")[0] == "• Bloc 1 : 3 tours, 1 min de repos après chacun, 20 s pour changer de côté"
+    assert deroule.lignes(renfo_seances.to_item(sided(20, loose=True)), None)[1].endswith("récup 45 s, 20 s pour changer de côté")
+    planks = {**sided(30), "exercices": [{"nom": "Planche latérale", "reps": "45 s par côté", "circuit": 0}]}
+    assert appariement.estimated_minutes(renfo_seances.to_item(planks)["blocs"]) == 3 * (0.75 + 0.5 + 0.75 + 1)

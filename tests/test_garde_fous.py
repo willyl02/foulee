@@ -145,7 +145,7 @@ def test_per_side_exercises_make_one_step_per_side():
 
     assert renfo_seances.write_reps("10/jambe") == "10 par jambe" and renfo_seances.write_reps("30s par cote") == "30 s par côté"
     assert renfo_seances.read_reps("8 à 12 par bras")["cote"] == "bras" and renfo_seances.read_reps("20 alternés") is None
-    session = {"titre": "Côtés", "echauffement": False, "etirements": False, "exercices": [
+    session = {"titre": "Côtés", "cote_s": 0, "echauffement": False, "etirements": False, "exercices": [
         {"nom": "Bird dog", "series": 3, "reps": "10 par côté", "recup_s": 45},
         {"nom": "Planche latérale", "series": 2, "reps": "30 s par côté", "recup_s": 30}]}
     item = renfo_seances.to_item(session)
@@ -161,7 +161,7 @@ def test_per_side_exercises_make_one_step_per_side():
     assert [s["duration_type"] for s in steps[:4]] == ["reps", "reps", "time", "repeat_until_steps_cmplt"]
     assert steps[0]["notes"].startswith("côté gauche") and steps[3]["duration_value"] == 0
     # en circuit : les deux côtés, puis la transition
-    loop = garmin_training.build({**renfo_seances.to_item({**session, "circuit": {"tours": 2, "repos_s": 60}})}, None)
+    loop = garmin_training.build({**renfo_seances.to_item({**session, "circuit": {"tours": 2, "repos_s": 60, "cote_s": 0}})}, None)
     assert [s["intensity"] for s in loop["segments"][0]["steps"][0]["steps"]] == [
         "INTERVAL", "INTERVAL", "REST", "INTERVAL", "INTERVAL", "REST"]
     # la montre a compté 6 séries (3 par côté) : c'est bien 3 × 10

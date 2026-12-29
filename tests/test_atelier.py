@@ -168,12 +168,12 @@ def test_template_durations_count_everything():
     """« ≈ 20 min » dans la liste, « ≈ 33 min » une fois ouverte : la durée écrite à la main oubliait l'échauffement,
     les étirements et le niveau."""
     express = next(t for t in renfo_seances.templates() if t["id"] == "tpl-express")
-    assert express["duree_min"] == 20 and express["etirements"] is False and "20 minutes" in express["pour"]
+    assert express["duree_min"] == 21 and express["etirements"] is False and "vingtaine de minutes" in express["pour"]
     by_level = {level: {t["id"]: t["duree_min"] for t in renfo_seances.templates({"renfo": {"niveau": level}})}
                 for level in ("debutant", "intermediaire", "confirme")}
     assert by_level["debutant"]["tpl-trail"] < by_level["intermediaire"]["tpl-trail"] < by_level["confirme"]["tpl-trail"]
     bare = {t["id"]: t["duree_min"] for t in renfo_seances.templates({"renfo": {"echauffement": False, "etirements": False}})}
-    assert bare["tpl-trail"] == by_level["intermediaire"]["tpl-trail"] - 10 and bare["tpl-express"] == 15
+    assert bare["tpl-trail"] == by_level["intermediaire"]["tpl-trail"] - 10 and bare["tpl-express"] == 16
 
 
 def test_atelier_api_and_fit_file():

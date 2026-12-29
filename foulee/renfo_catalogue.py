@@ -932,12 +932,17 @@ def with_anim(session: dict | None) -> dict | None:
                                      for e in session.get("exercices") or []]}
 
 
+SIDE_S = 10   # le temps de passer d'une jambe à l'autre
+
+
 def seconds_of(exercise: dict, sets: int | None = None) -> int:
     """Le temps d'un exercice : 40 s par série (ou la durée écrite), des deux côtés s'il se fait un côté à la fois, la
     récup entre les séries, et 30 s pour passer au suivant. La même règle que l'Atelier à l'écran (atelier.js)."""
     reps = str(exercise.get("reps") or "")
     held = re.match(r"(\d+)(?:\s*à\s*\d+)?\s*s\b", reps, re.I)
-    once = (int(held.group(1)) if held else 40) * (2 if re.search(r"par (jambe|côté|bras|pied|main)", reps, re.I) else 1)
+    once = int(held.group(1)) if held else 40
+    if re.search(r"par (jambe|côté|bras|pied|main)", reps, re.I):
+        once = 2 * once + SIDE_S
     sets = sets or int(exercise.get("series") or 1)
     return sets * once + max(0, sets - 1) * int(exercise.get("recup_s") or 0) + 30
 

@@ -243,7 +243,7 @@ def test_renfo_proposal_keeps_the_atelier_session(relay):
     assert len(items) == 2 and {p["sport"] for p in items} == {"renfo"}
     p = items[0]
     assert [e["nom"] for e in p["renfo"]["exercices"]] == ["Squat goblet", "Planche"]
-    assert p["renfo"]["exercices"][0]["anim"] and p["renfo"]["circuits"] == [{"tours": 3, "repos_s": 60}]
+    assert p["renfo"]["exercices"][0]["anim"] and p["renfo"]["circuits"] == [{"tours": 3, "repos_s": 60, "cote_s": 10}]
     assert p["consigne"] == "Gainé du début à la fin"
     blocks = p["blocs"]
     assert blocks[0]["genre"] == "echauffement" and blocks[1]["garmin"] == "squat/goblet_squat"

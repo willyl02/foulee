@@ -43,6 +43,14 @@ def sides(block: dict) -> tuple[str, ...]:
     return SIDES.get(block.get("cote") or "", ("",))
 
 
+CHANGE = "Change de côté"
+
+
+def change_min(block: dict) -> float:
+    """Entre les deux côtés d'une série, le temps de se replacer (« cote_s »), en minutes : la montre décompte, puis lance l'autre."""
+    return float(block.get("cote_s") or 0) / 60 if block.get("cote") in SIDES else 0.0
+
+
 def boucle(item: dict, block: dict | None) -> dict | None:
     """Le bloc de renfo d'où vient cette étape (« boucle » : son numéro, ses tours, le repos après chacun), ou rien. Une séance
     proposée avant les blocs n'avait qu'un « circuit », de tous ses exercices."""
@@ -142,6 +150,16 @@ def _effort_step(block: dict, sport: str, vma: float | None, side: str = "") -> 
     return step
 
 
+def _efforts(block: dict, sport: str, vma: float | None) -> list[dict]:
+    """Une série : une étape, ou une par côté avec le temps de changer."""
+    out: list[dict] = []
+    for side in sides(block):
+        if out and change_min(block):
+            out.append(_rest_step(change_min(block), sport, name=CHANGE))
+        out.append(_effort_step(block, sport, vma, side))
+    return out
+
+
 def steps_for(item: dict, vma: float | None) -> list[dict]:
     sport = item.get("sport") or "course"
     steps: list[dict] = []
@@ -153,7 +171,7 @@ def steps_for(item: dict, vma: float | None) -> list[dict]:
             # Un bloc de renfo : les exercices s'enchaînent, une série chacun (avec la transition), puis le tour se répète
             if loop_start is None:
                 loop_start = len(steps)
-            steps += [_effort_step(block, sport, vma, side) for side in sides(block)]
+            steps += _efforts(block, sport, vma)
             last = fin_de_boucle(item, blocks, index)
             if not last and (block.get("recup_min") or block.get("recup_libre")):
                 steps.append(_rest_step(float(block.get("recup_min") or 0), sport, name="Transition"))
@@ -166,7 +184,7 @@ def steps_for(item: dict, vma: float | None) -> list[dict]:
                 loop_start = None
             continue
         first = len(steps)
-        steps += [_effort_step(block, sport, vma, side) for side in sides(block)]
+        steps += _efforts(block, sport, vma)
         if reps > 1:
             rest = float(block.get("recup_min") or 0)
             if rest or block.get("recup_texte") or block.get("recup_libre"):

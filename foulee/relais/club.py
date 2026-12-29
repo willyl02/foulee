@@ -425,6 +425,8 @@ def clean_blocks(raw: Any) -> list[dict]:
                                "repos_min": _num(loop.get("repos_min"), 0, 10, 2) or 0}
         if item.get("cote") in workout_fit.SIDES:
             block["cote"] = item["cote"]  # « 10 par jambe » : une étape par côté sur la montre
+            if change := _num(item.get("cote_s"), 1, 120, 0):
+                block["cote_s"] = int(change)  # et le temps de se replacer entre les deux
         load = _num(item.get("charge_kg"), 0.5, 500, 1)
         if load:
             block["charge_kg"] = load
@@ -446,7 +448,7 @@ def _renfo_content(raw: Any, title: str) -> dict:
     except renfo_seances.SessionError as exc:
         raise RelayError(str(exc)) from None
     return {"blocs": clean_blocks(item["blocs"]), "consigne": _txt(session["consigne"], 1500),
-            "renfo": {k: session[k] for k in ("exercices", "echauffement", "etirements", "circuits")}}
+            "renfo": {k: session[k] for k in ("exercices", "echauffement", "etirements", "circuits", "cote_s")}}
 
 
 def _clean_proposal(payload: dict) -> tuple[str, str, str, dict]:

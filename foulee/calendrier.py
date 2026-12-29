@@ -754,7 +754,7 @@ def _composed(conn: sqlite3.Connection, events: list[dict], today: date) -> dict
                 saved = {appariement.norm(s["titre"]): s for s in renfo_seances.saved(conn)}
             content = saved.get(appariement.norm(row["title"]))
         if content:
-            out[row["id"]] = {k: content.get(k) for k in ("exercices", "circuits", "echauffement", "etirements", "consigne")}
+            out[row["id"]] = {k: content.get(k) for k in ("exercices", "circuits", "cote_s", "echauffement", "etirements", "consigne")}
     return out
 
 

@@ -5,7 +5,8 @@ fichier .fit.
 Une séance, telle que l'interface l'envoie et la garde :
     {"id": "…", "titre": "…", "consigne": "…", "echauffement": True, "etirements": True,
      "exercices": [{"nom": "Pont fessier", "series": 3, "reps": "15", "recup_s": 45}, …],
-     "circuits": [{"tours": 4, "repos_s": 60}, …]}
+     "circuits": [{"tours": 4, "repos_s": 60, "cote_s": 10}, …], "cote_s": 10}
+« cote_s » : le temps de se replacer entre la jambe gauche et la droite, bloc par bloc ; celui de la séance, pour les exercices hors bloc.
 Un « bloc » à l'écran est un circuit : les exercices qui portent son numéro (« circuit » : 0, 1…) s'enchaînent, une série
 chacun, et le tour recommence ; puis vient le bloc suivant. Un exercice sans numéro se fait en séries, comme d'habitude.
 « reps » se lit comme le dosage de la bibliothèque : « 15 », « 10 par jambe », « 8 à 12 », ou une durée « 30 s » (read_reps).
@@ -126,7 +127,7 @@ def clean(raw: Any) -> dict:
         ident = secrets.token_urlsafe(8)
     return {"id": ident, "titre": title, "consigne": _text(raw.get("consigne"), 500),
             "echauffement": bool(raw.get("echauffement", True)), "etirements": bool(raw.get("etirements", True)),
-            "exercices": exercises, "circuits": circuits,
+            "exercices": exercises, "circuits": circuits, "cote_s": _side_change(raw),
             # visible depuis mes autres comptes Foulée ouverts dans ce navigateur (en ligne)
             **({"partage": True} if raw.get("partage") is True else {})}
 
@@ -177,8 +178,17 @@ def as_done(session: Any) -> dict:
     return {**{k: v for k, v in session.items() if k != "circuit"}, "exercices": items, "circuits": circuits}
 
 
+def _side_change(value: dict) -> int:
+    """Le temps pour changer de côté, en secondes ; pas dit (séance d'avant ce réglage) : 10, l'autre jambe ne se place pas d'un coup."""
+    given = value.get("cote_s")
+    try:
+        return renfo_catalogue.SIDE_S if given is None else max(0, min(120, int(float(given))))
+    except (TypeError, ValueError):
+        return renfo_catalogue.SIDE_S
+
+
 def _circuit(value: Any) -> dict | None:
-    """Les tours d'un bloc (2 à 10), et le repos après chacun."""
+    """Les tours d'un bloc (2 à 10), le repos après chacun, et le temps pour changer de côté."""
     if not isinstance(value, dict) or not value.get("tours"):
         return None
     try:
@@ -186,7 +196,7 @@ def _circuit(value: Any) -> dict | None:
         rest = max(0, min(600, int(float(value.get("repos_s") or 0))))
     except (TypeError, ValueError):
         raise SessionError("Bloc : un nombre de tours (2 à 10) et un repos après chaque tour, en secondes.") from None
-    return {"tours": rounds, "repos_s": rest}
+    return {"tours": rounds, "repos_s": rest, "cote_s": _side_change(value)}
 
 
 def to_item(session: dict, day: str | None = None) -> dict:
@@ -207,6 +217,8 @@ def to_item(session: dict, day: str | None = None) -> dict:
         read = read_reps(e["reps"]) or {}
         if read.get("cote"):
             block["cote"] = read["cote"]
+            if change := (session["circuits"][e["circuit"]] if "circuit" in e else session)["cote_s"]:
+                block["cote_s"] = change
         if read.get("secondes"):
             block["duree_min"] = round(read["bas"] / 60, 2)
         else:
@@ -278,7 +290,7 @@ def _ex(nom: str, reps: str, series: int = 3, recup_s: int = 45) -> dict:
 
 TEMPLATES: list[dict] = [
     {"id": "tpl-express", "titre": "Renfo coureur express", "etirements": False,
-     "pour": "Deux fois par semaine, après un footing ou à la maison : l'essentiel du coureur en 20 minutes.",
+     "pour": "Deux fois par semaine, après un footing ou à la maison : l'essentiel du coureur en une vingtaine de minutes.",
      "consigne": "Enchaîne sans traîner : la qualité d'exécution d'abord.",
      "exercices": [_ex("Pont fessier", "15", 2), _ex("Squat", "12", 2),
                    _ex("Élévations des mollets sur une jambe", "15 par jambe", 2), _ex("Bird dog", "10 par côté", 2),
