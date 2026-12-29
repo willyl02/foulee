@@ -17,7 +17,7 @@ import re
 from typing import Any
 
 from . import appariement
-from .workout_fit import GENRE_NAMES, PACE_SPORTS
+from .workout_fit import GENRE_NAMES, PACE_SPORTS, boucle
 
 LIMIT = 1024          # caractères : au-delà, Garmin coupe le commentaire
 SIDES = {"côté": "côté", "jambe": "jambe", "bras": "bras", "pied": "pied", "main": "main"}
@@ -82,15 +82,19 @@ def _line(block: dict, sport: str, vma: float | None, circuit: bool = False) -> 
 
 
 def lignes(item: dict[str, Any], vma: float | None) -> list[str]:
-    """Une ligne par bloc de la séance (``item`` : sport, blocs, circuit)."""
-    sport, circuit = item.get("sport") or "course", item.get("circuit")
+    """Une ligne par étape de la séance (``item`` : sport, blocs). Un bloc de renfo s'annonce avec ses tours, et ses exercices
+    portent un tiret : on voit où il finit."""
+    sport = item.get("sport") or "course"
     out: list[str] = []
+    number, inside = 0, None
     for block in item.get("blocs") or []:
-        looped = bool(circuit) and (block.get("genre") or "corps") == "corps"
-        if looped and not any(x.startswith("En circuit") for x in out):
-            pause = f", {temps(circuit['repos_min'])} de repos entre les tours" if circuit.get("repos_min") else ""
-            out.append(f"En circuit : {int(circuit['tours'])} tours{pause}")
-        out.append(_line(block, sport, vma, looped))
+        loop = boucle(item, block)
+        if loop and loop["no"] != inside:
+            number += 1
+            pause = f", {temps(loop['repos_min'])} de repos après chacun" if loop.get("repos_min") else ""
+            out.append(f"• Bloc {number} : {int(loop['tours'])} tours{pause}")
+        inside = loop["no"] if loop else None
+        out.append(f"{'–' if loop else '•'} {_line(block, sport, vma, bool(loop))}")
     return out
 
 
@@ -105,7 +109,7 @@ def commentaire(item: dict[str, Any], vma: float | None, *, avant: str | None = 
     known = all(b.get("duree_min") or b.get("genre") == "transition" or (b.get("distance_m") and sport in PACE_SPORTS) for b in blocks)
     if known and not item.get("circuit") and (minutes := round(appariement.estimated_minutes(blocks, vma) + en_plus)):
         lines.append(f"Environ {temps(minutes)}")
-    lines += [f"• {line}" for line in lignes(item, vma)]
+    lines += lignes(item, vma)
     if item.get("consigne"):
         lines += ["", str(item["consigne"]).strip()]
     text = "\n".join(lines)

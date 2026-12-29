@@ -14,8 +14,8 @@ export const fleches = () => `<span class="sh" role="group" aria-label="Revenir 
 function typing() {
   const el = document.activeElement;
   if (!el?.matches("input, textarea")) return "";
-  const { block = "", row = "" } = el.closest("[data-block], [data-row]")?.dataset || {};
-  return `${el.dataset.k || el.dataset.f || el.dataset.r}|${block}${row}`;
+  const { block = "", row = "", bloc = "" } = el.closest("[data-block], [data-row], [data-bloc]")?.dataset || {};
+  return `${el.dataset.k || el.dataset.f || el.dataset.r || el.dataset.b}|${block}${row || bloc}`;
 }
 /** Un champ de texte a son propre Ctrl+Z, lettre par lettre : on le lui laisse. */
 const writes = (el) => Boolean(el?.closest?.('textarea, input:not([type="checkbox"], [type="radio"], [type="date"], [type="range"])'));

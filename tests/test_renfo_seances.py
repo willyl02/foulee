@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from foulee import coach, db, garmin_training, renfo, renfo_seances, workout_fit
+from foulee import appariement, coach, db, garmin_training, renfo, renfo_seances, workout_fit
 from foulee.web import create_app
 from foulee.relais import club
 from test_relais_garmin import ADDRESS, PASSWORD, accept, fake, relay, token  # noqa: F401
@@ -165,3 +165,60 @@ def test_rest_until_the_lap_button():
     assert loop[1]["durationType"] == "OPEN" and "Lap" in loop[1]["description"]
     steps = workout_fit.decode(workout_fit.build(item, None))["workout_step_mesgs"]
     assert next(s for s in steps if s.get("wkt_step_name") == "Transition")["duration_type"] == "open"
+
+
+def blocks_of(rounds, *, loose=False):
+    """Trois blocs de deux exercices, comme on les compose dans l'Atelier ; ``loose`` : et un exercice en séries à la fin."""
+    names = ["Squat", "Planche", "Fente arrière", "Pompes", "Pont fessier", "Bird dog"]
+    exercises = [{"nom": n, "series": 3, "reps": "12", "recup_s": 15, "circuit": i // 2} for i, n in enumerate(names)]
+    return {"titre": "Trois blocs", "echauffement": False, "etirements": False,
+            "exercices": exercises + ([{"nom": "Chaise contre le mur", "series": 2, "reps": "45 s", "recup_s": 30}] if loose else []),
+            "circuits": [{"tours": n, "repos_s": 60} for n in rounds]}
+
+
+def test_blocks_follow_each_other_on_the_watch():
+    """Quatre tours du premier bloc, puis quatre du deuxième… : une boucle par bloc, dans Garmin Connect comme dans le .fit."""
+    item = renfo_seances.to_item(blocks_of((4, 4, 2), loose=True))
+    item["blocs"] = club.clean_blocks(item["blocs"])                       # comme au relais
+    steps = garmin_training.build(item, None)["segments"][0]["steps"]
+    assert [s["repeatValue"] for s in steps] == [4, 4, 2, 2]
+    for loop in steps[:3]:                                                 # deux exercices, la transition, le repos du tour
+        assert [s["durationValue"] if s["intensity"] == "REST" else s["description"].split(" · ")[1] for s in loop["steps"]] == \
+            ["12 répétitions", 15, "12 répétitions", 60]
+    orders = [s["stepOrder"] for loop in steps for s in (loop, *loop["steps"])]
+    assert orders == list(range(1, len(orders) + 1))
+    fit = workout_fit.decode(workout_fit.build(item, None))["workout_step_mesgs"]
+    loops = [(s["duration_step"] if "duration_step" in s else s["duration_value"], s["target_value"]) for s in fit
+             if s["duration_type"] == "repeat_until_steps_cmplt"]
+    assert loops == [(0, 4), (5, 4), (10, 2), (15, 2)]                      # chaque boucle repart de son premier exercice
+
+
+def test_blocks_are_numbered_as_shown():
+    """Un bloc vide disparaît, un numéro qui n'existe pas aussi ; et la séance gardée se relit pareil."""
+    session = blocks_of((4, 3, 2))
+    session["exercices"] = [session["exercices"][4], {**session["exercices"][0], "circuit": 9}, session["exercices"][2]]
+    kept = renfo_seances.clean(session)
+    assert [e.get("circuit") for e in kept["exercices"]] == [0, None, 1]
+    assert [c["tours"] for c in kept["circuits"]] == [2, 3] and renfo_seances.clean(kept) == {**kept}
+    # une séance gardée avant les blocs : son circuit devient un bloc de tous ses exercices
+    old = renfo_seances.clean({**SESSION, "circuit": {"tours": 4, "repos_s": 90}})
+    assert old["circuits"] == [{"tours": 4, "repos_s": 90}] and [e["circuit"] for e in old["exercices"]] == [0, 0, 0] and "circuit" not in old
+    # et une séance proposée avant les blocs part toujours sur la montre avec ses tours
+    item = renfo_seances.to_item(SESSION)
+    before = garmin_training.build({**item, "circuit": {"tours": 3, "repos_min": 1}}, None)["segments"][0]["steps"]
+    assert [s.get("repeatValue") for s in before] == [None, 3, None]
+
+
+def test_balance_counts_one_set_per_round():
+    """Dans un bloc, chaque exercice se fait autant de fois qu'il y a de tours : le bilan compte celles-là."""
+    assert renfo_seances.composed_balance(blocks_of((4, 4, 2), loose=True))["series"] == 4 * 2 + 4 * 2 + 2 * 2 + 2
+    half = renfo_seances.as_done({"exercices": [{"nom": "Squat", "series": 3, "circuit": 1}], "circuits": [{"tours": 9}, {"tours": 5}]})
+    assert half["exercices"][0]["series"] == 5 and renfo_seances.as_done(half) == half
+    assert renfo_seances.as_done(None) == {"exercices": [], "circuits": []}
+
+
+def test_blocks_last_as_long_as_they_take():
+    """La durée annoncée au calendrier : chaque tour, ses transitions et ses repos."""
+    item = renfo_seances.to_item({**blocks_of((4,)), "exercices": [{"nom": "Planche", "reps": "30 s", "recup_s": 15, "circuit": 0},
+                                                                  {"nom": "Gainage", "reps": "45 s", "recup_s": 15, "circuit": 0}]})
+    assert appariement.estimated_minutes(item["blocs"]) == 4 * (0.5 + 0.25 + 0.75 + 1)

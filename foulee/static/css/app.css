@@ -3850,13 +3850,9 @@ dialog:has(.dlg-gear) { width: min(760px, calc(100vw - 32px)); }
 .rs-prog small { color: var(--muted); }
 .rs-prog .btn { flex: none; }
 .rs-row input:disabled { opacity: .6; }
-.rs-circuit { margin: 10px 0 2px; padding: 8px 10px 2px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--hair); }
-.rs-circuit.on { background: color-mix(in srgb, var(--s1) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s1) 40%, transparent); }
-.rs-circuit .check { margin: 2px 0 8px; }
-.rs-circuit-f { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 12px; }
-.rs-circuit-f .field { width: 150px; margin: 0 0 8px; }
-.rs-circuit-f .field:last-of-type { width: 200px; }
-.rs-circuit-f .hint { flex-basis: 100%; margin: 0 0 8px; }
+.rs-circuit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 10px 0 2px; padding: 8px 10px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--hair); }
+.rs-circuit[hidden] { display: none; }
+.rs-circuit .hint { flex: 1 1 260px; margin: 0; }
 dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .dlg-swap .xp-list { max-height: 60vh; }
 .xp-tag { font-style: normal; font-size: 11.5px; padding: 1px 7px; border-radius: 99px; background: var(--surface-2); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--hair); flex: none; }
@@ -3913,36 +3909,59 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
    répétitions, charge et récup dessous. Le nom garde toujours de la place. Chaque ligne est sa propre grille : des
    colonnes de largeur fixe (les outils aussi) gardent les cases alignées d'une ligne à l'autre. */
 .rs-list { container-type: inline-size; }
-.rs-list > .rs-head, .rs-list > .rs-row { display: grid; gap: 5px 6px; align-items: center;
+:is(.rs-list, .rs-bloc) > .rs-head, :is(.rs-list, .rs-bloc) > .rs-row { display: grid; gap: 5px 6px; align-items: center;
   grid-template-columns: 66px minmax(40px, .7fr) minmax(64px, 1.4fr) minmax(44px, .8fr) minmax(44px, .8fr) 84px;
   grid-template-areas: "thumb name name name name tools" "thumb series reps kg recup recup"; }
 /* sur deux lignes par exercice, l'en-tête serait loin de ses cases : chaque case porte alors son nom */
-.rs-list > .rs-head { display: none; }
+:is(.rs-list, .rs-bloc) > .rs-head { display: none; }
 .rs-cell { display: grid; gap: 2px; min-width: 0; align-content: end; }
 .rs-cell > small { color: var(--muted); font-size: 11.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rs-cell > small i { font-style: normal; }
 .rs-cell input { width: 100%; min-width: 0; }
-.rs-list > .rs-row { padding: 6px 0; }
-.rs-list > .rs-row > .an-thumb { grid-area: thumb; }
-.rs-list > * > .rs-name, .rs-list > .rs-head > .rs-c-name { grid-area: name; }
-.rs-list > * > .rs-c-series { grid-area: series; }
-.rs-list > * > .rs-c-reps { grid-area: reps; }
-.rs-list > * > .rs-c-kg { grid-area: kg; }
-.rs-list > * > .rs-c-recup { grid-area: recup; }
-.rs-list > .rs-row > .rs-tools { grid-area: tools; }
-.rs-list > .rs-head > .rs-c-name { padding-left: 2px; }
+:is(.rs-list, .rs-bloc) > .rs-row { padding: 6px 0; }
+:is(.rs-list, .rs-bloc) > .rs-row > .an-thumb { grid-area: thumb; }
+:is(.rs-list, .rs-bloc) > * > .rs-name, :is(.rs-list, .rs-bloc) > .rs-head > .rs-c-name { grid-area: name; }
+:is(.rs-list, .rs-bloc) > * > .rs-c-series { grid-area: series; }
+:is(.rs-list, .rs-bloc) > * > .rs-c-reps { grid-area: reps; }
+:is(.rs-list, .rs-bloc) > * > .rs-c-kg { grid-area: kg; }
+:is(.rs-list, .rs-bloc) > * > .rs-c-recup { grid-area: recup; }
+:is(.rs-list, .rs-bloc) > .rs-row > .rs-tools { grid-area: tools; }
+:is(.rs-list, .rs-bloc) > .rs-head > .rs-c-name { padding-left: 2px; }
 /* très étroit (téléphone) : la récup et les outils passent sur une troisième ligne */
 @container (max-width: 379px) {
-  .rs-list > .rs-head, .rs-list > .rs-row { grid-template-columns: 56px minmax(0, 1fr) 32px minmax(0, 1.2fr) minmax(0, .9fr);
+  :is(.rs-list, .rs-bloc) > .rs-head, :is(.rs-list, .rs-bloc) > .rs-row { grid-template-columns: 56px minmax(0, 1fr) 32px minmax(0, 1.2fr) minmax(0, .9fr);
     grid-template-areas: "thumb name name name name" "thumb series reps reps kg" "thumb recup recup tools tools"; }
 }
 @container (min-width: 660px) {
-  .rs-list > .rs-head, .rs-list > .rs-row { row-gap: 0;
+  :is(.rs-list, .rs-bloc) > .rs-head, :is(.rs-list, .rs-bloc) > .rs-row { row-gap: 0;
     grid-template-columns: 58px minmax(110px, 1fr) 52px minmax(68px, 120px) 58px 96px 84px;
     grid-template-areas: "thumb name series reps kg recup tools"; }
-  .rs-list > .rs-head { display: grid; align-items: end; padding: 0 2px 4px; }
-  .rs-list > .rs-head > .rs-c-name { padding-left: 0; }
+  :is(.rs-list, .rs-bloc) > .rs-head { display: grid; align-items: end; padding: 0 2px 4px; }
+  :is(.rs-list, .rs-bloc) > .rs-head > .rs-c-name { padding-left: 0; }
   .rs-cell > small { display: none; }
+}
+/* un bloc : ses exercices s'enchaînent, et le tour recommence. Pas de colonne « Séries » : une par tour */
+.rs-bloc { margin: 10px 0; padding: 8px 10px 10px; border-radius: 12px; background: color-mix(in srgb, var(--s1) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s1) 30%, transparent); }
+.rs-bloc.rs-cible { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--s1) 75%, transparent); }
+.rs-bloc.rs-vise { box-shadow: inset 0 0 0 2px var(--bm-3, var(--seq-3)); }
+.rs-bloc-h { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nom outils" "tours tours"; align-items: center; gap: 4px 14px; margin: 0 0 6px; }
+.rs-bloc-f { grid-area: tours; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.rs-bloc-h > b { font-size: 15.5px; }
+.rs-bloc-h label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 14px; }
+.rs-bloc-h input { width: 52px; text-align: center; }
+.rs-bloc-t { grid-area: outils; display: inline-flex; }
+.rs-bloc > .hint { margin: 4px 0 8px; }
+.rs-bloc > .btn { margin-top: 6px; }
+.rs-bloc > .rs-head, .rs-bloc > .rs-row { grid-template-areas: "thumb name name name name tools" "thumb reps reps kg recup recup"; }
+.rs-apres { display: flex; align-items: center; min-height: 36px; color: var(--muted); font-size: 13px; line-height: 1.2; }
+.rs-rest[hidden] { display: none; }
+@container (max-width: 379px) {
+  .rs-bloc > .rs-head, .rs-bloc > .rs-row { grid-template-areas: "thumb name name name name" "thumb reps reps reps kg" "thumb recup recup tools tools"; }
+}
+@container (min-width: 660px) {
+  .rs-bloc-h { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "nom tours outils"; }
+  .rs-bloc > .rs-head, .rs-bloc > .rs-row { grid-template-columns: 58px minmax(110px, 1fr) minmax(68px, 120px) 58px 96px 84px; grid-template-areas: "thumb name reps kg recup tools"; }
 }
 /* les exercices proposés sous le nom qu'on tape */
 .rs-suggest { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; min-width: min(320px, 86vw); max-height: 340px; overflow: auto;
@@ -4077,6 +4096,7 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .ps-consigne { margin: 8px 0 0; font-style: italic; }
 .ps-plan { margin: 6px 0 10px; color: var(--ink-2); font-size: 9.5pt; }
 .ps-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; padding: 0 1px; }  /* 1 px : sinon le bord droit tombe hors de la page */
+.ps-bloc { grid-column: 1 / -1; margin: 6px 0 0; font-size: 12pt; break-after: avoid; }
 .ps-ex { display: grid; grid-template-columns: 30mm minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px;
   border: 1px solid var(--hair); border-radius: 8px; break-inside: avoid; }
 .ps-pic .an-thumb { width: 100%; border-radius: 6px; }
@@ -4118,7 +4138,7 @@ dialog:has(.dlg-swap) { width: min(640px, calc(100vw - 32px)); }
 .co-rf-ex b { color: var(--ink); font-size: 14.5px; }
 .co-rf-ex span { display: block; color: var(--muted); font-size: 13px; }
 .co-rf-circuit { display: flex; align-items: center; gap: 6px; margin: 2px 0; font-size: 13px; color: var(--ink-2); }
-.co-rf-circuit svg { width: 15px; height: 15px; }
+.co-rf-circuit svg { flex: none; width: 15px; height: 15px; }
 
 /* ---------------------------------------------------------------- coach : plans d'entraînement
    Les réglages à gauche, le plan à droite (graphique du volume, puis les semaines, jour par jour). Couleurs des

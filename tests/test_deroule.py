@@ -39,7 +39,7 @@ def test_the_whole_session_in_the_comment():
 
 def test_every_way_to_write_a_block():
     def line(**block):
-        return deroule.lignes({"sport": "course", "blocs": [{"genre": "corps", **block}]}, 15)[0]
+        return deroule.lignes({"sport": "course", "blocs": [{"genre": "corps", **block}]}, 15)[0].removeprefix("• ")
 
     assert line(nom="400 m", repetitions=10, distance_m=400, pct_vma=100, recup_min=1.5) == "10 × 400 m à 4:00 /km (100 % VMA), récup 1 min 30"
     assert line(nom="30/30", repetitions=8, duree_min=0.5, zone_fc=5, recup_min=0.5) == "8 × 30 s en zone FC 5, récup 30 s"
@@ -75,7 +75,13 @@ def test_strength_sessions_say_their_exercises():
     text = deroule.commentaire(renfo_seances.to_item(session), None)
     assert "• Squat : 3 × 12 répétitions, 20 kg, récup 45 s" in text and "• Planche : 2 × 30 s par côté, récup 30 s" in text
     circuit = deroule.commentaire(renfo_seances.to_item({**session, "circuit": {"tours": 3, "repos_s": 60}}), None)
-    assert "• En circuit : 3 tours, 1 min de repos entre les tours" in circuit and "• Squat : 12 répétitions, 20 kg" in circuit
+    assert "• Bloc 1 : 3 tours, 1 min de repos après chacun\n– Squat : 12 répétitions, 20 kg\n– Planche : 30 s par côté" in circuit
+    # deux blocs, puis un exercice en séries : la puce dit où un bloc finit
+    more = {**session, "exercices": [{**session["exercices"][0], "circuit": 0}, {**session["exercices"][1], "circuit": 1},
+                                     session["exercices"][0]], "circuits": [{"tours": 4, "repos_s": 60}, {"tours": 2, "repos_s": 0}]}
+    text = deroule.commentaire(renfo_seances.to_item(more), None).split("\n")[1:]
+    assert text == ["• Bloc 1 : 4 tours, 1 min de repos après chacun", "– Squat : 12 répétitions, 20 kg", "• Bloc 2 : 2 tours",
+                    "– Planche : 30 s par côté", "• Squat : 3 × 12 répétitions, 20 kg, récup 45 s"]
 
 
 def test_garmin_limits():

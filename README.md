@@ -473,7 +473,7 @@ jamais son compte : seulement ce qu'il partageait et ce que son coach lui avait 
 « Renfo ») ouvre l'Atelier en mode élèves (`renderAtelier(…, { pour })`) : « Pour qui » et la date en tête, la même
 bibliothèque que l'Atelier du coach (ses séances, les toutes faites), « Ce que l'élève verra » (`renfoHtml` de
 `coach-ui.js`), et « Envoyer à … ». La proposition garde la séance telle quelle (`renfo` : exercices, échauffement,
-étirements, circuit) et en tire les blocs de la montre (`renfo_seances.to_item`, circuit compris) ; l'élève et la
+étirements, `circuits`) et en tire les étapes de la montre (`renfo_seances.to_item`, tours compris) ; l'élève et la
 fiche du coach la voient exercice par exercice, avec les vignettes (le relais ajoute `anim` et `muscles`). Les
 vignettes-images sont des `<an-vignette>` qui se dessinent seules quand elles arrivent à l'écran.
 
@@ -510,8 +510,9 @@ n'a pas d'animation plutôt qu'une fausse : 10 exercices.
   pour une séance dure, quadriceps × 1,3 en trail). Fatigué au-delà de 6 séries « résiduelles », en récupération
   au-delà de 2,5. Alerte : une séance qui charge les jambes (6 séries ou plus) la veille ou le jour d'une séance clé du
   calendrier (fractionné, seuil, VMA, côtes, compétition…), ou des jambes encore fatiguées.
-- *Charges* (`charge_kg` par exercice), *circuits* (`circuit: {tours, repos_s}` : une série de chaque exercice par
-  tour, la récup devient la transition) : dans le .fit (`exercise_weight`, une seule boucle) et par le relais
+- *Charges* (`charge_kg` par exercice) et *blocs* (`circuits: [{tours, repos_s}, …]`, et `circuit` : le numéro du bloc sur chacun
+  de ses exercices ; une série de chaque par tour, la récup devient la transition ; à l'écran, `renfo-blocs.js`). Une étape porte
+  `boucle: {no, tours, repos_min}`. Dans le .fit (`exercise_weight`, une boucle par bloc) et par le relais
   (`weightValue`, `WorkoutRepeatStep`). Par le relais, les étapes portent aussi `exerciseCategory` / `exerciseName` et
   `durationType = REPS` ; si Garmin refuse la séance (400), elle repart sans ces champs (`has_exercises`).
 - *Récup de renfo* : l'étape est un repos (`REST`), jamais une récupération (`RECOVERY`) que la montre compterait

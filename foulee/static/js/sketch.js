@@ -13,12 +13,29 @@ const NAMED_PCT = [[/c[ôo]tes?\b/i, 95], [/fartlek/i, 86]];
 /** La couleur d'une allure, en % de VMA ; sans allure : une récup. */
 export const tint = (pct) => (pct ? COLORS.find(([max]) => pct <= max)[1] : "var(--vb-recup)");
 
+/** Les blocs tels qu'on les fait : un bloc de renfo (« boucle »), tour après tour, avec ses transitions et ses repos. La même
+ *  chose que ``unrolled`` sur le serveur (appariement.py). */
+export function derouler(blocs) {
+  const out = [];
+  let lap = [];
+  (blocs || []).forEach((b, i) => {
+    if (!b.boucle) { out.push(b); return; }
+    const { boucle, recup_min, recup_libre, repetitions, ...one } = b;
+    lap.push(one);
+    const last = blocs[i + 1]?.boucle?.no !== boucle.no;
+    const pause = last ? boucle.repos_min : recup_min;
+    if (pause || (recup_libre && !last)) lap.push({ genre: "transition", ...(pause ? { duree_min: pause } : { libre: true }) });
+    if (last) { for (let t = 0; t < boucle.tours; t += 1) out.push(...lap); lap = []; }
+  });
+  return out;
+}
+
 /** Les étapes d'une séance : [{minutes, pct, rest}]. Les blocs à la distance prennent leur durée à l'allure
  * visée (VMA de l'élève, ou 15 km/h) ; un bloc « libre » (touche Lap) compte 1 min 30. */
 export function steps(blocs, vma) {
   const out = [];
   const speedFor = (pct) => ((vma || 15) * (pct || 70)) / 100;  // km/h
-  for (const b of blocs || []) {
+  for (const b of derouler(blocs)) {
     const pct = b.pct_vma || (b.zone_fc ? ZONE_PCT[b.zone_fc] : NAMED_PCT.find(([name]) => name.test(b.nom || ""))?.[1] || GENRE_PCT[b.genre] || 70);
     let minutes = b.duree_min || 0;
     if (!minutes && b.distance_m) minutes = (b.distance_m / 1000 / speedFor(pct)) * 60;

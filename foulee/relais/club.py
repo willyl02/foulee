@@ -418,6 +418,11 @@ def clean_blocks(raw: Any) -> list[dict]:
             reps = _num(item.get("reps"), 1, 200, 0)
             if reps and block.get("libre"):
                 block["reps"] = int(reps)
+        loop = item.get("boucle")
+        if isinstance(loop, dict) and (rounds := _num(loop.get("tours"), 2, 10, 0)):
+            # un bloc de renfo : sur la montre, ses exercices se suivent et le tour se répète
+            block["boucle"] = {"no": int(_num(loop.get("no"), 0, 30, 0) or 0), "tours": int(rounds),
+                               "repos_min": _num(loop.get("repos_min"), 0, 10, 2) or 0}
         if item.get("cote") in workout_fit.SIDES:
             block["cote"] = item["cote"]  # « 10 par jambe » : une étape par côté sur la montre
         load = _num(item.get("charge_kg"), 0.5, 500, 1)
@@ -433,18 +438,15 @@ def clean_blocks(raw: Any) -> list[dict]:
 
 
 def _renfo_content(raw: Any, title: str) -> dict:
-    """Une séance de renfo composée comme dans l'Atelier (exercices, séries, charge, circuit) : gardée telle quelle,
+    """Une séance de renfo composée comme dans l'Atelier (exercices, séries, charge, blocs) : gardée telle quelle,
     pour la reprendre, et que l'élève la voie exercice par exercice ; ses blocs (ceux de la montre) en sont tirés."""
     try:
         session = renfo_seances.clean({**raw, "titre": title})
         item = renfo_seances.to_item(session)
     except renfo_seances.SessionError as exc:
         raise RelayError(str(exc)) from None
-    content = {"blocs": clean_blocks(item["blocs"]), "consigne": _txt(session["consigne"], 1500),
-               "renfo": {k: session[k] for k in ("exercices", "echauffement", "etirements", "circuit")}}
-    if item.get("circuit"):
-        content["circuit"] = item["circuit"]  # sur la montre : le tour se répète
-    return content
+    return {"blocs": clean_blocks(item["blocs"]), "consigne": _txt(session["consigne"], 1500),
+            "renfo": {k: session[k] for k in ("exercices", "echauffement", "etirements", "circuits")}}
 
 
 def _clean_proposal(payload: dict) -> tuple[str, str, str, dict]:

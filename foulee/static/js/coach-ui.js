@@ -6,6 +6,8 @@ import { icon } from "./icons.js";
 import { brandOf } from "./marques.js";
 import { SPORT_ICON } from "./tiles-agenda.js";
 import { thumbHTML } from "./renfo-anim.js";
+import { morceaux, titreBloc } from "./renfo-blocs.js";
+import { derouler } from "./sketch.js";
 import { ask } from "./fenetres.js";
 
 // La double casquette (coach, et élève d'un autre coach) : ses pages « Mon coach » passent par la
@@ -200,11 +202,17 @@ export function blockRest(b) {
 
 /** Le déroulé d'une séance proposée, bloc par bloc, avec l'allure de cet élève si on connaît sa VMA. */
 export function blocksHtml(blocs, vma) {
+  let number = 0, inside = null;
+  const loopLine = (b) => {                                    // un bloc de renfo s'annonce avec ses tours
+    const enters = b.boucle && b.boucle.no !== inside;
+    inside = b.boucle ? b.boucle.no : null;
+    return enters ? `<p class="co-rf-circuit">${icon("sync")}${titreBloc(number += 1, { tours: b.boucle.tours, repos_s: Math.round((b.boucle.repos_min || 0) * 60) })}</p>` : "";
+  };
   return `<div class="co-blocks">${(blocs || []).map((b) => {
     const genre = GENRES[b.genre] || GENRES.corps;
     const pace = b.pct_vma ? paceFor(vma, b.pct_vma) : "";
     const sub = [blockIntensity(b), blockRest(b), b.note].filter(Boolean).join(" · ");
-    return `<div class="co-blk"><i style="background:${genre.color}"></i>
+    return `${loopLine(b)}<div class="co-blk"><i style="background:${genre.color}"></i>
       <div><b>${F.escape(b.nom || genre.label)}</b><span>${F.escape([blockSize(b), sub].filter(Boolean).join(" · "))}</span></div>
       <span class="co-val">${F.escape(pace || blockIntensity(b) || "")}</span></div>`;
   }).join("")}</div>`;
@@ -212,19 +220,18 @@ export function blocksHtml(blocs, vma) {
 
 /**
  * Une séance de renfo proposée par le coach, comme l'élève la voit : chaque exercice avec son dessin, son dosage
- * (séries × répétitions, charge, récup) ; l'échauffement, le circuit et les étirements. anim(e) : le dessin d'un
+ * (séries × répétitions, charge, récup) ; l'échauffement, les blocs et les étirements. anim(e) : le dessin d'un
  * exercice (le relais le donne ; l'Atelier du coach le prend dans son catalogue).
  */
 export function renfoHtml(r, { anim = (e) => e.anim, muscles = (e) => e.muscles } = {}) {
   if (!r) return "";
   const kg = (v) => String(v).replace(".", ",");
-  const rounds = r.circuit?.tours;
+  let number = 0;
   const line = (cls, label, sub) => `<div class="co-blk ${cls}"><i></i><div><b>${F.escape(label)}</b><span>${F.escape(sub)}</span></div></div>`;
   return `<div class="co-blocks co-renfo">
     ${r.echauffement !== false ? line("co-rf-warm", "Échauffement", "5 min : mobilité des hanches, montées de genoux, gainage léger") : ""}
-    ${rounds ? `<p class="co-rf-circuit">${icon("sync")}En circuit : ${rounds} tours, une série de chaque exercice par tour${r.circuit.repos_s ? `, ${r.circuit.repos_s} s de repos entre les tours` : ""}</p>` : ""}
-    ${(r.exercices || []).map((e) => `<div class="co-rf-ex">${thumbHTML(anim(e) ? { anim: anim(e), nom: e.nom, muscles: muscles(e) || {} } : null, { still: true, nom: e.nom })}
-      <div><b>${F.escape(e.nom)}</b><span>${F.escape([rounds ? e.reps || "" : `${e.series} × ${e.reps || "—"}`, e.charge_kg ? `${kg(e.charge_kg)} kg` : "", e.recup_libre || e.recup_s ? `${rounds ? "transition" : "récup"} ${e.recup_libre ? "libre (Lap)" : `${e.recup_s} s`}` : ""].filter(Boolean).join(" · "))}</span></div></div>`).join("")}
+    ${morceaux(r).filter((p) => p.exercices.length).map((p) => `${p.tours ? `<p class="co-rf-circuit">${icon("sync")}${titreBloc(number += 1, p)}</p>` : number ? `<p class="co-rf-circuit">${icon("dumbbell")}Puis, en séries</p>` : ""}${p.exercices.map((e, k) => `<div class="co-rf-ex">${thumbHTML(anim(e) ? { anim: anim(e), nom: e.nom, muscles: muscles(e) || {} } : null, { still: true, nom: e.nom })}
+      <div><b>${F.escape(e.nom)}</b><span>${F.escape([p.tours ? e.reps || "" : `${e.series} × ${e.reps || "—"}`, e.charge_kg ? `${kg(e.charge_kg)} kg` : "", (e.recup_libre || e.recup_s) && !(p.tours && k === p.exercices.length - 1) ? `${p.tours ? "transition" : "récup"} ${e.recup_libre ? "libre (Lap)" : `${e.recup_s} s`}` : ""].filter(Boolean).join(" · "))}</span></div></div>`).join("")}`).join("")}
     ${r.etirements !== false ? line("co-rf-calm", "Étirements", "5 min, doux, sans forcer") : ""}
   </div>`;
 }
@@ -234,7 +241,7 @@ export function renfoHtml(r, { anim = (e) => e.anim, muscles = (e) => e.muscles 
 export function totalMinutes(blocs, vma) {
   let total = 0;
   let meters = 0;
-  for (const b of blocs || []) {
+  for (const b of derouler(blocs)) {
     const reps = b.repetitions || 1;
     let one = (b.duree_min || 0) * (b.cote ? 2 : 1);  // « 30 s par côté » : les deux côtés
     if (!one && b.distance_m) {

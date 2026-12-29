@@ -48,12 +48,35 @@ def _words(text: str) -> set[str]:
     return {w for w in norm(text).split() if (len(w) >= 3 or w.isdigit()) and w not in STOP}
 
 
+def unrolled(blocks: list[dict] | None) -> list[dict]:
+    """Les étapes telles qu'on les fait : un bloc de renfo (« boucle »), tour après tour, avec ses transitions et ses repos.
+    La même chose que ``derouler`` à l'écran (sketch.js)."""
+    out: list[dict] = []
+    lap: list[dict] = []
+    blocks = blocks or []
+    for index, block in enumerate(blocks):
+        loop = block.get("boucle")
+        if not loop:
+            out.append(block)
+            continue
+        lap.append({k: v for k, v in block.items() if k not in ("boucle", "recup_min", "recup_libre", "repetitions")})
+        after = blocks[index + 1].get("boucle") if index + 1 < len(blocks) else None
+        last = not after or after["no"] != loop["no"]
+        pause = loop.get("repos_min") if last else block.get("recup_min")
+        if pause or (block.get("recup_libre") and not last):
+            lap.append({"genre": "transition", "nom": "Repos" if last else "Transition", **({"duree_min": pause} if pause else {"libre": True})})
+        if last:
+            out += lap * int(loop["tours"])
+            lap = []
+    return out
+
+
 def estimated_minutes(blocks: list[dict] | None, vma: float | None = None) -> float:
     """Durée qu'annoncent des blocs (même calcul que l'esquisse : distance à l'allure visée, 1 min 30 pour un
     bloc « libre »)."""
     total = 0.0
     speed_of = lambda pct: (vma or 15.0) * (pct or 70) / 100  # noqa: E731  km/h
-    for b in blocks or []:
+    for b in unrolled(blocks):
         pct = b.get("pct_vma") or {1: 62, 2: 70, 3: 82, 4: 90, 5: 100}.get(b.get("zone_fc"), 70)
         minutes = b.get("duree_min") or 0
         if not minutes and b.get("distance_m"):

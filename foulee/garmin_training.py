@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import deroule
-from .workout_fit import GENRE_NAMES, PACE_SPORTS, TOLERANCE, WorkoutError, branded, intensity, rest_intensity, sides
+from .workout_fit import GENRE_NAMES, PACE_SPORTS, TOLERANCE, WorkoutError, boucle, branded, fin_de_boucle, intensity, rest_intensity, sides
 
 PROVIDER = "Foulée"   # workoutProvider et workoutSourceId : 20 caractères au plus
 MAX_STEPS = 100       # Garmin : 100 étapes au plus par séance
@@ -97,7 +97,7 @@ def named(item: dict, vma: float | None, *, sobre: bool = False) -> dict[str, st
 
 
 def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool = True, sobre: bool = False) -> dict[str, Any]:
-    """La séance (``item`` : titre, sport, blocs, consigne, circuit) au format de la Training API.
+    """La séance (``item`` : titre, sport, blocs, consigne) au format de la Training API.
 
     ``zones`` : cibles en zone de FC (sinon la zone n'est rappelée que dans la description de l'étape) ;
     ``exercises`` : les exercices de renfo de la base de Garmin (sinon seulement leur nom en description) ;
@@ -106,7 +106,6 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
     family = item.get("sport") or "course"
     sport = SPORTS.get(family, "GENERIC")
     pause = rest_intensity(family).upper()
-    circuit = item.get("circuit")
     steps: list[dict] = []
     order = 0
     loop: dict | None = None
@@ -118,8 +117,8 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
         name = block.get("nom") or GENRE_NAMES.get(genre, "Étape")
         # une étape, ou une par côté : « Bird dog · côté gauche · 10 par côté »
         descriptions = [" · ".join(x for x in (name, side, said, block.get("note")) if x) for side in sides(block)]
-        if circuit and genre == "corps":
-            # En circuit : une boucle qui contient tous les exercices (et leurs transitions), répétée N tours
+        if circuit := boucle(item, block):
+            # Un bloc de renfo : une boucle qui contient ses exercices (et leurs transitions), répétée N tours ; puis la suivante
             if loop is None:
                 order += 1
                 loop = {"type": "WorkoutRepeatStep", "stepOrder": order, "repeatType": "REPEAT_UNTIL_STEPS_CMPLT",
@@ -128,7 +127,7 @@ def build(item: dict, vma: float | None, *, zones: bool = True, exercises: bool 
             for description in descriptions:
                 order += 1
                 loop["steps"].append(_step(order, "INTERVAL", description, block, target, exercises))
-            last = index + 1 >= len(blocks) or (blocks[index + 1].get("genre") or "corps") != "corps"
+            last = fin_de_boucle(item, blocks, index)
             rest = float(circuit.get("repos_min") or 0) if last else float(block.get("recup_min") or 0)
             lap = not last and not rest and block.get("recup_libre")
             if rest or lap:

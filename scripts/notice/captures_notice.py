@@ -160,10 +160,22 @@ def atelier_renfo(page):
         page.emulate_media(media="screen")
         page.set_viewport_size({"width": 1500, "height": 1000})
         page.wait_for_timeout(600)
-    # en circuit
-    page.check('[data-f="circuit"]')
-    page.wait_for_timeout(1200)
-    part(page, "atelier-renfo-circuit", ".rs-circuit")
+    # deux blocs qui s'enchaînent
+    if want("atelier-renfo-blocs"):
+        page.click("[data-lib] [data-new]")
+        page.wait_for_timeout(700)
+        for rounds, names in ((4, ("squat", "planche")), (3, ("pont fessier", "bird dog"))):
+            page.click("[data-bloc-new]")
+            page.wait_for_timeout(800)
+            for name in names:
+                page.fill("[data-xq]", name)
+                page.wait_for_timeout(500)
+                page.locator("[data-xlist] .xp-add").first.click()
+                page.wait_for_timeout(400)
+            page.locator("[data-bloc] [data-b=tours]").last.fill(str(rounds))
+        page.click("[data-xclose]")
+        page.wait_for_timeout(1500)
+        part(page, "atelier-renfo-blocs", "[data-list]")
 
 
 def plans(page):

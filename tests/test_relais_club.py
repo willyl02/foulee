@@ -226,7 +226,7 @@ def test_relay_clock_follows_the_club(monkeypatch):
 
 def test_renfo_proposal_keeps_the_atelier_session(relay):
     """Le coach propose une séance de renfo composée comme dans l'Atelier : l'élève la reçoit exercice par exercice
-    (avec le dessin de chacun), la montre ses blocs (exercices de Garmin, circuit compris), et le coach la reprend."""
+    (avec le dessin de chacun), la montre ses blocs (exercices de Garmin, tours compris), et le coach la reprend."""
     sophie = token(relay, "sophie")
     lucas, lucas_id = join(relay, sophie, "lucas", "Lucas B.")
     marie, marie_id = join(relay, sophie, "marie", "Marie D.")
@@ -243,16 +243,16 @@ def test_renfo_proposal_keeps_the_atelier_session(relay):
     assert len(items) == 2 and {p["sport"] for p in items} == {"renfo"}
     p = items[0]
     assert [e["nom"] for e in p["renfo"]["exercices"]] == ["Squat goblet", "Planche"]
-    assert p["renfo"]["exercices"][0]["anim"] and p["renfo"]["circuit"] == {"tours": 3, "repos_s": 60}
+    assert p["renfo"]["exercices"][0]["anim"] and p["renfo"]["circuits"] == [{"tours": 3, "repos_s": 60}]
     assert p["consigne"] == "Gainé du début à la fin"
     blocks = p["blocs"]
     assert blocks[0]["genre"] == "echauffement" and blocks[1]["garmin"] == "squat/goblet_squat"
     assert blocks[1]["charge_kg"] == 12 and blocks[2]["duree_min"] == 0.5 and len(blocks) == 3
-    # sur la montre : le circuit suit
+    # sur la montre : le tour se répète
     with store.session() as conn:
         row = conn.execute("SELECT * FROM propositions WHERE id = ?", (p["id"],)).fetchone()
         from foulee.relais import garmin
-        assert garmin._item(row)["circuit"] == {"tours": 3, "repos_min": 1.0}
+        assert [b.get("boucle") for b in garmin._item(row)["blocs"]] == [None] + [{"no": 0, "tours": 3, "repos_min": 1.0}] * 2
     # l'élève la voit exercice par exercice
     mine = relay.get("/api/v1/moi/coach", headers=lucas).json()
     assert mine["propositions"][0]["renfo"]["exercices"][1]["nom"] == "Planche"

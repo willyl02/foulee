@@ -272,7 +272,7 @@ def install(ctx: Contexte) -> None:
         """L'équilibre avant / arrière et les muscles de la séance de renfo en cours de composition ; pour chaque
         exercice, la dernière fois, le conseil de progression et le record battu ; la récupération des muscles au
         jour choisi ; et ma semaine (séances, carte, semaines d'affilée, records du mois)."""
-        session = payload.get("seance")
+        session = renfo_seances.as_done(payload.get("seance"))
         try:
             day = date.fromisoformat(str(payload.get("date"))) if payload.get("date") else None
         except ValueError:

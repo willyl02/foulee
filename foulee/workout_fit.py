@@ -43,6 +43,20 @@ def sides(block: dict) -> tuple[str, ...]:
     return SIDES.get(block.get("cote") or "", ("",))
 
 
+def boucle(item: dict, block: dict | None) -> dict | None:
+    """Le bloc de renfo d'où vient cette étape (« boucle » : son numéro, ses tours, le repos après chacun), ou rien. Une séance
+    proposée avant les blocs n'avait qu'un « circuit », de tous ses exercices."""
+    if block is None or (block.get("genre") or "corps") != "corps":
+        return None
+    return block.get("boucle") or ({"no": 0, **item["circuit"]} if item.get("circuit") else None)
+
+
+def fin_de_boucle(item: dict, blocks: list[dict], index: int) -> bool:
+    """La dernière étape d'un bloc de renfo : après elle, le repos du tour, et le tour recommence."""
+    after = boucle(item, blocks[index + 1] if index + 1 < len(blocks) else None)
+    return after is None or after["no"] != boucle(item, blocks[index])["no"]
+
+
 class WorkoutError(ValueError):
     pass
 
@@ -130,19 +144,17 @@ def _effort_step(block: dict, sport: str, vma: float | None, side: str = "") -> 
 
 def steps_for(item: dict, vma: float | None) -> list[dict]:
     sport = item.get("sport") or "course"
-    circuit = item.get("circuit")
     steps: list[dict] = []
     blocks = item.get("blocs") or []
     loop_start: int | None = None
     for index, block in enumerate(blocks):
-        genre = block.get("genre") or "corps"
         reps = max(1, min(50, int(block.get("repetitions") or 1)))
-        if circuit and genre == "corps":
-            # En circuit : les exercices s'enchaînent, une série chacun (avec la transition), puis le tour se répète
+        if circuit := boucle(item, block):
+            # Un bloc de renfo : les exercices s'enchaînent, une série chacun (avec la transition), puis le tour se répète
             if loop_start is None:
                 loop_start = len(steps)
             steps += [_effort_step(block, sport, vma, side) for side in sides(block)]
-            last = index + 1 >= len(blocks) or (blocks[index + 1].get("genre") or "corps") != "corps"
+            last = fin_de_boucle(item, blocks, index)
             if not last and (block.get("recup_min") or block.get("recup_libre")):
                 steps.append(_rest_step(float(block.get("recup_min") or 0), sport, name="Transition"))
             if last:

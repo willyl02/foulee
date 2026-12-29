@@ -8,7 +8,7 @@
   <table class="ref wrap">
     <tr><td>À gauche</td><td>Ton matériel et tes limites, « Une séance pour moi », tes séances (40 au plus), les toutes faites, et tes dernières séances
       faites. Sous chaque nom, une <b>frise</b> de petits dessins : tu reconnais la séance sans l'ouvrir.</td></tr>
-    <tr><td>Au milieu</td><td>La séance : ses exercices (20 au plus), l'échauffement, les étirements, le circuit, la consigne et l'envoi.</td></tr>
+    <tr><td>Au milieu</td><td>La séance : ses exercices (20 au plus), ses blocs, l'échauffement, les étirements, la consigne et l'envoi.</td></tr>
     <tr><td>À droite</td><td>Trois onglets : <b>Ta séance</b>, <b>Ta semaine</b>, <b>Récupération</b>.</td></tr>
   </table>
 
@@ -61,7 +61,7 @@
     <tr><th>Case</th><th>Ce que tu y mets</th></tr>
     <tr><td>Le dessin</td><td>Survole-le : il fait le mouvement. Un clic ouvre la bulle, avec la consigne.</td></tr>
     <tr><td>Le nom</td><td>Tape quelques lettres, Foulée propose (voir plus bas).</td></tr>
-    <tr><td>Séries</td><td>De 1 à 10. En circuit, le nombre de tours les remplace.</td></tr>
+    <tr><td>Séries</td><td>De 1 à 10. Dans un bloc, le nombre de tours les remplace.</td></tr>
     <tr><td>Répétitions ou durée</td><td>« 15 », « 8 à 12 », « 30 s », « 10 par jambe ». Le détail est ci-dessous.</td></tr>
     <tr><td>Charge (kg)</td><td>Au demi-kilo, jusqu'à 500. Vide : poids du corps. Elle part sur la montre, qui la retient dans ta séance.</td></tr>
     <tr><td>Récup</td><td>En secondes, de 0 à 600. Ou le bouton <b>« Lap »</b> : la récup dure jusqu'à ton appui.</td></tr>
@@ -125,15 +125,21 @@
     </div>
   </div>
 
-  <h2 id="circuit" data-ix="circuit (renfo);échauffement (renfo);étirements">Échauffement, étirements, circuit</h2>
+  <h2 id="circuit" data-ix="blocs (renfo);circuit (renfo);tours (renfo)">Les blocs : des exercices qui s'enchaînent</h2>
+  <p>« Squat puis planche, quatre fois ; ensuite pont fessier et bird dog, trois fois » : ce sont deux <b>blocs</b>. Dans un bloc, tu fais une série de chaque exercice, puis le tour
+    recommence. Tous les tours faits, tu passes au bloc suivant. Un seul bloc avec tous tes exercices, c'est un <b>circuit</b>.</p>
+  {{FIG:atelier-renfo-blocs|Deux blocs : quatre tours du premier, puis trois du deuxième.|72}}
   <ul>
-    <li><b>Échauffement</b> et <b>étirements</b> : deux cases, 5 minutes chacune, ajoutées au début et à la fin. <span class="path">Réglages → Entraînement → Renfo</span> dit si elles sont
-      cochées d'office.</li>
-    <li><b>En circuit</b> : une série de chaque exercice, puis on recommence.</li>
+    <li><b>« Ajouter un bloc »</b>, puis choisis ses exercices. Celui au contour vif reçoit les prochains.</li>
+    <li><b>Tours</b> : de 2 à 10. <b>Repos</b> après chaque tour : de 0 à 600 secondes.</li>
+    <li>La « récup » d'un exercice devient la <b>transition</b> vers le suivant : 15 secondes suffisent.</li>
+    <li><b>La poignée</b> fait passer un exercice d'un bloc à l'autre, ou hors des blocs : il se fait alors en séries. Au clavier, <kbd>↑</kbd> <kbd>↓</kbd>.</li>
+    <li>En haut du bloc : le monter, le descendre, le dupliquer, le défaire (ses exercices restent, en séries) ou le retirer.</li>
   </ul>
-  {{FIG:atelier-renfo-circuit|En circuit : de 2 à 10 tours, et le repos entre les tours (0 à 600 secondes).|85}}
-  <p>La « récup » de chaque exercice devient la <b>transition</b> vers le suivant : 15 secondes suffisent. Sur la montre, c'est une seule boucle. Le circuit fait monter le cœur et gagne
-    du temps ; les séries classiques laissent mieux récupérer, et conviennent mieux aux charges lourdes.</p>
+  <p>Sur la montre, chaque bloc est une boucle, et elle compte les tours. Les blocs font monter le cœur et gagnent du temps ; les séries classiques laissent mieux récupérer, et conviennent
+    mieux aux charges lourdes. Une séance peut mêler les deux.</p>
+  <h2 data-ix="échauffement (renfo);étirements">Échauffement et étirements</h2>
+  <p>Deux cases, 5 minutes chacune, ajoutées au début et à la fin. <span class="path">Réglages → Entraînement → Renfo</span> dit si elles sont cochées d'office.</p>
   <p data-ix="durée d'une séance de renfo"><b>La durée affichée</b> est une estimation : 40 secondes par série (ou la durée écrite), le double pour un exercice « par côté », tes récups, et 30 secondes pour
     changer d'exercice.</p>
 

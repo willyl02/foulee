@@ -4,7 +4,10 @@ fichier .fit.
 
 Une séance, telle que l'interface l'envoie et la garde :
     {"id": "…", "titre": "…", "consigne": "…", "echauffement": True, "etirements": True,
-     "exercices": [{"nom": "Pont fessier", "series": 3, "reps": "15", "recup_s": 45}, …]}
+     "exercices": [{"nom": "Pont fessier", "series": 3, "reps": "15", "recup_s": 45}, …],
+     "circuits": [{"tours": 4, "repos_s": 60}, …]}
+Un « bloc » à l'écran est un circuit : les exercices qui portent son numéro (« circuit » : 0, 1…) s'enchaînent, une série
+chacun, et le tour recommence ; puis vient le bloc suivant. Un exercice sans numéro se fait en séries, comme d'habitude.
 « reps » se lit comme le dosage de la bibliothèque : « 15 », « 10 par jambe », « 8 à 12 », ou une durée « 30 s ».
 Sur la montre, chaque série est une étape « jusqu'à la touche Lap » qui dit l'exercice et ses répétitions, puis la
 récup ; une série en secondes est chronométrée. « 10 par jambe » : deux étapes de 10, une par côté. « recup_libre » : la récup dure elle aussi jusqu'à la touche Lap.
@@ -89,7 +92,7 @@ def clean(raw: Any) -> dict:
         except (TypeError, ValueError):
             rest = 0
         exercise = {"nom": _text(item.get("nom"), 60), "series": sets, "reps": _text(item.get("reps"), 40),
-                    "recup_s": rest}
+                    "recup_s": rest, "circuit": item.get("circuit")}  # le numéro de son bloc : _circuits le vérifie
         # l'exercice de la base de Garmin (catalogue de l'Atelier) : la montre l'affiche, et ses muscles sont connus
         if item.get("garmin") and renfo_catalogue.garmin_key_ok(item["garmin"]):
             exercise["garmin"] = str(item["garmin"])
@@ -101,12 +104,13 @@ def clean(raw: Any) -> dict:
         exercises.append(exercise)
     if not exercises:
         raise SessionError("Ajoute au moins un exercice à ta séance.")
+    circuits = _circuits(raw, exercises)
     ident = str(raw.get("id") or "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,24}", ident):
         ident = secrets.token_urlsafe(8)
     return {"id": ident, "titre": title, "consigne": _text(raw.get("consigne"), 500),
             "echauffement": bool(raw.get("echauffement", True)), "etirements": bool(raw.get("etirements", True)),
-            "exercices": exercises, "circuit": _circuit(raw.get("circuit")),
+            "exercices": exercises, "circuits": circuits,
             # visible depuis mes autres comptes Foulée ouverts dans ce navigateur (en ligne)
             **({"partage": True} if raw.get("partage") is True else {})}
 
@@ -120,26 +124,65 @@ def _load(value: Any) -> float | None:
     return round(min(kg, 500.0) * 2) / 2 if kg > 0 else None
 
 
+def _circuits(raw: dict, exercises: list[dict]) -> list[dict]:
+    """Les blocs de la séance, renumérotés dans l'ordre de leurs exercices ; un bloc sans exercice disparaît. Avant les blocs, une
+    séance avait un seul « circuit », de tous ses exercices : gardée ainsi, elle se lit toujours."""
+    given = raw.get("circuits")
+    known = [_circuit(c) for c in given] if isinstance(given, list) else []
+    alone = _circuit(raw.get("circuit")) if not isinstance(given, list) else None
+    out: list[dict] = []
+    before = None
+    for e in exercises:
+        number = e.pop("circuit", None)
+        found = alone or (known[number] if isinstance(number, int) and 0 <= number < len(known) else None)
+        number = (0 if alone else number) if found else None
+        if found and number != before:
+            out.append(dict(found))
+        if found:
+            e["circuit"] = len(out) - 1
+        before = number
+    return out
+
+
+def as_done(session: Any) -> dict:
+    """La séance avec, pour chaque exercice, les séries qu'on fera vraiment : dans un bloc, une par tour. Pour les bilans, qui
+    lisent une séance en cours de composition, telle quelle."""
+    session = dict(session) if isinstance(session, dict) else {}
+    items = session.get("exercices")
+    items = [dict(e) for e in items if isinstance(e, dict)] if isinstance(items, list) else []
+    try:
+        circuits = _circuits(session, items)
+    except SessionError:
+        circuits = []
+    for e in items:
+        if circuits and "circuit" in e:
+            e["series"] = circuits[e["circuit"]]["tours"]
+    return {**{k: v for k, v in session.items() if k != "circuit"}, "exercices": items, "circuits": circuits}
+
+
 def _circuit(value: Any) -> dict | None:
-    """En circuit : les exercices s'enchaînent (une série chacun), et le tour se répète (2 à 10 tours)."""
+    """Les tours d'un bloc (2 à 10), et le repos après chacun."""
     if not isinstance(value, dict) or not value.get("tours"):
         return None
     try:
         rounds = max(2, min(10, int(value.get("tours"))))
         rest = max(0, min(600, int(float(value.get("repos_s") or 0))))
     except (TypeError, ValueError):
-        raise SessionError("Circuit : un nombre de tours (2 à 10) et un repos entre les tours en secondes.") from None
+        raise SessionError("Bloc : un nombre de tours (2 à 10) et un repos après chaque tour, en secondes.") from None
     return {"tours": rounds, "repos_s": rest}
 
 
 def to_item(session: dict, day: str | None = None) -> dict:
     """La séance au format des séances proposées (titre, sport, blocs, consigne) : pour la montre ou le .fit."""
     session = clean(session)
-    circuit = session["circuit"]
     blocks = [dict(WARMUP)] if session["echauffement"] else []
     for e in session["exercices"]:
-        # en circuit, chaque exercice ne fait qu'une série par tour : c'est le tour qui se répète
-        block: dict[str, Any] = {"genre": "corps", "nom": e["nom"], "repetitions": 1 if circuit else e["series"]}
+        block: dict[str, Any] = {"genre": "corps", "nom": e["nom"], "repetitions": e["series"]}
+        if "circuit" in e:
+            # chaque exercice d'un bloc ne fait qu'une série par tour : c'est le tour qui se répète
+            loop = session["circuits"][e["circuit"]]
+            block.update({"repetitions": 1, "boucle": {"no": e["circuit"], "tours": loop["tours"],
+                                                       "repos_min": round(loop["repos_s"] / 60, 2)}})
         key = e.get("garmin") or (renfo_catalogue.by_name(e["nom"]) or {}).get("cle")
         if key:
             block["garmin"] = key  # sur la montre (fichier .fit) : l'exercice de Garmin, son nom et son animation
@@ -163,15 +206,12 @@ def to_item(session: dict, day: str | None = None) -> dict:
         if e.get("recup_libre"):
             block["recup_libre"] = True
         elif e["recup_s"]:
-            block["recup_min"] = round(e["recup_s"] / 60, 2)  # en circuit : la transition vers l'exercice suivant
+            block["recup_min"] = round(e["recup_s"] / 60, 2)  # dans un bloc : la transition vers l'exercice suivant
         blocks.append(block)
     if session["etirements"]:
         blocks.append(dict(STRETCH))
-    item = {"titre": session["titre"], "sport": "renfo", "blocs": blocks, "consigne": session["consigne"] or None,
+    return {"titre": session["titre"], "sport": "renfo", "blocs": blocks, "consigne": session["consigne"] or None,
             "date": day or date.today().isoformat()}
-    if circuit:
-        item["circuit"] = {"tours": circuit["tours"], "repos_min": round(circuit["repos_s"] / 60, 2)}
-    return item
 
 
 # ------------------------------------------------------------------ bibliothèque et séances gardées
@@ -280,19 +320,15 @@ def templates(settings: dict | None = None) -> list[dict]:
 
 def composed_balance(session: Any, settings: dict | None = None) -> dict:
     """L'équilibre avant / arrière et les muscles d'une séance composée (les noms tels qu'écrits)."""
-    items = (session or {}).get("exercices") if isinstance(session, dict) else None
     rows = []
-    for e in items if isinstance(items, list) else []:
-        name = _text((e or {}).get("nom"), 60) if isinstance(e, dict) else ""
+    for e in as_done(session)["exercices"]:
+        name = _text(e.get("nom"), 60)
         if not name:
             continue
         try:
             sets = max(1, min(10, int(e.get("series") or 1)))
         except (TypeError, ValueError):
             sets = 1
-        circuit = _circuit(session.get("circuit")) if isinstance(session, dict) else None
-        if circuit:
-            sets = circuit["tours"]  # en circuit, une série par tour
         # l'exercice du catalogue (par sa clé Garmin, ou par son nom) : ses muscles et sa famille exacts ;
         # sinon, ce que le nom écrit laisse deviner
         entry = renfo_catalogue.by_key(e.get("garmin")) or renfo_catalogue.by_name(name)
