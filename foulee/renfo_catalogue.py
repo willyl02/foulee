@@ -922,6 +922,16 @@ FEWEST, MOST = 3, 10       # exercices dans une séance proposée
 WARMUP_S = STRETCH_S = 300
 
 
+def with_anim(session: dict | None) -> dict | None:
+    """Une séance de renfo avec le dessin de chaque exercice (vignette, animation) et ses muscles, pour une page qui n'a pas le
+    catalogue sous la main."""
+    if not session:
+        return None
+    return {**session, "exercices": [{**e, "anim": anim_of(e.get("garmin"), e.get("nom")),
+                                      "muscles": (by_key(e.get("garmin")) or by_name(e.get("nom")) or {}).get("muscles") or {}}
+                                     for e in session.get("exercices") or []]}
+
+
 def seconds_of(exercise: dict, sets: int | None = None) -> int:
     """Le temps d'un exercice : 40 s par série (ou la durée écrite), des deux côtés s'il se fait un côté à la fois, la
     récup entre les séries, et 30 s pour passer au suivant. La même règle que l'Atelier à l'écran (atelier.js)."""

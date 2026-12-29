@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 
 import requests
 
-from . import analysis, calendrier, config, db, etapes, metrics, objectifs, schedule
+from . import analysis, calendrier, config, db, etapes, metrics, objectifs, renfo_catalogue, schedule
 
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 CACHE_KEY = "meteo_cache"
@@ -83,6 +83,7 @@ def _planned(conn: sqlite3.Connection, settings: dict, start: date, end: date, r
     """Les séances et les courses prévues : celles du calendrier, et les objectifs qui n'y sont pas (une course notée seulement
     dans Foulée est une course quand même). Une course passe devant les autres séances de son jour."""
     plan = objectifs.with_goals(conn, settings, calendrier.plan(conn, start, end, activities=rows), start, end)
+    plan = [{**p, "renfo": renfo_catalogue.with_anim(p["renfo"])} if p.get("renfo") else p for p in plan]
     return sorted((p for p in plan if p["type"] != "autre"), key=lambda p: (p["date"], p["type"] != "course"))
 
 

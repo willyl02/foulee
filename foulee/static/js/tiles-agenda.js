@@ -6,6 +6,8 @@ import * as F from "./format.js";
 import { sketchSVG } from "./sketch.js";
 import { icon } from "./icons.js";
 import { suivi } from "./parcours-outils.js";
+import { blocksHtml, renfoHtml } from "./coach-ui.js";
+import { minutes, morceaux, series } from "./renfo-blocs.js";
 
 export const SPORT_ICON = {
   course: "run", trail: "run", velo: "activity", natation: "wave", marche: "map", rando: "map", renfo: "dumbbell",
@@ -235,6 +237,17 @@ function linkChooser(id, c) {
       <button type="button" class="btn btn-ghost small" data-link-cancel>Annuler</button></div></div>`;
 }
 
+/** Une séance composée dans l'Atelier, telle qu'elle est partie sur la montre. Faite, elle se replie : on regarde ce qu'on a couru. */
+function contentHTML(p, vma) {
+  if (p.renfo) {
+    const blocs = morceaux(p.renfo).filter((x) => x.tours && x.exercices.length).length;
+    return `<details class="aplan-seance" ${p.statut === "fait" ? "" : "open"}><summary>${[F.count(p.renfo.exercices.length, "exercice", "exercices"), blocs ? F.count(blocs, "bloc", "blocs") : "",
+      `${series(p.renfo)} séries`, `environ ${minutes(p.renfo)} min`].filter(Boolean).join(" · ")}</summary>${renfoHtml(p.renfo)}
+      ${p.renfo.consigne ? `<p class="co-consigne">« ${F.escape(p.renfo.consigne)} »</p>` : ""}</details>`;
+  }
+  return p.origine === "atelier" && p.blocs?.length ? `<details class="aplan-seance" ${p.statut === "fait" ? "" : "open"}><summary>Le déroulé</summary>${blocksHtml(p.blocs, vma)}</details>` : "";
+}
+
 function dayPanel(iso, d, today) {
   const plans = d.evenements.filter((e) => e.date === iso);
   const linked = new Set(plans.map((p) => p.seance_id).filter(Boolean));
@@ -255,12 +268,13 @@ function dayPanel(iso, d, today) {
         ${p.objectif && typeof p.id === "number" ? `<p class="aplan-meta">${F.escape(goalText(p.objectif))}</p>` : ""}
         ${p.blocs?.length ? `<div class="aplan-sk">${sketchSVG(p.blocs, { vma: d.vma, height: 34, approx: p.esquisse_approchee })}
           <small>${p.esquisse_approchee ? "Profil deviné du nom : ton calendrier ne donne pas la durée" : p.minutes ? `Environ ${F.escape(F.duration(p.minutes * 60))}` : "Le cœur de la séance, sans sa durée totale"}</small></div>` : ""}
-        ${p.description ? `<p class="aplan-desc">${F.escape(p.description)}</p>` : ""}
+        ${contentHTML(p, d.vma)}
+        ${p.description && !p.renfo ? `<p class="aplan-desc">${F.escape(p.description)}</p>` : ""}
         ${p.coach ? `<a class="aplan-coach" href="#/coach">${icon("user")}Le détail et tes allures dans « Mon coach »</a>` : ""}
         ${p.coach && p.coach_id ? `<a class="aplan-coach" href="/api/coach/seances/${p.coach_id}.fit" download>${icon("download")}Le fichier pour ta montre (.fit)</a>` : ""}
         ${p.parcours && !done?.parcours ? `<a class="aplan-coach is-route" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : ""}
         ${done ? actRow(done, d, p, true) : ""}
-        ${p.retirable ? `<div class="aplan-remove" data-remove="${p.id}"><button type="button" class="btn btn-ghost small" data-remove-ask>${icon("close")}Retirer du calendrier</button></div>` : ""}
+        ${p.retirable ? `<div class="aplan-remove" data-remove="${p.id}" ${p.statut === "manque" ? "" : "data-remove-venir"}><button type="button" class="btn btn-ghost small" data-remove-ask>${icon("close")}Retirer du calendrier</button></div>` : ""}
       </article>`;
     }).join("") : none ? `<p class="aday-none">${none}</p>` : ""}
     ${extra.length ? `<h4 class="aday-sub">${plans.length ? "Fait aussi ce jour-là" : "Fait ce jour-là"}</h4>
@@ -428,7 +442,7 @@ export const agenda = {
       panel.querySelectorAll("[data-remove]").forEach((box) => {
         const ask = box.innerHTML;
         const start = () => box.querySelector("[data-remove-ask]").addEventListener("click", () => {
-          box.innerHTML = `<p>Retirer cette séance ? Elle ne sera plus comptée comme manquée, et ne reviendra pas.</p>
+          box.innerHTML = `<p>${box.hasAttribute("data-remove-venir") ? "Retirer cette séance de Foulée ? Elle reste dans ton calendrier Garmin Connect : supprime-la là-bas aussi, sinon elle reviendra." : "Retirer cette séance ? Elle ne sera plus comptée comme manquée, et ne reviendra pas."}</p>
             <div class="alink-actions"><button type="button" class="btn btn-primary small" data-remove-ok>Retirer</button>
               <button type="button" class="btn btn-ghost small" data-remove-cancel>Annuler</button></div>`;
           box.querySelector("[data-remove-cancel]").addEventListener("click", () => { box.innerHTML = ask; start(); box.querySelector("button").focus(); });

@@ -27,6 +27,7 @@ from .. import (
     partenaire,
     profile,
     reglages,
+    renfo_catalogue,
     renfo_series,
     renfo,
     retours,
@@ -288,6 +289,7 @@ def install(ctx: Contexte) -> None:
             rows, routes = analysis.fetch_activities(conn, a, b), passages.suivis(conn, a, b)
             settings = db.get_settings(conn)
             planned = objectifs.with_goals(conn, settings, calendrier.plan(conn, a, b, activities=rows), a, b)
+            planned = [{**p, "renfo": renfo_catalogue.with_anim(p["renfo"])} if p.get("renfo") else p for p in planned]
             data = {
                 **calendrier.status(conn), "debut": analysis.iso(a), "fin": analysis.iso(b),
                 "evenements": planned, "bilan": calendrier.tally(planned),

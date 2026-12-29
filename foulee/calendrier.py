@@ -574,9 +574,9 @@ def _end(event: dict) -> str | None:
 
 
 # les séances venues du coach (coach:ID), celles de mon plan d'entraînement (plan:…) et mes parcours prévus
-# (parcours:ID) : pas celles du calendrier relié, qu'une relecture remplace
-OURS = ("coach:", "plan:", "parcours:", "coros:")   # celles du calendrier COROS ont leur propre lecture (coros/sync.py)
-TO_THE_WATCH = ("coach", "plan")   # celles que Foulée envoie sur la montre : le calendrier Garmin les rend, sous le même nom
+# (parcours:ID), celles de l'Atelier envoyées sur la montre (atelier:…) : pas celles du calendrier relié, qu'une relecture remplace
+OURS = ("coach:", "plan:", "parcours:", "atelier:", "coros:")   # celles du calendrier COROS ont leur propre lecture (coros/sync.py)
+TO_THE_WATCH = ("coach", "plan", "atelier")   # celles que Foulée envoie sur la montre : le calendrier Garmin les rend, sous le même nom
 NOT_COACH = " AND ".join(f"COALESCE(uid, '') NOT LIKE '{prefix}%'" for prefix in OURS)
 INSERT = ("INSERT INTO calendar_events(date, start_local, end_local, all_day, title, description, location, kind, "
           "sport, uid, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -638,6 +638,8 @@ def store(conn: sqlite3.Connection, events: list[dict], today: date | None = Non
         conn.execute(INSERT, (row["date"], row["start_local"], row["end_local"], row["all_day"], row["title"],
                               row["description"], row["location"], row["kind"], row["sport"], row["uid"],
                               row["fetched_at"]))
+    if garmin:
+        _gone_from_garmin(conn, today)
     resort(conn)
     return {"evenements": len(rows), "a_venir": upcoming, "courses": races}
 
@@ -675,6 +677,85 @@ def _sent_blocks(sent: list[dict], title: str, day: str) -> list[dict] | None:
         if item.get("blocs") and item.get("date") == day and name and (full == name or (len(name) >= 15 and full.startswith(name))):
             return item["blocs"]
     return None
+
+
+PLACED_KEY = "atelier_posees"   # les séances de l'Atelier posées dans le calendrier : {uid: {"vue": revenue par Garmin, "renfo": son contenu}}
+
+
+def _placed(conn: sqlite3.Connection) -> dict[str, dict]:
+    try:
+        found = json.loads(db.get_meta(conn, PLACED_KEY) or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _keep_placed(conn: sqlite3.Connection, placed: dict[str, dict]) -> None:
+    db.set_meta(conn, PLACED_KEY, json.dumps(dict(list(placed.items())[-200:]), ensure_ascii=False))
+
+
+def place(conn: sqlite3.Connection, item: dict, day: str, renfo: dict | None = None) -> None:
+    """Une séance de l'Atelier que Foulée vient d'envoyer : dans le calendrier tout de suite, avec son contenu, sans attendre que
+    Garmin la rende (``plan`` reconnaît alors la même, à son nom et son jour). Renvoyée le même jour, elle remplace la précédente.
+    ``renfo`` : ses exercices et ses blocs."""
+    title = item["titre"][:200]
+    uid = f"atelier:{item.get('cle') or appariement.norm(title)}:{day}"
+    old = [r["title"] for r in conn.execute("SELECT title FROM calendar_events WHERE uid = ?", (uid,))]
+    placed = _placed(conn)
+    placed.pop(uid, None)
+    conn.execute("DELETE FROM calendar_events WHERE uid = ?", (uid,))
+    for row in conn.execute("SELECT id, title FROM calendar_events WHERE date = ? AND " + NOT_COACH, (day,)).fetchall():
+        # renommée depuis : son ancien nom, que Garmin avait rendu, vient d'en être retiré par l'envoi
+        if any(name != title and appariement.same_session(name, day, row["title"], day) for name in old):
+            conn.execute("DELETE FROM calendar_events WHERE id = ?", (row["id"],))
+    conn.execute(INSERT, (day, None, None, 1, title, item.get("consigne") or None, None, "seance", item["sport"], uid, db.now_iso()))
+    placed[uid] = {"renfo": renfo} if renfo else {}
+    _keep_placed(conn, placed)
+
+
+def _gone_from_garmin(conn: sqlite3.Connection, today: date) -> None:
+    """Les séances de l'Atelier que Garmin rendait, et ne rend plus : supprimées ou déplacées là-bas, elles partent d'ici aussi.
+    Une séance pas encore revenue attend : Garmin met parfois un moment à publier. Une séance faite reste."""
+    placed = _placed(conn)
+    rows = conn.execute("SELECT id, date, title, uid FROM calendar_events WHERE uid LIKE 'atelier:%' AND date >= ?",
+                        (today.isoformat(),)).fetchall()
+    changed = False
+    for row in rows:
+        back = any(appariement.same_session(row["title"], row["date"], other["title"], row["date"]) for other in conn.execute(
+            "SELECT title FROM calendar_events WHERE date = ? AND " + NOT_COACH, (row["date"],)))
+        note = placed.setdefault(row["uid"], {})
+        if back and not note.get("vue"):
+            note["vue"] = changed = True
+        elif not back and note.get("vue"):
+            day = date.fromisoformat(row["date"])
+            if any(p["id"] == row["id"] and p["statut"] == "fait" for p in plan(conn, day, day, today)):
+                continue
+            conn.execute("DELETE FROM calendar_events WHERE id = ?", (row["id"],))
+            placed.pop(row["uid"])
+            changed = True
+    if changed:
+        _keep_placed(conn, placed)
+
+
+def _composed(conn: sqlite3.Connection, events: list[dict], today: date) -> dict[int, dict]:
+    """{séance prévue : ses exercices et ses blocs} pour le renfo : ce qui a été envoyé. À défaut (envoyée avant que Foulée ne le
+    retienne), la séance gardée dans l'Atelier sous ce nom, pour celles à venir : elle a pu changer depuis une ancienne."""
+    from . import renfo_seances
+
+    wanted = [r for r in events if r["kind"] == "seance" and r["sport"] == "renfo" and not (r["uid"] or "").startswith("coach:")]
+    if not wanted:
+        return {}
+    placed, saved = _placed(conn), None
+    out = {}
+    for row in wanted:
+        content = placed.get(row["uid"] or "", {}).get("renfo")
+        if content is None and row["date"] >= today.isoformat():
+            if saved is None:
+                saved = {appariement.norm(s["titre"]): s for s in renfo_seances.saved(conn)}
+            content = saved.get(appariement.norm(row["title"]))
+        if content:
+            out[row["id"]] = {k: content.get(k) for k in ("exercices", "circuits", "echauffement", "etirements", "consigne")}
+    return out
 
 
 def known_sports(conn: sqlite3.Connection) -> dict[str, str]:
@@ -983,6 +1064,12 @@ def reset_links(conn: sqlite3.Connection, activity_id: str) -> int:
     return conn.execute("DELETE FROM calendar_links WHERE activity_id = ?", (activity_id,)).rowcount
 
 
+def _withdrawable(row: Any, state: str, came_back: bool) -> bool:
+    """Une séance de l'Atelier pas faite, que Garmin ne rend pas (pas encore lue, ou calendrier pas relié) : rien d'autre ne
+    l'enlèverait d'ici. Quand Garmin la rend, c'est là-bas qu'elle se supprime."""
+    return (row["uid"] or "").startswith("atelier:") and state != "fait" and (state == "manque" or not came_back)
+
+
 def _removable(row: Any, garmin: bool) -> bool:
     """Une séance passée du calendrier Garmin : lui ne la publie plus, Foulée seul la garde, elle ne reviendra pas. Un
     autre agenda la redonnerait à la lecture suivante ; celles du coach, de mon plan et mes parcours se retirent là où ils vivent."""
@@ -990,14 +1077,18 @@ def _removable(row: Any, garmin: bool) -> bool:
 
 
 def remove_missed(conn: sqlite3.Connection, event_id: int, today: date | None = None) -> dict:
-    """Retire du calendrier une séance manquée (annulée ou déplacée dans Garmin après la dernière lecture)."""
+    """Retire du calendrier une séance manquée (annulée ou déplacée dans Garmin après la dernière lecture), ou une séance de
+    l'Atelier que Garmin ne rend pas."""
     row = conn.execute("SELECT * FROM calendar_events WHERE id = ?", (event_id,)).fetchone()
     if row is None:
         raise ValueError("Cette séance n'est plus dans le calendrier.")
     day = date.fromisoformat(row["date"])
-    state = next((p["statut"] for p in plan(conn, day, day, today) if p["id"] == event_id), None)
-    if state != "manque" or not _removable(row, bool(feed_info(conn).get("garmin"))):
+    if not any(p["id"] == event_id and p.get("retirable") for p in plan(conn, day, day, today)):
         raise ValueError("Seule une séance manquée de ton calendrier Garmin se retire ici.")
+    if (row["uid"] or "").startswith("atelier:"):    # manquée : sa copie rendue par Garmin reviendrait à sa place
+        for twin in conn.execute("SELECT id, title FROM calendar_events WHERE date = ? AND " + NOT_COACH, (row["date"],)).fetchall():
+            if appariement.same_session(row["title"], row["date"], twin["title"], row["date"]):
+                conn.execute("DELETE FROM calendar_events WHERE id = ?", (twin["id"],))
     conn.execute("DELETE FROM calendar_events WHERE id = ?", (event_id,))
     return {"date": row["date"], "titre": row["title"]}
 
@@ -1014,7 +1105,7 @@ def _from_garmin(workout: dict, vma: float | None, running: bool = True) -> esqu
 
 
 def _origin(uid: str | None, garmin: bool) -> str:
-    """D'où vient une séance prévue : « coach », « plan » (un plan fait dans Foulée), « parcours », « coros », sinon le
+    """D'où vient une séance prévue : « coach », « plan » (un plan fait dans Foulée), « parcours », « atelier », « coros », sinon le
     calendrier relié, « garmin » ou « agenda »."""
     return next((prefix[:-1] for prefix in OURS if (uid or "").startswith(prefix)), "garmin" if garmin else "agenda")
 
@@ -1038,7 +1129,7 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
                      if isinstance(p, dict) and str(p.get("id", "")).isdigit()}
     except (TypeError, ValueError):
         proposals = {}
-    # Une séance du coach ou de mon plan, envoyée sur la montre, revient aussi par le calendrier Garmin (« VMA courte ») :
+    # Une séance du coach, de mon plan ou de l'Atelier, envoyée sur la montre, revient aussi par le calendrier Garmin (« VMA courte ») :
     # c'est la même que « VMA courte (coach) », on ne la montre qu'une fois
     from_garmin = bool(feed_info(conn).get("garmin"))
     origins = {r["id"]: _origin(r["uid"], from_garmin) for r in events}
@@ -1121,7 +1212,7 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
             sketches[row["id"]] = found
             reread.add(row["id"])
     out = []
-    routes = _routes(conn, start, end)
+    routes, composed = _routes(conn, start, end), _composed(conn, events, today)
     for row in events:
         day = date.fromisoformat(row["date"])
         done = matched.get(row["id"])
@@ -1142,11 +1233,13 @@ def plan(conn: sqlite3.Connection, start: date, end: date, today: date | None = 
             "lien": "manuel" if row["id"] in manual else "auto" if done is not None else None,
         })
         item = out[-1]
-        if state == "manque" and _removable(row, from_garmin):
+        if state == "manque" and _removable(row, from_garmin) or _withdrawable(row, state, row["id"] in came_back):
             item["retirable"] = True
+        if row["id"] in composed:
+            item["renfo"] = composed[row["id"]]
         if (row["uid"] or "").startswith("parcours:"):
             item["sortie"] = True                    # créée par un parcours : à moi seul (coach.snapshot)
-        if row["kind"] == "seance" and (item["origine"] in ("garmin", "coros") or item["origine"] == "plan" and (
+        if row["kind"] == "seance" and (item["origine"] in ("garmin", "coros", "atelier") or item["origine"] == "plan" and (
                 from_garmin and row["id"] in came_back or any(
                     appariement.same_session(row["title"], row["date"], x["titre"], x.get("date") or "") for x in sent))):
             item["sur_montre"] = True                # la montre la reçoit à la synchro : rien à envoyer

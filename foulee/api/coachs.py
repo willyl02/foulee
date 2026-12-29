@@ -8,7 +8,7 @@ from fastapi import Body, HTTPException, Request
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
-from .. import atelier, coach, db, renfo, renfo_catalogue, renfo_seances, renfo_suivi
+from .. import atelier, calendrier, coach, db, renfo, renfo_catalogue, renfo_seances, renfo_suivi
 from .commun import Contexte, coach_call
 
 
@@ -131,6 +131,14 @@ def install(ctx: Contexte) -> None:
         return Response(data, media_type="application/vnd.ant.fit",
                         headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
+    def placed(conn, item: dict, answer: dict, renfo_session: dict | None = None) -> dict:
+        """Envoyée : dans le calendrier de Foulée tout de suite. Pour une COROS, c'est fait en l'envoyant (relais/coros.py)."""
+        sent = answer.get("envoi") or {}
+        if sent.get("date") and sent.get("marque") != "coros":
+            calendrier.place(conn, item, sent["date"], renfo_session)
+            conn.commit()
+        return answer
+
     # Mes séances de renfo : composées ici, gardées dans la base du profil, sur la montre ou en .fit
     @app.get("/api/renfo/seances")
     def renfo_sessions() -> dict:
@@ -166,7 +174,7 @@ def install(ctx: Contexte) -> None:
             raise HTTPException(400, str(exc)) from None
         # la clé de la séance gardée : la renvoyer le même jour remplace la précédente, même renommée
         item["cle"] = payload["seance"].get("id")
-        return coach_call(lambda conn: coach.garmin_personal(conn, item))
+        return coach_call(lambda conn: placed(conn, item, coach.garmin_personal(conn, item), renfo_seances.clean(payload["seance"])))
 
     # L'Atelier : mes séances en blocs (course…) et de renfo, les séances toutes faites, l'envoi sur la montre
     @app.get("/api/atelier")
@@ -239,7 +247,8 @@ def install(ctx: Contexte) -> None:
         except atelier.SessionError as exc:
             raise HTTPException(400, str(exc)) from None
         item["cle"] = payload["seance"].get("id")
-        return coach_call(lambda conn: coach.garmin_personal(conn, {**item, "vma_kmh": db.get_settings(conn).get("vma_kmh")}))
+        return coach_call(lambda conn: placed(conn, item, coach.garmin_personal(
+            conn, {**item, "vma_kmh": db.get_settings(conn).get("vma_kmh")})))
 
     def coros_preview(item: dict, vma: float | None) -> dict:
         from ..coros import seance

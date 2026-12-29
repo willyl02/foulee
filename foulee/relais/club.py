@@ -463,24 +463,12 @@ def _clean_proposal(payload: dict) -> tuple[str, str, str, dict]:
     return day, title, sport, content
 
 
-def _with_anim(renfo_session: dict | None) -> dict | None:
-    """Le dessin de chaque exercice (vignette, animation), pour l'élève qui n'a pas le catalogue sous la main."""
-    if not renfo_session:
-        return None
-    out = []
-    for e in renfo_session.get("exercices") or []:
-        entry = renfo_catalogue.by_key(e.get("garmin")) or renfo_catalogue.by_name(e.get("nom")) or {}
-        out.append({**e, "anim": renfo_catalogue.anim_of(e.get("garmin"), e.get("nom")),
-                    "muscles": entry.get("muscles") or {}})  # les muscles en couleur sur la vignette
-    return {**renfo_session, "exercices": out}
-
-
 def _proposal_dict(row: sqlite3.Row) -> dict:
     content = json.loads(row["contenu"])
     return {"id": row["id"], "eleve_id": row["eleve_id"], "coach_id": row["coach_id"], "date": row["date"], "titre": row["titre"],
             "sport": row["sport"], "sport_label": metrics.SPORTS.get(row["sport"]), "blocs": content.get("blocs", []),
             "consigne": content.get("consigne"), "cree_le": row["cree_le"], "modifie_le": row["modifie_le"],
-            **({"renfo": _with_anim(content["renfo"])} if content.get("renfo") else {})}
+            **({"renfo": renfo_catalogue.with_anim(content["renfo"])} if content.get("renfo") else {})}
 
 
 def _with_status(items: list[dict], sessions: list[dict], plan: list[dict], vma: float | None,

@@ -2,7 +2,7 @@
 // avant, le conseil de la nuit, la séance, ses allures et le meilleur moment (poste, météo) ; après, le prévu face au
 // fait et le ressenti (pour le coach).
 import * as api from "./api.js";
-import { blocksHtml, blockSize, dayLabel, dur, km as kmText, myCoachHome, paceFor, RPE, sportIcon } from "./coach-ui.js";
+import { renfoHtml, blocksHtml, blockSize, dayLabel, dur, km as kmText, myCoachHome, paceFor, RPE, sportIcon } from "./coach-ui.js";
 import { alone, keyState, stepsHTML } from "./etapes.js";
 import * as F from "./format.js";
 import { sessionHTML, wireAnalysis } from "./fractions.js";
@@ -82,7 +82,7 @@ const readyHTML = (day, found) => (found ? `<div class="sj-prets"><b>${found.par
   `<a href="#/parcours?${F.escape(new URLSearchParams({ pret: day, seance: found.cle, n: i }).toString())}">${shape(r.forme, 46)}<span><b>${km(r.distance_m)}</b>${F.isNum(r.dplus) ? `<small>${F.int(r.dplus)} m D+</small>` : ""}<small>${pct(r.chemin)} chemin</small></span></a>`).join("")}</div></div>` : "");
 
 /** D'où vient une séance prévue (calendrier.plan) : « ton plan » n'est vrai que pour un plan fait dans Foulée. */
-const FROM = { coach: "de ton coach", plan: "de ton plan", parcours: "ton parcours", garmin: "de ton calendrier Garmin", coros: "de ton calendrier COROS", agenda: "de ton agenda" };
+const FROM = { coach: "de ton coach", plan: "de ton plan", parcours: "ton parcours", atelier: "de l'Atelier", garmin: "de ton calendrier Garmin", coros: "de ton calendrier COROS", agenda: "de ton agenda" };
 export const whence = (p) => (p.type === "course" ? "ta course" : FROM[p.origine] || "");
 
 export function plannedCard(p, vma, day, watch = brandOf(p.origine)) {
@@ -94,7 +94,7 @@ export function plannedCard(p, vma, day, watch = brandOf(p.origine)) {
         goal.distance_km ? `${F.dec1(goal.distance_km).replace(",0", "")} km` : "", goal.temps_cible ? `visé ${goal.temps_cible}` : "", goal.allure_cible || "", p.minutes ? `≈ ${F.duration(p.minutes * 60, { short: true })}` : ""].filter(Boolean).map(F.escape).join(" · ")}</span></div>
       ${p.statut === "fait" ? `<span class="sj-chip ok">${icon("check")}Faite</span>` : ""}</header>
     ${p.blocs?.length ? `<div class="sj-sk">${sketchSVG(p.blocs, { vma, height: 30, approx: p.esquisse_approchee })}</div>${p.esquisse_approchee ? `<p class="sj-desc">Profil deviné du nom de la séance : ton calendrier ne donne ni sa durée ni son contenu.</p>` : blocksHtml(p.blocs, vma)}`
-      : p.description ? `<p class="sj-desc">${F.escape(p.description.slice(0, 400))}</p>` : ""}
+      : p.renfo ? `${renfoHtml(p.renfo)}${p.renfo.consigne ? `<p class="co-consigne">« ${F.escape(p.renfo.consigne)} »</p>` : ""}` : p.description ? `<p class="sj-desc">${F.escape(p.description.slice(0, 400))}</p>` : ""}
     ${p.parcours ? `<a class="btn btn-small sj-parcours" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : readyHTML(day, p.prets)}
     ${p.statut !== "fait" && !race && (p.coach_id || p.sur_montre) ? `<div class="inline-actions">${p.coach_id
       ? `<button class="btn btn-small btn-primary" type="button" data-watch="${p.coach_id}">${icon("watch")}Envoyer sur ma montre</button>
