@@ -93,6 +93,16 @@ nom.addEventListener("input", () => { if (mine) return;
   box.value = ident.length > 2 ? ident : ""; }); }</script>"""
 
 
+# « J'ai moins de 15 ans » : le champ du parent n'existe que si la case est cochée. Désactivé, il ne bloque pas l'envoi
+# sans rien montrer ; affiché, il est obligatoire, et le navigateur y amène sans vider les mots de passe déjà tapés.
+# `pageshow` : en revenant en arrière, le navigateur recoche la case sans prévenir la page.
+MINOR = """<script>{ const box = document.querySelector("[name=moins15]"), zone = document.getElementById("parent");
+const sync = () => { zone.hidden = !box.checked; zone.querySelector("input").disabled = !box.checked; };
+box.addEventListener("change", sync); addEventListener("pageshow", sync); sync();
+const wrong = document.getElementById("erreur-age");
+if (wrong) { wrong.scrollIntoView({ block: "center" }); zone.querySelector("input").focus({ preventScroll: true }); } }</script>"""
+
+
 def page(title: str, body: str, *, wide: bool = False, script: str = "", status: int = 200) -> HTMLResponse:
     text = f"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(title)} · Foulée</title>
@@ -202,8 +212,9 @@ peut remettre ton mot de passe. <a href="/mot-de-passe-oublie">Redemander un cod
 
 
 def signup_page(code: str = "", message: str = "", values: dict | None = None, status: int = 200, *,
-                invitation: dict | None = None) -> HTMLResponse:
-    """`invitation` : ce qu'ouvre le code du lien (store.invitation_kind), pour dire qui invite."""
+                invitation: dict | None = None, age: bool = False) -> HTMLResponse:
+    """`invitation` : ce qu'ouvre le code du lien (store.invitation_kind), pour dire qui invite. `age` : il manque
+    l'e-mail du parent ; c'est dit à côté de la case, car en haut de la page on ne voyait pas de quoi il s'agissait."""
     v = values or {}
     if invitation and invitation["coach"]:
         hello = f"<b>{esc(invitation['coach'])}</b> t'invite dans son groupe sur Foulée."
@@ -214,6 +225,8 @@ def signup_page(code: str = "", message: str = "", values: dict | None = None, s
     else:
         hello = ""
     checked = "checked" if v.get("moins15") else ""
+    age_error = (f"""<p class="msg" id="erreur-age" role="alert" style="margin-top:16px">Tu as coché « J'ai moins de {MINOR_AGE} ans » : indique l'e-mail
+d'un parent juste en dessous. Tu as {MINOR_AGE} ans ou plus ? Décoche la case. Puis retape ton mot de passe.</p>""" if age else "")
     return page("Inscription", f"""<div class="card"><h1>Créer mon compte</h1>
 {f'<p class="msg ok">{hello}</p>' if hello else '<p class="hint">Avec le code que t\'a donné ton coach ou le club.</p>'}
 {f'<p class="msg">{esc(message)}</p>' if message else ''}
@@ -228,15 +241,15 @@ ajoute, modifie ou annule une séance, et quand il t'écrit (à couper quand tu 
 avec ton e-mail.</p>
 <label>Mot de passe (10 caractères au moins)<input type="password" name="mot_de_passe" autocomplete="new-password" required></label>
 <label>Le même, pour confirmer<input type="password" name="mot_de_passe2" autocomplete="new-password" required></label>
-<label class="check"><input type="checkbox" name="moins15" value="1" {checked} onchange="document.getElementById('parent').hidden=!this.checked">
+{age_error}<label class="check"><input type="checkbox" name="moins15" value="1" {checked}>
 <span>J'ai moins de {MINOR_AGE} ans</span></label>
 <div id="parent" {'' if checked else 'hidden'}><label>E-mail d'un parent : il recevra un lien pour donner son accord ; ton compte
-s'ouvrira dès qu'il aura cliqué<input type="email" name="parent" value="{esc(v.get('parent'))}"></label></div>
+s'ouvrira dès qu'il aura cliqué<input type="email" name="parent" value="{esc(v.get('parent'))}" required {'' if checked else 'disabled'}></label></div>
 <label class="check"><input type="checkbox" name="conditions" value="1" {"checked" if v.get("conditions") else ""} required>
 <span>J'ai lu et j'accepte les <a href="{site_url('/conditions')}" target="_blank">conditions d'utilisation</a> et la
 <a href="{site_url('/confidentialite')}" target="_blank">politique de confidentialité</a>.</span></label>
 <button class="primary" type="submit">Créer mon compte</button></form></div>
-<p class="hint">Déjà un compte ? <a href="/connexion">Connexion</a>.</p>""", script=ONCE + PROPOSE, status=status)
+<p class="hint">Déjà un compte ? <a href="/connexion">Connexion</a>.</p>""", script=ONCE + PROPOSE + MINOR, status=status)
 
 
 def verify_page(token: str, address: str, code: str, message: str = "", status: int = 200, *, sent: bool = False) -> HTMLResponse:

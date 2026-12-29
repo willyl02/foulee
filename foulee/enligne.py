@@ -343,7 +343,7 @@ est créé. L'administrateur de Foulée valide chaque nouveau compte : il s'ouvr
             return signup_page(code, "Indique ton adresse e-mail : un code y part pour la confirmer.", values, 400)
         parent_address = courriel.valid_address(parent) if moins15 else None
         if moins15 and not parent_address:
-            return signup_page(code, "Indique l'e-mail d'un parent : il doit donner son accord.", values, 400)
+            return signup_page(code, "", values, 400, age=True)
         if moins15 and not courriel.ready():
             return signup_page(code, "Le serveur ne sait pas encore envoyer d'e-mails : l'inscription des moins de "
                                      f"{MINOR_AGE} ans attend. Préviens ton coach.", values, 503)

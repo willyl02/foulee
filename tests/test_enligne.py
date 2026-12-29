@@ -277,7 +277,13 @@ def test_under_15_needs_a_parent(server, monkeypatch):
     code = admin.post("/api/en-ligne/admin/codes", json={"role": "eleve", "coach_id": account_id("simon")}).json()["code"]
     form = {"code": code, "nom": "Ruben", "identifiant": "ruben", "email": "ruben@exemple.fr", "mot_de_passe": PASSWORD,
             "mot_de_passe2": PASSWORD, "conditions": "1", "moins15": "1"}
-    assert browser(server).post("/inscription", data=form).status_code == 400            # e-mail du parent manquant
+    missing = browser(server).post("/inscription", data=form)                            # e-mail du parent manquant
+    assert missing.status_code == 400 and not sent
+    # dit à côté de la case, avec les deux issues : en haut de la page, on ne voyait pas de quoi il s'agissait
+    assert missing.text.index('id="erreur-age"') > missing.text.index('name="mot_de_passe2"')
+    assert "Décoche la case" in missing.text and 'name="parent" value="" required >' in missing.text
+    fresh = browser(server).get("/inscription", params={"code": code}).text              # caché : il ne bloque pas l'envoi
+    assert 'name="parent" value="" required disabled>' in fresh and 'id="erreur-age"' not in fresh
     res = browser(server).post("/inscription", data={**form, "parent": "parent@exemple.fr"})
     assert res.status_code == 200 and "Vérifie ton e-mail" in res.text                  # d'abord son adresse
     ((to, text),) = sent
