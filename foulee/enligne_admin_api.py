@@ -132,6 +132,13 @@ def install(app: FastAPI) -> None:
         _admin(request)
         return supervision.history()
 
+    @app.get("/api/en-ligne/admin/journal")
+    def admin_journal(request: Request, genre: str = "", niveau: str = "", q: str = "", limite: int = 200) -> dict:
+        from .relais import journal
+
+        _admin(request)
+        return journal.read(kind=genre, level=niveau, search=q, limit=limite)
+
     def backups_state() -> dict:
         from .relais import sauvegarde
 

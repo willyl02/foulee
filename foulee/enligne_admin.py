@@ -494,6 +494,22 @@ def _select(key: str, title: str, hint: str, options: list[tuple[int | str, str]
     return f"""<label class="sw"><div><b>{title}</b><span>{hint}</span></div><select data-svc="{key}"{text}>{choices}</select></label>"""
 
 
+def _journal_card() -> str:
+    """Ce qui se passe dans Foulée (relais/journal.py) ; les lignes viennent de static/js/admin-journal.js."""
+    def choices(key: str, items: tuple, label: str) -> str:
+        return (f'<div class="seg" role="group" aria-label="{label}">' + "".join(
+            f'<button type="button" data-jr="{key}" data-valeur="{value}" aria-pressed="{"false" if value else "true"}">{esc(text)}</button>'
+            for value, text in items) + "</div>")
+
+    kinds = choices("genre", (("", "Tout"), ("utilisateur", "Membres"), ("admin", "Admin"), ("connexion", "Connexions"),
+                              ("service", "Montres et services"), ("systeme", "Système")), "Quoi montrer")
+    levels = choices("niveau", (("", "Tous"), ("alerte", "Alertes et erreurs")), "Niveau")
+    return f"""<div class="card" id="carte-journal"><div class="jr-f">{kinds}{levels}
+<input type="text" id="jr-chercher" autocomplete="off" placeholder="Chercher : un nom, un mot…" aria-label="Chercher dans le journal"></div>
+<p class="hint" id="jr-etat" role="status">lecture…</p><div id="jr-lignes"></div>
+<button type="button" id="jr-plus" hidden>Voir plus ancien</button></div>"""
+
+
 def _commands_card() -> str:
     """Les commandes usuelles du serveur, expliquées et à copier (relais/commandes.py). Rien ne s'exécute d'ici."""
     from .relais import commandes
@@ -524,6 +540,7 @@ ADMIN_SECTIONS = (
     ("securite", "Sécurité", '<path d="M12 3l7 3v5c0 4.6-2.9 8-7 10-4.1-2-7-5.4-7-10V6z"/><path d="M9 12l2.2 2.2L15.2 10"/>'),
     ("comptes", "Comptes", '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>'),
     ("commandes", "Commandes", '<path d="M4 17l6-5-6-5M12 19h8"/>'),
+    ("journal", "Journal", '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>'),
 )
 
 
@@ -785,9 +802,13 @@ gardée ; celles que tu fais à la main ne sont jamais effacées.</p>
 </section>
 {_section("commandes", "Commandes", "Les commandes usuelles du serveur, à copier dans une session SSH.")}
 {_commands_card()}
+</section>
+{_section("journal", "Journal", "Ce qui se passe dans Foulée depuis sept jours : qui a fait quoi, et ce que fait le serveur. Jamais le contenu.")}
+{_journal_card()}
 </section>""",
                 script=ADMIN_SCRIPT + f'<script type="module" src="{statique.url("/static/js/admin-serveur.js")}"></script>'
                 f'<script type="module" src="{statique.url("/static/js/admin-drive.js")}"></script>'
                 f'<script type="module" src="{statique.url("/static/js/admin-club.js")}"></script>'
                 f'<script type="module" src="{statique.url("/static/js/admin-retours.js")}"></script>'
-                f'<script type="module" src="{statique.url("/static/js/admin-securite.js")}"></script>')
+                f'<script type="module" src="{statique.url("/static/js/admin-securite.js")}"></script>'
+                f'<script type="module" src="{statique.url("/static/js/admin-journal.js")}"></script>')

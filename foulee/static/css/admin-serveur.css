@@ -296,3 +296,20 @@ dialog.once.dr-window { width: min(640px, calc(100vw - 32px)); } dialog.once.dr-
 .ac-list { list-style: none; margin: 0; padding: 0; }
 .ac-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--hair); }
 .ac-list .hint { display: block; }
+
+/* Le journal */
+.jr-f { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+.jr-f .seg { flex-wrap: wrap; }
+.jr-f input { flex: 1 1 200px; width: auto; margin: 0; }
+#jr-lignes h3 { margin: 16px 0 6px; font-size: 14px; color: var(--ink-2); }
+.jr-l { display: grid; grid-template-columns: 68px 88px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 7px 8px; border-top: 1px solid var(--hair); font-size: 14px; }
+.jr-l time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.jr-l p { margin: 0; overflow-wrap: anywhere; }
+.jr-l em { font-style: normal; font-weight: 600; color: #c98500; }
+.jr-l.erreur em { color: var(--bad); }
+.jr-l.erreur { background: rgba(230, 103, 103, .08); }
+.jr-g { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.jr-g::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--muted); }
+.jr-g.utilisateur::before { background: #3987e5; } .jr-g.admin::before { background: #9085e9; }
+.jr-g.connexion::before { background: #1fae7b; } .jr-g.service::before { background: #c98500; }
+@media (max-width: 600px) { .jr-l { grid-template-columns: 68px 1fr; } .jr-l p { grid-column: 1 / -1; } }

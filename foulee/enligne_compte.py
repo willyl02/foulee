@@ -10,7 +10,7 @@ from fastapi import HTTPException, Request
 
 from .enligne_club import apply_club, club_source
 from .enligne_pages import service_settings, site_url
-from .relais import coros, espaces, garmin, montres, presence, service, store
+from .relais import coros, espaces, garmin, journal, montres, presence, service, store
 
 log = logging.getLogger("foulee.enligne")
 
@@ -32,6 +32,7 @@ def account_of(request: Request) -> dict | None:
         row = found[0]
         account = store.account_dict(row, conn)
     presence.saw(account, request.headers.get("x-foulee-geste"), request.url.path)  # la mise à jour attend qu'on ait fini
+    journal.who(account["id"])
     account["profil"] = espaces.profile(account["id"])
     account["session"] = found[1]         # son empreinte : ce qui ne vaut que pour ce navigateur (enligne_push.py)
     account["autres"] = others_of(request)

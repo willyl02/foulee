@@ -79,7 +79,7 @@ from .enligne_pages import (
     signup_page,
     verify_page,
 )
-from .relais import club, coros, courriel, departs, espaces, garmin, hotes, notifs, service, store
+from .relais import club, coros, courriel, departs, espaces, garmin, hotes, journal, notifs, service, store
 from .relais.app import SignInRefused, Throttle, client_ip, sign_in
 
 log = logging.getLogger("foulee.enligne")
@@ -796,6 +796,8 @@ l'inscription, ce n'est pas long.</p><a class="btn" href="/inscription">Recommen
         with config.using_profile(entry):
             jobs.get(entry["id"]).start(sources=["coros"])
     coros.on_linked = first_coros_sync
+    journal.install()
+    app.middleware("http")(journal.watch)   # la dernière posée, donc la première à voir passer : les pannes des autres aussi
     return app
 
 
@@ -893,6 +895,7 @@ def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> Non
     app.state.synchro_auto.begin()
     from .relais import sauvegarde, supervision
 
+    journal.note("systeme", f"Foulée {__version__} démarre")
     sauvegarde.start_ticker()  # chaque nuit à 4 h 30
     supervision.start_sampler()  # le processeur, la mémoire et le réseau des dernières 24 heures
     enligne_recap.start_ticker()  # le dimanche soir
