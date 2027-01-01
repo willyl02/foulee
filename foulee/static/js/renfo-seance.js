@@ -1,6 +1,9 @@
 // « Ma séance de renfo » : la séance proposée d'après les exercices conseillés pour rééquilibrer, à reprendre dans
 // l'Atelier (composer, garder, envoyer sur la montre ou en fichier .fit : voir atelier.js).
 
+import { escape } from "./format.js";
+import { icon } from "./icons.js";
+
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const blank = () => ({ id: "", titre: "", consigne: "", echauffement: true, etirements: true, exercices: [] });
 
@@ -20,6 +23,23 @@ export function presetFrom(compenser) {
 function fromLibrary(e) {
   const m = /^\s*(\d+)\s*[×x]\s*(.+)$/.exec(e.dosage || "");
   return { nom: e.nom, series: e.series || (m ? Number(m[1]) : 3), reps: e.reps || (m ? m[2] : ""), recup_s: /\bs$/.test(e.reps || "") ? 30 : 45 };
+}
+
+const shown = new Map();     // les séances affichées avec leur bouton, pour retrouver la bonne au clic
+
+/** « Éditer dans l'Atelier », sur une séance de renfo prévue (calendrier, Accueil). Pas sur celle d'un coach : elle est à lui. */
+export function editButton(p) {
+  if (!p.renfo?.exercices?.length || p.coach || p.coach_id || p.origine === "coach") return "";
+  shown.set(String(p.id), p);
+  return `<button type="button" class="btn btn-small btn-ghost rs-editer" data-renfo-edit="${escape(String(p.id))}">${icon("edit")}Éditer dans l'Atelier</button>`;
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("click", (e) => {
+    const p = shown.get(e.target.closest?.("[data-renfo-edit]")?.dataset.renfoEdit);
+    if (!p) return;
+    const session = Object.fromEntries(Object.entries(p.renfo).filter(([, v]) => v != null));
+    openInAtelier({ ...session, titre: p.titre, date: p.date, reprise: true });
+  });
 }
 
 let pending = null;

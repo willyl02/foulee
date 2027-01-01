@@ -61,6 +61,16 @@ def test_it_is_there_at_once_with_its_exercises(atelier):
     assert [p["titre"] for p in planned] == ["Renfo #1"] and planned[0]["renfo"]["exercices"][1]["reps"] == "30 s"
 
 
+def test_it_can_be_taken_back_to_the_atelier(atelier):
+    """Le bouton « Éditer dans l'Atelier » rouvre la même séance : son identifiant suit, même si elle n'est pas gardée."""
+    (one,) = send(atelier, RENFO)
+    assert one["renfo"]["id"] == "routine-1"
+    renamed = {**RENFO, "titre": "Renfo du mardi"}                     # reprise, renommée, renvoyée : elle prend sa place
+    (one,) = send(atelier, renamed)
+    assert (one["titre"], one["renfo"]["id"]) == ("Renfo du mardi", "routine-1")
+    assert calendrier._atelier_key("atelier:renfo du mardi:2027-01-02") is None      # sans identifiant : c'est le nom
+
+
 def test_a_run_too(atelier):
     (one,) = send(atelier, RUN)
     assert one["origine"] == "atelier" and one["blocs"][0]["pct_vma"] == 88 and "renfo" not in one and not one.get("esquisse_approchee")

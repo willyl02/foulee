@@ -131,3 +131,13 @@ def test_api_catalogue_and_proposal():
     prop = client.post("/api/renfo/proposer", headers=headers, json={"focus": "gainage", "duree": 20, "graine": 4})
     assert prop.status_code == 200 and abs(prop.json()["duree_min"] - 20) <= 4
     assert client.post("/api/renfo/proposer", headers=headers, json={"duree": "beaucoup"}).status_code == 400
+
+
+def test_tibial_flexion_is_suggested_and_drawn():
+    """La flexion tibiale à l'élastique : un exercice conseillé, avec son dessin, que la montre sait afficher."""
+    entry = rc.by_name("Flexion tibiale")
+    assert entry["conseille"] and entry["famille"] == "releveurs" and entry["anim"] == "flexion_tibiale"
+    assert rc.garmin_key_ok(entry["cle"]) and rc.by_key(entry["cle"]) is entry
+    # un exercice sans sa clé Garmin (une séance toute faite) garde son dessin
+    (drawn,) = rc.with_anim({"exercices": [{"nom": "Bird dog"}]})["exercices"]
+    assert drawn["anim"] == "bird_dog" and drawn["muscles"]

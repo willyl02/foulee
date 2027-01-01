@@ -22,6 +22,11 @@ function line(s, end, part = L.tronc) {
 // Debout : la hanche au-dessus des pieds, les jambes presque tendues.
 const DEBOUT = { h: [60, 52], t: 0, fa: [60, 90], fb: [62, 90], ra: [1.5, 26.4] };
 const ALLONGE = { h: [62, 86], s: [38, 86] };  // sur le dos, la tête à gauche
+// Les releveurs du pied sont devant le tibia : comptés avec la jambe (« mollets »), ils se colorient de leur côté
+const RELEVEURS = { mollets: [["tibia", "devant", 0.06, 0.68]] };
+// En planche latérale, face à nous : la tête à droite, une épaule au-dessus de l'autre (b : le bras d'appui, le coude
+// au sol sous l'épaule et l'avant-bras vers nous ; a : le bras du dessus, tendu vers le plafond), les pieds empilés.
+const LATERALE = { fa: [18.5, 84], fb: [19.5, 88.3], pa: 180, pb: 180, hb: [88, 91], vb: 0.5, eb: 1, ra: [1.5, -26.2], ea: 1 };
 const BAS = 23;  // les bras le long du corps, dans l'axe du buste (repère du buste)
 
 /*
@@ -32,6 +37,7 @@ const BAS = 23;  // les bras le long du corps, dans l'axe du buste (repère du b
  *   ha / hb  la main proche / lointaine, à une place fixe ; ra / rb  par rapport à l'épaule ; ma / mb  dans le repère
  *      du buste [le long du buste vers la tête, devant la poitrine] ; fa / fb  les chevilles ; pa / pb  l'angle du
  *      pied (0 à plat vers l'avant, 70 sur la pointe, -50 la pointe levée) ;
+ *   va / vb  l'avant-bras vu en raccourci (1 par défaut ; 0.5 : il vient vers nous, comme l'appui d'une planche latérale) ;
  *   ka / kb, ea / eb  le sens des genoux et des coudes (-1 genou vers l'avant, +1 coude vers l'arrière, par défaut) ;
  *   d  la durée pour l'atteindre (s), hold  le temps tenu (s : la barre « Tenir » se remplit).
  * libres : les mains ne tiennent rien (une charge les place : haltères le long du corps, barre sur les épaules…).
@@ -256,6 +262,7 @@ export const ANIMS = {
   },
   orteils: {
     nom: "Élévation des orteils", conseil: "Le dos au mur, les talons un peu devant : relève la pointe des pieds.",
+    zones: RELEVEURS,
     decor: [{ mur: 50 }],
     poses: [
       { h: [55, 53], t: -3, fa: [64, 90], fb: [66, 90], ra: [2, 23] },
@@ -295,8 +302,8 @@ export const ANIMS = {
   },
   planche_laterale: {
     charges: { elastique: [{ bande: "ka" }] },
-    nom: "Planche latérale", conseil: "Sur un avant-bras, le coude sous l'épaule, le corps aligné : le bassin ne tombe pas.",
-    poses: [{ ...line([79, 71], [18, 87]), fa: [18, 87], fb: [19, 85], pa: 20, pb: 20, ha: [84, 90], rb: [1, -25], hold: 3 }],
+    nom: "Planche latérale", vue: "face", conseil: "Sur un avant-bras, le coude sous l'épaule, le corps aligné : le bassin ne tombe pas.",
+    poses: [{ ...line([79, 68], [19, 86]), ...LATERALE, hold: 3 }],
   },
   dead_bug: {
     charges: { elastique: [{ elastique: "ha", de: [6, 84] }, { elastique: "hb", de: [6, 84] }] },
@@ -731,10 +738,10 @@ export const ANIMS = {
     ],
   },
   planche_laterale_dyn: {
-    nom: "Planche latérale avec élévation", conseil: "Sur un avant-bras, laisse descendre le bassin puis remonte-le au-dessus de l'alignement.",
+    nom: "Planche latérale avec élévation", vue: "face", conseil: "Sur un avant-bras, laisse descendre le bassin puis remonte-le au-dessus de l'alignement.",
     poses: [
-      { ...line([79, 71], [18, 87]), fa: [18, 87], fb: [19, 85], pa: 20, pb: 20, ha: [84, 90], rb: [1, -25] },
-      { h: [57, 84], s: [79, 71], fa: [18, 87], fb: [19, 85], pa: 20, pb: 20, ha: [84, 90], rb: [1, -25], d: 0.8, hold: 0.2 },
+      { h: [56.5, 80], s: [79, 68], ...LATERALE },
+      { h: [56, 73.4], s: [79, 67.4], ...LATERALE, d: 0.8, hold: 0.4 },
     ],
   },
   squat_fendu: {
@@ -933,6 +940,14 @@ export const ANIMS = {
     poses: [
       { h: [60, 52], t: 0, fa: [61, 87], fb: [63, 87], pa: 55, pb: 55, ra: [7, 22], rb: [7, 22], d: 0.22, hold: 0 },
       { h: [60, 47], t: 0, fa: [61, 82], fb: [63, 82], pa: 65, pb: 65, ra: [7, 22], rb: [7, 22], d: 0.22, hold: 0 },
+    ],
+  },
+  flexion_tibiale: {
+    nom: "Flexion tibiale", conseil: "Assis, la jambe tendue, l'élastique autour du pied et accroché devant toi : ramène les orteils vers toi, puis relâche lentement.",
+    zones: RELEVEURS, decor: [{ banc: [26, 77, 44, 15] }, { ancre: [113, 74] }], objets: [{ elastique: "ta", de: [113, 74] }],
+    poses: [
+      { h: [43, 71], t: 4, fa: [81.8, 73], fb: [66, 90], pa: -28, pb: 17, ha: [60, 65], hb: [62, 64], d: 1.1, hold: 0.2 },
+      { h: [43, 71], t: 4, fa: [81.8, 73], fb: [66, 90], pa: -100, pb: 17, ha: [60, 65], hb: [62, 64], d: 0.7, hold: 0.7 },
     ],
   },
   mobilite_cheville: {
@@ -1142,13 +1157,13 @@ Object.assign(ANIMS, {
   planche_swiss_jambe: { ...ANIMS.planche, nom: "Planche jambe levée sur swiss ball", decor: [{ swiss: [84, 82, 10] }], poses: [
     { ...line([80, 58], [24, 86]), fa: [24, 86], fb: [25, 86], pa: 80, pb: 80, ha: [92, 72], hb: [93, 72] },
     { ...line([80, 58], [24, 86]), fa: [22, 66], fb: [25, 86], pa: 100, pb: 80, ha: [92, 72], hb: [93, 72], d: 0.8, hold: 1.5 }] },
-  planche_laterale_swiss: { ...ANIMS.planche_laterale, nom: "Planche latérale sur swiss ball", decor: [{ swiss: [86, 82, 10] }],
-    poses: [{ ...line([82, 58], [26, 87]), fa: [26, 87], fb: [27, 85], pa: 20, pb: 20, ha: [92, 72], rb: [1, -25], hold: 3 }] },
+  planche_laterale_swiss: { ...ANIMS.planche_laterale, nom: "Planche latérale sur swiss ball", decor: [{ swiss: [87, 84.5, 7.5] }],
+    poses: [{ ...line([80.5, 55], [26, 87]), ...LATERALE, fa: [25, 84.5], fb: [27, 88.3], hb: [91, 75], hold: 3 }] },
   planche_laterale_bosu: { ...ANIMS.planche_laterale, nom: "Planche latérale coude sur Bosu", decor: [{ bosu: [84, 26] }],
-    poses: [{ ...line([80, 69], [20, 88]), fa: [20, 88], fb: [21, 86], pa: 20, pb: 20, ha: [88, 84], rb: [1, -25], hold: 3 }] },
+    poses: [{ ...line([78, 62.8], [19.5, 86]), ...LATERALE, hb: [87.5, 85], hold: 3 }] },
   planche_laterale_banc: { ...ANIMS.planche_laterale, nom: "Planche latérale pieds sur un banc", decor: [{ banc: [4, 72, 24, 20] }],
-    poses: [{ ...line([79, 75], [18, 70]), fa: [18, 70], fb: [19, 68], pa: 20, pb: 20, ha: [84, 90], rb: [1, -25], hold: 3 }] },
-  planche_laterale_une_jambe: derive("planche_laterale", { nom: "Planche latérale sur une jambe", pose: () => ({ fb: [24, 60], pb: 10 }) }),
+    poses: [{ ...line([81.5, 68], [19, 67.5]), ...LATERALE, fa: [18.8, 65.3], fb: [19.3, 69.6], hb: [88, 91], hold: 3 }] },
+  planche_laterale_une_jambe: derive("planche_laterale", { nom: "Planche latérale sur une jambe", pose: () => ({ fa: [21, 52] }) }),
   planche_pieds_sureleves_une: derive("planche_pieds_sureleves", { nom: "Planche sur une jambe pieds surélevés", pose: () => ({ fb: [14, 62], pb: 100 }) }),
   pompe_bosu: { ...ANIMS.pompes, nom: "Pompe sur Bosu", decor: [{ bosu: [77, 28] }], poses: pushups([76, 58], [80, 74], [20, 86], [76, 84]) },
   pompe_medecine: { ...ANIMS.pompes, nom: "Pompe avec médecine-ball", decor: [{ medball: [76] }], poses: pushups([76, 57], [80, 73], [20, 86], [76, 83]) },
@@ -1307,7 +1322,7 @@ function resolve(p, face) {
       target = [sh[side][0] + (hand.mirror ? -v[0] : v[0]), sh[side][1] + v[1]];
     }
     const eSign = p["e" + side] ?? (face && side === "b" ? -1 : 1);
-    const arm = reach(sh[side], target, L.bras, L.avbras, eSign);
+    const arm = reach(sh[side], target, L.bras, L.avbras * (p["v" + side] ?? 1), eSign);
     // le pied
     const foot = p["_foot" + side];
     const ankleT = foot.mirror ? mirror(foot.v) : foot.v;
@@ -1498,6 +1513,17 @@ function limbPath(A, B, prof, flip = false) {
     add(at(us[0], (f0 - b0) / 2), t, -(f0 + b0) / 2 * 0.85),
   ]);
 }
+/** Un vêtement sur une portion d'un segment (u1 à u2), un peu plus large que lui, l'ourlet coupé net. */
+function clothPath(A, B, prof, flip, u1, u2, wide = 0.4, flare = 0) {
+  const { t, at } = frame(A, B, flip);
+  const us = Array.from({ length: 9 }, (_, i) => u1 + (u2 - u1) * i / 8);
+  const w = (key, u) => widthAt(prof, key, u) + wide + flare * (u - u1) / (u2 - u1);
+  const f = us.map((u) => at(u, w("f", u))), b = us.map((u) => at(u, -w("b", u))).reverse();
+  const r = (w("f", u1) + w("b", u1)) / 2, top = add(at(u1, (w("f", u1) - w("b", u1)) / 2), t, -r * 0.8);
+  const P = (q) => `${f1(q[0])},${f1(q[1])}`;
+  const k1 = add(b[b.length - 1], t, -r * 0.6), k2 = add(f[0], t, -r * 0.6);
+  return `M${f.map(P).join("L")}L${b.map(P).join("L")}Q${P(k1)} ${P(top)}Q${P(k2)} ${P(f[0])}Z`;
+}
 function zonePath(A, B, prof, flip, side, u1, u2) {
   const { at } = frame(A, B, flip);
   const [hi, lo] = { devant: [0.97, -0.12], derriere: [0.12, -0.97], milieu: [0.45, -0.45], tout: [0.97, -0.97] }[side];
@@ -1563,12 +1589,18 @@ function figure(svg, anim, muscles, cls = "") {
   const put = painter(g), putBack = painter(back);
   // les zones d'un segment, les muscles « aussi » d'abord pour que les « surtout » passent par-dessus
   const order = Object.keys(lv).sort((a, b) => lv[a] - lv[b]);
-  const zonesOf = (seg) => order.flatMap((m) => ((face ? ZONES_FACE : ZONES)[m] || []).filter((z) => z[0] === seg).map((z) => [m, z]));
-  function part(key, seg, A, B, far, center) {
+  const zonesOf = (seg) => order.flatMap((m) => (anim.zones?.[m] || (face ? ZONES_FACE : ZONES)[m] || []).filter((z) => z[0] === seg).map((z) => [m, z]));
+  const loin = (far) => (far ? " an-loin" : "");
+  // Un membre d'un seul tenant : son contour (toutes ses formes, bordées), puis ses formes sans bord par-dessus. Aucun
+  // trait au genou ni au coude : un corps, pas un pantin articulé.
+  function shapes(key, far, list) {
+    put(`${key}:trait`, "an-trait", list.map(([, d]) => d).join(""));
+    list.forEach(([cls, d], i) => put(`${key}:${i}`, `${cls}${loin(far)}`, d));
+  }
+  function zones(key, seg, A, B, far, center) {
     const prof = PROFILS[seg], flip = seg === "tronc" || seg === "cou";
-    const loin = far ? " an-loin" : "";
-    put(key, `an-corps${loin}`, limbPath(A, B, prof, flip));
-    for (const [m, [, side, u1, u2]] of zonesOf(seg)) {
+    for (const [m, z] of zonesOf(seg)) {
+      const [, side, u1, u2] = z;
       let s = side;
       if (side === "dedans" || side === "dehors") {
         // de face : le côté tourné vers le milieu du corps, ou l'autre
@@ -1576,49 +1608,97 @@ function figure(svg, anim, muscles, cls = "") {
         const inward = (center[0] - A[0]) * n[0] + (center[1] - A[1]) * n[1] > 0;
         s = (side === "dedans") === inward ? "devant" : "derriere";
       }
-      put(`${key}:${m}:${u1}`, `an-m${lv[m]}${loin}`, zonePath(A, B, prof, flip, s, u1, u2));
+      put(`${key}:${m}:${u1}`, `an-m${lv[m]}${loin(far)}`, zonePath(A, B, prof, flip, s, u1, u2));
     }
+  }
+  // La chaussure. De profil : le talon, le coup de pied, la pointe (repère : le long de la semelle, vers le sol) ; la
+  // semelle est du côté du sol quand le pied est à plat (17° : l'angle d'un pied posé).
+  function shoe(l) {
+    if (!face) {
+      const a = Math.atan2(l.toe[1] - l.ankle[1], l.toe[0] - l.ankle[0]) - 17 * DEG;
+      const x = [Math.cos(a), Math.sin(a)], y = [-x[1], x[0]];
+      const P = (u, v) => add(add(l.ankle, x, u), y, v);
+      return [smooth([P(-2, -2.3), P(0, -2.5), P(1.8, -2.2), P(3.4, -0.9), P(5.6, -0.3), P(6.9, 0.7), P(6.7, 1.7), P(2, 1.8), P(-2.2, 1.8), P(-2.8, 0.4)]),
+        smooth([P(6.9, 1.1), P(6.6, 2.1), P(3, 2.1), P(-2.2, 2.1), P(-2.8, 1.2), P(-1, 1.3), P(3, 1.3)])];
+    }
+    // de face, on voit le bout du pied : posé au sol, il reste droit ; en l'air ou couché, il suit la jambe
+    const k = Math.min(1, Math.max(0, (l.ankle[1] - 84) / 4)), shin = unit([l.ankle[0] - l.knee[0], l.ankle[1] - l.knee[1]]);
+    const y = unit(lerp2(shin, Math.abs(shin[1]) > 0.45 ? [0, 1] : shin, k)), x = [y[1], -y[0]];
+    const out = Math.max(-1, Math.min(1, ((l.toe[0] - l.ankle[0]) * x[0] + (l.toe[1] - l.ankle[1]) * x[1]) / 6)) * 1.5;
+    const P = (u, v) => add(add(l.ankle, x, u), y, v);
+    return [smooth([P(-1.9, -2.2), P(1.9, -2.2), P(2.4 + out * 0.6, -0.2), P(2.6 + out, 1.4), P(out, 1.9), P(-2.6 + out, 1.4), P(-2.4 + out * 0.6, -0.2)]),
+      smooth([P(2.7 + out, 1.1), P(2.5 + out, 2), P(out, 2.2), P(-2.5 + out, 2), P(-2.7 + out, 1.1), P(out, 1.5)])];
+  }
+  // La main : la paume, les doigts, le pouce. Posée au sol, elle est à plat, vers la tête ; sinon elle suit l'avant-bras.
+  function hand(p, l) {
+    let fwd = unit([l.hand[0] - l.elbow[0], l.hand[1] - l.elbow[1]]), at = l.hand;
+    const floor = anim.sol && l.hand[1] > 87 && Math.abs(fwd[1]) > 0.55;
+    if (floor) { fwd = [Math.sign(p.head[0] - p.h[0]) || 1, 0]; at = add(l.hand, [0, 0.6]); }
+    const up = floor ? [0, -1] : [fwd[1], -fwd[0]];
+    const P = (u, v) => add(add(at, fwd, u), up, v);
+    return floor ? smooth([P(-1.5, -0.9), P(-1.5, 1.2), P(0.6, 1.4), P(3, 0.2), P(4.2, -0.5), P(3.6, -1.2), P(1, -1.3)])
+      : smooth([P(-1, -1.3), P(-1, 1.3), P(0.4, 1.7), P(1.5, 2.5), P(2.2, 2.1), P(1.9, 1.2), P(3.6, 0.9), P(4, -0.2), P(3.4, -1.3), P(1.2, -1.7)]);
   }
   function limbs(p, side, far, what) {
     const l = p.limbs[side];
     if (what === "jambe") {
-      part(`cuisse${side}`, "cuisse", p.hp[side], l.knee, far, p.h);
-      const foot = unit([l.toe[0] - l.ankle[0], l.toe[1] - l.ankle[1]]);
-      part(`pied${side}`, "pied", add(l.ankle, foot, -1.6), add(l.ankle, foot, 6.6), far, p.h);
-      part(`tibia${side}`, "tibia", l.knee, l.ankle, far, p.h);
+      const hip = p.hp[side], [upper, sole] = shoe(l);
+      shapes(`jambe${side}`, far, [["an-peau", limbPath(hip, l.knee, PROFILS.cuisse)], ["an-peau", ellipse(l.knee, 2.8, 2.8)],
+        ["an-peau", limbPath(l.knee, l.ankle, PROFILS.tibia)], ["an-chaussure", upper], ["an-semelle", sole],
+        ["an-bas", clothPath(hip, l.knee, PROFILS.cuisse, false, 0, 0.5, 0.3, 0.5)]]);
+      zones(`cuisse${side}`, "cuisse", hip, l.knee, far, p.h);
+      zones(`tibia${side}`, "tibia", l.knee, l.ankle, far, p.h);
     } else {
-      part(`bras${side}`, "bras", p.sh[side], l.elbow, far, p.s);
-      part(`avbras${side}`, "avbras", l.elbow, l.hand, far, p.s);
-      const fwd = unit([l.hand[0] - l.elbow[0], l.hand[1] - l.elbow[1]]);
-      put(`main${side}`, `an-corps${far ? " an-loin" : ""}`, ellipse(add(l.hand, fwd, 0.8), 1.7, 2.3, fwd));
+      const s = p.sh[side];
+      shapes(`bras${side}`, far, [["an-peau", limbPath(s, l.elbow, PROFILS.bras)], ["an-peau", ellipse(l.elbow, 2, 2)],
+        ["an-peau", limbPath(l.elbow, l.hand, PROFILS.avbras)], ["an-peau", hand(p, l)],
+        ["an-haut", clothPath(s, l.elbow, PROFILS.bras, false, 0, 0.5, 0.25, 0.5)]]);
+      zones(`bras${side}`, "bras", s, l.elbow, far, p.s);
+      zones(`avbras${side}`, "avbras", l.elbow, l.hand, far, p.s);
     }
   }
   function head(p) {
-    const up = unit([p.head[0] - p.neck[0], p.head[1] - p.neck[1]]);
-    part("cou", "cou", p.s, add(p.neck, up, 1.5), false, p.s);
-    if (!face) {
-      // le nez dit de quel côté regarde la silhouette
-      const fr = [-up[1], up[0]];
-      put("nez", "an-corps", smooth([add(add(p.head, fr, 4), up, 1.6), add(add(p.head, fr, 6.9), up, -0.6), add(add(p.head, fr, 4.6), up, -2)]));
+    const up = unit([p.head[0] - p.neck[0], p.head[1] - p.neck[1]]), fr = [-up[1], up[0]];
+    const P = (f, u) => add(add(p.head, fr, f), up, u);
+    const neck = limbPath(add(p.s, up, -1), add(p.neck, up, 2.5), PROFILS.cou, true);
+    if (face) {
+      shapes("tete", false, [["an-peau", neck], ["an-peau", ellipse(P(-4.7, -0.4), 0.9, 1.3, up) + ellipse(P(4.7, -0.4), 0.9, 1.3, up)],
+        ["an-peau", smooth([P(0, 6), P(3.4, 4.7), P(4.6, 1.4), P(4.3, -1.8), P(2.6, -4.7), P(0, -5.8), P(-2.6, -4.7), P(-4.3, -1.8), P(-4.6, 1.4), P(-3.4, 4.7)])],
+        ["an-cheveux", smooth([P(0, 6.9), P(3.6, 5.6), P(5.1, 2.2), P(4.7, 0.4), P(3.9, 2.6), P(1.4, 3.5), P(-1.8, 3.3), P(-3.9, 2.6), P(-4.7, 0.4), P(-5.1, 2.2), P(-3.6, 5.6)])]]);
+      put("bandeau", "an-bandeau", smooth([P(-5, 2.9), P(-2.4, 3.9), P(0, 4.2), P(2.4, 3.9), P(5, 2.9), P(4.7, 1.7), P(2.3, 2.6), P(0, 2.9), P(-2.3, 2.6), P(-4.7, 1.7)]));
+      put("yeux", "an-yeux", ellipse(P(-1.8, -0.1), 0.5, 0.7, up) + ellipse(P(1.8, -0.1), 0.5, 0.7, up));
+      put("bouche", "an-bouche", (([a, b, c]) => `M${f1(a[0])},${f1(a[1])}Q${f1(b[0])},${f1(b[1])} ${f1(c[0])},${f1(c[1])}`)([P(-1.2, -3), P(0, -3.8), P(1.2, -3)]));
+      return;
     }
-    put("tete", "an-corps an-tete", ellipse(p.head, face ? 4.9 : 5.1, 5.9, up));
+    shapes("tete", false, [["an-peau", neck],
+      ["an-peau", smooth([P(0.2, 5.9), P(3.2, 4.8), P(4.6, 2.6), P(4.7, 0.9), P(6, -0.9), P(5.1, -1.6), P(5.2, -2.6), P(4.6, -3.3), P(4.5, -4.6), P(2.8, -5.4), P(0.2, -4.3), P(-2.4, -3.6), P(-4.7, -1.6), P(-5, 1.8), P(-3.2, 4.8)])],
+      ["an-cheveux", smooth([P(0.2, 6.8), P(3.6, 5.4), P(4.6, 3.3), P(2.6, 3.1), P(0.9, 1.6), P(0.4, -0.4), P(-0.6, 0.7), P(-1.9, 0.5), P(-2.2, -1.6), P(-3.6, -3.6), P(-5.2, -2.2), P(-5.8, 1.4), P(-3.8, 5.3)])],
+      ["an-peau", ellipse(P(-0.9, -0.7), 0.95, 1.35, up)]]);
+    put("bandeau", "an-bandeau", smooth([P(4.8, 2.9), P(4.9, 1.9), P(1, 2.2), P(-3, 1.4), P(-5.6, 0.2), P(-5.7, 1.5), P(-3, 2.7), P(1, 3.5)]));
+    put("yeux", "an-yeux", ellipse(P(3.3, 0.3), 0.45, 0.75, up));
+  }
+  function torso(p) {
+    const { h, s } = p, T = PROFILS.tronc;
+    shapes("tronc", false, [["an-bas", limbPath(h, s, { u: [-0.14, 0, 0.14, 0.26], f: [3.2, 5, 5, 4.8], b: [4.6, 6.5, 6, 5.3] }, true)],
+      ["an-haut", limbPath(h, s, { u: [0.17, ...T.u.slice(2)], f: [5.2, ...T.f.slice(2)], b: [6.2, 5.9, ...T.b.slice(3)] }, true)]]);
+    zones("tronc", "tronc", h, s, false, h);
   }
   function torsoFace(p) {
     const t = Math.atan2(p.s[0] - p.h[0], -(p.s[1] - p.h[1]));
     const rv = [Math.cos(t), Math.sin(t)], uv = [Math.sin(t), -Math.cos(t)];
     const L = (base, x, y) => add(add(base, rv, x), uv, y);
     const mid = (k) => [p.h[0] + (p.s[0] - p.h[0]) * k, p.h[1] + (p.s[1] - p.h[1]) * k];
-    put("tronc", "an-corps", smooth([L(p.s, -2.6, 0.6), L(p.s, -8, -0.4), L(p.s, -9.4, -2.8), L(mid(0.72), -7, 0), L(mid(0.4), -5.4, 0),
-      L(p.h, -7.2, -0.4), L(p.h, -5, -4), L(p.h, 0, -3.4), L(p.h, 5, -4), L(p.h, 7.2, -0.4), L(mid(0.4), 5.4, 0),
-      L(mid(0.72), 7, 0), L(p.s, 9.4, -2.8), L(p.s, 8, -0.4), L(p.s, 2.6, 0.6)]));
-    const zones = {
+    shapes("tronc", false, [["an-bas", smooth([L(mid(0.3), -5.7, 0), L(p.h, -7.4, 0), L(p.h, -6, -4.4), L(p.h, 0, -3.8), L(p.h, 6, -4.4), L(p.h, 7.4, 0), L(mid(0.3), 5.7, 0)])],
+      ["an-haut", smooth([L(p.s, -2.6, 1.2), L(p.s, -7.4, 0.6), L(p.s, -9.2, -2.4), L(mid(0.72), -7.3, 0), L(mid(0.42), -5.9, 0), L(mid(0.13), -6.7, 0),
+        L(mid(0.1), 0, 0), L(mid(0.13), 6.7, 0), L(mid(0.42), 5.9, 0), L(mid(0.72), 7.3, 0), L(p.s, 9.2, -2.4), L(p.s, 7.4, 0.6), L(p.s, 2.6, 1.2), L(p.s, 0, -0.6)])]]);
+    const areas = {
       trapezes: () => smooth([L(p.s, -7, -0.6), L(p.s, -2.4, 1.8), L(p.s, 2.4, 1.8), L(p.s, 7, -0.6), L(p.s, 0, -2.4)]),
       pectoraux: () => `${ellipse(L(p.s, -3.8, -4.2), 3.6, 2.8, uv)}${ellipse(L(p.s, 3.8, -4.2), 3.6, 2.8, uv)}`,
       dorsaux: () => `${ellipse(L(mid(0.66), -5.6, 0), 1.8, 4, uv)}${ellipse(L(mid(0.66), 5.6, 0), 1.8, 4, uv)}`,
       obliques: () => `${ellipse(L(mid(0.4), -4.4, 0), 1.6, 4.2, uv)}${ellipse(L(mid(0.4), 4.4, 0), 1.6, 4.2, uv)}`,
       abdos: () => smooth([L(mid(0.4), -2.6, 4.4), L(mid(0.4), 2.6, 4.4), L(mid(0.4), 2.3, -5.4), L(mid(0.4), -2.3, -5.4)]),
     };
-    for (const m of order) if (zones[m]) put(`tronc:${m}`, `an-m${lv[m]}`, zones[m]());
+    for (const m of order) if (areas[m]) put(`tronc:${m}`, `an-m${lv[m]}`, areas[m]());
   }
   const objets = anim.objets || [];
   return {
@@ -1627,16 +1707,18 @@ function figure(svg, anim, muscles, cls = "") {
       if (face) {
         limbs(p, "a", false, "jambe");
         limbs(p, "b", false, "jambe");
-        torsoFace(p);
         head(p);
+        torsoFace(p);
         limbs(p, "a", false, "bras");
         limbs(p, "b", false, "bras");
       } else {
         limbs(p, "b", true, "bras");
         limbs(p, "b", true, "jambe");
-        part("tronc", "tronc", p.h, p.s, false, p.h);
         head(p);
+        torso(p);
         limbs(p, "a", false, "jambe");
+        // la hanche : le short d'un seul tenant, sans la couture ronde du haut de la cuisse
+        put("hanche", "an-bas", ellipse(p.h, 4.1, 4.1));
         limbs(p, "a", false, "bras");
       }
       // la barre sur les épaules : derrière la nuque (vue de profil, on ne voit que le disque)

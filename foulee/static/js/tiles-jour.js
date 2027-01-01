@@ -9,6 +9,7 @@ import { sessionHTML, wireAnalysis } from "./fractions.js";
 import { icon } from "./icons.js";
 import { brandOf, myBrand } from "./marques.js";
 import { km, pct, shape } from "./parcours-outils.js";
+import { editButton } from "./renfo-seance.js";
 import { sketchSVG } from "./sketch.js";
 import { zoneTableHTML } from "./zone-table.js";
 
@@ -94,7 +95,7 @@ export function plannedCard(p, vma, day, watch = brandOf(p.origine)) {
         goal.distance_km ? `${F.dec1(goal.distance_km).replace(",0", "")} km` : "", goal.temps_cible ? `visé ${goal.temps_cible}` : "", goal.allure_cible || "", p.minutes ? `≈ ${F.duration(p.minutes * 60, { short: true })}` : ""].filter(Boolean).map(F.escape).join(" · ")}</span></div>
       ${p.statut === "fait" ? `<span class="sj-chip ok">${icon("check")}Faite</span>` : ""}</header>
     ${p.blocs?.length ? `<div class="sj-sk">${sketchSVG(p.blocs, { vma, height: 30, approx: p.esquisse_approchee })}</div>${p.esquisse_approchee ? `<p class="sj-desc">Profil deviné du nom de la séance : ton calendrier ne donne ni sa durée ni son contenu.</p>` : blocksHtml(p.blocs, vma)}`
-      : p.renfo ? `${renfoHtml(p.renfo)}${p.renfo.consigne ? `<p class="co-consigne">« ${F.escape(p.renfo.consigne)} »</p>` : ""}` : p.description ? `<p class="sj-desc">${F.escape(p.description.slice(0, 400))}</p>` : ""}
+      : p.renfo ? `${renfoHtml(p.renfo)}${p.renfo.consigne ? `<p class="co-consigne">« ${F.escape(p.renfo.consigne)} »</p>` : ""}${editButton(p)}` : p.description ? `<p class="sj-desc">${F.escape(p.description.slice(0, 400))}</p>` : ""}
     ${p.parcours ? `<a class="btn btn-small sj-parcours" href="#/parcours?id=${F.escape(p.parcours.id)}">${icon("map")}${p.sortie ? "Voir le parcours" : `Ton parcours : ${F.escape(p.parcours.nom)}`}</a>` : readyHTML(day, p.prets)}
     ${p.statut !== "fait" && !race && (p.coach_id || p.sur_montre) ? `<div class="inline-actions">${p.coach_id
       ? `<button class="btn btn-small btn-primary" type="button" data-watch="${p.coach_id}">${icon("watch")}Envoyer sur ma montre</button>

@@ -617,7 +617,7 @@ CHAIN_RULES: list[tuple[str, str, str | None]] = [
           r"|reverse_hyper|pull_through", "hanche"),
     ("*", r"tricep|_dips?_|skull", "triceps"),
     ("*", r"calf|mollet|heel_raise", "mollets"),
-    ("*", r"toe_raise|tibialis|releveur|orteils", "releveurs"),
+    ("*", r"toe_raise|tibialis|releveur|orteils|flexions?_tibiales?", "releveurs"),
     ("*", r"superman|back_extension|hyperextension|extensions?_lombaires?|lombaire|bird_dog|opposite_arm_and_leg"
           r"|arm_and_leg_extension|reverse_plank|planche_inversee|swimming|nageur", "lombaires"),
     ("*", r"burpee|turkish_get_up|man_maker|squat_thrust|sprawl|farmer|_carry_|marche_du_fermier", "mixte"),
@@ -959,6 +959,8 @@ EXERCISE_LIBRARY: dict[str, list[tuple[str, str, str, str]]] = {
     ],
     "releveurs": [
         ("Élévations des orteils", "un mur", "3 × 20", "Dos au mur, talons en avant : relève la pointe des pieds."),
+        ("Flexion tibiale", "un élastique, et un banc ou une marche", "3 × 15 par jambe",
+         "Assis, la jambe tendue, l'élastique autour du pied et accroché devant toi : ramène les orteils vers toi, puis relâche lentement."),
     ],
     "poussee": [
         ("Pompes", "sans matériel (sur les genoux pour commencer)", "3 × 10", "Corps gainé, poitrine près du sol."),
@@ -1384,6 +1386,7 @@ EXERCISE_GEAR: dict[str, list[set[str]]] = {
     "Soulevé de terre roumain": [set(LOAD)],
     "Hip thrust": [{"banc", "box"}],
     "Kettlebell swing": [{"kettlebell"}],
+    "Flexion tibiale": [{"elastique", "mini_bande"}],
     "Tirage horizontal à l'élastique": [{"elastique", "poulie"}],
     "Rowing haltère un bras": [{"halteres", "kettlebell"}],
     "Oiseau": [{"halteres", "elastique", "poulie"}],

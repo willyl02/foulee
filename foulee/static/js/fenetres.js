@@ -35,6 +35,19 @@ export function ask(question, okLabel) {
   return end < 0 ? confirm(question, "", okLabel) : confirm(question.slice(0, end + 1), question.slice(end + 2), okLabel);
 }
 
+/** Une question à plusieurs réponses : [[valeur, libellé], …], la plus attendue en dernier ; rend la valeur, ou null si on annule. */
+export function choose(title, text, choices) {
+  return new Promise((resolve) => {
+    const dialog = openDialog(`<form class="dlg dlg-ask" method="dialog">
+      <div class="dlg-head"><h2>${escape(title)}</h2>${text ? `<p>${escape(text)}</p>` : ""}</div>
+      <div class="dlg-foot dlg-choix"><button class="btn btn-ghost" value="cancel" type="submit">Annuler</button>${choices.map(([value, label], i) =>
+        `<button class="btn${i === choices.length - 1 ? " btn-primary" : ""}" value="${escape(value)}" type="submit">${escape(label)}</button>`).join("")}</div>
+    </form>`);
+    dialog.querySelector(".btn-primary").focus();
+    dialog.addEventListener("close", () => resolve(choices.some(([value]) => value === dialog.returnValue) ? dialog.returnValue : null));
+  });
+}
+
 /** Un texte à donner (le nom d'une copie…) : ce qui est écrit, ou null si on annule. */
 export function askText(title, { text = "", value = "", okLabel = "Enregistrer", max = 80 } = {}) {
   return new Promise((resolve) => {

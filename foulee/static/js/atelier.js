@@ -22,7 +22,7 @@ import { gearOk, gearSummary, gearText } from "./renfo-materiel.js";
 import { takePending } from "./renfo-seance.js";
 import { sketchSVG } from "./sketch.js";
 import { beam, headline, targetLabel } from "./tiles-renfo.js";
-import { ask, askText } from "./fenetres.js";
+import { ask, askText, choose } from "./fenetres.js";
 import { keepFocus } from "./focus.js";
 import { guard, release } from "./garde.js";
 import { brandOf, myBrand } from "./marques.js";
@@ -108,7 +108,14 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   if (data.seances.length) S.course = clone(data.seances[0]);
   const nom = naming(() => S.course);
   nom.adopt(!data.seances.length);
-  if (pending) S.renfo = { ...blankRenfo(conf), ...pending, id: draftId() };
+  if (pending?.reprise) {
+    // une séance du calendrier qu'on reprend : la même (son identifiant), pour qu'« Enregistrer » la change et qu'un nouvel
+    // envoi le même jour prenne sa place sur la montre
+    const { reprise, date, ...kept } = pending;
+    const mine = data.renfo.find((x) => (kept.id ? x.id === kept.id : x.titre.toLowerCase() === kept.titre.toLowerCase()));
+    S.renfo = { ...blankRenfo(conf), ...kept, id: mine?.id || kept.id || draftId() };
+    if (date >= today) S.date.renfo = date;
+  } else if (pending) S.renfo = { ...blankRenfo(conf), ...pending, id: draftId() };
   else if (data.renfo.length) S.renfo = clone(data.renfo[0]);
   if (!S.renfo.exercices.length && !S.renfo.titre && data.modeles_renfo.length) S.renfo = fromTemplate(data.modeles_renfo[0]);
   // Pour des élèves : qui la reçoit, quel jour ; une séance déjà proposée qu'on modifie
@@ -942,6 +949,14 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       if (!name) return;
       target = { ...target, id: "", titre: name.slice(0, 80) };
       if (target.titre !== s.titre) delete target.titres;        // un nom choisi à la main
+    }
+    // Renommée : est-ce la même séance sous un autre nom, ou une nouvelle, faite à partir d'elle ? On ne peut pas le deviner.
+    const before = asNew ? null : mine.find((x) => x.id === target.id);
+    if (before && before.titre !== target.titre) {
+      const wish = await choose("Tu as changé le nom de la séance", `Elle s'appelait « ${before.titre} ». Tu peux la remplacer par « ${target.titre} », ou garder les deux.`,
+        [["remplacer", "Remplacer l'ancienne"], ["nouvelle", "Garder les deux"]]);
+      if (!wish) return;
+      if (wish === "nouvelle") target.id = "";
     }
     const same = mine.find((x) => x.titre.toLowerCase() === target.titre.toLowerCase() && x.id !== target.id);
     if (same && !(await ask(`Remplacer « ${same.titre} » ? Tu as déjà une séance de ce nom.`, "Remplacer"))) return;

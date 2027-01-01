@@ -1627,7 +1627,7 @@ a.chip:hover { box-shadow: inset 0 0 0 1px var(--base); }
 .dlg-maj .maj-lead { margin: 0 0 6px; font-weight: 600; }
 .dlg-maj .maj-news { max-height: 240px; overflow: auto; margin: 0 0 12px; }
 .dlg-maj .maj-progress { margin: 10px 0 0; }
-.dlg-maj .dlg-foot { flex-wrap: wrap; }
+.dlg-maj .dlg-foot, .dlg-choix { flex-wrap: wrap; }
 .busy [aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
 @media (max-width: 900px) {
   .update-alert { padding-top: 10px; margin-bottom: 0; }
@@ -3703,6 +3703,8 @@ a.brand-club:hover img { filter: brightness(1.08); }
 .alink-item svg { width: 13px; height: 13px; margin-right: 4px; color: var(--gr-red); vertical-align: -1px; }
 .alink-item small { color: var(--muted); font-size: 12px; }
 .alink-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.rs-editer { margin: 6px 0 0 -8px; }
+.aplan > .rs-editer { margin-left: 14px; }
 .aplan-remove { margin: 6px 0 0 22px; }
 .aplan-remove .btn[data-remove-ask] { margin-left: -8px; color: var(--ink-2); }
 .aplan-remove p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
@@ -4028,12 +4030,20 @@ p.rs-cote { display: flex; margin: 8px 0 0; }
 .anim-stage { border-radius: 8px; background: var(--surface-2); }
 .an-svg { display: block; width: 100%; height: auto; overflow: hidden; }
 .an-svg line { stroke-linecap: round; }
-/* la silhouette : le gris des muscles au repos de la carte du corps, les muscles travaillés dans son dégradé */
-:root { --an-corps: #b9c4be; --an-loin: #97a49d; }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --an-corps: #5a6862; --an-loin: #3e4b45; } }
-:root[data-theme="dark"] { --an-corps: #5a6862; --an-loin: #3e4b45; }
-.an-corps { fill: var(--an-corps); stroke: var(--surface-2); stroke-width: .6; stroke-linejoin: round; }
-.an-corps.an-loin { fill: var(--an-loin); }
+:root { --an-trait: #5d4a43; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --an-trait: #12100f; } }
+:root[data-theme="dark"] { --an-trait: #12100f; }
+/* Le personnage : sa peau et sa tenue gardent leurs couleurs dans les deux thèmes ; seuls les muscles prennent le dégradé choisi */
+.an-trait { fill: var(--an-trait); stroke: var(--an-trait); stroke-width: 1; stroke-linejoin: round; }
+.an-peau { fill: #dba380; } .an-peau.an-loin { fill: #bd8565; }
+.an-haut { fill: #e6ebea; } .an-haut.an-loin { fill: #c3cccb; }
+.an-bas { fill: #44545c; } .an-bas.an-loin { fill: #36434a; }
+.an-chaussure { fill: #d0364a; } .an-chaussure.an-loin { fill: #a92c3d; }
+.an-semelle { fill: #f4f6f5; } .an-semelle.an-loin { fill: #cdd4d2; }
+.an-cheveux { fill: #43302a; }
+.an-bandeau { fill: #d0364a; }
+.an-yeux { fill: #33241f; }
+.an-bouche { fill: none; stroke: #8f5743; stroke-width: .6; stroke-linecap: round; }
 .an-m2 { fill: var(--bm-3, var(--seq-3)); }
 .an-m1 { fill: var(--bm-2, var(--seq-2)); }
 .an-m2.an-loin, .an-m1.an-loin { opacity: .7; }
@@ -4046,7 +4056,7 @@ p.rs-cote { display: flex; margin: 8px 0 0; }
 .an-poids { fill: var(--ink-2); }
 .an-anse { fill: none; stroke: var(--ink-2); stroke-width: 1.6; stroke-linecap: round; }
 .an-disque { fill: color-mix(in srgb, var(--ink-2) 22%, transparent); stroke: var(--ink-2); stroke-width: 2; }
-.an-elastique { fill: none; stroke: #e0a100; stroke-width: 1.4; stroke-dasharray: 2.5 2; }
+.an-elastique { fill: none; stroke: #e0a100; stroke-width: 1.5; stroke-linecap: round; }
 .an-bande { fill: none; stroke: #e0a100; stroke-width: 1.4; }
 .an-corde { fill: none; stroke: #e0a100; stroke-width: 1.2; }
 .an-cable { fill: none; stroke: var(--ink-2); stroke-width: 1; }
@@ -4107,7 +4117,7 @@ p.rs-cote { display: flex; margin: 8px 0 0; }
   body.printing .print-sheet { display: block; }
 }
 .print-sheet { color-scheme: light; --page: #fff; --surface: #fff; --surface-2: #f2f5f3; --ink: #15201b; --ink-2: #4a5751;
-  --muted: #6c7872; --hair: #d7dfda; --base: #bac5bf; --bm-off: #e2e8e4; --bm-idle: #d4dcd7; --an-corps: #aab6b0; --an-loin: #8d9a93;
+  --muted: #6c7872; --hair: #d7dfda; --base: #bac5bf; --bm-off: #e2e8e4; --bm-idle: #d4dcd7; --an-trait: #5d4a43;
   --seq-1: #9ec5f4; --seq-2: #5598e7; --seq-3: #256abf; --seq-4: #0d366b;
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
   color: var(--ink); background: #fff; font-family: var(--font); font-size: 10.5pt; line-height: 1.35; }

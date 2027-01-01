@@ -737,6 +737,12 @@ def _gone_from_garmin(conn: sqlite3.Connection, today: date) -> None:
         _keep_placed(conn, placed)
 
 
+def _atelier_key(uid: str | None) -> str | None:
+    """L'identifiant de la séance dans l'Atelier, gardé dans « atelier:IDENTIFIANT:JOUR » (à défaut, c'est son nom : sans espace, ou rien)."""
+    key = (uid or "").removeprefix("atelier:").rsplit(":", 1)[0] if (uid or "").startswith("atelier:") else ""
+    return key if re.fullmatch(r"[A-Za-z0-9_-]{6,24}", key) else None
+
+
 def _composed(conn: sqlite3.Connection, events: list[dict], today: date) -> dict[int, dict]:
     """{séance prévue : ses exercices et ses blocs} pour le renfo : ce qui a été envoyé. À défaut (envoyée avant que Foulée ne le
     retienne), la séance gardée dans l'Atelier sous ce nom, pour celles à venir : elle a pu changer depuis une ancienne."""
@@ -755,6 +761,7 @@ def _composed(conn: sqlite3.Connection, events: list[dict], today: date) -> dict
             content = saved.get(appariement.norm(row["title"]))
         if content:
             out[row["id"]] = {k: content.get(k) for k in ("exercices", "circuits", "cote_s", "echauffement", "etirements", "consigne")}
+            out[row["id"]]["id"] = content.get("id") or _atelier_key(row["uid"])    # pour la reprendre dans l'Atelier, la même
     return out
 
 

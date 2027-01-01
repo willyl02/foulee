@@ -52,6 +52,7 @@ LIBRARY_KEYS = {
     "Mountain climbers": "plank/mountain_climber", "Pompes": "push_up/push_up",
     "Développé militaire": "shoulder_press/dumbbell_shoulder_press",
     "Curl biceps": "curl/alternating_dumbbell_biceps_curl",
+    "Flexion tibiale": "warm_up/ankle_dorsiflexion_with_band",
 }
 # Niveau des exercices conseillés (1 facile, 2 moyen, 3 exigeant) quand l'ordre de la bibliothèque ne suffit pas
 LIBRARY_LEVEL = {"Ischios nordiques": 3, "Tractions": 3, "Squat bulgare": 3, "Hip thrust": 2, "Pompes": 2,
@@ -59,7 +60,7 @@ LIBRARY_LEVEL = {"Ischios nordiques": 3, "Tractions": 3, "Squat bulgare": 3, "Hi
 # Les muscles de quelques exercices conseillés, quand leur exercice Garmin est rangé dans l'échauffement
 LIBRARY_MUSCLES = {"Bird dog": {"lombaires": renfo.P, "fessiers": renfo.S, "abdos": renfo.S},
                    "Ischios nordiques": {"ischios": renfo.P, "fessiers": renfo.S},
-                   "Élévations des orteils": {"mollets": renfo.S},
+                   "Élévations des orteils": {"mollets": renfo.S}, "Flexion tibiale": {"mollets": renfo.S},
                    "Chaise contre le mur": {"quadriceps": renfo.P, "fessiers": renfo.S},
                    "Planche inversée": {"fessiers": renfo.P, "lombaires": renfo.S, "ischios": renfo.S}}
 
@@ -623,7 +624,7 @@ ANIMATIONS_CORRIGEES: dict[str, str | None] = {
     "banded_exercises/tricep_kickback": "kickback_triceps:elastique",
     "triceps_extension/cable_kickback": "kickback_triceps:poulie",
     "banded_exercises/hamstring_curls": "leg_curl_ventre:elastique",
-    "warm_up/ankle_dorsiflexion_with_band": "mobilite_cheville:elastique",
+    "warm_up/ankle_dorsiflexion_with_band": "flexion_tibiale",
     "banded_exercises/calf_raises": "mollets:elastique",
     "banded_exercises/plank": "planche:elastique",
     "banded_exercises/high_plank_leg_lifts": "planche_jambe_levee:elastique",
@@ -927,9 +928,11 @@ def with_anim(session: dict | None) -> dict | None:
     catalogue sous la main."""
     if not session:
         return None
-    return {**session, "exercices": [{**e, "anim": anim_of(e.get("garmin"), e.get("nom")),
-                                      "muscles": (by_key(e.get("garmin")) or by_name(e.get("nom")) or {}).get("muscles") or {}}
-                                     for e in session.get("exercices") or []]}
+    out = []
+    for e in session.get("exercices") or []:
+        entry = by_key(e.get("garmin")) or by_name(e.get("nom")) or {}      # par son nom seul, quand la clé de Garmin n'a pas suivi
+        out.append({**e, "anim": anim_of(e.get("garmin"), e.get("nom")) or entry.get("anim"), "muscles": entry.get("muscles") or {}})
+    return {**session, "exercices": out}
 
 
 SIDE_S = 10   # le temps de passer d'une jambe à l'autre

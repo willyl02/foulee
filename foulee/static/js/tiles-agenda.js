@@ -8,6 +8,7 @@ import { icon } from "./icons.js";
 import { suivi } from "./parcours-outils.js";
 import { blocksHtml, renfoHtml } from "./coach-ui.js";
 import { minutes, morceaux, series } from "./renfo-blocs.js";
+import { editButton } from "./renfo-seance.js";
 
 export const SPORT_ICON = {
   course: "run", trail: "run", velo: "activity", natation: "wave", marche: "map", rando: "map", renfo: "dumbbell",
@@ -243,7 +244,7 @@ function contentHTML(p, vma) {
     const blocs = morceaux(p.renfo).filter((x) => x.tours && x.exercices.length).length;
     return `<details class="aplan-seance" ${p.statut === "fait" ? "" : "open"}><summary>${[F.count(p.renfo.exercices.length, "exercice", "exercices"), blocs ? F.count(blocs, "bloc", "blocs") : "",
       `${series(p.renfo)} séries`, `environ ${minutes(p.renfo)} min`].filter(Boolean).join(" · ")}</summary>${renfoHtml(p.renfo)}
-      ${p.renfo.consigne ? `<p class="co-consigne">« ${F.escape(p.renfo.consigne)} »</p>` : ""}</details>`;
+      ${p.renfo.consigne ? `<p class="co-consigne">« ${F.escape(p.renfo.consigne)} »</p>` : ""}</details>${editButton(p)}`;
   }
   return p.origine === "atelier" && p.blocs?.length ? `<details class="aplan-seance" ${p.statut === "fait" ? "" : "open"}><summary>Le déroulé</summary>${blocksHtml(p.blocs, vma)}</details>` : "";
 }
