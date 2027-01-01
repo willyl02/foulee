@@ -64,6 +64,41 @@ def test_animations_are_drawable(tmp_path):
     assert set(result["ids"]) == used
 
 
+JOINTS = """
+import { ANIMS, build, timeline } from %s;
+const V = (a, b) => [b[0] - a[0], b[1] - a[1]];
+const turn = (u, v) => Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180 / Math.PI;
+const problems = new Set();
+for (const id of Object.keys(ANIMS)) {
+  const a = build(id);
+  if (a.vue === "face") continue;
+  const line = timeline(a);
+  for (let k = 0; k < 80; k++) {
+    const { pose: p } = line.at(line.total * k / 80);
+    for (const side of ["a", "b"]) {
+      const l = p.limbs[side], thigh = V(p.h, l.knee);
+      const knee = turn(thigh, V(l.knee, l.ankle));                                      // plié vers l'arrière : positif
+      const hip = ((-turn(V(p.s, p.h), thigh) + 480) %% 360) - 120;                       // la cuisse vers la poitrine : positif
+      if (knee < -8) problems.add(`${id} : genou à l'envers`);
+      if (hip < -35 || hip > 178) problems.add(`${id} : hanche impossible`);
+    }
+  }
+}
+console.log(JSON.stringify([...problems]));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js absent")
+def test_joints_bend_like_ours(tmp_path):
+    """De profil, un genou ne se plie que vers l'arrière, et la cuisse ne part pas loin derrière le bassin : un sens de genou
+    mal choisi (« kb: 1 ») dessinait une jambe impossible."""
+    script = tmp_path / "joints.mjs"
+    script.write_text(JOINTS % json.dumps(ANIM_JS.as_uri()), encoding="utf-8")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == []
+
+
 DUMP = """
 import { build } from %s;
 const out = {};

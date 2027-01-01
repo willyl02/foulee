@@ -37,8 +37,10 @@ const BAS = 23;  // les bras le long du corps, dans l'axe du buste (repère du b
  *   ha / hb  la main proche / lointaine, à une place fixe ; ra / rb  par rapport à l'épaule ; ma / mb  dans le repère
  *      du buste [le long du buste vers la tête, devant la poitrine] ; fa / fb  les chevilles ; pa / pb  l'angle du
  *      pied (0 à plat vers l'avant, 70 sur la pointe, -50 la pointe levée) ;
- *   va / vb  l'avant-bras vu en raccourci (1 par défaut ; 0.5 : il vient vers nous, comme l'appui d'une planche latérale) ;
- *   ka / kb, ea / eb  le sens des genoux et des coudes (-1 genou vers l'avant, +1 coude vers l'arrière, par défaut) ;
+ *   ua / ub, va / vb  le bras et l'avant-bras vus en raccourci (1 par défaut ; 0.5 : il vient vers nous, comme l'appui
+ *      d'une planche latérale, ou les coudes ouverts sur les côtés vus de profil) ; ca / cb  la cuisse, pareil ;
+ *   ka / kb, ea / eb  le sens des genoux et des coudes (-1 genou vers l'avant, +1 coude vers l'arrière, par défaut) ; de
+ *      profil, le genou ne change jamais de sens : un humain ne le plie que d'un côté (tests/test_renfo_anim.py) ;
  *   d  la durée pour l'atteindre (s), hold  le temps tenu (s : la barre « Tenir » se remplit).
  * libres : les mains ne tiennent rien (une charge les place : haltères le long du corps, barre sur les épaules…).
  */
@@ -101,21 +103,21 @@ export const ANIMS = {
     nom: "Soulevé de terre sur une jambe", conseil: "Le buste et la jambe arrière basculent d'un bloc, le bassin reste horizontal.",
     poses: [
       { ...DEBOUT, h: [58, 52], fa: [60, 90], fb: [56, 89], ra: [2, 24] },
-      { h: [52, 55], t: 80, fa: [60, 90], fb: [15, 50], pb: 100, kb: 1, ra: [0, 25], d: 1.2 },
+      { h: [52, 55], t: 80, fa: [60, 90], fb: [15, 50], pb: 100, ra: [0, 25], d: 1.2 },
     ],
   },
   pont: {
     nom: "Pont fessier", conseil: "Pousse dans les talons, monte le bassin et serre les fessiers en haut.", charges: { barre: [{ disque: "h", dy: -2 }], elastique: [{ bande: "ka" }] },
     poses: [
-      { ...ALLONGE, fa: [76, 90], fb: [78, 90], ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1 },
-      { h: [57, 71], s: [38, 86], n: 38, fa: [76, 90], fb: [78, 90], ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, d: 0.8, hold: 0.5 },
+      { ...ALLONGE, fa: [76, 90], fb: [78, 90], ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1 },
+      { h: [59, 74.5], s: [38, 86], n: 29, fa: [76, 90], fb: [78, 90], ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1, d: 0.8, hold: 0.5 },
     ],
   },
   pont_une_jambe: {
     nom: "Pont fessier sur une jambe", conseil: "Une jambe tendue dans l'axe, le bassin monte sans basculer.",
     poses: [
-      { ...ALLONGE, fa: [76, 90], fb: [94, 66], ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1 },
-      { h: [57, 71], s: [38, 86], n: 38, fa: [76, 90], fb: [91, 50], ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, d: 0.9, hold: 0.5 },
+      { ...ALLONGE, fa: [76, 90], fb: [94, 66], ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1 },
+      { h: [59, 74.5], s: [38, 86], n: 29, fa: [76, 90], fb: [89.3, 51.2], ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1, d: 0.9, hold: 0.5 },
     ],
   },
   hip_thrust: {
@@ -182,7 +184,7 @@ export const ANIMS = {
     decor: [{ ancre: [108, 26] }], objets: [{ elastique: "ha", de: [108, 26] }],
     poses: [
       { h: [56, 53], t: 2, fa: [58, 90], fb: [60, 90], ra: [26.6, -4], rb: [26.6, -4], ea: -1, eb: -1 },
-      { h: [56, 53], t: 0, fa: [58, 90], fb: [60, 90], ra: [7, -9], rb: [7, -9], ea: -1, eb: -1, d: 0.8, hold: 0.4 },
+      { h: [56, 53], t: 0, fa: [58, 90], fb: [60, 90], ra: [5, -6], rb: [5, -6], ua: 0.5, ub: 0.5, va: 0.6, vb: 0.6, ea: -1, eb: -1, d: 0.8, hold: 0.4 },
     ],
   },
   tractions: {
@@ -234,8 +236,8 @@ export const ANIMS = {
   extensions_lombaires: {
     nom: "Extensions lombaires", conseil: "Allongé sur le ventre, décolle le buste en douceur, sans forcer sur la nuque.",
     poses: [
-      { h: [50, 86], s: [74, 86], fa: [12, 87], fb: [13, 87], pa: 178, pb: 178, ma: [6, -3], mb: [6, -3], ea: -1, eb: -1 },
-      { h: [50, 86], s: [72, 76], fa: [12, 87], fb: [13, 87], pa: 178, pb: 178, ma: [6, -3], mb: [6, -3], ea: -1, eb: -1, d: 0.9, hold: 0.5 },
+      { h: [50, 86], s: [74, 86], fa: [12, 87], fb: [13, 87], pa: 178, pb: 178, ma: [6, -3], mb: [6, -3], ua: 0.6, ub: 0.6, va: 0.6, vb: 0.6, ea: -1, eb: -1 },
+      { h: [50, 86], s: [72, 76], fa: [12, 87], fb: [13, 87], pa: 178, pb: 178, ma: [6, -3], mb: [6, -3], ua: 0.6, ub: 0.6, va: 0.6, vb: 0.6, ea: -1, eb: -1, d: 0.9, hold: 0.5 },
     ],
   },
   mollets: {
@@ -249,8 +251,8 @@ export const ANIMS = {
     nom: "Élévation des mollets sur une jambe", libres: true, conseil: "Sur une jambe, monte haut sur la pointe et redescends lentement.",
     decor: [{ mur: 88 }],
     poses: [
-      { ...DEBOUT, fb: [48, 78], pb: 60, kb: 1, ra: [4, 21], ha: [84, 40] },
-      { h: [62, 46.5], t: 0, fa: [63.8, 85.9], fb: [50, 72], pa: 68, pb: 60, kb: 1, ha: [84, 35], ra: [4, 21], d: 0.7, hold: 0.6 },
+      { ...DEBOUT, fb: [62, 76], pb: 45, ra: [4, 21], ha: [84, 40] },
+      { h: [62, 46.5], t: 0, fa: [63.8, 85.9], fb: [64, 70.5], pa: 68, pb: 45, ha: [84, 35], ra: [4, 21], d: 0.7, hold: 0.6 },
     ],
   },
   mollets_genoux: {
@@ -319,8 +321,8 @@ export const ANIMS = {
     charges: { medecine: [{ ballon: "fa", r: 4.6, dy: 2 }], kb: [{ kb: "fa" }] },
     nom: "Relevés de jambes", conseil: "Le bas du dos collé au sol, monte les jambes tendues puis redescends lentement.",
     poses: [
-      { ...ALLONGE, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, fa: [100, 84], fb: [101, 84], pa: -70, pb: -70 },
-      { ...ALLONGE, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, fa: [64, 48], fb: [65, 48], pa: -170, pb: -170, d: 1, hold: 0.2 },
+      { ...ALLONGE, ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1, fa: [100, 84], fb: [101, 84], pa: -70, pb: -70 },
+      { ...ALLONGE, ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1, fa: [64, 48], fb: [65, 48], pa: -170, pb: -170, d: 1, hold: 0.2 },
     ],
   },
   mountain_climber: {
@@ -341,8 +343,8 @@ export const ANIMS = {
   pompes_genoux: {
     nom: "Pompes sur les genoux", conseil: "Sur les genoux, le corps aligné des épaules aux genoux.",
     poses: [
-      { ...line([76, 64], [39.8, 89], 24), ha: [76, 90], hb: [77, 90], fa: [22, 82], fb: [23, 82], pa: 195, pb: 195, ka: 1, kb: 1 },
-      { ...line([82, 79], [39.8, 89], 24), ha: [76, 90], hb: [77, 90], fa: [22, 82], fb: [23, 82], pa: 195, pb: 195, ka: 1, kb: 1, d: 0.9 },
+      { ...line([76, 64], [39.8, 89], 24), ha: [76, 90], hb: [77, 90], fa: [22, 82], fb: [23, 82], pa: 195, pb: 195 },
+      { ...line([82, 79], [39.8, 89], 24), ha: [76, 90], hb: [77, 90], fa: [22, 82], fb: [23, 82], pa: 195, pb: 195, d: 0.9 },
     ],
   },
   developpe_militaire: {
@@ -464,15 +466,15 @@ export const ANIMS = {
     nom: "Leg curl sur swiss ball", conseil: "Le bassin haut, ramène le ballon vers les fesses avec les talons, sans laisser tomber les hanches.",
     objets: [{ ballon: "fa", r: 8, dy: 8, gros: true }],
     poses: [
-      { ...line([30, 86], [86, 76]), n: 0, fa: [86, 76], fb: [87, 76], pa: -60, pb: -60, ha: [55, 88.5], hb: [56, 88.5], ea: -1, eb: -1 },
-      { h: [55, 72], s: [30, 86], n: 30, fa: [72, 76], fb: [73, 76], pa: -60, pb: -60, ha: [55, 88.5], hb: [56, 88.5], ea: -1, eb: -1, d: 0.9, hold: 0.3 },
+      { ...line([30, 86], [86, 76]), n: 0, fa: [86, 76], fb: [87, 76], pa: -60, pb: -60, ha: [57, 88.5], hb: [57.5, 88.5], ea: -1, eb: -1 },
+      { h: [51, 74], s: [30, 86], n: 30, fa: [72, 76], fb: [73, 76], pa: -60, pb: -60, ha: [57, 88.5], hb: [57.5, 88.5], ea: -1, eb: -1, d: 0.9, hold: 0.3 },
     ],
   },
   leg_curl_glisse: {
     nom: "Leg curl glissé", conseil: "Le bassin haut, ramène les talons vers les fesses en les faisant glisser, puis repousse lentement.",
     poses: [
-      { ...line([30, 86], [89, 88]), fa: [89, 88], fb: [90, 88], pa: -60, pb: -60, ha: [55, 88.5], hb: [56, 88.5], ea: -1, eb: -1 },
-      { h: [55, 73], s: [30, 86], n: 30, fa: [74, 88], fb: [75, 88], pa: -60, pb: -60, ha: [55, 88.5], hb: [56, 88.5], ea: -1, eb: -1, d: 0.9, hold: 0.3 },
+      { ...line([30, 86], [89, 88]), fa: [89, 88], fb: [90, 88], pa: -60, pb: -60, ha: [57, 88.5], hb: [57.5, 88.5], ea: -1, eb: -1 },
+      { h: [51, 74.3], s: [30, 86], n: 30, fa: [74, 88], fb: [75, 88], pa: -60, pb: -60, ha: [57, 88.5], hb: [57.5, 88.5], ea: -1, eb: -1, d: 0.9, hold: 0.3 },
     ],
   },
   donkey_kick: {
@@ -547,15 +549,15 @@ export const ANIMS = {
     charges: { elastique: [{ bande: "ka" }] },
     nom: "Crunch inversé", conseil: "Les genoux pliés, enroule le bassin pour amener les genoux vers la poitrine, redescends lentement.",
     poses: [
-      { ...ALLONGE, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, fa: [81, 67], fb: [83, 67] },
-      { h: [64, 82], s: [38, 86], n: 14, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, fa: [72, 56], fb: [74, 56], d: 0.8, hold: 0.2 },
+      { ...ALLONGE, ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1, fa: [81, 67], fb: [83, 67] },
+      { h: [61.7, 82.5], s: [38, 86], n: 14, ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1, fa: [72, 56], fb: [74, 56], d: 0.8, hold: 0.2 },
     ],
   },
   battements: {
     nom: "Battements de jambes", conseil: "Le bas du dos collé au sol, jambes tendues, battements courts et rapides.",
     poses: [
-      { h: [62, 86], t: -80, n: 8, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, fa: [99, 75], fb: [100, 82], pa: -70, pb: -70, d: 0.3, hold: 0 },
-      { h: [62, 86], t: -80, n: 8, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, fa: [99, 82], fb: [100, 75], pa: -70, pb: -70, d: 0.3, hold: 0 },
+      { h: [62, 86], t: -80, n: 8, ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1, fa: [99, 75], fb: [100, 82], pa: -70, pb: -70, d: 0.3, hold: 0 },
+      { h: [62, 86], t: -80, n: 8, ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1, fa: [99, 82], fb: [100, 75], pa: -70, pb: -70, d: 0.3, hold: 0 },
     ],
   },
   planche_bras_leve: {
@@ -571,9 +573,9 @@ export const ANIMS = {
     nom: "Planche genou au coude", conseil: "En planche sur les avant-bras, amène un genou vers le coude, le dos reste plat.",
     poses: [
       { ...line([73, 76], [11, 86]), fa: [11, 86], fb: [12, 86], pa: 80, pb: 80, ha: [86, 90], hb: [87, 90] },
-      { ...line([73, 74], [11, 86]), fa: [54, 80], fb: [12, 86], pa: 40, pb: 80, ha: [86, 90], hb: [87, 90], d: 0.35, hold: 0.3 },
-      // le pied décolle pour revenir (il ne traîne pas)
-      { ...line([73, 74], [11, 86]), fa: [34, 70], fb: [12, 86], pa: 60, pb: 80, ha: [86, 90], hb: [87, 90], d: 0.35, hold: 0 },
+      { ...line([73, 74], [11, 86]), fa: [45, 87.5], ca: 0.75, fb: [12, 86], pa: 150, pb: 80, ha: [86, 90], hb: [87, 90], d: 0.35, hold: 0.3 },
+      // le pied décolle pour revenir (il ne traîne pas) ; la cuisse s'ouvre sur le côté : sous le corps, elle toucherait le sol
+      { ...line([73, 74], [11, 86]), fa: [34, 70], ca: 0.5, fb: [12, 86], pa: 125, pb: 80, ha: [86, 90], hb: [87, 90], d: 0.35, hold: 0 },
     ],
     seq: [0, 2, 1, 2],
   },
@@ -644,15 +646,15 @@ export const ANIMS = {
     decor: [{ banc: [24, 70, 50, 22] }],
     poses: [
       { h: [58, 66], s: [34, 66], fa: [80, 90], fb: [82, 90], ra: [1, -26.5], rb: [1, -26.5] },
-      { h: [58, 66], s: [34, 66], fa: [80, 90], fb: [82, 90], ra: [-9, -6], rb: [-9, -6], ea: -1, eb: -1, d: 0.9, hold: 0.2 },
+      { h: [58, 66], s: [34, 66], fa: [80, 90], fb: [82, 90], ra: [-9, -6], rb: [-9, -6], d: 0.9, hold: 0.2 },
     ],
   },
   kickback_triceps: {
     poulie: { de: [98, 88] },
     nom: "Kickback triceps", conseil: "Penché en avant, le coude collé au corps : tends l'avant-bras vers l'arrière.",
     poses: [
-      { h: [46, 56], t: 75, fa: [60, 90], fb: [62, 90], ra: [-13.5, 16.6], rb: [-13.5, 16.6], ea: -1, eb: -1 },
-      { h: [46, 56], t: 75, fa: [60, 90], fb: [62, 90], ra: [-26.1, 7], rb: [-26.1, 7], ea: -1, eb: -1, d: 0.7, hold: 0.3 },
+      { h: [46, 56], t: 75, fa: [60, 90], fb: [62, 90], ra: [-13.5, 16.6], rb: [-13.5, 16.6] },
+      { h: [46, 56], t: 75, fa: [60, 90], fb: [62, 90], ra: [-26.1, 7], rb: [-26.1, 7], d: 0.7, hold: 0.3 },
     ],
   },
   marche_fermier: {
@@ -679,10 +681,10 @@ export const ANIMS = {
     ],
   },
   tirage_menton: {
-    nom: "Tirage menton", conseil: "Monte la charge le long du corps jusqu'au menton, les coudes plus hauts que les mains.",
+    nom: "Tirage menton", vue: "face", conseil: "Monte la charge le long du corps jusqu'au menton, les coudes plus hauts que les mains.",
     poses: [
-      { ...DEBOUT, ra: [2, 26], rb: [2, 26] },
-      { ...DEBOUT, ra: [6, -5], rb: [6, -5], ea: -1, eb: -1, d: 0.8, hold: 0.2 },
+      { h: [60, 52], t: 0, fa: [54, 90], ra: [4, 26.3], ea: -1, eb: 1 },
+      { h: [60, 52], t: 0, fa: [54, 90], ra: [3, 1], ua: 0.67, ub: 0.67, va: 0.97, vb: 0.97, ea: -1, eb: 1, d: 0.8, hold: 0.2 },
     ],
   },
   etirement_quadriceps: {
@@ -713,7 +715,7 @@ export const ANIMS = {
   },
   genou_poitrine: {
     nom: "Genou à la poitrine", conseil: "Allongé, ramène un genou contre la poitrine avec les mains, l'autre jambe reste allongée.",
-    poses: [{ ...ALLONGE, fa: [66, 64], pa: -20, ka: 1, fb: [100, 88], pb: -80, ha: [52, 68], hb: [53, 68], hold: 3 }],
+    poses: [{ ...ALLONGE, fa: [71, 70], pa: -55, fb: [100, 88], pb: -80, ha: [52, 68], hb: [53, 68], hold: 3 }],
   },
   balance_jambe: {
     nom: "Balancés de jambe", conseil: "La main au mur, balance la jambe tendue d'avant en arrière, sans forcer l'amplitude.",
@@ -726,7 +728,7 @@ export const ANIMS = {
   cobra: {
     nom: "Cobra", conseil: "Allongé sur le ventre, pousse sur les mains pour redresser le buste, le bassin reste au sol.",
     poses: [
-      { h: [50, 86], s: [74, 86], fa: [12, 87], fb: [13, 87], pa: 178, pb: 178, ha: [72, 89], hb: [73, 89], ea: -1, eb: -1 },
+      { h: [50, 86], s: [74, 86], fa: [12, 87], fb: [13, 87], pa: 178, pb: 178, ha: [72, 89], hb: [73, 89], ea: 1, eb: 1 },
       { h: [50, 86], t: 50, n: -10, fa: [12, 87], fb: [13, 87], pa: 178, pb: 178, ha: [72, 90], hb: [73, 90], ea: 1, eb: 1, d: 1, hold: 1.5 },
     ],
   },
@@ -765,7 +767,7 @@ export const ANIMS = {
   },
   planche_genoux: {
     nom: "Planche sur les genoux", conseil: "Sur les avant-bras et les genoux, le corps aligné des épaules aux genoux.",
-    poses: [{ ...line([73, 76], [36, 89], 24), ha: [86, 90], hb: [87, 90], fa: [19, 83], fb: [20, 83], pa: 195, pb: 195, ka: 1, kb: 1, hold: 3 }],
+    poses: [{ ...line([74.5, 75.5], [33, 89], 24), ha: [87.5, 90], hb: [88.5, 90], fa: [15, 84], fb: [16, 84], pa: 195, pb: 195, hold: 3 }],
   },
   planche_pieds_sureleves: {
     nom: "Planche pieds surélevés", conseil: "Les pieds sur un banc, sur les avant-bras : le bassin ne s'affaisse pas.",
@@ -820,15 +822,15 @@ export const ANIMS = {
   pigeon: {
     nom: "Posture du pigeon", conseil: "La jambe avant pliée devant toi, l'autre tendue derrière : descends le buste doucement, le bassin bien droit.",
     poses: [
-      { h: [50, 82], t: 45, fa: [56, 89], fb: [12, 88], pa: 175, pb: 175, ha: [72, 90], hb: [73, 90], d: 0.8 },
-      { h: [50, 82], t: 95, fa: [56, 89], fb: [12, 88], pa: 175, pb: 175, ha: [97, 89], hb: [98, 89], d: 1.2, hold: 3 },
+      { h: [50, 82], t: 45, fa: [50.7, 89.5], fb: [12, 88], pa: 175, pb: 175, ha: [72, 90], hb: [73, 90], d: 0.8 },
+      { h: [50, 82], t: 95, fa: [50.7, 89.5], fb: [12, 88], pa: 175, pb: 175, ha: [97, 89], hb: [98, 89], d: 1.2, hold: 3 },
     ],
   },
   etirement_fessiers: {
     nom: "Étirement des fessiers", conseil: "Allongé, la cheville posée sur le genou opposé : ramène les jambes vers toi jusqu'à sentir la fesse.",
     poses: [
-      { ...ALLONGE, fa: [76, 70], fb: [80, 90], pa: -20, ka: 1, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, d: 0.8 },
-      { ...ALLONGE, fa: [70, 62], fb: [72, 70], pa: -20, pb: -30, ka: 1, ha: [60, 72], hb: [61, 72], d: 1, hold: 3 },
+      { ...ALLONGE, fa: [76, 70], fb: [80, 90], pa: -55, ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1, d: 0.8 },
+      { ...ALLONGE, fa: [70, 62], fb: [72, 70], pa: -55, pb: -30, ha: [60, 72], hb: [61, 72], d: 1, hold: 3 },
     ],
   },
   etirement_bandelette: {
@@ -897,16 +899,19 @@ export const ANIMS = {
     charges: { elastique: [{ elastique: "fa", de: [3, 88] }] },
     nom: "Leg curl allongé", conseil: "Allongé sur le ventre, ramène le talon vers la fesse, les hanches collées au sol.",
     poses: [
-      { h: [50, 86], s: [74, 86], fa: [12, 87], fb: [13, 87], pa: 178, pb: 178, ka: 1, kb: 1, ha: [86, 89], hb: [87, 89], ea: -1, eb: -1 },
-      { h: [50, 86], s: [74, 86], fa: [33, 68], fb: [34, 68], pa: -90, pb: -90, ka: 1, kb: 1, ha: [86, 89], hb: [87, 89], ea: -1, eb: -1, d: 0.8, hold: 0.3 },
+      { h: [50, 86], s: [74, 86], fa: [11.3, 87], fb: [11.8, 87], pa: 178, pb: 178, ha: [86, 89], hb: [87, 89], ea: -1, eb: -1 },
+      // à mi-chemin, le pied suit son arc : les genoux restent posés au sol
+      { h: [50, 86], s: [74, 86], fa: [16.5, 74], fb: [17, 74], pa: -135, pb: -135, ha: [86, 89], hb: [87, 89], ea: -1, eb: -1, d: 0.4, hold: 0 },
+      { h: [50, 86], s: [74, 86], fa: [33, 68], fb: [34, 68], pa: -90, pb: -90, ha: [86, 89], hb: [87, 89], ea: -1, eb: -1, d: 0.4, hold: 0.3 },
     ],
+    seq: [0, 1, 2, 1],
   },
   pont_marche: {
     nom: "Pont fessier en marchant", conseil: "Le bassin en haut, monte un genou puis l'autre, sans que les hanches bougent.",
     poses: [
-      { h: [57, 71], s: [38, 86], n: 38, fa: [76, 90], fb: [78, 90], ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1 },
-      { h: [57, 71], s: [38, 86], n: 38, fa: [76, 58], fb: [78, 90], pa: -30, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, d: 0.6, hold: 0.3 },
-      { h: [57, 71], s: [38, 86], n: 38, fa: [76, 90], fb: [77, 58], pb: -30, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, d: 0.6, hold: 0.3 },
+      { h: [59, 74.5], s: [38, 86], n: 29, fa: [76, 90], fb: [78, 90], ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1 },
+      { h: [59, 74.5], s: [38, 86], n: 29, fa: [76, 58], fb: [78, 90], pa: -30, ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1, d: 0.6, hold: 0.3 },
+      { h: [59, 74.5], s: [38, 86], n: 29, fa: [76, 90], fb: [77, 58], pb: -30, ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1, d: 0.6, hold: 0.3 },
     ],
     seq: [0, 1, 0, 2],
   },
@@ -973,8 +978,8 @@ const legUp = (p, dir, len = 38) => { const h = p.h || [0, 0]; return [h[0] + di
 // mountain climbers et pompes : épaules, appui des pieds, mains
 function climber(s, ankle, hand, more = {}) {
   return [
-    { ...line(s, ankle), ha: hand, hb: [hand[0] + 1, hand[1]], fa: [s[0] - 16, ankle[1] - 4], fb: ankle, pa: 50, pb: 72, d: 0.3, hold: 0.05, ...more },
-    { ...line(s, ankle), ha: hand, hb: [hand[0] + 1, hand[1]], fa: ankle, fb: [s[0] - 15, ankle[1] - 4], pa: 72, pb: 50, d: 0.3, hold: 0.05, ...more },
+    { ...line(s, ankle), ha: hand, hb: [hand[0] + 1, hand[1]], fa: [s[0] - 19, Math.max(ankle[1] - 1, 85)], fb: ankle, pa: 50, pb: 72, d: 0.3, hold: 0.05, ...more },
+    { ...line(s, ankle), ha: hand, hb: [hand[0] + 1, hand[1]], fa: ankle, fb: [s[0] - 18, Math.max(ankle[1] - 1, 85)], pa: 72, pb: 50, d: 0.3, hold: 0.05, ...more },
   ];
 }
 function pushups(s0, s1, ankle, hand, more = {}) {
@@ -993,7 +998,7 @@ const PIEDS_HAUTS = [
   { ...line([44, 53], [100, 70]), fa: [100, 70], fb: [101, 70], pa: -55, pb: -55, ha: [38, 45], hb: [40, 45], ea: 1, eb: 1, d: 0.8, hold: 0.3 },
 ];
 // les épaules posées sur le Bosu : 5 plus haut que sur le sol, le bassin suit pour garder la longueur du buste
-const SUR_BOSU = (p, i) => ({ s: [38, 81], ...(i ? { h: [58, 67] } : {}), ha: [62, 88.5], hb: [63, 88.5] });
+const SUR_BOSU = (p, i) => ({ s: [38, 81], ...(i ? { h: [59.5, 71] } : {}), ha: [63.5, 88.5], hb: [64, 88.5] });
 
 Object.assign(ANIMS, {
   // bancs inclinés et déclinés
@@ -1023,7 +1028,7 @@ Object.assign(ANIMS, {
     nom: "Extension des triceps allongé incliné", decor: INCLINE, conseil: "Calé sur le banc incliné, les coudes fixes : descends la charge derrière la tête, puis tends les bras.",
     poses: [
       { h: [60, 72], s: [45, 53], fa: [80, 90], fb: [82, 90], ra: [6, -25.8], rb: [6, -25.8] },
-      { h: [60, 72], s: [45, 53], fa: [80, 90], fb: [82, 90], ra: [-6, -10], rb: [-6, -10], ea: -1, eb: -1, d: 0.9, hold: 0.2 },
+      { h: [60, 72], s: [45, 53], fa: [80, 90], fb: [82, 90], ra: [-6, -10], rb: [-6, -10], d: 0.9, hold: 0.2 },
     ],
   },
   curl_assis: {
@@ -1042,8 +1047,8 @@ Object.assign(ANIMS, {
   pont_swiss_pieds: {
     nom: "Pont fessier pieds sur swiss ball", decor: [{ swiss: [86, 82, 9.5] }], conseil: "Les talons sur le ballon, monte le bassin sans laisser le ballon rouler.",
     poses: [
-      { h: [62, 84], s: [38, 86], fa: [84, 72], fb: [85, 72], pa: -40, pb: -40, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1 },
-      { h: [58, 74], s: [38, 86], n: 34, fa: [84, 72], fb: [85, 72], pa: -40, pb: -40, ha: [64, 88.5], hb: [65, 88.5], ea: -1, eb: -1, d: 0.8, hold: 0.4 },
+      { h: [62, 84], s: [38, 86], fa: [84, 72], fb: [85, 72], pa: -40, pb: -40, ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1 },
+      { h: [58.5, 73.6], s: [38, 86], n: 31, fa: [84, 72], fb: [85, 72], pa: -40, pb: -40, ha: [65, 88.5], hb: [65.5, 88.5], ea: -1, eb: -1, d: 0.8, hold: 0.4 },
     ],
   },
   rowing_anneaux: {
@@ -1062,8 +1067,8 @@ Object.assign(ANIMS, {
   extension_swiss: {
     nom: "Extension lombaire sur swiss ball", decor: [{ swiss: [52, 81, 10] }], conseil: "Le ventre sur le ballon, les pieds calés : relève le buste dans l'axe, sans cambrer.",
     poses: [
-      { h: [50, 70], t: 114, fa: [16, 86], fb: [17, 86], pa: 72, pb: 72, ma: [6, -3], mb: [6, -3], ea: -1, eb: -1 },
-      { h: [50, 70], t: 82, fa: [16, 86], fb: [17, 86], pa: 72, pb: 72, ma: [6, -3], mb: [6, -3], ea: -1, eb: -1, d: 0.9, hold: 0.4 },
+      { h: [50, 70], t: 114, fa: [16, 86], fb: [17, 86], pa: 72, pb: 72, ma: [6, -3], mb: [6, -3], ua: 0.6, ub: 0.6, va: 0.6, vb: 0.6, ea: -1, eb: -1 },
+      { h: [50, 70], t: 82, fa: [16, 86], fb: [17, 86], pa: 72, pb: 72, ma: [6, -3], mb: [6, -3], ua: 0.6, ub: 0.6, va: 0.6, vb: 0.6, ea: -1, eb: -1, d: 0.9, hold: 0.4 },
     ],
   },
   superman_swiss: {
@@ -1140,12 +1145,12 @@ Object.assign(ANIMS, {
   pont_une_jambe_bosu: derive("pont_une_jambe", { nom: "Pont fessier sur une jambe pied sur Bosu", plus: [{ bosu: [78, 22] }], pose: () => ({ fa: [77, 83], pa: 0 }) }),
   pont_une_jambe_rouleau: derive("pont_une_jambe", { nom: "Pont fessier sur une jambe pied sur un rouleau", plus: [{ rouleau: [78] }], pose: () => ({ fa: [77, 82], pa: 0 }) }),
   pont_une_jambe_medecine: derive("pont_une_jambe", { nom: "Pont fessier sur une jambe pied sur un médecine-ball", plus: [{ medball: [78] }], pose: () => ({ fa: [77, 81], pa: 0 }) }),
-  leg_curl_ballon_une_jambe: derive("leg_curl_ballon", { nom: "Pont et leg curl sur swiss ball, sur une jambe", pose: (p, i) => ({ fb: i ? [62, 35] : [58, 44], pb: -80 }) }),
+  leg_curl_ballon_une_jambe: derive("leg_curl_ballon", { nom: "Pont et leg curl sur swiss ball, sur une jambe", pose: (p, i) => ({ fb: i ? [60, 37] : [58, 44], pb: -80 }) }),
   leg_curl_glisse_une_jambe: derive("leg_curl_glisse", { nom: "Leg curl glissé sur une jambe", pose: (p, i) => ({ fb: i ? [60, 36] : [57, 49], pb: -80 }) }),
   extension_lombaire_une_jambe: derive("extensions_lombaires", { nom: "Extension lombaire sur une jambe", pose: () => ({ fb: [16, 78], pb: 170 }) }),
   kb_swing_un_bras: derive("kb_swing", { nom: "Swing à un bras", pose: (p, i) => ({ rb: i ? [4, 21] : [-4, 22] }) }),
   tirage_un_bras: derive("tirage_elastique", { nom: "Rowing à un bras", pose: () => ({ rb: [4, 21] }) }),
-  good_morning_une_jambe: derive("good_morning", { nom: "Good morning sur une jambe", pose: (p, i) => ({ fb: i ? [12, 52] : [57, 88], pb: i ? 100 : 30, kb: 1 }) }),
+  good_morning_une_jambe: derive("good_morning", { nom: "Good morning sur une jambe", pose: (p, i) => ({ fb: i ? [12, 52] : [57, 88], pb: i ? 100 : 30 }) }),
   releve_jambe_suspendu_une: derive("releve_jambes_suspendu", { nom: "Relevé d'une jambe suspendu", pose: () => ({ fb: [61, 92], pb: 50 }) }),
   descente_une_jambe: derive("releve_jambes", { nom: "Descente d'une jambe contrôlée", pose: () => ({ fb: [64, 48], pb: -170 }) }),
   mc_banc: { ...ANIMS.mountain_climber, nom: "Mountain climber mains sur un banc", decor: [{ banc: [70, 70, 30, 22] }], poses: climber([78, 45], [30, 87], [78, 70]) },
@@ -1177,7 +1182,7 @@ Object.assign(ANIMS, {
     { ...line([46, 50], [100, 70]), fa: [100, 70], fb: [101, 70], pa: -55, pb: -55, ha: [38, 42], hb: [39, 42], d: 0.8, hold: 0.3 }],
     objets: [{ sangle: "ha", de: [38, -8] }, { sangle: "hb", de: [39, -8] }] },
   rowing_inverse_un_bras: derive("rowing_inverse", { nom: "Rowing inversé à un bras", pose: () => ({ hb: undefined, mb: [-BAS, 3] }) }),
-  rowing_une_jambe: derive("rowing_barre", { nom: "Rowing sur une jambe", pose: () => ({ fb: [9, 52], pb: 100, kb: 1 }) }),
+  rowing_une_jambe: derive("rowing_barre", { nom: "Rowing sur une jambe", pose: () => ({ fb: [9, 52], pb: 100 }) }),
   releve_buste_un_bras: derive("releve_buste", { nom: "Relevé de buste complet à un bras", pose: () => ({ ma: [24, 9] }) }),
   squat_un_bras_haut: derive("squat", { nom: "Squat à un bras tendu au-dessus de la tête", libres: false, pose: () => ({ ra: [1, -26.2], rb: [22, 8] }) }),
   pistol_banc: derive("pistol", { nom: "Squat sur une jambe sur banc", plus: [{ banc: [34, 72, 22, 20] }] }),
@@ -1192,8 +1197,8 @@ Object.assign(ANIMS, {
     nom: "Crunch inversé sur banc", decor: [{ banc: [24, 70, 50, 22] }], charges: ANIMS.crunch_inverse.charges,
     conseil: "Allongé sur le banc, les mains tiennent le banc derrière la tête : enroule le bassin pour amener les genoux vers la poitrine.",
     poses: [
-      { h: [58, 66], s: [34, 66], ha: [25, 69], hb: [26, 69], ea: -1, eb: -1, fa: [80, 50], fb: [82, 50] },
-      { h: [58, 62], s: [34, 66], n: 14, ha: [25, 69], hb: [26, 69], ea: -1, eb: -1, fa: [66, 38], fb: [68, 38], d: 0.8, hold: 0.2 },
+      { h: [58, 66], s: [34, 66], ha: [25, 69], hb: [26, 69], fa: [80, 50], fb: [82, 50] },
+      { h: [58, 62], s: [34, 66], n: 14, ha: [25, 69], hb: [26, 69], fa: [66, 38], fb: [68, 38], d: 0.8, hold: 0.2 },
     ],
   },
   // la tête en haut du banc incliné : les jambes montent contre la pente, c'est plus dur
@@ -1202,8 +1207,8 @@ Object.assign(ANIMS, {
     decor: [{ banc: [18, 62, 8, 30] }, { banc: [66, 80, 12, 12] }, { incline: [[18, 58], [78, 80], [78, 84], [18, 62]] }],
     conseil: "La tête en haut du banc incliné, les mains tiennent le banc : enroule le bassin pour monter les genoux vers la poitrine.",
     poses: [
-      { h: [54.5, 67], s: [32, 58.5], ha: [21, 57], hb: [22, 57], ea: -1, eb: -1, fa: [78, 50], fb: [80, 50] },
-      { h: [55, 62], s: [32, 58.5], n: 14, ha: [21, 57], hb: [22, 57], ea: -1, eb: -1, fa: [64, 36], fb: [66, 36], d: 0.8, hold: 0.2 },
+      { h: [54.5, 67], s: [32, 58.5], ha: [21, 57], hb: [22, 57], fa: [78, 50], fb: [80, 50] },
+      { h: [55, 62], s: [32, 58.5], n: 14, ha: [21, 57], hb: [22, 57], fa: [64, 36], fb: [66, 36], d: 0.8, hold: 0.2 },
     ],
   },
   rowing_inverse_swiss: { ...ANIMS.rowing_inverse, nom: "Rowing inversé pieds sur swiss ball",
@@ -1322,12 +1327,12 @@ function resolve(p, face) {
       target = [sh[side][0] + (hand.mirror ? -v[0] : v[0]), sh[side][1] + v[1]];
     }
     const eSign = p["e" + side] ?? (face && side === "b" ? -1 : 1);
-    const arm = reach(sh[side], target, L.bras, L.avbras * (p["v" + side] ?? 1), eSign);
+    const arm = reach(sh[side], target, L.bras * (p["u" + side] ?? 1), L.avbras * (p["v" + side] ?? 1), eSign);
     // le pied
     const foot = p["_foot" + side];
     const ankleT = foot.mirror ? mirror(foot.v) : foot.v;
     const kSign = p["k" + side] ?? (face ? (side === "a" ? 1 : -1) : -1);
-    const leg = reach(hp[side], ankleT, L.cuisse, L.tibia, kSign);
+    const leg = reach(hp[side], ankleT, L.cuisse * (p["c" + side] ?? 1), L.tibia, kSign);
     let pa = p["p" + side] ?? (face ? 160 : 17);
     if (face && side === "b" && !p._pbFixe) pa = 180 - pa;
     const toe = [leg.end[0] + Math.cos(pa * DEG) * L.pied, leg.end[1] + Math.sin(pa * DEG) * L.pied];
@@ -1363,6 +1368,7 @@ function mix(A, B, k, face) {
     const b = B[key] ?? (key === "tl" ? 1 : key === "n" ? 0 : (face ? 160 : 17));
     out[key] = lerp(a, b, k);
   }
+  for (const key of ["ua", "ub", "va", "vb", "ca", "cb"]) if (A[key] != null || B[key] != null) out[key] = lerp(A[key] ?? 1, B[key] ?? 1, k);
   if (A.tete && B.tete) out.tete = lerp2(A.tete, B.tete, k);
   for (const side of ["a", "b"]) {
     const ha = A["_hand" + side], hb = B["_hand" + side];
