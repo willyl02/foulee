@@ -135,7 +135,7 @@ for ident, days, seed, vma in (("camille", 430, 7, 15.2), ("hugo", 150, 11, 16.4
                      "d_plus_m": 450}]))
 
 app = hotes.Dispatch(create_relay_app(), create_online_app, create_site_app)
-start_server(app.app_for("app"), "127.0.0.1", PORT)
+start_server(app.app_for("app"), "127.0.0.1", PORT, app.relay)
 server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
 threading.Thread(target=server.run, daemon=True).start()
 while not server.started:

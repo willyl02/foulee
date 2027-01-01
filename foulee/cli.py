@@ -908,7 +908,7 @@ def cmd_relais(args: argparse.Namespace) -> int:
 
         # relais.<domaine> : le relais ; app.<domaine> : Foulée en ligne ; <domaine> : le site public (hotes.py)
         dispatch = Dispatch(create_relay_app(), create_online_app, create_site_app)
-        start_server(dispatch.app_for("app"), args.hote, args.port)  # synchro automatique, appels au relais en local
+        start_server(dispatch.app_for("app"), args.hote, args.port, dispatch.relay)  # synchro automatique, appels au relais en local
         # à l'arrêt (mise à jour), 5 s pour finir les requêtes en cours, pas plus : sans cette borne, uvicorn attend
         # chaque connexion encore ouverte, et le redémarrage traîne jusqu'à ce que systemd tue le processus
         uvicorn.run(dispatch, host=args.hote, port=args.port, log_level="warning", proxy_headers=False,

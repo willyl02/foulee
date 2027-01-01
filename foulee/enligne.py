@@ -84,7 +84,8 @@ from .relais.app import SignInRefused, Throttle, client_ip, sign_in
 
 log = logging.getLogger("foulee.enligne")
 
-# Les appels de l'espace au relais restent sur la machine (sans passer par Internet) une fois le serveur lancé
+# Les appels de l'espace au relais restent sur la machine (sans passer par Internet) une fois le serveur lancé, et par une
+# entrée à part (_relay_door)
 LOOPBACK: str | None = None
 
 
@@ -98,6 +99,33 @@ def _loopback_transport(send):
             headers = {**headers, "Host": urlsplit(public).netloc}  # hotes.Dispatch : le relais
         return send(method, url, headers=headers, payload=payload)
     return transport
+
+
+def _relay_door(relay) -> str | None:
+    """Une entrée du relais réservée aux espaces, avec ses propres fils : son adresse, ou None si elle ne s'ouvre pas.
+
+    Une page de coach occupe un fil pendant qu'elle interroge le relais. Par l'entrée de tout le monde, le relais avait
+    besoin d'un fil du même lot (40) : avec 40 pages ouvertes d'un coup, chacune attendait l'autre, et Foulée se figeait.
+    Un serveur dans un autre fil a sa propre boucle, donc son propre lot."""
+    import socket
+
+    import uvicorn
+
+    try:
+        door = socket.create_server(("127.0.0.1", 0), backlog=256)  # cette machine seulement, un port libre
+    except OSError:
+        log.exception("Entrée du relais réservée aux espaces")
+        return None
+    inner = uvicorn.Server(uvicorn.Config(relay, log_level="warning", proxy_headers=False, lifespan="off"))
+    threading.Thread(target=inner.run, kwargs={"sockets": [door]}, name="relais-espaces", daemon=True).start()
+    end = time.monotonic() + 15
+    while not inner.started and time.monotonic() < end:
+        time.sleep(0.02)
+    if not inner.started:
+        log.error("L'entrée du relais réservée aux espaces ne s'ouvre pas : les espaces passent par celle de tout le monde")
+        inner.should_exit = True
+        return None
+    return f"http://127.0.0.1:{door.getsockname()[1]}"
 
 
 def create_online_app() -> FastAPI:
@@ -882,13 +910,14 @@ def install_sync_rules() -> None:
     sync.interval_floor = lambda: int(service_settings()["synchro_min"])
 
 
-def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770) -> None:
+def start_server(app: FastAPI, host: str = "127.0.0.1", port: int = 8770, relay=None) -> None:
     """Au lancement du serveur (pas dans les tests) : la synchro automatique, et les appels des espaces au relais par
-    la machine elle-même."""
+    la machine elle-même (``relay`` : l'appli du relais, qui s'ouvre aussi par une entrée à part)."""
     global LOOPBACK
     from . import coach, reseau
 
-    LOOPBACK = f"http://{'127.0.0.1' if host in ('0.0.0.0', '::', '') else host}:{port}"
+    LOOPBACK = (_relay_door(relay) if relay else None) or \
+        f"http://{'127.0.0.1' if host in ('0.0.0.0', '::', '') else host}:{port}"
     coach.transport = _loopback_transport(coach.transport)
     install_sync_rules()
     reseau.PUBLIC_ONLY = True  # calendriers et serveurs ntfy des membres : jamais une adresse interne
