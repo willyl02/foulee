@@ -96,8 +96,9 @@ CATEGORIES: dict[str, tuple[str, dict[str, float]]] = {
 }
 # Échauffement, étirements, mobilité : pas du renforcement, ils comptent au plus pour ½ série
 LIGHT = {"warm_up", "move", "pose", "cardio_sensors"}
-# Rangés dans l'échauffement par Garmin, et pourtant du vrai renforcement : la flexion tibiale à l'élastique
-WORK = {("warm_up", "ankle_dorsiflexion_with_band")}
+# Rangés dans l'échauffement ou le cardio par Garmin, et pourtant du vrai renforcement : la flexion tibiale à l'élastique, et le
+# bond sur place (chez Garmin, le plus proche : courir sur place à la corde)
+WORK = {("warm_up", "ankle_dorsiflexion_with_band"), ("cardio", "jump_rope_jog")}
 # Catégories trop larges : les muscles se lisent dans le nom de l'exercice
 GENERIC = {"warm_up", "move", "pose", "banded_exercises", "suspension", "sandbag", "cardio", "total_body"}
 
@@ -188,6 +189,7 @@ BASES: dict[str, tuple[str, str]] = {
     "drop lunge": ("Fente croisée arrière", "f"), "runners lunge to balance": ("Fente du coureur avec équilibre", "f"),
     "lunge matrix": ("Fentes multidirectionnelles", "fp"), "body weight wall squat": ("Chaise", "f"),
     "calf raise": ("Élévation des mollets", "f"), "calf raises": ("Élévation des mollets", "f"),
+    "jump rope jog": ("Bond sur place", "m"),
     "toe raise": ("Élévation des orteils", "f"),
     "plank": ("Planche", "f"), "side plank": ("Planche latérale", "f"), "reverse plank": ("Planche inversée", "f"),
     "mountain climber": ("Mountain climber", "m"), "bear crawl": ("Marche de l'ours", "f"),
@@ -538,6 +540,8 @@ def text_muscles(name: str) -> dict[str, float]:
     """Muscles d'un exercice écrit en toutes lettres (anglais ou français) ; rien s'il n'est pas reconnu."""
     if re.search(r"flexions? tibiale|releveurs?|(?:élévation|elevation|relevé|releve)s? (?:des |d')orteils|toe raise|tibialis", (name or "").lower()):
         return {"tibias": P, "mollets": S}
+    if re.search(r"bonds? sur place", (name or "").lower()):
+        return {"mollets": P, "quadriceps": S, "fessiers": S}
     category = text_category(name)
     return dict(CATEGORIES[category][1]) if category else {}
 
@@ -622,7 +626,7 @@ CHAIN_RULES: list[tuple[str, str, str | None]] = [
           r"|glute|fessier|bridge|_pont_|hip_raise|hip_extension|donkey_kick|rear_leg_(?:raise|extension)"
           r"|reverse_hyper|pull_through", "hanche"),
     ("*", r"tricep|_dips?_|skull", "triceps"),
-    ("*", r"calf|mollet|heel_raise", "mollets"),
+    ("*", r"calf|mollet|heel_raise|bonds?_sur_place|jump_rope_jog", "mollets"),
     ("*", r"toe_raise|tibialis|releveur|orteils|flexions?_tibiales?|dorsiflexion", "releveurs"),
     ("*", r"superman|back_extension|hyperextension|extensions?_lombaires?|lombaire|bird_dog|opposite_arm_and_leg"
           r"|arm_and_leg_extension|reverse_plank|planche_inversee|swimming|nageur", "lombaires"),
@@ -980,6 +984,12 @@ EXERCISE_LIBRARY: dict[str, list[tuple[str, str, str, str]]] = {
          "Monte vite, redescends en 3 s sous le niveau de la marche."),
         ("Élévations des mollets genoux fléchis", "un mur ou un banc", "3 × 15",
          "Genoux pliés : c'est le soléaire qui travaille, très sollicité en course."),
+        ("Mollet statique sur un step", "un step, une planche ou une marche", "3 × 30 s par jambe",
+         "Sur la pointe d'un pied, au bord du step, une main au mur : tiens sans bouger, le talon haut."),
+        ("Mollet statique sur un step avec poids", "un step, une planche ou une marche, et un haltère", "3 × 30 s par jambe",
+         "Un haltère dans la main, l'autre main au mur : sur la pointe d'un pied, tiens sans bouger, le talon haut."),
+        ("Bond sur place", "sans matériel", "3 × 30 s",
+         "Rebondis d'un pied sur l'autre, sur l'avant du pied, comme en courant sur place : léger, et les bras suivent."),
     ],
     "triceps": [
         ("Dips sur une chaise", "une chaise stable", "3 × 10", "Coudes vers l'arrière, épaules basses."),
@@ -1430,6 +1440,7 @@ EXERCISE_GEAR: dict[str, list[set[str]]] = {
     "Soulevé de terre roumain": [set(LOAD)],
     "Hip thrust": [{"banc", "box"}],
     "Kettlebell swing": [{"kettlebell"}],
+    "Mollet statique sur un step avec poids": [{"halteres", "kettlebell"}],
     "Flexion tibiale": [{"elastique", "mini_bande"}],
     "Chaise contre le mur avec poids": [{"halteres", "kettlebell"}],
     "Tirage horizontal à l'élastique": [{"elastique", "poulie"}],

@@ -744,7 +744,7 @@ def _renfo_session(p: dict, week: int, minutes: int) -> tuple[dict, str]:
     focus = RENFO_FOCUS[week % len(RENFO_FOCUS)]
     got = renfo_catalogue.suggest(focus, minutes, settings, seed=week * 7 + minutes)
     for e in got["exercices"]:  # le dessin de chaque exercice (vignette, animation) et ses muscles en couleur
-        entry = renfo_catalogue.by_key(e.get("garmin")) or renfo_catalogue.by_name(e["nom"]) or {}
+        entry = renfo_catalogue.entry_of(e.get("garmin"), e["nom"]) or {}
         e["anim"] = renfo_catalogue.anim_of(e.get("garmin"), e["nom"])
         e["muscles"] = entry.get("muscles") or {}
     return {"exercices": got["exercices"], "echauffement": got["echauffement"], "etirements": got["etirements"],

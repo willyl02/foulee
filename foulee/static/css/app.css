@@ -4053,7 +4053,7 @@ p.rs-cote { display: flex; margin: 8px 0 0; }
 .an-mur { stroke: var(--base); stroke-width: 3; }
 .an-barre { stroke: var(--ink-2); stroke-width: 2.6; }
 .an-ancre { fill: var(--ink-2); }
-.an-poids { fill: var(--ink-2); }
+.an-poids { fill: var(--ink-2); stroke: var(--surface-2); stroke-width: .7; }
 .an-anse { fill: none; stroke: var(--ink-2); stroke-width: 1.6; stroke-linecap: round; }
 .an-disque { fill: color-mix(in srgb, var(--ink-2) 22%, transparent); stroke: var(--ink-2); stroke-width: 2; }
 .an-elastique { fill: none; stroke: #e0a100; stroke-width: 1.5; stroke-linecap: round; }

@@ -185,7 +185,10 @@ def progression(conn: sqlite3.Connection, session: Any, settings: dict | None = 
             out.append(None)
             continue
         name = str(e.get("nom") or "").strip()
-        entry = renfo_catalogue.by_key(e.get("garmin")) or renfo_catalogue.by_name(name)
+        entry = renfo_catalogue.entry_of(e.get("garmin"), name)
+        if entry and entry.get("cle_partagee"):         # la montre l'a noté sous le nom d'un autre : son histoire n'est pas la sienne
+            out.append(None)
+            continue
         done = known["cle"].get(e.get("garmin") or "") or known["cle"].get((entry or {}).get("cle") or "") \
             or known["nom"].get(name.lower()) or []
         out.append(advise(e, done, settings))
@@ -331,7 +334,7 @@ def _legs_sets(session: Any) -> float:
     for e in items if isinstance(items, list) else []:
         if not isinstance(e, dict):
             continue
-        entry = renfo_catalogue.by_key(e.get("garmin")) or renfo_catalogue.by_name(str(e.get("nom") or ""))
+        entry = renfo_catalogue.entry_of(e.get("garmin"), str(e.get("nom") or ""))
         muscles = entry["muscles"] if entry else renfo.text_muscles(str(e.get("nom") or ""))
         try:
             sets = int(e.get("series") or 1)

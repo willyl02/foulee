@@ -373,7 +373,7 @@ def composed_balance(session: Any, settings: dict | None = None) -> dict:
             sets = 1
         # l'exercice du catalogue (par sa clé Garmin, ou par son nom) : ses muscles et sa famille exacts ;
         # sinon, ce que le nom écrit laisse deviner
-        entry = renfo_catalogue.by_key(e.get("garmin")) or renfo_catalogue.by_name(name)
+        entry = renfo_catalogue.entry_of(e.get("garmin"), name)
         if entry and entry["categorie"] and not entry["conseille"]:
             row = {"category": entry["categorie"], "name": entry["cle"].split("/", 1)[1], "sets": sets}
         else:

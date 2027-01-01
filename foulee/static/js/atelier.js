@@ -10,7 +10,7 @@ import { blockForm, clone, readBlock, showRest, SPORTS } from "./bloc-editor.js"
 import { avatar, blocksHtml, dayStillAhead, renfoHtml, rpost, rput, totalMinutes, vmaFor, watchSummary } from "./coach-ui.js";
 import * as F from "./format.js";
 import { icon } from "./icons.js";
-import { allMuscles, avoided, drawPicker, entryOf, gearDialog, limitsSummary, loadCatalogue, RUNNER_MUSCLES } from "./atelier-renfo.js";
+import { allMuscles, avoided, drawPicker, entryOf, gearDialog, limitsSummary, loadCatalogue, refOf, RUNNER_MUSCLES } from "./atelier-renfo.js";
 import { suggestNames } from "./atelier-suggest.js";
 import { BLOC, COTE, deCote, deplacer, MAX_TOURS, minutes as renfoMinutes, morceaux, rang, ranger, series as setsOf, titreBloc, TRANSITION } from "./renfo-blocs.js";
 import { assembler, dire, lire, nombre, options as modesReps, modeDe } from "./renfo-reps.js";
@@ -554,7 +554,7 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
       const button = ev.currentTarget;
       button.disabled = true;
       try {
-        const exclus = [...new Set([...(conf.exclus || []), e.garmin || e.nom])];
+        const exclus = [...new Set([...(conf.exclus || []), entryOf(CAT, e) ? refOf(entryOf(CAT, e)) : e.garmin || e.nom])];
         const res = await api.put("/api/settings", { renfo: { ...conf, exclus } });
         if (res.reglages) boot.reglages = res.reglages;
         conf = { ...conf, ...(res.reglages?.renfo || { exclus }) };
@@ -564,8 +564,8 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
   }
   // Mes favoris : dans les réglages du renfo (le même ordre partout, sur tous mes appareils)
   async function toggleFavorite(entry, on) {
-    const ref = entry.cle || entry.nom;
-    const same = (x) => x.toLowerCase() === (entry.cle || "").toLowerCase() || x.toLowerCase() === entry.nom.toLowerCase();
+    const ref = refOf(entry);
+    const same = (x) => x.toLowerCase() === ref.toLowerCase() || x.toLowerCase() === entry.nom.toLowerCase();
     const favoris = on ? [...(conf.favoris || []).filter((x) => !same(x)), ref] : (conf.favoris || []).filter((x) => !same(x));
     try {
       const res = await api.put("/api/settings", { renfo: { ...conf, favoris } });

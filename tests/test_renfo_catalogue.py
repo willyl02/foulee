@@ -144,3 +144,25 @@ def test_tibial_flexion_is_suggested_and_drawn():
     # un exercice sans sa clé Garmin (une séance toute faite) garde son dessin
     (drawn,) = rc.with_anim({"exercices": [{"nom": "Bird dog"}]})["exercices"]
     assert drawn["anim"] == "bird_dog" and drawn["muscles"]
+
+
+def test_exercises_garmin_does_not_know_borrow_the_nearest():
+    """Le mollet statique et le bond sur place n'existent pas chez Garmin : la montre affiche le plus proche, Foulée le bon."""
+    static, loaded, hop = (rc.by_name(n) for n in ("Mollet statique sur un step", "Mollet statique sur un step avec poids", "Bond sur place"))
+    assert (static["cle"], static["anim"]) == ("calf_raise/single_leg_standing_calf_raise", "mollet_statique")
+    assert (loaded["cle"], loaded["anim"]) == ("calf_raise/single_leg_standing_dumbbell_calf_raise", "mollet_statique:haltere")
+    assert (hop["cle"], hop["anim"]) == ("cardio/jump_rope_jog", "bond_sur_place") and "sauts" in hop["eviter"]
+    # la clé partagée reste à l'élévation des mollets ; le nom dit lequel des deux c'est
+    assert rc.by_key(static["cle"])["nom"] == "Élévations des mollets sur une jambe"
+    assert rc.by_key(loaded["cle"])["nom"] == "Élévation des mollets debout sur une jambe avec haltères"
+    assert rc.entry_of(static["cle"], static["nom"]) is static and rc.entry_of(static["cle"], "Autre")["anim"] == "mollets_une_jambe"
+    drawn = rc.with_anim({"exercices": [{"nom": e["nom"], "garmin": e["cle"]} for e in (static, loaded, hop)]})["exercices"]
+    assert [e["anim"] for e in drawn] == ["mollet_statique", "mollet_statique:haltere", "bond_sur_place"]
+    assert rc.allowed(static, {"exclus": [static["cle"]]}) and not rc.allowed(static, {"exclus": [static["nom"]]})
+    # sur la montre : le mouvement de Garmin, 30 s de chaque côté, et la charge
+    item = renfo_seances.to_item({"titre": "Test", "exercices": [{"nom": loaded["nom"], "garmin": loaded["cle"], "series": 3,
+                                                                  "reps": "30 s par jambe", "charge_kg": 8}]})
+    block = next(b for b in item["blocs"] if b["genre"] == "corps")
+    assert (block["garmin"], block["duree_min"], block["cote"], block["charge_kg"]) == (loaded["cle"], 0.5, "jambe", 8)
+    assert {m["cle"] for m in renfo_seances.composed_balance({"exercices": [{"nom": hop["nom"], "garmin": hop["cle"], "series": 3, "reps": "30 s"}]})["muscles"]} \
+        == {"mollets", "quadriceps", "fessiers"}

@@ -15,13 +15,16 @@ export const RUNNER_MUSCLES = ["fessiers", "ischios", "mollets", "quadriceps", "
 /** Le catalogue, chargé une fois : exercices, familles, muscles, objectifs des séances proposées. */
 export async function loadCatalogue() {
   const cat = await api.get("/api/renfo/catalogue");
-  cat.byKey = new Map(cat.exercices.filter((e) => e.cle).map((e) => [e.cle, e]));
+  cat.byKey = new Map(cat.exercices.filter((e) => e.cle && !e.cle_partagee).map((e) => [e.cle, e]));
   cat.byName = new Map(cat.exercices.map((e) => [fold(e.nom), e]));
   cat.labels = Object.fromEntries((cat.options?.materiel || []).map((g) => [g.cle, g.libelle]));
   cat.muscleNames = Object.fromEntries(cat.muscles.map((m) => [m.cle, m.nom]));
   cat.familyNames = Object.fromEntries(cat.familles.map((f) => [f.cle, f.nom]));
   return cat;
 }
+
+/** Ce qui désigne un exercice dans les réglages (favoris, écartés) : sa clé Garmin, ou son nom s'il la partage avec un autre. */
+export const refOf = (e) => (e.cle_partagee ? e.nom : e.cle || e.nom);
 
 /** L'exercice du catalogue d'une ligne de séance : par sa clé Garmin, sinon par son nom. */
 export function entryOf(cat, e) {
@@ -37,13 +40,13 @@ export const allMuscles = (entry) => Object.keys(entry?.muscles || {});
 /** Ce que j'ai demandé d'éviter (Réglages → Renfo) : un mouvement, ou cet exercice écarté. */
 export function avoided(e, limits) {
   const tags = (e.eviter || []).filter((t) => (limits?.eviter || []).includes(t));
-  const out = (limits?.exclus || []).some((x) => x.toLowerCase() === (e.cle || "").toLowerCase() || x.toLowerCase() === e.nom.toLowerCase());
+  const out = (limits?.exclus || []).some((x) => x.toLowerCase() === refOf(e).toLowerCase() || x.toLowerCase() === e.nom.toLowerCase());
   return tags.length || out ? { tags, exclu: out } : null;
 }
 
 /** Un exercice est-il dans mes favoris (clé Garmin ou nom, comme les exercices écartés) ? */
 export function isFavorite(e, favorites) {
-  return (favorites || []).some((x) => x.toLowerCase() === (e.cle || "").toLowerCase() || x.toLowerCase() === e.nom.toLowerCase());
+  return (favorites || []).some((x) => x.toLowerCase() === refOf(e).toLowerCase() || x.toLowerCase() === e.nom.toLowerCase());
 }
 
 /** Les exercices qui passent les filtres, les conseillés et ceux qu'on peut faire d'abord. */

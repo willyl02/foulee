@@ -54,12 +54,20 @@ LIBRARY_KEYS = {
     "Développé militaire": "shoulder_press/dumbbell_shoulder_press",
     "Curl biceps": "curl/alternating_dumbbell_biceps_curl",
     "Flexion tibiale": "warm_up/ankle_dorsiflexion_with_band",
+    "Bond sur place": "cardio/jump_rope_jog",
+    "Mollet statique sur un step": "calf_raise/single_leg_standing_calf_raise",
+    "Mollet statique sur un step avec poids": "calf_raise/single_leg_standing_dumbbell_calf_raise",
 }
+# Sans équivalent chez Garmin : la montre affiche le mouvement le plus proche, qui existe aussi pour lui-même dans le catalogue.
+# Sa clé ne suffit donc pas à les reconnaître : c'est leur nom qui le dit (``entry_of``).
+SHARED_KEY = {"Mollet statique sur un step", "Mollet statique sur un step avec poids"}
 # Niveau des exercices conseillés (1 facile, 2 moyen, 3 exigeant) quand l'ordre de la bibliothèque ne suffit pas
 LIBRARY_LEVEL = {"Ischios nordiques": 3, "Tractions": 3, "Squat bulgare": 3, "Hip thrust": 2, "Pompes": 2,
-                 "Kettlebell swing": 2, "Chaise contre le mur avec poids": 3}
+                 "Kettlebell swing": 2, "Chaise contre le mur avec poids": 3,
+                 "Mollet statique sur un step avec poids": 3}
 # Les muscles de quelques exercices conseillés, quand leur exercice Garmin est rangé dans l'échauffement
-LIBRARY_MUSCLES = {"Bird dog": {"lombaires": renfo.P, "fessiers": renfo.S, "abdos": renfo.S},
+LIBRARY_MUSCLES = {"Bond sur place": {"mollets": renfo.P, "quadriceps": renfo.S, "fessiers": renfo.S},
+                   "Bird dog": {"lombaires": renfo.P, "fessiers": renfo.S, "abdos": renfo.S},
                    "Ischios nordiques": {"ischios": renfo.P, "fessiers": renfo.S},
                    "Élévations des orteils": {"tibias": renfo.P, "mollets": renfo.S},
                    "Flexion tibiale": {"tibias": renfo.P, "mollets": renfo.S},
@@ -287,6 +295,9 @@ ANIMATIONS: dict[str, tuple[str, ...]] = {
     "mollets": ("calf_raise/standing_calf_raise",),
     "mollets:halteres": ("calf_raise/standing_dumbbell_calf_raise",),
     "mollets:barre": ("calf_raise/standing_barbell_calf_raise",),
+    "mollet_statique": ("Mollet statique sur un step",),
+    "mollet_statique:haltere": ("Mollet statique sur un step avec poids",),
+    "bond_sur_place": ("cardio/jump_rope_jog",),
     "mollets_une_jambe": ("calf_raise/single_leg_standing_calf_raise",),
     "mollets_une_jambe:halteres": ("calf_raise/single_leg_standing_dumbbell_calf_raise",),
     "mollets_genoux": ("calf_raise/single_leg_bent_knee_calf_raise",),
@@ -775,6 +786,8 @@ ANIM_OF = {ref.lower(): anim for anim, refs in ANIMATIONS.items() for ref in ref
 
 
 def anim_of(key: str | None, label: str | None) -> str | None:
+    if label in SHARED_KEY:
+        return ANIM_OF.get(label.lower())
     return ANIM_OF.get((key or "").lower()) or ANIM_OF.get((label or "").lower())
 
 
@@ -807,9 +820,10 @@ def catalogue() -> tuple[dict, ...]:
                         "materiel": [sorted(g) for g in renfo.EXERCISE_GEAR.get(label, [])],
                         "materiel_texte": gear_text, "niveau": LIBRARY_LEVEL.get(label, 1 if index == 0 else 2),
                         "reps": reps, "series": series, "conseille": True, "consigne": cue, "mobilite": False,
-                        "eviter": avoid_tags(category or None, name or None, label), "anim": anim_of(key, label)})
+                        "eviter": avoid_tags(category or None, name or None, label), "anim": anim_of(key, label),
+                        "cle_partagee": label in SHARED_KEY})
             names.add(label.lower())
-            if key:
+            if key and label not in SHARED_KEY:
                 keys.add(key)
     for category, exercise_names in _profile_names().items():
         if category in SKIP_CATEGORIES:
@@ -839,7 +853,16 @@ def _dose(dosage: str) -> tuple[int, str]:
 def by_key(key: str | None) -> dict | None:
     if not key:
         return None
-    return next((e for e in catalogue() if e["cle"] == key), None)
+    return next((e for e in catalogue() if e["cle"] == key and not e.get("cle_partagee")), None)
+
+
+def entry_of(key: str | None, label: str | None) -> dict | None:
+    """L'exercice d'une ligne de séance : par sa clé Garmin, sinon par son nom. Le nom passe devant quand il désigne un exercice
+    de cette même clé : deux exercices peuvent s'afficher pareil sur la montre (``SHARED_KEY``)."""
+    named = by_name(label)
+    if named and key and named["cle"] == key:
+        return named
+    return by_key(key) or named
 
 
 def by_name(label: str | None) -> dict | None:
@@ -861,7 +884,7 @@ def allowed(entry: dict, conf: dict) -> bool:
     if set(entry["eviter"]) & set(conf.get("eviter") or []):
         return False
     excluded = {x.lower() for x in conf.get("exclus") or []}
-    return not ((entry["cle"] or "").lower() in excluded or entry["nom"].lower() in excluded)
+    return not (not entry.get("cle_partagee") and (entry["cle"] or "").lower() in excluded or entry["nom"].lower() in excluded)
 
 
 def _similarity(a: dict, b: dict) -> float:
@@ -880,7 +903,7 @@ def alternatives(label: str, key: str | None, settings: dict | None = None, limi
     son matériel, sans ce qu'on évite ; les conseillés et ceux de son niveau en tête. ``harder`` : seulement des
     variantes plus dures, qui travaillent les mêmes muscles."""
     conf = renfo.settings_of(settings)
-    entry = by_key(key) or by_name(label)
+    entry = entry_of(key, label)
     if entry is None:
         return []
     level = {"debutant": 1, "intermediaire": 2, "confirme": 3}[conf["niveau"]]
@@ -934,7 +957,7 @@ def with_anim(session: dict | None) -> dict | None:
         return None
     out = []
     for e in session.get("exercices") or []:
-        entry = by_key(e.get("garmin")) or by_name(e.get("nom")) or {}      # par son nom seul, quand la clé de Garmin n'a pas suivi
+        entry = entry_of(e.get("garmin"), e.get("nom")) or {}      # par son nom seul, quand la clé de Garmin n'a pas suivi
         out.append({**e, "anim": anim_of(e.get("garmin"), e.get("nom")) or entry.get("anim"), "muscles": entry.get("muscles") or {}})
     return {**session, "exercices": out}
 
