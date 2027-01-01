@@ -54,19 +54,19 @@ LIBRARY_KEYS = {
     "Développé militaire": "shoulder_press/dumbbell_shoulder_press",
     "Curl biceps": "curl/alternating_dumbbell_biceps_curl",
     "Flexion tibiale": "warm_up/ankle_dorsiflexion_with_band",
-    "Bond sur place": "cardio/jump_rope_jog",
+    "Bond sur place": "plyo/lateral_leap_and_hop",
     "Mollet statique sur un step": "calf_raise/single_leg_standing_calf_raise",
     "Mollet statique sur un step avec poids": "calf_raise/single_leg_standing_dumbbell_calf_raise",
 }
 # Sans équivalent chez Garmin : la montre affiche le mouvement le plus proche, qui existe aussi pour lui-même dans le catalogue.
 # Sa clé ne suffit donc pas à les reconnaître : c'est leur nom qui le dit (``entry_of``).
-SHARED_KEY = {"Mollet statique sur un step", "Mollet statique sur un step avec poids"}
+SHARED_KEY = {"Mollet statique sur un step", "Mollet statique sur un step avec poids", "Bond sur place"}
 # Niveau des exercices conseillés (1 facile, 2 moyen, 3 exigeant) quand l'ordre de la bibliothèque ne suffit pas
 LIBRARY_LEVEL = {"Ischios nordiques": 3, "Tractions": 3, "Squat bulgare": 3, "Hip thrust": 2, "Pompes": 2,
                  "Kettlebell swing": 2, "Chaise contre le mur avec poids": 3,
                  "Mollet statique sur un step avec poids": 3}
 # Les muscles de quelques exercices conseillés, quand leur exercice Garmin est rangé dans l'échauffement
-LIBRARY_MUSCLES = {"Bond sur place": {"mollets": renfo.P, "quadriceps": renfo.S, "fessiers": renfo.S},
+LIBRARY_MUSCLES = {"Bond sur place": {"mollets": renfo.P},
                    "Bird dog": {"lombaires": renfo.P, "fessiers": renfo.S, "abdos": renfo.S},
                    "Ischios nordiques": {"ischios": renfo.P, "fessiers": renfo.S},
                    "Élévations des orteils": {"tibias": renfo.P, "mollets": renfo.S},
@@ -297,7 +297,7 @@ ANIMATIONS: dict[str, tuple[str, ...]] = {
     "mollets:barre": ("calf_raise/standing_barbell_calf_raise",),
     "mollet_statique": ("Mollet statique sur un step",),
     "mollet_statique:haltere": ("Mollet statique sur un step avec poids",),
-    "bond_sur_place": ("cardio/jump_rope_jog",),
+    "bond_sur_place": ("Bond sur place",),
     "mollets_une_jambe": ("calf_raise/single_leg_standing_calf_raise",),
     "mollets_une_jambe:halteres": ("calf_raise/single_leg_standing_dumbbell_calf_raise",),
     "mollets_genoux": ("calf_raise/single_leg_bent_knee_calf_raise",),

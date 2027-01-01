@@ -260,17 +260,15 @@ export const ANIMS = {
     ],
   },
   mollet_statique: {
-    nom: "Mollet statique sur un step", repos: "b", conseil: "Sur la pointe d'un pied, au bord du step, une main au mur : tiens sans bouger, le talon haut.",
-    decor: [{ mur: 89 }, { banc: [50, 82, 32, 10] }],
-    poses: [{ h: [62, 36.5], t: 0, fa: [63.8, 75.9], fb: [62, 61], pa: 68, pb: 50, ra: [5, 25], hb: [85.5, 25], hold: 3 }],
+    nom: "Mollet statique sur un step", repos: "b", conseil: "L'avant du pied au bord du step, le talon dans le vide, une main au mur : tiens sans bouger, sans laisser descendre le talon.",
+    decor: [{ mur: 88 }, { banc: [63.5, 82, 24, 10] }],
+    poses: [{ h: [60.5, 40.2], t: 0, fa: [60.7, 78.2], fb: [60, 64.5], pa: 34, pb: 50, ra: [5, 25], hb: [84, 28], hold: 3 }],
   },
   bond_sur_place: {
-    nom: "Bond sur place", conseil: "Rebondis d'un pied sur l'autre, sur l'avant du pied, comme en courant sur place : léger, et les bras suivent.",
+    nom: "Bond sur place", repos: "b", conseil: "Sur une seule jambe, rebondis sur l'avant du pied, la cheville ferme : tous les bonds d'un côté, puis de l'autre.",
     poses: [
-      { h: [60, 53], t: 3, fa: [60, 89], fb: [50, 74], pa: 35, pb: 75, ra: [-3, 15], rb: [10, 12], d: 0.18, hold: 0.02 },
-      { h: [60, 42], t: 3, fa: [60, 80.5], fb: [47, 62], pa: 72, pb: 85, ra: [-5, 14], rb: [12, 9], d: 0.2, hold: 0.04 },
-      { h: [60, 53], t: 3, fa: [50, 74], fb: [60, 89], pa: 75, pb: 35, ra: [10, 12], rb: [-3, 15], d: 0.18, hold: 0.02 },
-      { h: [60, 42], t: 3, fa: [47, 62], fb: [60, 80.5], pa: 85, pb: 72, ra: [12, 9], rb: [-5, 14], d: 0.2, hold: 0.04 },
+      { h: [60, 53], t: 3, fa: [60, 89], fb: [50, 74], pa: 35, pb: 75, ra: [10, 12], rb: [-3, 15], d: 0.25, hold: 0.03 },
+      { h: [60, 41], t: 2, fa: [60, 79.5], fb: [48, 61.5], pa: 72, pb: 85, ra: [-4, 14], rb: [12, 9], d: 0.25, hold: 0.05 },
     ],
   },
   mollets_genoux: {

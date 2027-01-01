@@ -151,7 +151,10 @@ def test_exercises_garmin_does_not_know_borrow_the_nearest():
     static, loaded, hop = (rc.by_name(n) for n in ("Mollet statique sur un step", "Mollet statique sur un step avec poids", "Bond sur place"))
     assert (static["cle"], static["anim"]) == ("calf_raise/single_leg_standing_calf_raise", "mollet_statique")
     assert (loaded["cle"], loaded["anim"]) == ("calf_raise/single_leg_standing_dumbbell_calf_raise", "mollet_statique:haltere")
-    assert (hop["cle"], hop["anim"]) == ("cardio/jump_rope_jog", "bond_sur_place") and "sauts" in hop["eviter"]
+    assert (hop["cle"], hop["anim"]) == ("plyo/lateral_leap_and_hop", "bond_sur_place") and "sauts" in hop["eviter"]
+    assert hop["reps"] == "10 par jambe" and hop["muscles"] == {"mollets": 1.0} and rc.by_key(hop["cle"])["nom"] == "Bonds latéraux"
+    old = renfo_seances.to_item({"titre": "Avant", "exercices": [{"nom": hop["nom"], "garmin": "cardio/jump_rope_jog", "reps": "10 par jambe"}]})
+    assert next(b for b in old["blocs"] if b["genre"] == "corps")["garmin"] == hop["cle"]       # gardée avec l'ancien rattachement
     # la clé partagée reste à l'élévation des mollets ; le nom dit lequel des deux c'est
     assert rc.by_key(static["cle"])["nom"] == "Élévations des mollets sur une jambe"
     assert rc.by_key(loaded["cle"])["nom"] == "Élévation des mollets debout sur une jambe avec haltères"
@@ -164,5 +167,4 @@ def test_exercises_garmin_does_not_know_borrow_the_nearest():
                                                                   "reps": "30 s par jambe", "charge_kg": 8}]})
     block = next(b for b in item["blocs"] if b["genre"] == "corps")
     assert (block["garmin"], block["duree_min"], block["cote"], block["charge_kg"]) == (loaded["cle"], 0.5, "jambe", 8)
-    assert {m["cle"] for m in renfo_seances.composed_balance({"exercices": [{"nom": hop["nom"], "garmin": hop["cle"], "series": 3, "reps": "30 s"}]})["muscles"]} \
-        == {"mollets", "quadriceps", "fessiers"}
+    assert {m["cle"] for m in renfo_seances.composed_balance({"exercices": [{"nom": hop["nom"], "garmin": hop["cle"], "series": 3, "reps": "10 par jambe"}]})["muscles"]} == {"mollets"}

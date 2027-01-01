@@ -210,7 +210,9 @@ def to_item(session: dict, day: str | None = None) -> dict:
             loop = session["circuits"][e["circuit"]]
             block.update({"repetitions": 1, "boucle": {"no": e["circuit"], "tours": loop["tours"],
                                                        "repos_min": round(loop["repos_s"] / 60, 2)}})
-        key = e.get("garmin") or (renfo_catalogue.by_name(e["nom"]) or {}).get("cle")
+        known = renfo_catalogue.by_name(e["nom"]) or {}
+        # un exercice que Garmin ne connaît pas : le rattachement d'aujourd'hui, même si la séance a été gardée avec un autre
+        key = known["cle"] if known.get("cle_partagee") else e.get("garmin") or known.get("cle")
         if key:
             block["garmin"] = key  # sur la montre (fichier .fit) : l'exercice de Garmin, son nom et son animation
         # « par côté » : la montre fait une étape par côté, chacune avec son compte
