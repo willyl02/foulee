@@ -22,8 +22,6 @@ function line(s, end, part = L.tronc) {
 // Debout : la hanche au-dessus des pieds, les jambes presque tendues.
 const DEBOUT = { h: [60, 52], t: 0, fa: [60, 90], fb: [62, 90], ra: [1.5, 26.4] };
 const ALLONGE = { h: [62, 86], s: [38, 86] };  // sur le dos, la tête à gauche
-// Les releveurs du pied sont devant le tibia : comptés avec la jambe (« mollets »), ils se colorient de leur côté
-const RELEVEURS = { mollets: [["tibia", "devant", 0.06, 0.68]] };
 // En planche latérale, face à nous : la tête à droite, une épaule au-dessus de l'autre (b : le bras d'appui, le coude
 // au sol sous l'épaule et l'avant-bras vers nous ; a : le bras du dessus, tendu vers le plafond), les pieds empilés.
 const LATERALE = { fa: [18.5, 84], fb: [19.5, 88.3], pa: 180, pb: 180, hb: [88, 91], vb: 0.5, eb: 1, ra: [1.5, -26.2], ea: 1 };
@@ -42,6 +40,7 @@ const BAS = 23;  // les bras le long du corps, dans l'axe du buste (repère du b
  *   ka / kb, ea / eb  le sens des genoux et des coudes (-1 genou vers l'avant, +1 coude vers l'arrière, par défaut) ; de
  *      profil, le genou ne change jamais de sens : un humain ne le plie que d'un côté (tests/test_renfo_anim.py) ;
  *   d  la durée pour l'atteindre (s), hold  le temps tenu (s : la barre « Tenir » se remplit).
+ * repos : « b », la jambe lointaine ne travaille pas (ses muscles restent sans couleur).
  * libres : les mains ne tiennent rien (une charge les place : haltères le long du corps, barre sur les épaules…).
  */
 export const ANIMS = {
@@ -57,6 +56,11 @@ export const ANIMS = {
     nom: "Chaise contre le mur", conseil: "Le dos plaqué au mur, les cuisses à l'horizontale, les genoux au-dessus des chevilles.",
     decor: [{ mur: 36 }],
     poses: [{ h: [41, 71], t: 0, fa: [61, 90], fb: [63, 90], ha: [56, 68], hb: [58, 68], hold: 3 }],
+  },
+  chaise_poids: {
+    nom: "Chaise contre le mur avec poids", conseil: "Le dos plaqué au mur, les cuisses à l'horizontale, les haltères aux épaules et les coudes serrés.",
+    decor: [{ mur: 36 }], objets: [{ haltere: "ha" }, { haltere: "hb" }],
+    poses: [{ h: [41, 71], t: 0, fa: [61, 90], fb: [63, 90], ra: [8.5, 1], rb: [10.5, 0], hold: 3 }],
   },
   fente_avant: {
     nom: "Fente avant", libres: true, conseil: "Un grand pas en avant, le genou arrière descend vers le sol, le buste reste droit.",
@@ -248,7 +252,7 @@ export const ANIMS = {
     ],
   },
   mollets_une_jambe: {
-    nom: "Élévation des mollets sur une jambe", libres: true, conseil: "Sur une jambe, monte haut sur la pointe et redescends lentement.",
+    nom: "Élévation des mollets sur une jambe", repos: "b", libres: true, conseil: "Sur une jambe, monte haut sur la pointe et redescends lentement.",
     decor: [{ mur: 88 }],
     poses: [
       { ...DEBOUT, fb: [62, 76], pb: 45, ra: [4, 21], ha: [84, 40] },
@@ -264,7 +268,6 @@ export const ANIMS = {
   },
   orteils: {
     nom: "Élévation des orteils", conseil: "Le dos au mur, les talons un peu devant : relève la pointe des pieds.",
-    zones: RELEVEURS,
     decor: [{ mur: 50 }],
     poses: [
       { h: [55, 53], t: -3, fa: [64, 90], fb: [66, 90], ra: [2, 23] },
@@ -948,8 +951,8 @@ export const ANIMS = {
     ],
   },
   flexion_tibiale: {
-    nom: "Flexion tibiale", conseil: "Assis, la jambe tendue, l'élastique autour du pied et accroché devant toi : ramène les orteils vers toi, puis relâche lentement.",
-    zones: RELEVEURS, decor: [{ banc: [26, 77, 44, 15] }, { ancre: [113, 74] }], objets: [{ elastique: "ta", de: [113, 74] }],
+    nom: "Flexion tibiale", repos: "b", conseil: "Assis, la jambe tendue, l'élastique autour du pied et accroché devant toi : ramène les orteils vers toi, puis relâche lentement.",
+    decor: [{ banc: [26, 77, 44, 15] }, { ancre: [113, 74] }], objets: [{ elastique: "ta", de: [113, 74] }],
     poses: [
       { h: [43, 71], t: 4, fa: [81.8, 73], fb: [66, 90], pa: -28, pb: 17, ha: [60, 65], hb: [62, 64], d: 1.1, hold: 0.2 },
       { h: [43, 71], t: 4, fa: [81.8, 73], fb: [66, 90], pa: -100, pb: 17, ha: [60, 65], hb: [62, 64], d: 0.7, hold: 0.7 },
@@ -1442,6 +1445,7 @@ const ZONES = {
   abducteurs: [["tronc", "milieu", -0.12, 0.12], ["cuisse", "milieu", 0, 0.3]],
   fessiers: [["tronc", "derriere", -0.14, 0.22]],
   mollets: [["tibia", "derriere", 0.06, 0.64]],
+  tibias: [["tibia", "devant", 0.06, 0.68]],
   abdos: [["tronc", "devant", 0.06, 0.6]],
   obliques: [["tronc", "milieu", 0.12, 0.62]],
   pectoraux: [["tronc", "devant", 0.64, 0.97]],
@@ -1459,6 +1463,7 @@ const ZONES_FACE = {
   adducteurs: [["cuisse", "dedans", 0.08, 0.62]],
   abducteurs: [["cuisse", "dehors", 0, 0.34]],
   mollets: [["tibia", "dehors", 0.06, 0.55], ["tibia", "dedans", 0.06, 0.55]],
+  tibias: [["tibia", "milieu", 0.08, 0.66]],
   epaules: [["bras", "tout", -0.12, 0.32]],
   biceps: [["bras", "milieu", 0.26, 0.9]],
   avant_bras: [["avbras", "tout", 0.04, 0.72]],
@@ -1595,7 +1600,7 @@ function figure(svg, anim, muscles, cls = "") {
   const put = painter(g), putBack = painter(back);
   // les zones d'un segment, les muscles « aussi » d'abord pour que les « surtout » passent par-dessus
   const order = Object.keys(lv).sort((a, b) => lv[a] - lv[b]);
-  const zonesOf = (seg) => order.flatMap((m) => (anim.zones?.[m] || (face ? ZONES_FACE : ZONES)[m] || []).filter((z) => z[0] === seg).map((z) => [m, z]));
+  const zonesOf = (seg) => order.flatMap((m) => ((face ? ZONES_FACE : ZONES)[m] || []).filter((z) => z[0] === seg).map((z) => [m, z]));
   const loin = (far) => (far ? " an-loin" : "");
   // Un membre d'un seul tenant : son contour (toutes ses formes, bordées), puis ses formes sans bord par-dessus. Aucun
   // trait au genou ni au coude : un corps, pas un pantin articulé.
@@ -1604,6 +1609,7 @@ function figure(svg, anim, muscles, cls = "") {
     list.forEach(([cls, d], i) => put(`${key}:${i}`, `${cls}${loin(far)}`, d));
   }
   function zones(key, seg, A, B, far, center) {
+    if (anim.repos && /^(cuisse|tibia)/.test(key) && key.endsWith(anim.repos)) return;   // la jambe qui attend ne travaille pas
     const prof = PROFILS[seg], flip = seg === "tronc" || seg === "cou";
     for (const [m, z] of zonesOf(seg)) {
       const [, side, u1, u2] = z;

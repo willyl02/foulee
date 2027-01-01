@@ -134,7 +134,9 @@ def test_every_garmin_exercise_has_a_name_and_muscles():
 
 def test_muscles():
     assert renfo.exercise_muscles("plank", "side_plank") == {"obliques": 1.0, "abdos": 0.5, "abducteurs": 0.5}
-    assert renfo.exercise_muscles("banded_exercises", "ankle_dorsiflexion_with_band") == {"mollets": 1.0}
+    assert renfo.exercise_muscles("banded_exercises", "ankle_dorsiflexion_with_band") == {"tibias": 1.0, "mollets": 0.5}
+    # rangée dans l'échauffement par Garmin, la flexion tibiale compte quand même en entier
+    assert renfo.exercise_muscles("warm_up", "ankle_dorsiflexion_with_band") == {"tibias": 1.0, "mollets": 0.5}
     assert renfo.exercise_muscles("hip_raise", "kettlebell_swing") == {"fessiers": 1.0, "ischios": 1.0,
                                                                       "lombaires": 0.5}
     # échauffement et étirements : au plus ½
@@ -155,8 +157,8 @@ def test_sync_stores_exercises_and_session_detail(garmin):
         detail = analysis.activity_detail(conn, "garmin:60000001", db.get_settings(conn))["renfo"]
         assert [e["nom"] for e in detail["exercices"]] == ["Squat goblet", "Fente avec haltères", "Planche latérale"]
         assert detail["series"] == 8 and detail["tonnage_kg"] == 672.0 and detail["effort_s"] == 250
-        assert detail["muscles"]["quadriceps"] == 6.0 and detail["muscles"]["obliques"] == 2.0
-        assert detail["muscles"]["ischios"] == 3.0  # ½ × 3 séries de squat + ½ × 3 de fente
+        assert detail["muscles"]["quadriceps"] == 6.7 and detail["muscles"]["obliques"] == 2.4
+        assert detail["muscles"]["ischios"] == 3.4  # la moitié des quadriceps : secondaires au squat et à la fente
         empty = analysis.activity_detail(conn, "garmin:60000003", db.get_settings(conn))["renfo"]
         assert empty["exercices"] == [] and empty["series"] == 0  # séance de renfo sans détail
         assert analysis.activity_detail(conn, "garmin:50000000", db.get_settings(conn))["renfo"] is None  # une course
@@ -175,7 +177,7 @@ def test_period_progression_and_regularity(garmin):
     assert squat["derniere"] == (garmin.today - dt.timedelta(days=2)).isoformat()
     assert len(data["semaines"]) == 12 and sum(w["seances"] for w in data["semaines"]) == 3
     assert data["semaines"][-1]["debut"] == (garmin.today - dt.timedelta(days=garmin.today.weekday())).isoformat()
-    assert "pectoraux" not in data["muscles"] and data["muscles"]["fessiers"] == 12.0
+    assert "pectoraux" not in data["muscles"] and data["muscles"]["fessiers"] == 13.2
 
 
 def test_corrections_in_garmin_connect_replace_the_exercises(garmin):

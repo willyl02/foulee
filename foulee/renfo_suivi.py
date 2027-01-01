@@ -7,7 +7,7 @@ la fourchette (« 8 à 12 ») ; arrivé en haut à toutes les séries, on ajoute
 Au poids du corps, on ajoute des répétitions, puis on passe à une variante plus dure. En secondes, on allonge.
 
 Récupération : chaque série laisse une fatigue sur ses muscles (1 sur un muscle principal, ½ sur un secondaire)
-qui s'efface en 72 heures ; la course en laisse aussi sur les jambes (selon les kilomètres et l'intensité). Ce
+, selon ses répétitions et sa charge (renfo.effort), qui s'efface en 72 heures ; la course en laisse aussi sur les jambes (selon les kilomètres et l'intensité). Ce
 sont des repères pour placer les séances, pas une mesure.
 """
 
@@ -25,7 +25,7 @@ RENFO_SPORTS = ("renfo", "cardio")
 RUN_SPORTS = ("course", "trail")
 RECOVERY_H = 72.0
 TIRED, RECOVERING = 6.0, 2.5  # séries « résiduelles » sur un muscle : fatigué, encore en récupération
-LEGS = ("quadriceps", "ischios", "fessiers", "mollets")
+LEGS = ("quadriceps", "ischios", "fessiers", "mollets", "tibias")
 # Une séance clé du calendrier : ce qui demande des jambes fraîches
 KEY_WORDS = re.compile(r"fractionn|\bvma\b|seuil|tempo|interval|côtes|\bcotes\b|pyramide|fartlek|\bas\d+|allure "
                        r"spécifique|\d+\s*[x×]\s*\d+|séance clé|compétition|course", re.I)
@@ -49,7 +49,7 @@ def history(conn: sqlite3.Connection, days: int = 365, today: date | None = None
     rows = conn.execute(
         f"SELECT a.id, a.date, e.category, e.name, e.sets, e.reps, e.duration_s, e.max_kg FROM exercises e "
         f"JOIN activities a ON a.id = e.activity_id WHERE a.sport IN ({marks}) AND a.date >= ? "
-        f"AND e.category NOT IN ('unknown', 'warm_up') ORDER BY a.start_local DESC, e.idx",
+        f"AND (e.category NOT IN ('unknown', 'warm_up') OR e.name = 'ankle_dorsiflexion_with_band') ORDER BY a.start_local DESC, e.idx",
         (*RENFO_SPORTS, since)).fetchall()
     by_key: dict[str, list[dict]] = defaultdict(list)
     by_name: dict[str, list[dict]] = defaultdict(list)
@@ -220,12 +220,12 @@ def week(conn: sqlite3.Connection, today: date | None = None, settings: dict | N
     muscles: dict[str, float] = defaultdict(float)
     sets_total = 0
     for a in this_week:
-        for e in conn.execute("SELECT category, name, sets FROM exercises WHERE activity_id = ?", (a["id"],)):
-            if e["category"] in ("unknown", "warm_up"):
+        for e in conn.execute("SELECT * FROM exercises WHERE activity_id = ?", (a["id"],)):
+            if not renfo.counts(e):
                 continue
             sets_total += e["sets"] or 0
             for muscle, weight in renfo.exercise_muscles(e["category"], e["name"]).items():
-                muscles[muscle] += (e["sets"] or 0) * weight
+                muscles[muscle] += renfo.worth(dict(e)) * weight
     # les records : chaque exercice, la dernière fois qu'il a battu toutes celles d'avant (sur l'année)
     since = (today - timedelta(days=RECORDS_DAYS)).isoformat()
     records = []
@@ -267,12 +267,12 @@ def recovery(conn: sqlite3.Connection, day: date | None = None, *, now: datetime
         end = datetime.fromisoformat(a["start_local"]) + timedelta(seconds=a["duration_s"] or 0)
         hours = max(0.0, (at - end).total_seconds() / 3600)
         total = 0
-        for e in conn.execute("SELECT category, name, sets FROM exercises WHERE activity_id = ?", (a["id"],)):
-            if e["category"] in ("unknown", "warm_up"):
+        for e in conn.execute("SELECT * FROM exercises WHERE activity_id = ?", (a["id"],)):
+            if not renfo.counts(e):
                 continue
             total += e["sets"] or 0
             for muscle, weight in renfo.exercise_muscles(e["category"], e["name"]).items():
-                loads[muscle].append(((e["sets"] or 0) * weight, hours))
+                loads[muscle].append((renfo.worth(dict(e)) * weight, hours))
         if total:
             sessions.append({"date": a["date"], "nom": a["name"] or "Renfo", "series": total, "heures": round(hours)})
     run_km = 0.0
@@ -324,6 +324,8 @@ def _next_key_run(conn: sqlite3.Connection, day: date) -> dict | None:
 
 
 def _legs_sets(session: Any) -> float:
+    from .renfo_seances import planned_effort
+
     items = (session or {}).get("exercices") if isinstance(session, dict) else None
     total = 0.0
     for e in items if isinstance(items, list) else []:
@@ -335,8 +337,9 @@ def _legs_sets(session: Any) -> float:
             sets = int(e.get("series") or 1)
         except (TypeError, ValueError):
             sets = 1
-        total += sets * max((muscles.get(m, 0) for m in LEGS), default=0)
-    return total
+        family = entry["famille"] if entry else renfo.chain_family("texte", str(e.get("nom") or ""))
+        total += sets * planned_effort(e, family) * max((muscles.get(m, 0) for m in LEGS), default=0)
+    return round(total, 1)
 
 
 def _alert(muscles: list[dict], key_run: dict | None, session: Any, day: date) -> str | None:

@@ -8,7 +8,7 @@ from fake_garmin import FakeGarmin
 from fastapi.testclient import TestClient
 from test_renfo import LEGS, strength
 
-from foulee import db, renfo, sync, vault, views
+from foulee import db, renfo, renfo_seances, sync, vault, views
 
 
 def rows(*items: tuple) -> list[dict]:
@@ -48,7 +48,7 @@ def rows(*items: tuple) -> list[dict]:
     ("olympic_lift", "power_clean", "hanche"),
     ("curl", "dumbbell_biceps_curl", "biceps"),
     ("leg_curl", "nordic_hamstring_curl", "hanche"),
-    ("warm_up", "ankle_dorsiflexion_with_band", None),
+    ("warm_up", "ankle_dorsiflexion_with_band", "releveurs"),  # rangée dans l'échauffement, mais c'est du renfo
     ("unknown", None, None),
     ("cardio", "jump_rope", None),
     ("indoor_row", None, None),
@@ -114,11 +114,11 @@ def test_william_like_period():
         ("calf_raise", "single_leg_standing_calf_raise", 11), ("lunge", "dumbbell_lunge", 11), ("squat", "weighted_squat", 10),
         ("calf_raise", "weighted_standing_calf_raise", 9), ("plank", "side_plank", 9), ("plank", "swiss_ball_plank", 9),
         ("leg_curl", "swiss_ball_hip_raise_and_leg_curl", 8), ("unknown", None, 5), ("squat", "weighted_back_squats", 4),
-        ("squat", "weighted_wall_squat", 4), ("warm_up", "ankle_dorsiflexion_with_band", 4), ("lunge", "offset_dumbbell_lunge", 3),
+        ("squat", "weighted_wall_squat", 4), ("lunge", "offset_dumbbell_lunge", 3),
         ("calf_raise", "standing_barbell_calf_raise", 2), ("cardio", None, 2), ("cardio", "jump_rope", 1), ("core", None, 1),
         ("lateral_raise", None, 1), ("push_up", None, 1), ("triceps_extension", "bench_dip", 1)))
     assert (b["avant"], b["arriere"], b["ratio_texte"], b["zone"], b["verdict"]) == (44, 47, "1 : 1,1", "cible", "Dans la cible")
-    assert (b["neutre"], b["non_comptees"], b["mixte"]) == (31, 12, 0)
+    assert (b["neutre"], b["non_comptees"], b["mixte"]) == (31, 8, 0)
     pairs = {p["cle"]: p for p in b["paires"]}
     assert (pairs["bas"]["avant"]["series"], pairs["bas"]["arriere"]["series"], pairs["bas"]["ratio_texte"]) == (32, 24, "1 : 0,75")
     assert pairs["bas"]["penche"] == "avant" and pairs["tronc"]["penche"] == "avant"
@@ -142,6 +142,28 @@ def test_whole_body_counts_half_on_each_side_and_lateral_apart():
     assert empty["zone"] == "vide" and empty["conseil"] is None and empty["ratio_texte"] is None
 
 
+def test_a_set_weighs_its_reps_and_its_load():
+    """1000 abdominaux et un seul hip thrust, ce n'est pas équilibré : une série pèse selon ses répétitions et sa charge."""
+    assert renfo.effort(10) == renfo.effort(None, 30) == renfo.effort() == 1       # l'unité ; rien d'écrit : on ne sait pas
+    assert renfo.effort(1) < 0.25 < 1.5 < renfo.effort(20) < 2 < 20 < renfo.effort(1000)
+    assert 1 < renfo.effort(10, kg=8, family="genou") < renfo.effort(10, kg=8, family="biceps")   # 8 kg : léger pour des cuisses
+    def composed(*items):
+        keys = ("nom", "garmin", "series", "reps", "charge_kg")
+        return renfo_seances.composed_balance({"exercices": [dict(zip(keys, x, strict=True)) for x in items]})
+    crunch, thrust = ("Crunch", "crunch/crunch", 1), ("Hip thrust", "hip_raise/barbell_hip_thrust_with_bench", 1)
+    assert composed((*crunch, "10", None), (*thrust, "10", None))["equilibre"]["ratio_texte"] == "1 : 1"
+    silly = composed((*crunch, "1000", None), (*thrust, "1", None))
+    assert silly["equilibre"]["zone"] == "avant" and silly["equilibre"]["ratio"] < 0.05
+    assert silly["muscles"][0]["cle"] == "abdos" and silly["muscles"][0]["series"] > 20 and silly["series"] == 2
+    light, heavy = (composed((*crunch, "10", None), (*thrust, "10", kg))["equilibre"]["arriere"] for kg in (None, 60))
+    assert heavy > 1.5 * light
+    # ce que la montre a compté : répétitions et tonnage de toutes les séries
+    done = {"category": "squat", "name": "goblet_squat", "sets": 3, "reps": 30, "duration_s": 90, "max_kg": 20, "volume_kg": 600}
+    assert renfo.worth(done) == pytest.approx(3 * renfo.effort(10, kg=20, family="genou"))
+    plank = {"category": "plank", "name": "plank", "sets": 2, "reps": 2, "duration_s": 120, "max_kg": 0, "volume_kg": 0}
+    assert renfo.worth(plank) == pytest.approx(2 * renfo.effort(None, 60))
+
+
 @pytest.fixture
 def garmin(monkeypatch):
     with FakeGarmin(days=40, activities=2) as fake:
@@ -159,8 +181,8 @@ def test_session_period_api_and_claude(garmin):
     client = TestClient(create_app())
     detail = client.get("/api/activities/garmin:60000001", params={"fetch": 0}).json()
     b = detail["renfo"]["equilibre"]
-    assert (b["avant"], b["arriere"], b["neutre"], b["ratio_texte"], b["zone"]) == (6, 0, 2, "1 : 0", "avant")
-    assert b["conseil"] == ("Le bas du corps penche vers l'avant (6 séries côté genou, aucune côté hanche). "
+    assert (b["avant"], b["arriere"], b["neutre"], b["ratio_texte"], b["zone"]) == (6.7, 0, 2.4, "1 : 0", "avant")
+    assert b["conseil"] == ("Le bas du corps penche vers l'avant (6,7 séries côté genou, aucune côté hanche). "
                             "Ajoute du soulevé de terre roumain, du hip thrust ou du leg curl.")
     chains = [e["chaine"] for e in detail["renfo"]["exercices"]]
     assert [c["famille"] for c in chains] == ["genou", "genou", "lateral"]
@@ -173,7 +195,7 @@ def test_session_period_api_and_claude(garmin):
     assert sum(w is not None for w in weeks) == 1 and next(w for w in weeks if w)["ratio_texte"] == "1 : 0"
 
     seen = mcp_server.detail_seance("garmin:60000001")["renfo"]["equilibre_avant_arriere"]
-    assert seen["rapport"] == "1 : 0" and seen["verdict"] == "Trop d'avant" and seen["lateral_et_rotation_series"] == 2
+    assert seen["rapport"] == "1 : 0" and seen["verdict"] == "Trop d'avant" and seen["lateral_et_rotation_series"] == 2.4
     assert seen["familles_des_exercices"]["Squat goblet"] == "Avant · Dominante genou"
     assert seen["familles_des_exercices"]["Planche latérale"] == "Latéral et rotation (à part, ni devant ni derrière)"
     whole = mcp_server.renfo_period()

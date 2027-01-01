@@ -124,6 +124,8 @@ def _clean_session(raw: dict, oldest: str) -> dict | None:
             item = {"exercice": _txt(row.get("exercice"), 80), "series": _num(row.get("series"), 0, 200, 0),
                     "reps": _num(row.get("reps"), 0, 5000, 0), "kg": _num(row.get("kg"), 0, 1000, 1),
                     "chaine": _txt(row.get("chaine"), 20)}
+            if row.get("effort") is not None:            # les séries pesées (renfo.worth), pour l'équilibre
+                item["effort"] = _num(row.get("effort"), 0, 2000, 2)
             if row.get("famille") in renfo.CHAIN_FAMILIES:
                 item["famille"] = row["famille"]
             sets.append(item)
@@ -174,7 +176,7 @@ def renfo_balance(sessions: list[dict], today: date | None = None) -> dict | Non
         renfo_sessions += 1
         week = _monday(date.fromisoformat(session["date"]))
         for row in sets:
-            count = float(row.get("series") or 0)
+            count = float(row.get("effort") or row.get("series") or 0)      # une Foulée d'avant n'envoie que les séries
             if not count:
                 continue
             family = row.get("famille") or renfo.chain_family("texte", row.get("exercice") or "")

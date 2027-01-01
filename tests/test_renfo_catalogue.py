@@ -17,7 +17,7 @@ def test_catalogue_is_the_garmin_base_in_french():
     for key in rc.LIBRARY_KEYS.values():
         assert rc.garmin_key_ok(key), key
     assert all(e["muscles"] for e in cat if e["conseille"])
-    assert not any(e["cle"] and e["cle"].split("/")[1].startswith("weighted_") for e in cat)
+    assert not any(e["cle"] and e["cle"].split("/")[1].startswith("weighted_") for e in cat if not e["conseille"])
     # le matériel ne se perd pas dans la traduction
     assert rc.by_key("banded_exercises/plank")["nom"] == "Planche avec élastique"
     assert rc.fit_ids("squat/goblet_squat")[0] == "squat"
@@ -116,7 +116,7 @@ def test_session_keeps_the_garmin_exercise_for_the_watch_and_the_map():
     # les muscles viennent du catalogue (le squat goblet travaille les adducteurs en secondaire)
     bilan = renfo_seances.composed_balance(session)
     muscles = {m["cle"]: m["series"] for m in bilan["muscles"]}
-    assert muscles["quadriceps"] == 3 and muscles["adducteurs"] == 1.5
+    assert muscles["quadriceps"] == 3.4 and muscles["adducteurs"] == 1.7     # 3 séries de 12 : un peu plus que 3 de 10
 
 
 def test_api_catalogue_and_proposal():
@@ -137,6 +137,9 @@ def test_tibial_flexion_is_suggested_and_drawn():
     """La flexion tibiale à l'élastique : un exercice conseillé, avec son dessin, que la montre sait afficher."""
     entry = rc.by_name("Flexion tibiale")
     assert entry["conseille"] and entry["famille"] == "releveurs" and entry["anim"] == "flexion_tibiale"
+    assert entry["muscles"] == {"tibias": 1.0, "mollets": 0.5}           # l'avant du tibia surtout, le mollet un peu
+    chair = rc.by_name("Chaise contre le mur avec poids")
+    assert (chair["cle"], chair["anim"], chair["famille"]) == ("squat/weighted_wall_squat", "chaise_poids", "genou")
     assert rc.garmin_key_ok(entry["cle"]) and rc.by_key(entry["cle"]) is entry
     # un exercice sans sa clé Garmin (une séance toute faite) garde son dessin
     (drawn,) = rc.with_anim({"exercices": [{"nom": "Bird dog"}]})["exercices"]

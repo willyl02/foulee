@@ -346,6 +346,20 @@ def templates(settings: dict | None = None) -> list[dict]:
     return out
 
 
+def planned_effort(exercise: dict, family: str | None) -> float:
+    """Le poids d'une série prévue (renfo.effort), d'après ses répétitions ou sa durée, et sa charge. Une fourchette : son milieu.
+    « 10 par jambe » : chaque jambe en fait 10, comme dans un squat à deux jambes."""
+    read = read_reps(str(exercise.get("reps") or ""))
+    count = (read["bas"] + (read["haut"] or read["bas"])) / 2 if read else None
+    if read is None and (number := re.match(r"\s*(\d+)", str(exercise.get("reps") or ""))):
+        count = int(number.group(1))                 # « 1000 » : trop long pour read_reps, mais ça se compte
+    try:
+        kg = float(exercise.get("charge_kg") or 0)
+    except (TypeError, ValueError):
+        kg = 0.0
+    return renfo.effort(None if read and read["secondes"] else count, count if read and read["secondes"] else None, kg, family)
+
+
 def composed_balance(session: Any, settings: dict | None = None) -> dict:
     """L'équilibre avant / arrière et les muscles d'une séance composée (les noms tels qu'écrits)."""
     rows = []
@@ -365,12 +379,13 @@ def composed_balance(session: Any, settings: dict | None = None) -> dict:
         else:
             row = {"category": "texte", "name": name, "sets": sets}
         row["muscles"] = entry["muscles"] if entry else renfo.text_muscles(name)
+        row["effort"] = planned_effort(e, renfo.chain_family(row["category"], row["name"]))
         rows.append(row)
     target = renfo.target_of(settings)
     muscles: dict[str, float] = {}
     for r in rows:
         for muscle, weight in r["muscles"].items():
-            muscles[muscle] = muscles.get(muscle, 0.0) + r["sets"] * weight
+            muscles[muscle] = muscles.get(muscle, 0.0) + renfo.worth(r) * weight
     return {"equilibre": renfo.balance(rows, target), "cible": target,
             "muscles": [{"cle": m, "nom": renfo.MUSCLE_LABELS[m], "series": round(muscles[m], 1)}
                         for m, _ in renfo.MUSCLES if muscles.get(m)],
@@ -381,14 +396,14 @@ def done_sessions(conn: sqlite3.Connection, limit: int = 12) -> list[dict]:
     """Les dernières séances de renfo faites (avec leurs exercices), à reprendre comme point de départ."""
     rows = conn.execute(
         "SELECT a.id, a.date, a.name, a.duration_s FROM activities a WHERE a.sport IN ('renfo', 'cardio') AND EXISTS "
-        "(SELECT 1 FROM exercises e WHERE e.activity_id = a.id AND e.category NOT IN ('unknown', 'warm_up')) "
+        "(SELECT 1 FROM exercises e WHERE e.activity_id = a.id AND (e.category NOT IN ('unknown', 'warm_up') OR e.name = 'ankle_dorsiflexion_with_band')) "
         "ORDER BY a.start_local DESC LIMIT ?", (limit,)).fetchall()
     out = []
     for r in rows:
         exercises = []
         for e in conn.execute("SELECT * FROM exercises WHERE activity_id = ? ORDER BY idx", (r["id"],)):
             e = dict(e)
-            if e["category"] in ("unknown", "warm_up") or renfo.chain_family(e["category"], e["name"]) is None \
+            if not renfo.counts(e) or renfo.chain_family(e["category"], e["name"]) is None \
                     and e["category"] in renfo.LIGHT:
                 continue
             info = renfo.describe(e)

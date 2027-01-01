@@ -771,6 +771,9 @@ export async function renderAtelier(page, boot, { toast, params = new URLSearchP
         const gaps = RUNNER_MUSCLES.filter((m) => !worked.has(m));
         box.innerHTML = `${b.zone === "vide" ? `<p class="hint">Rien à ranger devant ou derrière pour l'instant.</p>`
           : `${headline(b, { compact: true })}${beam(b, { compact: true, target: r.cible })}<p class="hint">${F.escape(targetLabel(r.cible))} (Réglages → Renfo).</p>`}
+          ${s.exercices.length ? `<p class="hint at-poids">${aideHTML("Comment c'est compté", { titre: "Une série ne vaut pas toujours 1", texte: `10 répétitions, ou 30 secondes, sans charge : 1 série.
+Plus de répétitions ou plus de charge : elle compte davantage. Moins : elle compte moins.
+Par exemple, 20 répétitions valent environ 1,6 série, et une seule répétition, 0,2.`, note: "C'est un repère : Foulée ne sait pas si la dernière répétition était dure." })}</p>` : ""}
           ${r.muscles.length ? `<p class="co-lbl" style="margin-top:12px">Muscles travaillés</p><div class="at-muscles">${r.muscles.sort((a, c) => c.series - a.series).slice(0, 10).map((m) => `<button type="button" data-mfilter="${m.cle}" title="Les exercices pour ce muscle">${F.escape(m.nom)}<small>${String(m.series).replace(".", ",")}</small></button>`).join("")}</div>` : ""}
           ${CAT && s.exercices.length && gaps.length ? `<p class="co-lbl" style="margin-top:12px">À compléter pour un coureur</p><div class="at-muscles at-gaps">${gaps.map((m) => `<button type="button" data-mfilter="${m}" title="Les exercices pour ce muscle">${icon("plus")}${F.escape(CAT.muscleNames[m] || m)}</button>`).join("")}</div>` : ""}`;
       } catch (err) { box.innerHTML = `<p class="hint">${F.escape(err.message)}</p>`; }

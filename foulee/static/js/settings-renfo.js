@@ -61,7 +61,7 @@ export function renfoEditor(box, boot) {
 
       <div class="rr-block">
         <h3>Équilibre avant / arrière visé</h3>
-        <p class="hint rr-explain">Le rapport compare les séries faites <b>devant</b> (quadriceps, pectoraux, abdos) à celles faites <b>derrière</b> (fessiers, ischios, dos, mollets). « 1 : 1,5 », c'est 1,5 série derrière pour 1 devant.</p>
+        <p class="hint rr-explain">Le rapport compare les séries faites <b>devant</b> (quadriceps, pectoraux, abdos) à celles faites <b>derrière</b> (fessiers, ischios, dos, mollets). « 1 : 1,5 », c'est 1,5 série derrière pour 1 devant. Une série compte selon ses répétitions et sa charge : 10 répétitions ou 30 s sans charge valent 1.</p>
         <div class="zc-choices rr-targets" role="radiogroup" aria-label="Cible avant / arrière">
           ${opts.cibles.map((c) => `<button type="button" role="radio" class="zc-choice" data-target="${c.cle}" aria-checked="${z.cible === c.cle}">
             <span><b>${F.escape(c.libelle)}</b><small class="rr-range">${F.escape(targetText(c))}</small><small>${F.escape(c.conseil)}</small></span></button>`).join("")}
@@ -208,6 +208,6 @@ export function renfoEditor(box, boot) {
 }
 
 // L'aperçu de la carte : une séance type, du peu au beaucoup travaillé
-const SAMPLE = { fessiers: 6, ischios: 4.5, quadriceps: 3, mollets: 3, abdos: 2, lombaires: 1.5, epaules: 1, dorsaux: 2.5, obliques: 1 };
-const LABELS = { fessiers: "Fessiers", ischios: "Ischio-jambiers", quadriceps: "Quadriceps", mollets: "Mollets", abdos: "Abdominaux",
+const SAMPLE = { fessiers: 6, ischios: 4.5, quadriceps: 3, mollets: 3, tibias: 1, abdos: 2, lombaires: 1.5, epaules: 1, dorsaux: 2.5, obliques: 1 };
+const LABELS = { fessiers: "Fessiers", ischios: "Ischio-jambiers", quadriceps: "Quadriceps", mollets: "Mollets", tibias: "Tibias", abdos: "Abdominaux",
   lombaires: "Lombaires", epaules: "Épaules", dorsaux: "Dorsaux", obliques: "Obliques" };

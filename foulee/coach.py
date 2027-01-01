@@ -489,7 +489,7 @@ def _shared_session(conn: sqlite3.Connection, row: sqlite3.Row, accord: dict, fl
         info = renfo.describe(dict(e))
         chain = info["chaine"] or {}
         sets.append({"exercice": info["nom"], "series": info["series"], "reps": info["repetitions"],
-                     "kg": info["charge_max_kg"], "chaine": chain.get("chaine_nom"), "famille": chain.get("famille")})
+                     "kg": info["charge_max_kg"], "effort": round(renfo.worth(dict(e)), 2), "chaine": chain.get("chaine_nom"), "famille": chain.get("famille")})
     if sets:
         item["renfo"] = sets
     if accord.get("ressenti"):

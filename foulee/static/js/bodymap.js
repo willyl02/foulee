@@ -1,4 +1,5 @@
-// Carte du corps (face et dos) : chaque groupe musculaire se colore selon le nombre de séries qu'il a reçues.
+// Carte du corps (face et dos) : chaque groupe musculaire se colore selon les séries qu'il a reçues, pesées par leurs
+// répétitions et leur charge (renfo.effort).
 // Dessin propre à Foulée : une moitié du corps est décrite, l'autre en est le reflet.
 import * as F from "./format.js";
 
@@ -19,7 +20,7 @@ const HALF_FRONT = [
   { m: "quadriceps", d: "M108,236 C118,228 132,226 141,232 C145,248 146,268 143,288 C140,304 134,316 127,322 C121,324 115,322 111,314 C107,294 105,272 106,254 C106,246 107,240 108,236 Z" },
   { m: "adducteurs", d: "M101,238 C104,236 107,238 107,244 C106,260 107,278 109,296 C105,298 102,290 101,280 Z" },
   { d: "M113,326 C119,322 129,322 133,328 C135,335 132,342 126,344 C120,345 114,341 113,334 Z" },
-  { d: "M115,350 C122,346 132,347 136,354 C139,374 137,396 133,414 L121,414 C117,396 114,374 115,350 Z" },
+  { m: "tibias", d: "M115,350 C122,346 132,347 136,354 C139,374 137,396 133,414 L121,414 C117,396 114,374 115,350 Z" },
   { d: "M119,420 L134,420 C139,425 141,431 137,434 L117,434 C115,429 116,424 119,420 Z" },
 ];
 const HALF_BACK = [
@@ -52,7 +53,7 @@ function half(shapes, scores, max, labels, interactive) {
   return shapes.map((s) => {
     if (!s.m) return `<path class="bm-off" d="${s.d}"/>`;
     const v = scores[s.m] || 0;
-    const tip = `${labels[s.m] || s.m} : ${v ? `${F.dec1(v).replace(/,0$/, "")} série${v >= 2 ? "s" : ""}` : "pas travaillé"}`;
+    const tip = `${labels[s.m] || s.m} : ${v ? `${F.dec1(v).replace(/,0$/, "")} série${v >= 2 ? "s" : ""}, selon les répétitions et la charge` : "pas travaillé"}`;
     const more = interactive ? ` — clic : les exercices pour ce muscle` : "";
     return `<path class="bm-m bm-l${level(v, max)}" data-muscle="${s.m}" d="${s.d}"><title>${F.escape(tip + more)}</title></path>`;
   }).join("");

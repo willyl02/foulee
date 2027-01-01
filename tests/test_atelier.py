@@ -161,7 +161,7 @@ def test_templates_follow_level_and_gear():
         bal = renfo_seances.composed_balance(t)["equilibre"]
         assert bal["zone"] != "vide", t["titre"]
     gainage = renfo_seances.composed_balance(next(t for t in renfo_seances.TEMPLATES if t["id"] == "tpl-express"))
-    assert gainage["equilibre"]["ratio_texte"] == "1 : 1,5" and gainage["muscles"]
+    assert gainage["equilibre"]["ratio_texte"] == "1 : 1,7" and gainage["muscles"]
 
 
 def test_template_durations_count_everything():

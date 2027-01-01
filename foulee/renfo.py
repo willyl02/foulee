@@ -6,7 +6,8 @@ répétitions, durée, charge la plus lourde et tonnage. Ce résumé suit les co
 l'appli Garmin Connect (exercice changé, répétitions ajustées) : c'est lui qui fait foi.
 
 Foulée le range dans la table ``exercises``, traduit les exercices en français et en déduit les muscles
-travaillés : une série compte pour 1 sur un muscle principal, pour ½ sur un muscle secondaire.
+travaillés : une série compte pour 1 sur un muscle principal, pour ½ sur un muscle secondaire ; plus ou moins selon ses
+répétitions et sa charge (``effort``).
 
 Seules comptent les séances de musculation et de cardio / HIIT (``SPORTS``) : en yoga, Pilates ou
 mobilité, la montre « devine » des séries (un haussement d'épaules de 40 minutes…) qui n'en sont pas.
@@ -31,7 +32,7 @@ MUSCLES: list[tuple[str, str]] = [
     ("avant_bras", "Avant-bras"), ("abdos", "Abdominaux"), ("obliques", "Obliques"), ("trapezes", "Trapèzes"),
     ("dorsaux", "Dorsaux"), ("lombaires", "Lombaires"), ("fessiers", "Fessiers"), ("abducteurs", "Abducteurs"),
     ("adducteurs", "Adducteurs"), ("quadriceps", "Quadriceps"), ("ischios", "Ischio-jambiers"),
-    ("mollets", "Mollets"),
+    ("mollets", "Mollets"), ("tibias", "Tibias"),
 ]
 MUSCLE_LABELS = dict(MUSCLES)
 
@@ -95,12 +96,15 @@ CATEGORIES: dict[str, tuple[str, dict[str, float]]] = {
 }
 # Échauffement, étirements, mobilité : pas du renforcement, ils comptent au plus pour ½ série
 LIGHT = {"warm_up", "move", "pose", "cardio_sensors"}
+# Rangés dans l'échauffement par Garmin, et pourtant du vrai renforcement : la flexion tibiale à l'élastique
+WORK = {("warm_up", "ankle_dorsiflexion_with_band")}
 # Catégories trop larges : les muscles se lisent dans le nom de l'exercice
 GENERIC = {"warm_up", "move", "pose", "banded_exercises", "suspension", "sandbag", "cardio", "total_body"}
 
 _SWING = {"fessiers": P, "ischios": P, "lombaires": S}
 # Exercices dont les muscles diffèrent de leur catégorie : (catégorie ou « * », motif du nom, muscles)
 OVERRIDES: list[tuple[str, str, dict[str, float]]] = [
+    ("*", r"toe_raise|tibialis|dorsiflexion", {"tibias": P, "mollets": S}),   # l'avant du tibia ; le mollet accompagne
     ("*", r"kettlebell_swing|dumbbell_swing|one_arm_swing|step_out_swing", _SWING),
     ("plank", r"side_plank|lateral_roll", {"obliques": P, "abdos": S, "abducteurs": S}),
     ("plank", r"mountain_climber|bear_crawl|plank_jacks|pike", {"abdos": P, "epaules": S, "quadriceps": S}),
@@ -482,7 +486,7 @@ def exercise_muscles(category: str | None, name: str | None) -> dict[str, float]
                 break
     if muscles is None:
         muscles = CATEGORIES.get(category, ("", {}))[1]
-    if category in LIGHT:
+    if category in LIGHT and (category, name) not in WORK:
         muscles = {m: min(w, S) for m, w in muscles.items()}
     return dict(muscles)
 
@@ -532,6 +536,8 @@ def text_category(name: str) -> str | None:
 
 def text_muscles(name: str) -> dict[str, float]:
     """Muscles d'un exercice écrit en toutes lettres (anglais ou français) ; rien s'il n'est pas reconnu."""
+    if re.search(r"flexions? tibiale|releveurs?|(?:élévation|elevation|relevé|releve)s? (?:des |d')orteils|toe raise|tibialis", (name or "").lower()):
+        return {"tibias": P, "mollets": S}
     category = text_category(name)
     return dict(CATEGORIES[category][1]) if category else {}
 
@@ -617,7 +623,7 @@ CHAIN_RULES: list[tuple[str, str, str | None]] = [
           r"|reverse_hyper|pull_through", "hanche"),
     ("*", r"tricep|_dips?_|skull", "triceps"),
     ("*", r"calf|mollet|heel_raise", "mollets"),
-    ("*", r"toe_raise|tibialis|releveur|orteils|flexions?_tibiales?", "releveurs"),
+    ("*", r"toe_raise|tibialis|releveur|orteils|flexions?_tibiales?|dorsiflexion", "releveurs"),
     ("*", r"superman|back_extension|hyperextension|extensions?_lombaires?|lombaire|bird_dog|opposite_arm_and_leg"
           r"|arm_and_leg_extension|reverse_plank|planche_inversee|swimming|nageur", "lombaires"),
     ("*", r"burpee|turkish_get_up|man_maker|squat_thrust|sprawl|farmer|_carry_|marche_du_fermier", "mixte"),
@@ -635,7 +641,7 @@ CHAIN_RULES: list[tuple[str, str, str | None]] = [
 MUSCLE_FAMILY = {
     "pectoraux": "poussee", "epaules": "poussee", "biceps": "biceps", "abdos": "abdos", "quadriceps": "genou",
     "triceps": "triceps", "trapezes": "tirage", "dorsaux": "tirage", "lombaires": "lombaires",
-    "fessiers": "hanche", "ischios": "hanche", "mollets": "mollets", "obliques": "lateral",
+    "fessiers": "hanche", "ischios": "hanche", "mollets": "mollets", "tibias": "releveurs", "obliques": "lateral",
     "abducteurs": "lateral", "adducteurs": "lateral",
 }
 
@@ -660,7 +666,7 @@ def chain_family(category: str | None, name: str | None) -> str | None:
     """Famille de mouvement d'un exercice (« genou », « hanche », « lateral »…) ; None s'il ne compte pas dans
     l'équilibre (échauffement, cardio, exercice non précisé ou pas reconnu)."""
     category = (category or "unknown").lower()
-    if category in CHAIN_SKIP:
+    if category in CHAIN_SKIP and (category, name) not in WORK:
         return None
     key = _simple(name or "")
     if key:
@@ -675,6 +681,11 @@ def chain_family(category: str | None, name: str | None) -> str | None:
     if category in CHAIN_CATEGORY:
         return CHAIN_CATEGORY[category]
     return _family_from_muscles(exercise_muscles(category, name))
+
+
+def counts(row: Any) -> bool:
+    """Du travail à compter : ni l'échauffement, ni un exercice que la montre n'a pas reconnu."""
+    return row["category"] not in ("unknown", "warm_up") or (row["category"], row["name"]) in WORK
 
 
 def chain_info(category: str | None, name: str | None) -> dict | None:
@@ -778,17 +789,48 @@ def _lean(front: float, back: float, target: dict | None = None) -> str:
     return {"avant": "avant", "proche": "equilibre", "cible": "equilibre", "vide": "equilibre"}.get(zone, "arriere")
 
 
+# Ce que pèse une série. L'unité : 10 répétitions (ou 30 s tenues) au poids du corps, ou à une charge légère. Une série plus
+# longue ou plus lourde compte davantage, mais pas à l'infini : la 40e répétition fatigue moins que la 5e (d'où la puissance).
+# Une même charge ne dit pas la même chose partout : 10 kg, c'est lourd pour un biceps, léger pour des jambes.
+REF_REPS, REF_S_PER_REP, EFFORT_POWER = 10.0, 3.0, 0.7
+REF_KG = {"biceps": 10.0, "triceps": 10.0, "releveurs": 10.0, "poussee": 20.0, "tirage": 20.0, "abdos": 20.0, "lombaires": 20.0,
+          "lateral": 20.0}
+REF_KG_LEGS = 40.0
+
+
+def effort(reps: float | None = None, seconds: float | None = None, kg: float | None = None, family: str | None = None) -> float:
+    """Le poids d'une série dans la carte du corps et l'équilibre : 1 pour une série ordinaire. Sans répétitions ni durée : 1, on
+    ne sait pas. Un repère, pas une mesure : Foulée ne sait pas si la dernière répétition était dure."""
+    count = reps if reps else seconds / REF_S_PER_REP if seconds else REF_REPS
+    return (count / REF_REPS * (1 + max(0.0, kg or 0.0) / REF_KG.get(family or "", REF_KG_LEGS))) ** EFFORT_POWER
+
+
+def worth(row: dict) -> float:
+    """Les séries d'un exercice, pesées. ``effort`` : déjà calculé (une séance composée) ; sinon, ce que la montre a compté
+    (répétitions, durée et tonnage, toutes séries comprises)."""
+    sets = row.get("sets") or 0
+    if not sets:
+        return 0.0
+    if row.get("effort") is not None:
+        return sets * row["effort"]
+    reps, seconds = row.get("reps") or 0, row.get("duration_s") or 0
+    timed = reps <= sets and seconds / sets >= 10
+    kg = (row.get("volume_kg") or 0) / reps if reps and not timed and row.get("volume_kg") else row.get("max_kg")
+    return sets * effort(None if timed else reps / sets, seconds / sets if timed else None, kg,
+                         chain_family(row.get("category"), row.get("name")))
+
+
 def balance(rows: list[dict], target: dict | None = None) -> dict:
-    """Équilibre avant / arrière d'un ensemble d'exercices, en séries (« corps entier » : ½ de chaque côté ;
+    """Équilibre avant / arrière d'un ensemble d'exercices, en séries pesées (``worth`` ; « corps entier » : ½ de chaque côté ;
     latéral et rotation : à part, ni devant ni derrière)."""
     per_family: dict[str, float] = defaultdict(float)
     skipped = 0.0
     for e in rows:
         family = chain_family(e["category"], e["name"])
         if family is None:
-            skipped += e["sets"]
+            skipped += worth(e)
         else:
-            per_family[family] += e["sets"]
+            per_family[family] += worth(e)
     return balance_from_families(per_family, skipped, target)
 
 
@@ -950,6 +992,8 @@ EXERCISE_LIBRARY: dict[str, list[tuple[str, str, str, str]]] = {
         ("Step-up", "une marche haute ou un banc", "3 × 10 par jambe", "Pousse avec la jambe du haut, sans élan."),
         ("Squat bulgare", "un banc", "3 × 8 par jambe", "Pied arrière sur le banc, le genou avant au-dessus du pied."),
         ("Chaise contre le mur", "un mur", "3 × 30 à 45 s", "Cuisses parallèles au sol, dos collé au mur."),
+        ("Chaise contre le mur avec poids", "un mur et deux haltères", "3 × 30 s",
+         "Les haltères aux épaules, les coudes serrés : cuisses parallèles au sol, dos collé au mur."),
     ],
     "abdos": [
         ("Planche", "sans matériel", "3 × 30 à 45 s", "Coudes sous les épaules, bassin ni creusé ni relevé."),
@@ -1205,11 +1249,11 @@ def describe(e: dict) -> dict:
 
 
 def _muscle_load(rows: list[dict]) -> dict[str, float]:
-    """Séries par muscle (1 par série sur un muscle principal, ½ sur un secondaire)."""
+    """Séries pesées (``worth``) par muscle : entières sur un muscle principal, pour moitié sur un secondaire."""
     load: dict[str, float] = defaultdict(float)
     for e in rows:
         for muscle, weight in exercise_muscles(e["category"], e["name"]).items():
-            load[muscle] += e["sets"] * weight
+            load[muscle] += worth(e) * weight
     return {m: round(load[m], 1) for m, _ in MUSCLES if load.get(m)}
 
 
@@ -1387,6 +1431,7 @@ EXERCISE_GEAR: dict[str, list[set[str]]] = {
     "Hip thrust": [{"banc", "box"}],
     "Kettlebell swing": [{"kettlebell"}],
     "Flexion tibiale": [{"elastique", "mini_bande"}],
+    "Chaise contre le mur avec poids": [{"halteres", "kettlebell"}],
     "Tirage horizontal à l'élastique": [{"elastique", "poulie"}],
     "Rowing haltère un bras": [{"halteres", "kettlebell"}],
     "Oiseau": [{"halteres", "elastique", "poulie"}],

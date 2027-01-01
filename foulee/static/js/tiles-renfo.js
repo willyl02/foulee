@@ -157,7 +157,7 @@ export function beam(b, { compact = false, target = RUNNER } = {}) {
 
 export function headline(b, { compact = false } = {}) {
   return `<div class="eq-head${compact ? " compact" : ""}">
-      <span class="eq-ratio" title="${F.escape(`Rapport avant : arrière, en séries. ${b.explication}`)}">${F.escape(b.ratio_texte || "–")}</span>
+      <span class="eq-ratio" title="${F.escape(`Rapport avant : arrière, en séries pesées par leurs répétitions et leur charge. ${b.explication}`)}">${F.escape(b.ratio_texte || "–")}</span>
       <span class="eq-pill z-${b.zone}" title="${F.escape(b.explication)}">${F.escape(b.verdict)}</span>
     </div>
     <div class="eq-counts"><b>${num(b.avant)}</b> série${b.avant >= 2 ? "s" : ""} devant · <b>${num(b.arriere)}</b> derrière${b.neutre ? ` · <span title="Latéral et rotation : comptées à part">${num(b.neutre)} sur le côté</span>` : ""}</div>`;

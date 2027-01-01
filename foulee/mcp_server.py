@@ -66,7 +66,8 @@ Repères :
 - Renfo : les exercices de renforcement enregistrés par la montre, d'après le résumé de Garmin
   Connect (corrections faites dans l'appli comprises). Outil renfo pour une période (séances,
   exercices et leur progression, muscles travaillés, régularité) ; detail_seance → renfo pour une
-  séance. Muscles : 1 série compte pour 1 sur un muscle principal, ½ sur un secondaire. Métriques
+  séance. Muscles : 1 série compte pour 1 sur un muscle principal, ½ sur un secondaire, pesée par
+  ses répétitions et sa charge (10 répétitions ou 30 s au poids du corps = 1 ; plus long ou plus lourd compte plus). Métriques
   act.sets (séries), act.reps, act.volume (tonnage en kg), act.sets_effort (temps d'effort).
   Équilibre avant / arrière (equilibre) : séries de la chaîne antérieure (dominante genou, poussée, abdos,
   biceps, releveurs) contre la chaîne postérieure (dominante hanche, tirage, lombaires, triceps, mollets),
@@ -471,7 +472,8 @@ def renfo_period(debut: str | None = None, fin: str | None = None) -> dict[str, 
                       "equilibre": w["equilibre"]["ratio_texte"] if w.get("equilibre") else None}
                      for w in data["semaines"]],
         "equilibre_avant_arriere": _balance(data["equilibre"], data["exercices"]),
-        "lecture": "Séries par muscle : 1 série compte pour 1 sur un muscle principal, ½ sur un secondaire ; "
+        "lecture": "Séries par muscle : 1 série compte pour 1 sur un muscle principal, ½ sur un secondaire, "
+                   "selon ses répétitions et sa charge (10 répétitions ou 30 s au poids du corps = 1) ; "
                    "échauffement et étirements comptent au plus ½. Équilibre « 1 : x » : x séries derrière "
                    "pour 1 devant (repère 1:1, jusqu'à 1:2 pour un coureur).",
     }

@@ -47,7 +47,8 @@ LIBRARY_KEYS = {
     "Élévations des mollets genoux fléchis": "calf_raise/single_leg_bent_knee_calf_raise",
     "Dips sur une chaise": "triceps_extension/bench_dip",
     "Extension des triceps à l'élastique": "banded_exercises/tricep_extension", "Squat": "squat/squat",
-    "Step-up": "squat/step_up", "Chaise contre le mur": "squat/body_weight_wall_squat", "Planche": "plank/plank",
+    "Step-up": "squat/step_up", "Chaise contre le mur": "squat/body_weight_wall_squat",
+    "Chaise contre le mur avec poids": "squat/weighted_wall_squat", "Planche": "plank/plank",
     "Dead bug": "hip_stability/dead_bug", "Relevés de jambes": "leg_raise/lying_straight_leg_raise",
     "Mountain climbers": "plank/mountain_climber", "Pompes": "push_up/push_up",
     "Développé militaire": "shoulder_press/dumbbell_shoulder_press",
@@ -56,12 +57,14 @@ LIBRARY_KEYS = {
 }
 # Niveau des exercices conseillés (1 facile, 2 moyen, 3 exigeant) quand l'ordre de la bibliothèque ne suffit pas
 LIBRARY_LEVEL = {"Ischios nordiques": 3, "Tractions": 3, "Squat bulgare": 3, "Hip thrust": 2, "Pompes": 2,
-                 "Kettlebell swing": 2}
+                 "Kettlebell swing": 2, "Chaise contre le mur avec poids": 3}
 # Les muscles de quelques exercices conseillés, quand leur exercice Garmin est rangé dans l'échauffement
 LIBRARY_MUSCLES = {"Bird dog": {"lombaires": renfo.P, "fessiers": renfo.S, "abdos": renfo.S},
                    "Ischios nordiques": {"ischios": renfo.P, "fessiers": renfo.S},
-                   "Élévations des orteils": {"mollets": renfo.S}, "Flexion tibiale": {"mollets": renfo.S},
+                   "Élévations des orteils": {"tibias": renfo.P, "mollets": renfo.S},
+                   "Flexion tibiale": {"tibias": renfo.P, "mollets": renfo.S},
                    "Chaise contre le mur": {"quadriceps": renfo.P, "fessiers": renfo.S},
+                   "Chaise contre le mur avec poids": {"quadriceps": renfo.P, "fessiers": renfo.S},
                    "Planche inversée": {"fessiers": renfo.P, "lombaires": renfo.S, "ischios": renfo.S}}
 
 # Matériel lu dans le nom de Garmin (encadré de « _ ») : motif → un groupe (l'un des éléments suffit)
@@ -247,6 +250,7 @@ ANIMATIONS: dict[str, tuple[str, ...]] = {
     "squat_saute": ("plyo/jump_squat", "plyo/body_weight_jump_squat"),
     "squat_saute:halteres": ("plyo/dumbbell_jump_squat",),
     "chaise": ("squat/body_weight_wall_squat",),
+    "chaise_poids": ("squat/weighted_wall_squat",),
     "fente_avant": ("lunge/lunge", "lunge/walking_lunge"),
     "fente_avant:halteres": ("lunge/dumbbell_lunge", "lunge/walking_dumbbell_lunge"),
     "fente_avant:barre": ("lunge/barbell_lunge", "lunge/walking_barbell_lunge"),
